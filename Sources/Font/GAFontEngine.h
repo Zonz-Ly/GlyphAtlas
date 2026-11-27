@@ -206,14 +206,9 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// vmtx/vhea, the height is OS/2 sTypoAscender plus the magnitude of
 /// sTypoDescender and the baseline is that magnitude (all-glyphs grid).
 /// Fonts without usable OS/2 typographic metrics keep CoreText ascent +
-/// descent. Fitted pages retain legacy positive-size replacements for
-/// nonpositive dimensions; thumbnails use `thumbnailPageForVariant:` instead.
+/// descent. Zero advances remain zero; ink never replaces page dimensions.
 + (GAGlyphPage)pageForVariant:(GAGlyphVariant *)variant
            usesVerticalMetrics:(BOOL)usesVerticalMetrics;
-
-/// Sidebar and gallery metrics: horizontal advance (including zero), typo
-/// height and baseline. No ink-derived replacement dimensions.
-+ (GAGlyphPage)thumbnailPageForVariant:(GAGlyphVariant *)variant;
 
 @end
 

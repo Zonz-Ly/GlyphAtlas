@@ -56,7 +56,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @interface GASidebarViewController () <NSTextFieldDelegate,
                                        NSTableViewDataSource,
                                        NSTableViewDelegate, GAGlyphGalleryDataSource,
-                                       NSCollectionViewDelegate, GAGlyphListActions, NSUserInterfaceValidations>
+                                       NSCollectionViewDelegate, GAGlyphListActions>
 @property (nonatomic, strong) NSTextField *inputField;
 @property (nonatomic, strong) GASearchField *sidebarInputField;
 @property (nonatomic, strong, nullable) NSTextField *toolbarInputField;
@@ -807,7 +807,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)focusGlyphList {
     BOOL inputInSidebar = self.inputField == self.sidebarInputField;
-    NSView *list = self.galleryCollectionView && !self.galleryCollectionView.hiddenOrHasHiddenAncestor
+    NSView *list = self.glyphListIsHorizontal
         ? self.galleryCollectionView : (inputInSidebar ? self.tableView : nil);
     [self.inputField.window makeFirstResponder:list];
 }
@@ -936,8 +936,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)setGlyphListDimmed:(BOOL)dimmed {
-    CGFloat alpha = dimmed ? GASidebarInactiveGlyphListAlpha : 1.0;
-    self.tableView.alphaValue = alpha;
+    self.tableView.alphaValue = dimmed ? GASidebarInactiveGlyphListAlpha : 1.0;
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)obj {
@@ -1220,7 +1219,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)revealGlyphListSelection {
-    [self synchronizeGallerySelection];
     [self scrollGroupContainingRow:self.tableView.selectedRow];
 }
 

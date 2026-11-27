@@ -118,9 +118,7 @@
     }
 
     __weak typeof(self) weakSelf = self;
-    self.boundingBoxView.onScrollWheel = ^BOOL(NSEvent *event) {
-        return weakSelf.onGalleryScroll ? weakSelf.onGalleryScroll(event) : NO;
-    };
+    [self updateGalleryScrollHandler];
     self.boundingBoxView.onBottomContentInsetChanged = ^(CGFloat inset) {
         GADetailViewController *controller = weakSelf;
         // One AppKit-animated value drives both the canvas and drawer. Do not
@@ -322,11 +320,18 @@
     self.galleryHeightConstraint.active = YES;
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
-    __weak typeof(self) weakSelf = self;
-    ((GAGlyphGalleryScrollView *)glyphGalleryView).onScrollWheel = ^BOOL(NSEvent *event) {
-        return weakSelf.onGalleryScroll ? weakSelf.onGalleryScroll(event) : NO;
-    };
+    [self updateGalleryScrollHandler];
     [self updateGalleryLayout];
+}
+
+- (void)setOnGalleryScroll:(BOOL (^)(NSEvent *))onGalleryScroll {
+    _onGalleryScroll = [onGalleryScroll copy];
+    [self updateGalleryScrollHandler];
+}
+
+- (void)updateGalleryScrollHandler {
+    self.boundingBoxView.onScrollWheel = self.onGalleryScroll;
+    ((GAGlyphGalleryScrollView *)self.glyphGalleryView).onScrollWheel = self.onGalleryScroll;
 }
 
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery {

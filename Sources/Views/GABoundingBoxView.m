@@ -35,13 +35,11 @@ static CGFloat GAMaxScaleForAxis(CGFloat pageSize,
                                  CGFloat inkSize,
                                  CGFloat limitMin,
                                  CGFloat limitMax) {
-    if (pageSize <= 0) {
-        return 0;
-    }
-    CGFloat maxScale = (pageMax - pageMin) / pageSize;
-    if (inkSize > 0) {
-        maxScale = MIN(maxScale, (limitMax - limitMin) / inkSize);
-    }
+    // A zero advance imposes no scale limit on this axis. The other axis
+    // determines the em size; ink can only reduce it to prevent overflow.
+    CGFloat maxScale = pageSize > 0 ? (pageMax - pageMin) / pageSize : INFINITY;
+    if (inkSize <= 0) return maxScale;
+    maxScale = MIN(maxScale, (limitMax - limitMin) / inkSize);
     // The ink's far edge and the page's far edge must both fit after the
     // shared translation. Each condition is linear in the scale.
     CGFloat inkLimit = limitMax - pageMin;
@@ -270,17 +268,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     CGFloat baselineUnits = glyphPage.baseline;
 
     NSRect contentRect = GAInsetRectByFraction(self.bounds, self.sideInsetFraction);
-    if (NSIsEmptyRect(contentRect)) {
-        contentRect = NSInsetRect(self.bounds, 80.0, 80.0);
-    }
-    CGFloat availableWidth = MAX(1.0, NSWidth(contentRect));
-    CGFloat availableHeight = MAX(1.0, NSHeight(contentRect));
-
-    CGFloat scale = MIN(availableWidth / MAX(widthUnits, 0.001),
-                        availableHeight / MAX(heightUnits, 0.001));
-    if (!isfinite(scale) || scale <= 0) {
-        return;
-    }
+    if (NSIsEmptyRect(contentRect)) return;
 
     NSRect glyphLimit = self.bounds;
     NSView *contentView = self.window.contentView;
@@ -303,87 +291,47 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         unobscured.size.height -= topInset + self.bottomContentInset;
         pageLimit = NSIntersectionRect(pageLimit, unobscured);
         glyphLimit = NSIntersectionRect(glyphLimit, unobscured);
-        if (NSHeight(pageLimit) <= 0) return;
-        scale = MIN(scale, NSHeight(pageLimit) / MAX(heightUnits, 0.001));
+        if (NSIsEmptyRect(pageLimit)) return;
     }
-
-    BOOL (^translationForScale)(CGFloat, CGFloat *, CGFloat *) =
-        ^BOOL(CGFloat candidateScale, CGFloat *outX, CGFloat *outY) {
-        CGFloat candidatePageWidth = widthUnits * candidateScale;
-        CGFloat candidatePageHeight = heightUnits * candidateScale;
-        CGFloat candidatePageX = NSMidX(contentRect) - candidatePageWidth * 0.5;
-        CGFloat candidatePageY = NSMidY(contentRect) - candidatePageHeight * 0.5;
-        NSRect candidatePage = NSMakeRect(candidatePageX, candidatePageY,
-                                          candidatePageWidth, candidatePageHeight);
-
-        // The page and the ink can have different limits.
-        CGFloat minX = NSMinX(pageLimit) - NSMinX(candidatePage);
-        CGFloat maxX = NSMaxX(pageLimit) - NSMaxX(candidatePage);
-        CGFloat minY = NSMinY(pageLimit) - NSMinY(candidatePage);
-        CGFloat maxY = NSMaxY(pageLimit) - NSMaxY(candidatePage);
-
-        if (hasInk) {
-            NSRect candidateInk = NSMakeRect(
-                candidatePageX + CGRectGetMinX(ink) * candidateScale,
-                candidatePageY + baselineUnits * candidateScale +
-                    CGRectGetMinY(ink) * candidateScale,
-                CGRectGetWidth(ink) * candidateScale,
-                CGRectGetHeight(ink) * candidateScale);
-            minX = MAX(minX, NSMinX(glyphLimit) - NSMinX(candidateInk));
-            maxX = MIN(maxX, NSMaxX(glyphLimit) - NSMaxX(candidateInk));
-            minY = MAX(minY, NSMinY(glyphLimit) - NSMinY(candidateInk));
-            maxY = MIN(maxY, NSMaxY(glyphLimit) - NSMaxY(candidateInk));
-        }
-
-        if (minX > maxX || minY > maxY) {
-            return NO;
-        }
-        CGFloat shiftX = 0;
-        if (shiftX < minX) {
-            shiftX = minX;
-        } else if (shiftX > maxX) {
-            shiftX = maxX;
-        }
-        CGFloat shiftY = 0;
-        if (shiftY < minY) {
-            shiftY = minY;
-        } else if (shiftY > maxY) {
-            shiftY = maxY;
-        }
-        *outX = shiftX;
-        *outY = shiftY;
-        return YES;
-    };
-
-    if (hasInk) {
-        CGFloat constrainedScale = MIN(scale, GAMaxScaleForAxis(
-            widthUnits, NSMinX(contentRect), NSMaxX(contentRect),
+    CGFloat scale = MIN(GAMaxScaleForAxis(
+            widthUnits, NSMinX(pageLimit), NSMaxX(pageLimit),
             CGRectGetMinX(ink),
             CGRectGetWidth(ink),
-            NSMinX(glyphLimit), NSMaxX(glyphLimit)));
-        constrainedScale = MIN(constrainedScale, GAMaxScaleForAxis(
+            NSMinX(glyphLimit), NSMaxX(glyphLimit)),
+        GAMaxScaleForAxis(
             heightUnits, NSMinY(pageLimit), NSMaxY(pageLimit),
             baselineUnits + CGRectGetMinY(ink),
             CGRectGetHeight(ink),
             NSMinY(glyphLimit), NSMaxY(glyphLimit)));
-        if (constrainedScale <= 0) {
-            return;
-        }
+    if (!isfinite(scale) || scale <= 0) return;
+    if (hasInk) {
         // Numerical slack only; the visible 1pt margin is the glyph limit inset.
-        scale = constrainedScale * GABoundingBoxScaleEpsilon;
+        scale *= GABoundingBoxScaleEpsilon;
     }
-
-    CGFloat shiftX;
-    CGFloat shiftY;
-    if (!translationForScale(scale, &shiftX, &shiftY)) {
-        return;
-    }
-
     CGFloat pageWidth = widthUnits * scale;
     CGFloat pageHeight = heightUnits * scale;
-    CGFloat pageX = NSMidX(contentRect) - pageWidth * 0.5 + shiftX;
-    CGFloat pageY = NSMidY(contentRect) - pageHeight * 0.5 + shiftY;
+    CGFloat pageX = NSMidX(contentRect) - pageWidth * 0.5;
+    CGFloat pageY = NSMidY(contentRect) - pageHeight * 0.5;
     NSRect page = NSMakeRect(pageX, pageY, pageWidth, pageHeight);
+
+    // Keep the true metric page centred as far as both limits permit. Ink is
+    // only an overflow constraint; it never changes page size or baseline.
+    CGFloat minX = NSMinX(pageLimit) - NSMinX(page);
+    CGFloat maxX = NSMaxX(pageLimit) - NSMaxX(page);
+    CGFloat minY = NSMinY(pageLimit) - NSMinY(page);
+    CGFloat maxY = NSMaxY(pageLimit) - NSMaxY(page);
+    if (hasInk) {
+        NSRect placedInk = NSMakeRect(pageX + CGRectGetMinX(ink) * scale,
+            pageY + (baselineUnits + CGRectGetMinY(ink)) * scale,
+            CGRectGetWidth(ink) * scale, CGRectGetHeight(ink) * scale);
+        minX = MAX(minX, NSMinX(glyphLimit) - NSMinX(placedInk));
+        maxX = MIN(maxX, NSMaxX(glyphLimit) - NSMaxX(placedInk));
+        minY = MAX(minY, NSMinY(glyphLimit) - NSMinY(placedInk));
+        maxY = MIN(maxY, NSMaxY(glyphLimit) - NSMaxY(placedInk));
+    }
+    if (minX > maxX || minY > maxY) return;
+    page.origin.x += MAX(minX, MIN(0, maxX));
+    page.origin.y += MAX(minY, MIN(0, maxY));
     CGFloat glyphScale = scale * shapeToUnits;
 
     CGContextRef context = NSGraphicsContext.currentContext.CGContext;
@@ -394,7 +342,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 
     if (variant.glyphIDs.count != 0) {
         // The page keeps its metric size; the baseline comes from the font metrics.
-        CGContextTranslateCTM(context, pageX, pageY + baselineUnits * scale);
+        CGContextTranslateCTM(context, NSMinX(page), NSMinY(page) + baselineUnits * scale);
         CGContextScaleCTM(context, glyphScale, glyphScale);
         CGContextSetTextMatrix(context, CGAffineTransformIdentity);
         CGContextSetFillColorWithColor(context,

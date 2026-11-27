@@ -15,11 +15,10 @@ static const CGFloat GACodeLineHeight = 13.0;
 // Finder's default icon is 48 pt; untitled item metrics add em/16 on
 // each edge. The corner radius is 4 pt, outer insets 5 pt; the visible
 // 54 pt selection was measured by the user rather than inferred from padding.
-// The requested 0.5 em is the visible gap BETWEEN glyphs, independent of
+// The requested 0.5 em is the gap BETWEEN advance boxes, independent of
 // the gallery's outer inset and the information popover's content margins.
 static const CGFloat GAGlyphGalleryEmSize = 48.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
-static const CGFloat GAGlyphGalleryItemSide = 54.0;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const CGFloat GAGlyphGalleryEdgeInset = 5.0;
 const CGFloat GAGlyphGalleryHeight = 64.0;
@@ -51,7 +50,7 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
 - (void)setVariant:(GAGlyphVariant *)variant {
     _variant = variant;
     if (variant != nil) {
-        _glyphPage = [GAFontDocument thumbnailPageForVariant:variant];
+        _glyphPage = [GAFontDocument pageForVariant:variant usesVerticalMetrics:NO];
     }
     [self setNeedsDisplay:YES];
 }
@@ -550,7 +549,7 @@ static NSFont *GABadgeFont(void) {
     CGFloat total = 0;
     for (NSUInteger index = 0; index < count; index++) {
         GAGlyphVariant *variant = [(id<GAGlyphGalleryDataSource>)gallery.dataSource glyphGalleryVariantAtIndex:index];
-        GAGlyphPage page = [GAFontDocument thumbnailPageForVariant:variant];
+        GAGlyphPage page = [GAFontDocument pageForVariant:variant usesVerticalMetrics:NO];
         CGFloat units = MAX(1, CTFontGetUnitsPerEm(variant.fontBox.font));
         CGFloat width = page.size.width * GAGlyphGalleryEmSize / units + GAGlyphGalleryEmSize * GAGlyphGallerySpacingEm;
         [widths addObject:@(width)];
@@ -563,8 +562,8 @@ static NSFont *GABadgeFont(void) {
     for (NSUInteger index = 0; index < count; index++) {
         NSCollectionViewLayoutAttributes *attributes = [NSCollectionViewLayoutAttributes
             layoutAttributesForItemWithIndexPath:[NSIndexPath indexPathForItem:(NSInteger)index inSection:0]];
-        attributes.frame = NSMakeRect(x, (height - GAGlyphGalleryItemSide) * 0.5,
-                                      widths[index].doubleValue, GAGlyphGalleryItemSide);
+        attributes.frame = NSMakeRect(x, (height - GAGlyphGallerySelectionSide) * 0.5,
+                                      widths[index].doubleValue, GAGlyphGallerySelectionSide);
         [items addObject:attributes];
         x = NSMaxX(attributes.frame);
     }
@@ -616,7 +615,7 @@ static NSFont *GABadgeFont(void) {
 }
 
 - (void)loadView {
-    _glyphView = [[GAGlyphView alloc] initWithFrame:NSMakeRect(0, 0, GAGlyphGalleryItemSide, GAGlyphGalleryItemSide)];
+    _glyphView = [[GAGlyphView alloc] initWithFrame:NSMakeRect(0, 0, GAGlyphGallerySelectionSide, GAGlyphGallerySelectionSide)];
     _glyphView.emSize = GAGlyphGalleryEmSize;
     self.view = _glyphView;
 }
@@ -670,7 +669,6 @@ static NSFont *GABadgeFont(void) {
         self.backgroundView = background;
         self.backgroundColors = @[NSColor.clearColor];
         self.selectable = YES;
-        self.allowsMultipleSelection = NO;
         self.allowsEmptySelection = NO;
         [self registerClass:GAGlyphGalleryItem.class forItemWithIdentifier:@"Glyph"];
     }
@@ -808,7 +806,6 @@ static NSFont *GABadgeFont(void) {
             [_informationView.bottomAnchor constraintEqualToAnchor:content.view.bottomAnchor constant:-4],
         ]];
         _namePopover = [NSPopover new];
-        _namePopover.behavior = NSPopoverBehaviorApplicationDefined;
         _namePopover.contentViewController = content;
     }
     [_informationView configureWithVariant:variant];
