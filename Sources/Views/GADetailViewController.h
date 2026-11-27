@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
 @property (nonatomic) GAViewMode viewMode;
+@property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;
+@property (nonatomic) BOOL showsGlyphGallery;
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 - (BOOL)performFocusedPreviewScrollCommand:(SEL)command;
 @property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(GAAllGlyphEntry *entry);

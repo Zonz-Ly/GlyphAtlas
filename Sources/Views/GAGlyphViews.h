@@ -1,8 +1,19 @@
 #import <AppKit/AppKit.h>
 
 @class GAGlyphVariant;
+@class GAPreviewColors;
 
 NS_ASSUME_NONNULL_BEGIN
+
+FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
+FOUNDATION_EXPORT const CGFloat GAGlyphGalleryHeight;
+
+/// Both list presentations send commands to the same selection owner.
+@protocol GAGlyphListActions <NSObject, NSUserInterfaceValidations>
+- (void)copy:(nullable id)sender;
+- (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
+- (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
+@end
 
 @interface GAVariantRowView : NSTableRowView
 @end
@@ -10,6 +21,18 @@ NS_ASSUME_NONNULL_BEGIN
 @interface GAVariantCellView : NSTableCellView
 - (void)configureWithVariant:(GAGlyphVariant *)variant;
 + (CGFloat)rowHeightForVariant:(GAGlyphVariant *)variant;
+@end
+
+@interface GAGlyphGalleryItem : NSCollectionViewItem
+- (void)configureWithVariant:(GAGlyphVariant *)variant;
+- (void)refreshAppearance;
+@end
+
+@interface GAGlyphGalleryView : NSCollectionView
+@property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
+@property (nonatomic, strong) GAPreviewColors *previewColors;
+- (void)refreshAppearance;
+- (void)closeNamePopover;
 @end
 
 NS_ASSUME_NONNULL_END

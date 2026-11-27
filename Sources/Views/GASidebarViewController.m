@@ -40,73 +40,23 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
     return rows;
 }
 
-@interface GASidebarViewController (TableKeyboardActions)
-- (void)selectAdjacentBaseForward:(BOOL)forward;
-- (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
-- (void)copySelectedGlyphEncoding;
-- (BOOL)selectedGlyphHasEncoding;
-@end
-
 @interface GASidebarTableView : NSTableView
-@property (nonatomic, weak) GASidebarViewController *sidebarController;
+@property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
 @end
 
 @implementation GASidebarTableView
 
 - (void)keyDown:(NSEvent *)event {
-    if ([self.sidebarController performGlyphDeletionForEvent:event]) return;
-    // Return works with no modifier or Shift only.
-    BOOL canActivate =
-        GAModifiersAre(event.modifierFlags, 0) ||
-        GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
-    BOOL commandOnly =
-        GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-    if (canActivate && (event.keyCode == 36 || event.keyCode == 76)) {
-        [self.sidebarController
-            activateSelectedVariantWithModifiers:event.modifierFlags];
-        return;
-    }
-    if (commandOnly &&
-        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"] &&
-        ![self.sidebarController selectedGlyphHasEncoding]) {
-        NSBeep();
-        return;
-    }
-    if (event.keyCode == 126 || event.keyCode == 125) {
-        BOOL down = event.keyCode == 125;
-        if (GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption)) {
-            [self.sidebarController selectAdjacentBaseForward:down];
-            return;
-        }
-        if (commandOnly) {
-            if (self.numberOfRows > 0) {
-                NSInteger row = down ? self.numberOfRows - 1 : 0;
-                [self selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row]
-                    byExtendingSelection:NO];
-                GAScrollToVerticalEdge(self.enclosingScrollView, down);
-            }
-            return;
-        }
-    }
-    [super keyDown:event];
-}
-
-- (void)copy:(id)sender {
-    [self.sidebarController copySelectedGlyphEncoding];
-}
-
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(copy:)) {
-        return [self.sidebarController selectedGlyphHasEncoding];
-    }
-    return [super validateUserInterfaceItem:item];
+    if (![self.commandTarget performGlyphListKeyEvent:event horizontal:NO])
+        [super keyDown:event];
 }
 
 @end
 
 @interface GASidebarViewController () <NSTextFieldDelegate,
                                        NSTableViewDataSource,
-                                       NSTableViewDelegate>
+                                       NSTableViewDelegate, NSCollectionViewDataSource,
+                                       NSCollectionViewDelegate, GAGlyphListActions, NSUserInterfaceValidations>
 @property (nonatomic, strong) NSTextField *inputField;
 @property (nonatomic, strong) GASearchField *sidebarInputField;
 @property (nonatomic, strong, nullable) NSTextField *toolbarInputField;
@@ -118,6 +68,9 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @property (nonatomic) BOOL sidebarAdjustsContentInsets;
 @property (nonatomic, strong) NSTableView *tableView;
 @property (nonatomic, strong) NSScrollView *scrollView;
+@property (nonatomic, strong) NSScrollView *glyphGalleryView;
+@property (nonatomic, strong) GAGlyphGalleryView *galleryCollectionView;
+@property (nonatomic) BOOL synchronizingGallerySelection;
 @property (nonatomic, strong) NSViewController *inputAccessory;
 @property (nonatomic, strong) NSArray<GACharacterGroup *> *groups;
 @property (nonatomic, strong) NSArray<GARowItem *> *rows;
@@ -249,7 +202,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         name:NSTextStorageWillProcessEditingNotification object:self.inputEditor.textStorage];
 
     GASidebarTableView *tableView = [[GASidebarTableView alloc] initWithFrame:NSZeroRect];
-    tableView.sidebarController = self;
+    tableView.commandTarget = self;
     self.tableView = tableView;
     self.tableView.autoresizingMask = NSViewWidthSizable;
     self.tableView.rowHeight = 44;
@@ -740,6 +693,57 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     }
 }
 
+- (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal {
+    if ([self performGlyphDeletionForEvent:event]) return YES;
+    // Return works with no modifier or Shift only.
+    BOOL canActivate =
+        GAModifiersAre(event.modifierFlags, 0) ||
+        GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
+    BOOL commandOnly =
+        GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
+    if (canActivate && (event.keyCode == 36 || event.keyCode == 76)) {
+        [self
+            activateSelectedVariantWithModifiers:event.modifierFlags];
+        return YES;
+    }
+    if (commandOnly &&
+        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"] &&
+        ![self selectedGlyphHasEncoding]) {
+        NSBeep();
+        return YES;
+    }
+    if (event.keyCode == (horizontal ? 123 : 126) || event.keyCode == (horizontal ? 124 : 125)) {
+        BOOL down = event.keyCode == (horizontal ? 124 : 125);
+        if (GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption)) {
+            [self selectAdjacentBaseForward:down];
+            return YES;
+        }
+        if (commandOnly) {
+            if (self.rows.count > 0) {
+                NSInteger row = down ? self.rows.count - 1 : 0;
+                [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row]
+                    byExtendingSelection:NO];
+                if (horizontal) {
+                    NSRect bounds = self.glyphGalleryView.contentView.bounds;
+                    bounds.origin.x = down ? NSWidth(self.galleryCollectionView.bounds) : 0;
+                    GAScrollToProposedBounds(self.glyphGalleryView, bounds);
+                } else GAScrollToVerticalEdge(self.scrollView, down);
+            }
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (void)copy:(id)sender {
+    (void)sender;
+    [self copySelectedGlyphEncoding];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return item.action == @selector(copy:) && [self selectedGlyphHasEncoding];
+}
+
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers {
     [self activateRowAtIndex:self.tableView.selectedRow modifiers:modifiers];
 }
@@ -803,7 +807,9 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)focusGlyphList {
     BOOL inputInSidebar = self.inputField == self.sidebarInputField;
-    [self.inputField.window makeFirstResponder:inputInSidebar ? self.tableView : nil];
+    NSView *list = self.galleryCollectionView && !self.galleryCollectionView.hiddenOrHasHiddenAncestor
+        ? self.galleryCollectionView : (inputInSidebar ? self.tableView : nil);
+    [self.inputField.window makeFirstResponder:list];
 }
 
 /// The active glyph input gets the retained editor; other controls keep the
@@ -930,7 +936,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)setGlyphListDimmed:(BOOL)dimmed {
-    self.tableView.alphaValue = dimmed ? GASidebarInactiveGlyphListAlpha : 1.0;
+    CGFloat alpha = dimmed ? GASidebarInactiveGlyphListAlpha : 1.0;
+    self.tableView.alphaValue = alpha;
+    self.galleryCollectionView.alphaValue = alpha;
+    [self.galleryCollectionView refreshAppearance];
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)obj {
@@ -1092,28 +1101,51 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return baseRow;
 }
 
-- (NSRect)unobscuredTableVisibleRect {
+- (BOOL)glyphListIsHorizontal {
+    return self.galleryCollectionView && !self.galleryCollectionView.hiddenOrHasHiddenAncestor;
+}
+
+- (NSScrollView *)activeGlyphScrollView {
+    return self.glyphListIsHorizontal ? self.glyphGalleryView : self.scrollView;
+}
+
+- (NSRect)glyphListVisibleRect {
+    if (self.glyphListIsHorizontal) return self.galleryCollectionView.visibleRect;
     NSClipView *clipView = self.scrollView.contentView;
     NSRect safeRect = [self.tableView convertRect:clipView.safeAreaRect fromView:clipView];
     return NSIntersectionRect(self.tableView.visibleRect, safeRect);
 }
 
-- (void)scrollTableToY:(CGFloat)y {
-    NSRect bounds = self.scrollView.contentView.bounds;
-    bounds.origin.y += y - NSMinY([self unobscuredTableVisibleRect]);
-    GAScrollToProposedBounds(self.scrollView, bounds);
+- (NSRect)rectForGlyphAtIndex:(NSInteger)index {
+    if (self.glyphListIsHorizontal)
+        return [self.galleryCollectionView layoutAttributesForItemAtIndexPath:
+            [NSIndexPath indexPathForItem:index inSection:0]].frame;
+    return [self.tableView rectOfRow:index];
+}
+
+- (CGFloat)glyphListStart:(NSRect)rect {
+    return self.glyphListIsHorizontal ? NSMinX(rect) : NSMinY(rect);
+}
+
+- (CGFloat)glyphListLength:(NSRect)rect {
+    return self.glyphListIsHorizontal ? NSWidth(rect) : NSHeight(rect);
+}
+
+- (void)scrollGlyphListToOffset:(CGFloat)offset {
+    NSScrollView *scrollView = self.activeGlyphScrollView;
+    NSRect bounds = scrollView.contentView.bounds;
+    CGFloat shift = offset - [self glyphListStart:self.glyphListVisibleRect];
+    if (self.glyphListIsHorizontal) bounds.origin.x += shift;
+    else bounds.origin.y += shift;
+    GAScrollToProposedBounds(scrollView, bounds);
 }
 
 - (void)scrollSelectedRowToTopIfNeeded:(NSInteger)row {
-    if (row < 0 || row >= (NSInteger)self.rows.count) {
-        return;
-    }
-    [self.tableView layoutSubtreeIfNeeded];
-    NSRect rowRect = [self.tableView rectOfRow:row];
-    if (NSIntersectsRect(rowRect, [self unobscuredTableVisibleRect])) {
-        return;
-    }
-    [self scrollTableToY:NSMinY(rowRect)];
+    if (row < 0 || row >= (NSInteger)self.rows.count) return;
+    [self.activeGlyphScrollView layoutSubtreeIfNeeded];
+    NSRect rect = [self rectForGlyphAtIndex:row];
+    if (!NSIntersectsRect(rect, self.glyphListVisibleRect))
+        [self scrollGlyphListToOffset:[self glyphListStart:rect]];
 }
 
 /// Consumes the request when its query publishes, even if there is no target row.
@@ -1139,40 +1171,42 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)scrollGroupContainingRow:(NSInteger)row {
-    if (row < 0 || row >= (NSInteger)self.rows.count) {
-        return;
-    }
-    // Decide before centering: a visible selection never needs navigation.
+    if (row < 0 || row >= (NSInteger)self.rows.count) return;
     if (self.isViewLoaded) [self.view.window.contentView layoutSubtreeIfNeeded];
-    [self.tableView layoutSubtreeIfNeeded];
-    NSRect selectedRect = [self.tableView rectOfRow:row];
-    NSRect visibleRect = [self unobscuredTableVisibleRect];
-    if (NSMinY(selectedRect) >= NSMinY(visibleRect) &&
-        NSMaxY(selectedRect) <= NSMaxY(visibleRect)) return;
+    [self.activeGlyphScrollView layoutSubtreeIfNeeded];
+    NSRect selectedRect = [self rectForGlyphAtIndex:row];
+    NSRect visibleRect = self.glyphListVisibleRect;
+    CGFloat selectedStart = [self glyphListStart:selectedRect];
+    CGFloat selectedEnd = selectedStart + [self glyphListLength:selectedRect];
+    CGFloat visibleStart = [self glyphListStart:visibleRect];
+    CGFloat visibleLength = [self glyphListLength:visibleRect];
+    if (selectedStart >= visibleStart && selectedEnd <= visibleStart + visibleLength) return;
 
     GACharacterGroup *group = self.rows[(NSUInteger)row].group;
-    NSInteger first = row;
-    NSInteger last = row;
-    for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
-        if (self.rows[(NSUInteger)index].group == group) {
-            first = MIN(first, index);
-            last = index;
-        }
-    }
-    [self.tableView rectOfRow:first];
-    [self.tableView rectOfRow:last];
-    NSRect firstRect = [self.tableView rectOfRow:first];
-    NSRect lastRect = [self.tableView rectOfRow:last];
-    visibleRect = [self unobscuredTableVisibleRect];
-    CGFloat groupCenter = (NSMinY(firstRect) + NSMaxY(lastRect)) * 0.5;
-    [self scrollTableToY:groupCenter - NSHeight(visibleRect) * 0.5];
-    // Only the selected row decides the minimal correction after centering.
-    selectedRect = [self.tableView rectOfRow:row];
-    visibleRect = [self unobscuredTableVisibleRect];
-    if (NSMinY(selectedRect) < NSMinY(visibleRect))
-        [self scrollTableToY:NSMinY(selectedRect)];
-    else if (NSMaxY(selectedRect) > NSMaxY(visibleRect))
-        [self scrollTableToY:NSMaxY(selectedRect) - NSHeight(visibleRect)];
+    NSInteger first = row, last = row;
+    while (first > 0 && self.rows[(NSUInteger)first - 1].group == group) first--;
+    while (last + 1 < (NSInteger)self.rows.count && self.rows[(NSUInteger)last + 1].group == group) last++;
+    [self rectForGlyphAtIndex:first];
+    [self rectForGlyphAtIndex:last];
+    NSRect firstRect = [self rectForGlyphAtIndex:first];
+    NSRect lastRect = [self rectForGlyphAtIndex:last];
+    visibleLength = [self glyphListLength:self.glyphListVisibleRect];
+    CGFloat groupCenter = ([self glyphListStart:firstRect] + [self glyphListStart:lastRect] +
+                           [self glyphListLength:lastRect]) * 0.5;
+    [self scrollGlyphListToOffset:groupCenter - visibleLength * 0.5];
+    // The selection decides the minimal correction when its group is wider/taller than the viewport.
+    selectedRect = [self rectForGlyphAtIndex:row];
+    selectedStart = [self glyphListStart:selectedRect];
+    selectedEnd = selectedStart + [self glyphListLength:selectedRect];
+    visibleStart = [self glyphListStart:self.glyphListVisibleRect];
+    if (selectedStart < visibleStart) [self scrollGlyphListToOffset:selectedStart];
+    else if (selectedEnd > visibleStart + visibleLength)
+        [self scrollGlyphListToOffset:selectedEnd - visibleLength];
+}
+
+- (void)revealGlyphListSelection {
+    [self synchronizeGallerySelection];
+    [self scrollGroupContainingRow:self.tableView.selectedRow];
 }
 
 - (BOOL)updateGroupsWithSameRows:(NSArray<GACharacterGroup *> *)groups
@@ -1214,6 +1248,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
             [cell configureWithVariant:rows[i].variant];
         }
     }
+    for (GAGlyphGalleryItem *item in self.galleryCollectionView.visibleItems) {
+        NSIndexPath *path = [self.galleryCollectionView indexPathForItem:item];
+        if (path && path.item >= 0 && (NSUInteger)path.item < rows.count) [item configureWithVariant:rows[path.item].variant];
+    }
+    [self synchronizeGallerySelection];
     return YES;
 }
 
@@ -1305,6 +1344,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         }
     [self restoreScrollAnchor:anchor];
     self.suppressSelectionCallback = NO;
+    [self synchronizeGallerySelection];
 }
 
 - (void)showGlyphResolution:(GAGlyphResolution *)resolution {
@@ -1435,6 +1475,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)reloadTableGeometry {
     [self.tableView reloadData];
+    self.synchronizingGallerySelection = YES;
+    [self.galleryCollectionView reloadData];
+    self.synchronizingGallerySelection = NO;
+    if (self.glyphListIsHorizontal) [self.galleryCollectionView layoutSubtreeIfNeeded];
     if (self.rows.count) {
         [NSAnimationContext beginGrouping];
         NSAnimationContext.currentContext.duration = 0;
@@ -1450,24 +1494,31 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 // Preserve the visible row, not just a pixel offset that becomes stale when
 // candidates above it change height or the native scroller changes width.
 - (NSDictionary *)captureScrollAnchor {
-    NSPoint origin = self.scrollView.contentView.bounds.origin;
-    NSRange visible = [self.tableView rowsInRect:self.tableView.visibleRect];
-    NSMutableArray *rows = [NSMutableArray array];
-    if (visible.location != NSNotFound) {
-        for (NSUInteger i = visible.location; i < MIN(self.rows.count, NSMaxRange(visible)); i++) {
-            GARowItem *row = self.rows[i];
-            [rows addObject:@{
-                @"identity" : row.variant.glyphIdentity,
-                @"range" : [NSValue valueWithRange:row.group.textRange],
-                @"text" : row.group.text,
-                @"ligature" : @(row.group.insertedLigature),
-                @"offset" : @(NSMinY(self.scrollView.contentView.documentVisibleRect) -
-                               NSMinY([self.tableView rectOfRow:(NSInteger)i]))
-            }];
-        }
+    NSScrollView *scrollView = self.activeGlyphScrollView;
+    NSPoint origin = scrollView.contentView.bounds.origin;
+    NSMutableIndexSet *visible = [NSMutableIndexSet indexSet];
+    if (self.glyphListIsHorizontal) {
+        for (NSIndexPath *path in self.galleryCollectionView.indexPathsForVisibleItems)
+            [visible addIndex:path.item];
+    } else {
+        NSRange range = [self.tableView rowsInRect:self.tableView.visibleRect];
+        if (range.location != NSNotFound) [visible addIndexesInRange:range];
     }
-    NSMutableDictionary *anchor = [@{@"origin" : [NSValue valueWithPoint:origin],
-                                     @"rows" : rows} mutableCopy];
+    NSMutableArray *rows = [NSMutableArray array];
+    [visible enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+        (void)stop;
+        if (i >= self.rows.count) return;
+        GARowItem *row = self.rows[i];
+        [rows addObject:@{
+            @"identity" : row.variant.glyphIdentity,
+            @"range" : [NSValue valueWithRange:row.group.textRange],
+            @"text" : row.group.text,
+            @"ligature" : @(row.group.insertedLigature),
+            @"offset" : @([self glyphListStart:scrollView.contentView.documentVisibleRect] -
+                           [self glyphListStart:[self rectForGlyphAtIndex:(NSInteger)i]])
+        }];
+    }];
+    NSMutableDictionary *anchor = [@{@"origin" : [NSValue valueWithPoint:origin], @"rows" : rows} mutableCopy];
     if (self.displayedText != nil) anchor[@"text"] = self.displayedText;
     return anchor;
 }
@@ -1490,14 +1541,18 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         if (row == NSNotFound && group.variants.count)
             row = [self rowForGlyphIdentity:group.variants.firstObject.glyphIdentity inGroup:group];
         if (row == NSNotFound) continue;
-        NSRect rect = [self.tableView rectOfRow:row];
-        CGFloat target = NSMinY(rect) + MIN([visible[@"offset"] doubleValue], NSHeight(rect) - 1);
-        origin.y += target - NSMinY(self.scrollView.contentView.documentVisibleRect);
+        NSRect rect = [self rectForGlyphAtIndex:row];
+        CGFloat target = [self glyphListStart:rect] +
+            MIN([visible[@"offset"] doubleValue], [self glyphListLength:rect] - 1);
+        CGFloat shift = target - [self glyphListStart:self.activeGlyphScrollView.contentView.documentVisibleRect];
+        if (self.glyphListIsHorizontal) origin.x += shift;
+        else origin.y += shift;
         break;
     }
-    NSRect bounds = self.scrollView.contentView.bounds;
+    NSScrollView *scrollView = self.activeGlyphScrollView;
+    NSRect bounds = scrollView.contentView.bounds;
     bounds.origin = origin;
-    GAScrollToProposedBounds(self.scrollView, bounds);
+    GAScrollToProposedBounds(scrollView, bounds);
 }
 
 - (void)notifyWillNavigateToRow:(GARowItem *)row {
@@ -1511,6 +1566,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)notifySelectionWithQuickReveal:(BOOL)quickReveal {
+    [self synchronizeGallerySelection];
     if (self.onSelectionChanged == nil) {
         return;
     }
@@ -1525,6 +1581,65 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.lastNotifiedIdentity = identity;
     self.lastNotifiedRange = range;
     self.onSelectionChanged(self.selectedVariant, quickReveal);
+}
+
+#pragma mark - Gallery presentation of the shared rows
+
+- (NSScrollView *)glyphGalleryView {
+    [self view];
+    if (!_glyphGalleryView) {
+        GAGlyphGalleryView *collection = [[GAGlyphGalleryView alloc]
+            initWithFrame:NSMakeRect(0, 0, 300, GAGlyphGalleryHeight)];
+        collection.commandTarget = self;
+        collection.dataSource = self;
+        collection.delegate = self;
+        collection.alphaValue = self.tableView.alphaValue;
+        self.galleryCollectionView = collection;
+        _glyphGalleryView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+        _glyphGalleryView.drawsBackground = NO;
+        _glyphGalleryView.hasHorizontalScroller = YES;
+        _glyphGalleryView.autohidesScrollers = YES;
+        _glyphGalleryView.automaticallyAdjustsContentInsets = NO;
+        _glyphGalleryView.documentView = collection;
+        _glyphGalleryView.contentView.postsBoundsChangedNotifications = YES;
+        _glyphGalleryView.accessibilityLabel = self.scrollView.accessibilityLabel;
+        [collection reloadData];
+        [self synchronizeGallerySelection];
+    }
+    return _glyphGalleryView;
+}
+
+- (void)synchronizeGallerySelection {
+    GAGlyphGalleryView *gallery = self.galleryCollectionView;
+    if (!gallery) return;
+    NSInteger row = self.tableView.selectedRow;
+    NSSet<NSIndexPath *> *selection = row >= 0 && row < (NSInteger)self.rows.count
+        ? [NSSet setWithObject:[NSIndexPath indexPathForItem:row inSection:0]] : [NSSet set];
+    if ([gallery.selectionIndexPaths isEqualToSet:selection]) return;
+    self.synchronizingGallerySelection = YES;
+    gallery.selectionIndexPaths = selection;
+    self.synchronizingGallerySelection = NO;
+}
+
+- (NSInteger)collectionView:(NSCollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+    (void)collectionView; (void)section;
+    return (NSInteger)self.rows.count;
+}
+
+- (NSCollectionViewItem *)collectionView:(NSCollectionView *)collectionView
+    itemForRepresentedObjectAtIndexPath:(NSIndexPath *)indexPath {
+    GAGlyphGalleryItem *item = [collectionView makeItemWithIdentifier:@"Glyph" forIndexPath:indexPath];
+    [item configureWithVariant:self.rows[indexPath.item].variant];
+    return item;
+}
+
+- (void)collectionView:(NSCollectionView *)collectionView
+    didSelectItemsAtIndexPaths:(NSSet<NSIndexPath *> *)indexPaths {
+    (void)collectionView;
+    if (self.synchronizingGallerySelection) return;
+    NSIndexPath *path = indexPaths.anyObject;
+    if (path && path.item >= 0 && (NSUInteger)path.item < self.rows.count)
+        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:path.item] byExtendingSelection:NO];
 }
 
 #pragma mark - Table data source / delegate

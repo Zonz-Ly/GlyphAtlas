@@ -2,6 +2,7 @@
 #import "GABoundingBoxView.h"
 #import "GAAllGlyphsView.h"
 #import "GAMultiGlyphView.h"
+#import "GAGlyphViews.h"
 #import "App/GAAppDelegate.h"
 #import <math.h>
 
@@ -47,6 +48,8 @@
 @property (nonatomic, strong) NSScrollView *multiScrollView;
 @property (nonatomic) BOOL updatingMultiLayout;
 @property (nonatomic) CGFloat boundingBoxInsetFraction;
+@property (nonatomic, strong) NSLayoutConstraint *previewBottomConstraint;
+@property (nonatomic, strong) NSLayoutGuide *previewLayoutGuide;
 @end
 
 @implementation GADetailViewController
@@ -104,12 +107,23 @@
         [self.view.trailingAnchor constraintGreaterThanOrEqualToAnchor:contentLeading constant:300],
         [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:300],
     ]];
+    self.previewLayoutGuide = [NSLayoutGuide new];
+    [self.view addLayoutGuide:self.previewLayoutGuide];
+    self.previewBottomConstraint =
+        [self.previewLayoutGuide.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.previewLayoutGuide.leadingAnchor constraintEqualToAnchor:contentLeading],
+        [self.previewLayoutGuide.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.previewLayoutGuide.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        self.previewBottomConstraint,
+    ]];
     for (NSView *view in @[self.boundingBoxView, self.allGlyphsView, self.multiScrollView]) {
         [NSLayoutConstraint activateConstraints:@[
             [view.leadingAnchor constraintEqualToAnchor:contentLeading],
             [view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
             [view.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-            [view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+            [view.bottomAnchor constraintEqualToAnchor:view == self.allGlyphsView
+                ? self.view.bottomAnchor : self.previewLayoutGuide.bottomAnchor],
         ]];
     }
 
@@ -279,8 +293,45 @@
     self.allGlyphsView.hidden = self.viewMode != GAViewModeAllGlyphs;
     BOOL showsMulti = self.viewMode == GAViewModeMultiCharacter;
     self.multiScrollView.hidden = !showsMulti;
+    [self updateGalleryLayout];
     if (showsMulti) [self updateMultiLayout];
     self.multiView.layoutActive = showsMulti;
+    [self updateToolbarAppearance];
+}
+
+- (void)setGlyphGalleryView:(NSScrollView *)glyphGalleryView {
+    if (_glyphGalleryView == glyphGalleryView) return;
+    [_glyphGalleryView removeFromSuperview];
+    _glyphGalleryView = glyphGalleryView;
+    if (!glyphGalleryView) return;
+    [self view];
+    glyphGalleryView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:glyphGalleryView];
+    [NSLayoutConstraint activateConstraints:@[
+        [glyphGalleryView.leadingAnchor constraintEqualToAnchor:self.previewLayoutGuide.leadingAnchor],
+        [glyphGalleryView.trailingAnchor constraintEqualToAnchor:self.previewLayoutGuide.trailingAnchor],
+        [glyphGalleryView.topAnchor constraintEqualToAnchor:self.previewLayoutGuide.bottomAnchor],
+        [glyphGalleryView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
+    ((GAGlyphGalleryView *)glyphGalleryView.documentView).previewColors = self.previewColors;
+    [self updateGalleryLayout];
+}
+
+- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery {
+    _showsGlyphGallery = showsGlyphGallery;
+    if (self.isViewLoaded) [self updateGalleryLayout];
+}
+
+- (void)updateGalleryLayout {
+    BOOL visible = self.showsGlyphGallery;
+    self.glyphGalleryView.hidden = !visible;
+    CGFloat bottom = visible ? -GAGlyphGalleryHeight : 0;
+    if (self.previewBottomConstraint.constant == bottom) return;
+    GAPreserveScrollPosition(self.viewMode == GAViewModeMultiCharacter ? self.multiScrollView : nil, ^{
+        self.previewBottomConstraint.constant = bottom;
+        [self.view layoutSubtreeIfNeeded];
+        [self updateMultiLayout];
+    });
     [self updateToolbarAppearance];
 }
 
@@ -301,6 +352,9 @@
     [self.boundingBoxView setNeedsDisplay:YES];
     [self.allGlyphsView applyPreviewColors:self.previewColors];
     [self.multiView refreshPreviewColors];
+    GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.glyphGalleryView.documentView;
+    gallery.previewColors = self.previewColors;
+    [gallery refreshAppearance];
 }
 
 - (void)adjustLineHeight:(NSInteger)steps {

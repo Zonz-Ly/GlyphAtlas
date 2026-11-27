@@ -287,6 +287,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property(nonatomic, copy) NSString *typesettingLanguageTag;
 @property (nonatomic, strong, nullable) GAGlyphVariant *lastSelectedVariant;
 @property (nonatomic) BOOL glyphNavigationEnabled;
+@property (nonatomic) BOOL glyphGalleryEnabled;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
 @property (nonatomic, copy, nullable) NSArray *historyResolutionContext;
@@ -325,6 +326,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         _navigation = [GAGlyphNavigationHistory new];
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
         _viewMode = (GAViewMode)[settings[@"viewMode"] integerValue];
+        _glyphGalleryEnabled = [settings[@"glyphGallery"] boolValue];
         _showsMetrics = settings[@"showsMetrics"] ? [settings[@"showsMetrics"] boolValue] : YES;
         _verticalWriting = [settings[@"vertical"] boolValue];
         _textAlignment = (NSTextAlignment)[settings[@"alignment"] integerValue];
@@ -463,7 +465,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             [controller cancelPendingNavigation];
         else
             [controller cancelLayoutNavigation];
-        if (sidebar && [hit.enclosingScrollView.documentView isKindOfClass:NSTableView.class])
+        BOOL glyphList = (sidebar && [hit.enclosingScrollView.documentView isKindOfClass:NSTableView.class]) ||
+            (controller.detailViewController.glyphGalleryView &&
+             [hit isDescendantOf:controller.detailViewController.glyphGalleryView]);
+        if (glyphList)
             [controller.sidebarViewController selectGlyphIDsAfterNextReload:nil
                 textRange:NSMakeRange(NSNotFound, 0) scroll:GAPendingSelectionScrollGroup];
     };
@@ -616,6 +621,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self cancelPendingNavigation];
     _viewMode = viewMode;
     self.detailViewController.viewMode = viewMode;
+    [self updateGlyphGallery];
     [self revealGlyphForVariant:self.lastSelectedVariant];
     if (!self.suppressNavigationRecording)
         [self.navigation finishAtStep:[self currentNavigationStep]];
@@ -1088,6 +1094,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [settings addEntriesFromDictionary:@{
         @"viewMode":@(self.viewMode), @"showsMetrics":@(self.showsMetrics),
         @"glyphNavigation":@(self.glyphNavigationEnabled),
+        @"glyphGallery":@(self.glyphGalleryEnabled),
         @"vertical":@(self.verticalWriting), @"alignment":@(self.textAlignment),
         @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),
         @"outlined":@(self.outlined), @"baseWritingDirection":@(self.baseWritingDirection),
@@ -1312,6 +1319,28 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self.fontTitleView removeFromSuperview];
 }
 
+- (void)toggleGlyphGallery {
+    self.glyphGalleryEnabled = !self.glyphGalleryEnabled;
+    [self updateGlyphGallery];
+}
+
+- (BOOL)canShowGlyphGallery {
+    return self.sidebarHidden && self.viewMode != GAViewModeAllGlyphs;
+}
+
+- (void)updateGlyphGallery {
+    BOOL shows = self.glyphGalleryEnabled && self.canShowGlyphGallery;
+    NSView *gallery = self.detailViewController.glyphGalleryView;
+    NSResponder *responder = self.window.firstResponder;
+    BOOL hadFocus = gallery && [responder isKindOfClass:NSView.class] &&
+        [(NSView *)responder isDescendantOf:gallery];
+    BOOL changed = self.detailViewController.showsGlyphGallery != shows;
+    if (shows && !gallery) self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
+    self.detailViewController.showsGlyphGallery = shows;
+    if (shows && changed) [self.sidebarViewController revealGlyphListSelection];
+    if (!shows && hadFocus) [self.sidebarViewController focusGlyphList];
+}
+
 - (void)toggleSidebar {
     if (self.sidebarTransitionInProgress) return;
     BOOL hidden = !self.sidebarHidden;
@@ -1354,6 +1383,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             [controller.sidebarViewController setSidebarContentTopPinned:NO];
         }
         controller.sidebarTransitionInProgress = NO;
+        [controller updateGlyphGallery];
         if (currentWindow.firstResponder == currentWindow) {
             if (restoreSelection.location != NSNotFound) {
                 [currentWindow.contentView.superview layoutSubtreeIfNeeded];

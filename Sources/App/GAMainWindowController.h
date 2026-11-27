@@ -26,6 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)loadFontAtURL:(NSURL *)url;
 - (void)setViewMode:(GAViewMode)viewMode;
 - (void)toggleSidebar;
+@property (nonatomic, readonly) BOOL glyphGalleryEnabled;
+@property (nonatomic, readonly) BOOL canShowGlyphGallery;
+- (void)toggleGlyphGallery;
 @property (nonatomic, readonly) BOOL glyphNavigationEnabled;
 - (void)setGlyphNavigationEnabled:(BOOL)enabled;
 @property (nonatomic, readonly) BOOL canNavigateBack;

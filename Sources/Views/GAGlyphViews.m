@@ -1,6 +1,7 @@
 #import "GAGlyphViews.h"
 #import "Font/GAFontEngine.h"
 #import "Font/GAUnicode.h"
+#import "GAPreviewColors.h"
 
 static const CGFloat GAVariantNameHeight = 16.0;
 static const CGFloat GAVariantVerticalPadding = 5.0;
@@ -9,31 +10,30 @@ static const CGFloat GAGlyphSide = 34.0;
 // 10 pt visible inset from the sidebar edge.
 static const CGFloat GAVariantHorizontalInset = 4.0;
 static const CGFloat GACodeLineHeight = 13.0;
+const CGFloat GAGlyphGalleryHeight = 96.0;
+static const CGFloat GAGlyphGalleryItemSide = 64.0;
+
+NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
+    if (variant.glyphName.length) return variant.glyphName;
+    NSMutableArray<NSString *> *gids = [NSMutableArray arrayWithCapacity:variant.glyphIDs.count];
+    for (NSNumber *glyph in variant.glyphIDs)
+        [gids addObject:[NSString stringWithFormat:@"GID %@", glyph]];
+    return gids.count ? [gids componentsJoinedByString:@" + "] : @"GID ?";
+}
 
 #pragma mark - Glyph view
 
-/// Draws only the glyph itself. Native table rows provide selection and
+/// Draws only the glyph itself. List presentations provide selection and
 /// background; this view deliberately does not draw chrome.
 @interface GAGlyphView : NSView
 @property (nonatomic, strong, nullable) GAGlyphVariant *variant;
+@property (nonatomic, strong, nullable) NSColor *foregroundColor;
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle;
 @end
 
 @implementation GAGlyphView {
     NSBackgroundStyle _backgroundStyle;
     GAGlyphPage _glyphPage;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.translatesAutoresizingMaskIntoConstraints = NO;
-        [NSLayoutConstraint activateConstraints:@[
-            [self.widthAnchor constraintEqualToConstant:GAGlyphSide],
-            [self.heightAnchor constraintEqualToConstant:GAGlyphSide],
-        ]];
-    }
-    return self;
 }
 
 - (void)setVariant:(GAGlyphVariant *)variant {
@@ -56,7 +56,7 @@ static const CGFloat GACodeLineHeight = 13.0;
     }
     NSColor *color = _backgroundStyle == NSBackgroundStyleEmphasized
         ? [NSColor alternateSelectedControlTextColor]
-        : [NSColor labelColor];
+        : (self.foregroundColor ?: NSColor.labelColor);
 
     GAGlyphVariant *variant = self.variant;
     NSUInteger count = variant.glyphIDs.count;
@@ -356,6 +356,7 @@ static NSFont *GABadgeFont(void) {
     self = [super initWithFrame:frameRect];
     if (self) {
         _glyphView = [[GAGlyphView alloc] initWithFrame:NSZeroRect];
+        _glyphView.translatesAutoresizingMaskIntoConstraints = NO;
 
         _nameLabel = [NSTextField labelWithString:@""];
         _nameLabel.textColor = [NSColor labelColor];
@@ -389,6 +390,8 @@ static NSFont *GABadgeFont(void) {
             [_glyphView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor
                                                       constant:GAVariantHorizontalInset],
             [_glyphView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_glyphView.widthAnchor constraintEqualToConstant:GAGlyphSide],
+            [_glyphView.heightAnchor constraintEqualToConstant:GAGlyphSide],
 
             [_nameLabel.leadingAnchor constraintEqualToAnchor:_glyphView.trailingAnchor
                                                       constant:8],
@@ -415,14 +418,7 @@ static NSFont *GABadgeFont(void) {
 - (void)configureWithVariant:(GAGlyphVariant *)variant {
     self.glyphView.variant = variant;
 
-    NSString *name = variant.glyphName;
-    if (name.length == 0) {
-        NSMutableArray<NSString *> *gids = [NSMutableArray arrayWithCapacity:variant.glyphIDs.count];
-        for (NSNumber *glyph in variant.glyphIDs) {
-            [gids addObject:[NSString stringWithFormat:@"GID %@", glyph]];
-        }
-        name = gids.count > 0 ? [gids componentsJoinedByString:@" + "] : @"GID ?";
-    }
+    NSString *name = GAVariantDisplayName(variant);
     self.nameLabel.stringValue = name;
     self.nameLabel.textColor = variant.isTemporary ? NSColor.secondaryLabelColor : NSColor.labelColor;
     self.nameLabel.font = variant.isBase
@@ -491,6 +487,244 @@ static NSFont *GABadgeFont(void) {
     for (NSView *subview in self.subviews) {
         [self updateBadgeSelectionInView:subview];
     }
+}
+
+@end
+
+#pragma mark - Horizontal glyph gallery
+
+@implementation GAGlyphGalleryItem {
+    GAGlyphView *_glyphView;
+}
+
+- (void)loadView {
+    NSBox *box = [[NSBox alloc] initWithFrame:NSMakeRect(0, 0, GAGlyphGalleryItemSide, GAGlyphGalleryItemSide)];
+    box.boxType = NSBoxCustom;
+    box.borderWidth = 0;
+    box.titlePosition = NSNoTitle;
+    box.cornerRadius = 8;
+    box.contentViewMargins = NSZeroSize;
+    self.view = box;
+    _glyphView = [[GAGlyphView alloc] initWithFrame:NSZeroRect];
+    _glyphView.translatesAutoresizingMaskIntoConstraints = NO;
+    [box.contentView addSubview:_glyphView];
+    [NSLayoutConstraint activateConstraints:@[
+        [_glyphView.leadingAnchor constraintEqualToAnchor:box.contentView.leadingAnchor constant:8],
+        [_glyphView.trailingAnchor constraintEqualToAnchor:box.contentView.trailingAnchor constant:-8],
+        [_glyphView.topAnchor constraintEqualToAnchor:box.contentView.topAnchor constant:8],
+        [_glyphView.bottomAnchor constraintEqualToAnchor:box.contentView.bottomAnchor constant:-8],
+    ]];
+}
+
+- (void)configureWithVariant:(GAGlyphVariant *)variant {
+    [self view];
+    self.representedObject = variant;
+    _glyphView.variant = variant;
+    self.view.accessibilityLabel = GAVariantDisplayName(variant);
+    self.view.accessibilityElement = YES;
+    self.view.accessibilityRole = NSAccessibilityButtonRole;
+    [self refreshAppearance];
+}
+
+- (void)setSelected:(BOOL)selected {
+    [super setSelected:selected];
+    [self refreshAppearance];
+}
+
+- (void)setHighlightState:(NSCollectionViewItemHighlightState)highlightState {
+    [super setHighlightState:highlightState];
+    [self refreshAppearance];
+}
+
+- (void)refreshAppearance {
+    if (!self.isViewLoaded) return;
+    BOOL selected = self.isSelected || self.highlightState == NSCollectionViewItemHighlightForSelection;
+    BOOL emphasized = selected && self.collectionView.window.isKeyWindow;
+    ((NSBox *)self.view).fillColor = selected
+        ? (emphasized ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor)
+        : NSColor.clearColor;
+    GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.collectionView;
+    _glyphView.foregroundColor = [gallery.previewColors colorForRole:GAPreviewColorGlyph];
+    [_glyphView setBackgroundStyle:emphasized ? NSBackgroundStyleEmphasized : NSBackgroundStyleNormal];
+}
+
+@end
+
+@implementation GAGlyphGalleryView {
+    NSTrackingArea *_nameTrackingArea;
+    NSIndexPath *_hoveredIndexPath;
+    NSPopover *_namePopover;
+    NSTextField *_nameLabel;
+    NSArray<id> *_nameObservers;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        NSCollectionViewFlowLayout *layout = [NSCollectionViewFlowLayout new];
+        layout.scrollDirection = NSCollectionViewScrollDirectionHorizontal;
+        layout.itemSize = NSMakeSize(GAGlyphGalleryItemSide, GAGlyphGalleryItemSide);
+        layout.minimumLineSpacing = 8;
+        layout.minimumInteritemSpacing = 0;
+        layout.sectionInset = NSEdgeInsetsMake(8, 12, 8, 12);
+        self.collectionViewLayout = layout;
+        self.backgroundColors = @[NSColor.clearColor];
+        self.selectable = YES;
+        self.allowsMultipleSelection = NO;
+        self.allowsEmptySelection = NO;
+        [self registerClass:GAGlyphGalleryItem.class forItemWithIdentifier:@"Glyph"];
+    }
+    return self;
+}
+
+- (void)copy:(id)sender {
+    [self.commandTarget copy:sender];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return [self.commandTarget validateUserInterfaceItem:item];
+}
+
+- (void)keyDown:(NSEvent *)event {
+    [self closeNamePopover];
+    if (![self.commandTarget performGlyphListKeyEvent:event horizontal:YES])
+        [super keyDown:event];
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    [self closeNamePopover];
+    NSIndexPath *path = [self indexPathForItemAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    [super mouseDown:event];
+    if (path && event.clickCount == 2)
+        [self.commandTarget activateSelectedVariantWithModifiers:event.modifierFlags];
+}
+
+- (void)scrollWheel:(NSEvent *)event {
+    [self closeNamePopover];
+    [super scrollWheel:event];
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_nameTrackingArea) [self removeTrackingArea:_nameTrackingArea];
+    _nameTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
+                NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:_nameTrackingArea];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self closeNamePopover];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (id token in _nameObservers) [center removeObserver:token];
+    _nameObservers = nil;
+    if (!self.window) return;
+    __weak typeof(self) weakSelf = self;
+    NSMutableArray *tokens = [NSMutableArray array];
+    NSArray *sources = @[
+        @[NSWindowDidResignKeyNotification, self.window],
+        @[NSViewBoundsDidChangeNotification, self.enclosingScrollView.contentView],
+        @[NSMenuDidBeginTrackingNotification, NSNull.null],
+    ];
+    for (NSArray *source in sources) {
+        id object = source[1] == NSNull.null ? nil : source[1];
+        [tokens addObject:[center addObserverForName:source[0] object:object queue:nil
+            usingBlock:^(NSNotification *notification) { [weakSelf galleryEvent:notification]; }]];
+    }
+    _nameObservers = tokens;
+}
+
+- (void)viewDidHide {
+    [self closeNamePopover];
+    [super viewDidHide];
+}
+
+- (void)dealloc {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    for (id token in _nameObservers) [NSNotificationCenter.defaultCenter removeObserver:token];
+}
+
+- (void)galleryEvent:(NSNotification *)notification {
+    [self closeNamePopover];
+    if ([notification.name isEqualToString:NSViewBoundsDidChangeNotification]) [self updateHoveredName];
+    else if ([notification.name isEqualToString:NSWindowDidResignKeyNotification]) [self refreshAppearance];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    (void)event;
+    [self updateHoveredName];
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    (void)event;
+    [self updateHoveredName];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    (void)event;
+    [self closeNamePopover];
+}
+
+- (void)updateHoveredName {
+    if (self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
+    NSPoint point = [self convertPoint:[self.window convertPointFromScreen:NSEvent.mouseLocation] fromView:nil];
+    NSIndexPath *path = NSPointInRect(point, self.visibleRect) ? [self indexPathForItemAtPoint:point] : nil;
+    if ([_hoveredIndexPath isEqual:path]) return;
+    [self closeNamePopover];
+    _hoveredIndexPath = path;
+    if (path) [self performSelector:@selector(showHoveredName) withObject:nil afterDelay:0.5
+                           inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)showHoveredName {
+    if (!_hoveredIndexPath || self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
+    GAGlyphGalleryItem *item = (GAGlyphGalleryItem *)[self itemAtIndexPath:_hoveredIndexPath];
+    GAGlyphVariant *variant = item.representedObject;
+    if (!variant) return;
+    if (!_namePopover) {
+        _nameLabel = [NSTextField labelWithString:@""];
+        _nameLabel.font = [NSFont systemFontOfSize:14];
+        _nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        _nameLabel.maximumNumberOfLines = 1;
+        _nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        NSViewController *content = [NSViewController new];
+        content.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 80, 34)];
+        [content.view addSubview:_nameLabel];
+        [NSLayoutConstraint activateConstraints:@[
+            [_nameLabel.leadingAnchor constraintEqualToAnchor:content.view.leadingAnchor constant:12],
+            [_nameLabel.trailingAnchor constraintEqualToAnchor:content.view.trailingAnchor constant:-12],
+            [_nameLabel.centerYAnchor constraintEqualToAnchor:content.view.centerYAnchor],
+        ]];
+        _namePopover = [NSPopover new];
+        _namePopover.behavior = NSPopoverBehaviorApplicationDefined;
+        _namePopover.animates = NO;
+        _namePopover.contentViewController = content;
+    }
+    _nameLabel.stringValue = GAVariantDisplayName(variant);
+    _namePopover.contentSize = NSMakeSize(MIN(400, ceil(_nameLabel.intrinsicContentSize.width) + 24), 34);
+    [_namePopover showRelativeToRect:item.view.bounds ofView:item.view preferredEdge:NSRectEdgeMaxY];
+}
+
+- (void)closeNamePopover {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    _hoveredIndexPath = nil;
+    [_namePopover close];
+}
+
+- (void)reloadData {
+    [self closeNamePopover];
+    [super reloadData];
+}
+
+- (void)refreshAppearance {
+    for (GAGlyphGalleryItem *item in self.visibleItems) [item refreshAppearance];
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self refreshAppearance];
 }
 
 @end

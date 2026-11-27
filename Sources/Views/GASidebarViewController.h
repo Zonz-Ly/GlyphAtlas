@@ -92,6 +92,9 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (void)focusInput;
 /// Return focus to the glyph list or to the window when the sidebar is hidden.
 - (void)focusGlyphList;
+/// A second presentation of the same rows and selection, hosted in the detail pane.
+@property (nonatomic, strong, readonly) NSScrollView *glyphGalleryView;
+- (void)revealGlyphListSelection;
 /// Created when first selected for use directly in the toolbar item.
 @property (nonatomic, strong, readonly, nullable) NSTextField *toolbarInputField;
 /// Selects the toolbar input, or the sidebar input when NO.
