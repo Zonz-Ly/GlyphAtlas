@@ -401,10 +401,9 @@
 
 #pragma mark - Multi-character view
 
-- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups
-           omissions:(NSIndexSet *)omissions {
+- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
-    [self.multiView setText:text groups:groups omissions:omissions];
+    [self.multiView setText:text groups:groups];
     NSRect bounds = self.multiScrollView.contentView.bounds;
     bounds.origin = origin;
     GAScrollToProposedBounds(self.multiScrollView, bounds);

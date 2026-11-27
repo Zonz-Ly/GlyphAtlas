@@ -31,8 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)revealAllGlyphID:(NSNumber *)glyphID quick:(BOOL)quick;
 - (void)setAllGlyphVisibleIDs:(nullable NSIndexSet *)glyphIDs;
 - (BOOL)containsAllGlyphAtWindowPoint:(NSPoint)point;
-- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups
-           omissions:(NSIndexSet *)omissions;
+- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
 - (void)activateMultiGlyphInTextRange:(NSRange)range;
 - (void)setTextAlignment:(NSTextAlignment)alignment;
 - (void)setBaseWritingDirection:(NSWritingDirection)direction;

@@ -54,6 +54,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @implementation GASidebarTableView
 
 - (void)keyDown:(NSEvent *)event {
+    if ([self.sidebarController performGlyphDeletionForEvent:event]) return;
     // Return works with no modifier or Shift only.
     BOOL canActivate =
         GAModifiersAre(event.modifierFlags, 0) ||
@@ -665,6 +666,23 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [editor insertText:text replacementRange:NSMakeRange(0, editor.string.length)];
 }
 
+- (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
+    if (event.keyCode != 51 || !GAModifiersAre(event.modifierFlags, 0) ||
+        [self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
+    GARowItem *row = [self selectedVariantRow];
+    if (!row) return YES;
+    NSRange range = [self currentInputRangeForDisplayedRange:GAExactGlyphSourceRange(row.variant, row.group)];
+    NSMutableAttributedString *text = [self.attributedText mutableCopy];
+    if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return YES;
+    GASourceEdit edit = {range, -(NSInteger)range.length};
+    NSRange next = [self autoSelectionRangeAfterDeleting:edit];
+    [text deleteCharactersInRange:range];
+    if (![self commitGlyphInput:text replacingRange:range
+                    actionName:NSLocalizedString(@"Delete", @"Delete")]) return YES;
+    [self inputDidChangeSelectingGlyphIDs:text.length && next.length ? @[] : nil textRange:next];
+    return YES;
+}
+
 - (void)selectGlyphIDsAfterNextReload:(NSArray<NSNumber *> *)glyphIDs
                             textRange:(NSRange)textRange
                                scroll:(GAPendingSelectionScroll)scroll {
@@ -689,7 +707,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (NSString *)selectedGlyphSourceText {
     GARowItem *row = [self selectedVariantRow];
-    NSRange range = row.variant.sourceTextRange;
+    NSRange range = GAExactGlyphSourceRange(row.variant, row.group);
     if (row.variant.isLigature && range.location != NSNotFound) {
         NSString *text = self.text;
         if (NSMaxRange(range) <= text.length) return [text substringWithRange:range];

@@ -34,14 +34,8 @@ GABuildDisplayGroups(NSArray<GACharacterGroup *> *groups, NSString *text,
 @property (nonatomic, strong) NSArray<GACharacterGroup *> *display;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSArray<GAGlyphSelectionRun *> *selections;
-@property (nonatomic, copy, nonnull) NSString *multiText;
-/// Locations of zero-width shaping boundaries in multiText.
-@property (nonatomic, copy, nonnull) NSIndexSet *multiOmissions;
+/// Original-text ranges, including missing glyphs, without browsing-only combinations.
 @property (nonatomic, strong, nonnull) NSArray<GACharacterGroup *> *multiGroups;
-/// Maps a preview group back to its range in the original text.
-- (NSRange)sourceRangeForMultiGroup:(GACharacterGroup *)group;
-/// Returns the contiguous preview span for a surviving original-text range.
-- (NSRange)multiRangeForSourceRange:(NSRange)source;
 @end
 
 FOUNDATION_EXPORT GAScanDisplaySnapshot * _Nullable GABuildScanDisplaySnapshot(NSString *text,

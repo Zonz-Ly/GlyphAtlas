@@ -50,8 +50,7 @@ NS_ASSUME_NONNULL_BEGIN
     (NSArray<NSNumber *> *glyphIDs, NSRange range, NSArray<NSNumber *> * _Nullable leadingGlyphIDs,
      NSRange leadingRange, BOOL doubleClick);
 
-- (void)setText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups
-      omissions:(NSIndexSet *)omissions;
+- (void)setText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
 - (void)zoomTextIn;
 - (void)zoomTextOut;
 /// Reuses the current native glyph hit for a uniquely identified text span.

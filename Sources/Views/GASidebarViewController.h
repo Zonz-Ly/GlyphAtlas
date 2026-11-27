@@ -48,6 +48,9 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Replaces the whole input through its native editor, retaining native undo
 /// and the existing plain-text/newline conversion.
 - (void)replaceInputText:(NSString *)text;
+/// Handles unmodified Backspace outside text editing, deleting the selected
+/// row's surviving source through the retained editor without taking focus.
+- (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
 - (void)clearGroups;
 /// Publishes a text/list snapshot, preserving visible rows across source edits.
 /// A selected temporary row is rebound while its source and parent survive.

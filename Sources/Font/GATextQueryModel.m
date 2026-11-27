@@ -1,6 +1,5 @@
 #import "GATextQueryModel.h"
 #import "GAFontEngine.h"
-#import "GAUnicode.h"
 
 #pragma mark - Query state
 
@@ -473,170 +472,33 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
 
 #pragma mark - Preview projection
 
-@interface GAScanDisplaySnapshot ()
-@property(nonatomic, strong) NSMapTable<GACharacterGroup *, NSNumber *> *sourceLocations;
-@end
-
 @implementation GAScanDisplaySnapshot
-
-- (NSRange)sourceRangeForMultiGroup:(GACharacterGroup *)group {
-    NSRange range = group.textRange;
-    NSNumber *location = [self.sourceLocations objectForKey:group];
-    if (location) range.location = location.unsignedIntegerValue;
-    return range;
-}
-
-- (NSRange)multiRangeForSourceRange:(NSRange)source {
-    NSRange result = NSMakeRange(NSNotFound, 0);
-    NSUInteger next = source.location;
-    for (GACharacterGroup *group in self.multiGroups) {
-        NSRange original = [self sourceRangeForMultiGroup:group];
-        if (original.location >= NSMaxRange(source)) break;
-        NSRange overlap = NSIntersectionRange(source, original);
-        if (!overlap.length) continue;
-        NSRange display = NSMakeRange(group.textRange.location + overlap.location - original.location,
-                                      overlap.length);
-        if (overlap.location != next ||
-            (result.location != NSNotFound && NSMaxRange(result) != display.location))
-            return NSMakeRange(NSNotFound, 0);
-        result = result.location == NSNotFound ? display : NSUnionRange(result, display);
-        next = NSMaxRange(overlap);
-    }
-    return next == NSMaxRange(source) ? result : NSMakeRange(NSNotFound, 0);
-}
-
 @end
 
-/// A control attached to supported text can shape it without its own glyph.
-static BOOL GAGroupIsDefaultIgnorable(GACharacterGroup *group) {
-    static NSRegularExpression *pattern;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        pattern = [NSRegularExpression regularExpressionWithPattern:
-            @"\\A\\p{Default_Ignorable_Code_Point}+\\z" options:0 error:NULL];
-    });
-    return [pattern firstMatchInString:group.text options:0 range:NSMakeRange(0, group.text.length)] != nil;
-}
-
-/// The sidebar keeps the original text. The preview replaces internal missing
-/// spans with layout boundaries so neighboring glyphs cannot shape together.
+/// The native preview keeps the original text and nominal source components.
+/// Only browsing-only combinations are excluded; missing glyphs remain present.
 GAScanDisplaySnapshot *GABuildScanDisplaySnapshot(NSString *text,
     NSArray<GACharacterGroup *> *groups, BOOL (^cancelled)(void)) {
-    NSMutableString *multiText = [NSMutableString string];
-    NSMutableIndexSet *omissions = [NSMutableIndexSet indexSet];
     NSMutableArray<GACharacterGroup *> *multiGroups = [NSMutableArray array];
-    NSMapTable<GACharacterGroup *, NSNumber *> *sourceLocations =
-        [NSMapTable weakToStrongObjectsMapTable];
-    NSUInteger previousSourceLocation = NSNotFound;
-    NSUInteger cursor = 0;
-    BOOL previousMissing = NO;
-    BOOL pendingOmission = NO;
-    NSUInteger inspectedCluster = NSNotFound;
-    BOOL clusterHasSupportedText = NO;
-    for (NSUInteger index = 0; index < groups.count; index++) {
-        if (cancelled && cancelled())
-            return nil;
-        GACharacterGroup *group = groups[index];
+    for (GACharacterGroup *group in groups) {
+        if (cancelled && cancelled()) return nil;
         if (group.insertedLigature) continue;
         NSRange range = group.textRange;
-        if (range.location == NSNotFound || range.length == 0 ||
-            NSMaxRange(range) > text.length || range.location < cursor) {
-            continue;
-        }
-
-        GACharacterGroup *previousDisplay = multiGroups.lastObject;
-        NSRange previousSourceRange = previousDisplay
-            ? NSMakeRange(previousSourceLocation, previousDisplay.textRange.length)
-            : NSMakeRange(NSNotFound, 0);
-        NSRange cluster = [text rangeOfComposedCharacterSequenceAtIndex:range.location];
-        BOOL canMerge = !group.seeded && previousDisplay && !previousDisplay.seeded &&
-            NSMaxRange(previousSourceRange) == range.location &&
-            previousSourceLocation >= cluster.location;
+        if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) continue;
         GAGlyphVariant *base = group.variants.firstObject;
-        BOOL missing = !group.seeded && [base.glyphIDs containsObject:@0];
-        BOOL layoutControl = !group.seeded && (missing || previousMissing);
-        for (NSUInteger i = range.location; layoutControl && i < NSMaxRange(range); ++i)
-            layoutControl = GAIsTextLayoutControl([text characterAtIndex:i]);
-        if (layoutControl) missing = NO;
-        if (!group.seeded && !layoutControl && !NSEqualRanges(range, cluster) &&
-            (missing || (previousMissing && range.location == cursor)) &&
-            GAGroupIsDefaultIgnorable(group)) {
-            // Keep a control with a surviving component anywhere in its original cluster.
-            if (inspectedCluster != cluster.location) {
-                inspectedCluster = cluster.location;
-                clusterHasSupportedText = previousDisplay &&
-                    NSIntersectionRange(previousSourceRange, cluster).length;
-                for (NSUInteger next = index + 1; !clusterHasSupportedText && next < groups.count; next++) {
-                    GACharacterGroup *candidate = groups[next];
-                    if (candidate.insertedLigature) continue;
-                    if (!NSLocationInRange(candidate.textRange.location, cluster)) break;
-                    NSArray<NSNumber *> *glyphs = candidate.variants.firstObject.glyphIDs;
-                    clusterHasSupportedText = candidate.seeded ||
-                        (glyphs.count && ![glyphs containsObject:@0] && !GAGroupIsDefaultIgnorable(candidate));
-                }
-            }
-            missing = !clusterHasSupportedText;
-        }
-
-        if (range.location > cursor) {
-            [multiText appendString:
-                [text substringWithRange:NSMakeRange(cursor, range.location - cursor)]];
-            pendingOmission = NO;
-        }
-        cursor = NSMaxRange(range);
-        previousMissing = missing;
-        if (missing) {
-            pendingOmission = YES;
-            continue;
-        }
-
-        BOOL sameCluster = previousDisplay &&
-            NSIntersectionRange(previousSourceRange, cluster).length;
-        if (pendingOmission && multiText.length && !sameCluster) {
-            unichar left = [multiText characterAtIndex:multiText.length - 1];
-            unichar right = [text characterAtIndex:range.location];
-            NSCharacterSet *newlines = NSCharacterSet.newlineCharacterSet;
-            if (![newlines characterIsMember:left] && ![newlines characterIsMember:right]) {
-                [omissions addIndex:multiText.length];
-                [multiText appendString:@"\uFFFC"];
-            }
-        }
-        pendingOmission = NO;
-        NSString *groupText = [text substringWithRange:range];
-        if (canMerge) {
-            previousDisplay.textRange = NSMakeRange(previousDisplay.textRange.location,
-                previousDisplay.textRange.length + range.length);
-            previousDisplay.text = [previousDisplay.text stringByAppendingString:groupText];
-            GAGlyphVariant *mergedBase = previousDisplay.variants.firstObject;
-            mergedBase.glyphIDs = [mergedBase.glyphIDs arrayByAddingObjectsFromArray:base.glyphIDs];
-        } else {
-            GAGlyphVariant *layoutBase = [[GAGlyphVariant alloc] init];
-            layoutBase.fontBox = base.fontBox;
-            layoutBase.glyphIDs = base.glyphIDs;
-
-            GACharacterGroup *display = [[GACharacterGroup alloc] init];
-            display.text = groupText;
-            display.textRange = NSMakeRange(multiText.length, range.length);
-            display.variants = @[layoutBase];
-            display.seeded = group.seeded;
-            // Merging only extends the group; the original start stays fixed.
-            previousSourceLocation = range.location;
-            if (range.location != display.textRange.location)
-                [sourceLocations setObject:@(range.location) forKey:display];
-            [multiGroups addObject:display];
-        }
-        [multiText appendString:groupText];
-    }
-    if (cursor < text.length) {
-        [multiText appendString:
-            [text substringWithRange:NSMakeRange(cursor, text.length - cursor)]];
+        GAGlyphVariant *layoutBase = [[GAGlyphVariant alloc] init];
+        layoutBase.fontBox = base.fontBox;
+        layoutBase.glyphIDs = base.glyphIDs;
+        GACharacterGroup *display = [[GACharacterGroup alloc] init];
+        display.text = [text substringWithRange:range];
+        display.textRange = range;
+        display.variants = @[layoutBase];
+        display.seeded = group.seeded;
+        [multiGroups addObject:display];
     }
     GAScanDisplaySnapshot *snapshot = [[GAScanDisplaySnapshot alloc] init];
     snapshot.display = groups;
     snapshot.text = text;
-    snapshot.multiText = [multiText copy];
-    snapshot.multiOmissions = omissions;
     snapshot.multiGroups = multiGroups;
-    snapshot.sourceLocations = sourceLocations;
     return snapshot;
 }

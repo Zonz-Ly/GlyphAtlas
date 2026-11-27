@@ -8,6 +8,21 @@ extern int32_t u_getPropertyEnum(const char *alias);
 extern int32_t u_getPropertyValueEnum(int32_t property, const char *alias);
 extern int32_t u_getIntPropertyValue(int32_t code, int32_t property);
 
+NSRange GAUnicodeScalarRangeAtIndex(NSString *text, NSUInteger index, uint32_t *scalar) {
+    unichar first = [text characterAtIndex:index];
+    if (CFStringIsSurrogateLowCharacter(first) && index &&
+        CFStringIsSurrogateHighCharacter([text characterAtIndex:index - 1]))
+        first = [text characterAtIndex:--index];
+    NSRange range = NSMakeRange(index, 1);
+    *scalar = first;
+    if (CFStringIsSurrogateHighCharacter(first) && index + 1 < text.length &&
+        CFStringIsSurrogateLowCharacter([text characterAtIndex:index + 1])) {
+        range.length = 2;
+        *scalar = CFStringGetLongCharacterForSurrogatePair(first, [text characterAtIndex:index + 1]);
+    }
+    return range;
+}
+
 NSString *GAUnicodeNameForScalar(uint32_t scalar) {
     if (scalar > 0x10FFFF) return nil;
     char buffer[512];

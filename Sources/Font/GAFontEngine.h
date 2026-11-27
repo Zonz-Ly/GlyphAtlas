@@ -91,6 +91,11 @@ typedef struct {
 @property (nonatomic) BOOL insertedLigature;
 @end
 
+/// The exact source represented by a row, including a combination's full span.
+NS_INLINE NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup *group) {
+    return variant.isLigature ? variant.sourceTextRange : group.textRange;
+}
+
 /// One verified candidate from a text query. Source ranges and target group
 /// indices refer to that input; applying the result needs no substring offset.
 @interface GAScanCandidate : NSObject

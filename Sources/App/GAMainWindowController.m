@@ -238,10 +238,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @implementation GAHistoryGlyphResolution
 @end
 
-static NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup *group) {
-    return variant.isLigature ? variant.sourceTextRange : group.textRange;
-}
-
 @interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate>
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
 @property (nonatomic, strong) NSSplitViewItem *sidebarItem;
@@ -635,34 +631,11 @@ static NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup
     GAFontDocument *document = self.fontDocument;
     if (!snapshot || !document) return;
     [self cancelLayoutNavigation];
-    NSRange source = NSMakeRange(NSNotFound, 0);
-    NSRange leadingSource = NSMakeRange(NSNotFound, 0);
-    for (GACharacterGroup *group in snapshot.multiGroups)
-        if (NSIntersectionRange(group.textRange, range).length) {
-            NSRange original = [snapshot sourceRangeForMultiGroup:group];
-            if (leadingGlyphIDs.count && leadingRange.length < range.length &&
-                NSLocationInRange(leadingRange.location, group.textRange) &&
-                NSMaxRange(leadingRange) <= NSMaxRange(group.textRange)) {
-                NSUInteger offset = leadingRange.location - group.textRange.location;
-                leadingSource = NSMakeRange(original.location + offset, leadingRange.length);
-            }
-            if (source.location == NSNotFound) {
-                source = original;
-            } else {
-                if (NSMaxRange(source) != original.location) {
-                    if (!current) return;
-                    // A missing component can leave a gap in the original
-                    // text even when the preview shapes one visible cluster.
-                    if (leadingSource.location == NSNotFound ||
-                        ![self.sidebarViewController selectGlyphIDs:leadingGlyphIDs textRange:leadingSource])
-                        [self.sidebarViewController selectBaseForTextRange:source];
-                    [self finishLayoutNavigationForDoubleClick:doubleClick];
-                    return;
-                }
-                source.length += original.length;
-            }
-        }
-    if (source.location == NSNotFound) return;
+    // Preview hits already use original-text coordinates, including .notdef.
+    NSRange source = range;
+    if (source.location == NSNotFound || !source.length || NSMaxRange(source) > snapshot.text.length) return;
+    NSRange leadingSource = leadingGlyphIDs.count && leadingRange.length < range.length
+        ? leadingRange : NSMakeRange(NSNotFound, 0);
     if (!current) {
         if (!self.pendingNavigation) self.pendingNavigation = [GAPendingNavigation new];
         self.pendingNavigation.layoutSourceRange = [NSValue valueWithRange:source];
@@ -1252,6 +1225,7 @@ static NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup
 #pragma mark - Window and input focus
 
 - (void)keyDown:(NSEvent *)event {
+    if ([self.sidebarViewController performGlyphDeletionForEvent:event]) return;
     if (self.sidebarHidden) {
         GAPreviewKeyBinding *binding = [GAPreviewKeyBinding new];
         [binding interpretKeyEvents:@[event]];
@@ -1926,10 +1900,7 @@ static NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup
 - (NSRange)sourceRangeForVariant:(GAGlyphVariant *)variant
                          inGroup:(GACharacterGroup *)group
                             text:(NSString *)text {
-    NSRange range = NSMakeRange(NSNotFound, 0);
-    if (variant.isLigature) {
-        range = variant.sourceTextRange;
-    }
+    NSRange range = GAExactGlyphSourceRange(variant, group);
     if (range.location == NSNotFound || range.length == 0 ||
         NSMaxRange(range) > text.length) {
         range = group.textRange;
@@ -2150,7 +2121,7 @@ static NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup
     self.historyResolutions = nil;
     [self.sidebarViewController clearGroups];
     [self.detailViewController setVariant:nil];
-    [self.detailViewController setMultiText:@"" groups:@[] omissions:NSIndexSet.indexSet];
+    [self.detailViewController setMultiText:@"" groups:@[]];
 }
 
 #pragma mark - Worker (analysisQueue only)
@@ -2223,8 +2194,7 @@ static NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup
     self.historyResolutions = nil;
     [self.sidebarViewController updateGroups:snapshot.display sourceText:snapshot.text
                                   fontDocument:self.fontDocument];
-    [self.detailViewController setMultiText:snapshot.multiText groups:snapshot.multiGroups
-                                  omissions:snapshot.multiOmissions];
+    [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
     GAPendingNavigation *pending = self.pendingNavigation;
     self.pendingNavigation = nil;
     if (pending && self.glyphNavigationEnabled) {
@@ -2247,7 +2217,7 @@ static NSRange GAExactGlyphSourceRange(GAGlyphVariant *variant, GACharacterGroup
         [self editGlyphVariant:edit.variant inGroup:edit.group insert:edit.insert];
     } else if (layoutTarget.location != NSNotFound && self.glyphNavigationEnabled &&
                self.viewMode == GAViewModeMultiCharacter) {
-        [self.detailViewController activateMultiGlyphInTextRange:[snapshot multiRangeForSourceRange:layoutTarget]];
+        [self.detailViewController activateMultiGlyphInTextRange:layoutTarget];
     }
     if (historyNavigation) [self performHistoryNavigation:historyNavigation];
 }
