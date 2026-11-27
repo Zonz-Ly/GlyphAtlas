@@ -2,6 +2,8 @@
 #import "Font/GAFontEngine.h"
 #import "Font/GAUnicode.h"
 #import "GAPreviewColors.h"
+#import "GAAppKit.h"
+#import "GAInput.h"
 
 static const CGFloat GAVariantNameHeight = 16.0;
 static const CGFloat GAVariantVerticalPadding = 5.0;
@@ -666,7 +668,6 @@ static NSFont *GABadgeFont(void) {
         GAGlyphGallerySelectionView *background = [GAGlyphGallerySelectionView new];
         background.gallery = self;
         self.backgroundView = background;
-        self.backgroundViewScrollsWithContent = YES;
         self.backgroundColors = @[NSColor.clearColor];
         self.selectable = YES;
         self.allowsMultipleSelection = NO;
@@ -696,11 +697,6 @@ static NSFont *GABadgeFont(void) {
     [super mouseDown:event];
     if (path && event.clickCount == 2)
         [self.commandTarget activateSelectedVariantWithModifiers:event.modifierFlags];
-}
-
-- (void)scrollWheel:(NSEvent *)event {
-    [self closeNamePopover];
-    if (!self.onScrollWheel || !self.onScrollWheel(event)) [super scrollWheel:event];
 }
 
 - (void)updateTrackingAreas {
@@ -748,6 +744,7 @@ static NSFont *GABadgeFont(void) {
 - (void)galleryEvent:(NSNotification *)notification {
     [self closeNamePopover];
     if ([notification.name isEqualToString:NSViewBoundsDidChangeNotification]) {
+        self.backgroundView.needsDisplay = YES;
         NSSize size = self.enclosingScrollView.contentView.bounds.size;
         if (!NSEqualSizes(size, _layoutViewportSize)) {
             _layoutViewportSize = size;
@@ -839,6 +836,22 @@ static NSFont *GABadgeFont(void) {
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
     [self refreshAppearance];
+}
+
+@end
+
+@implementation GAGlyphGalleryScrollView
+
+- (void)scrollWheel:(NSEvent *)event {
+    [(GAGlyphGalleryView *)self.documentView closeNamePopover];
+    if (!event.hasPreciseScrollingDeltas && GAModifiersAre(event.modifierFlags, 0) &&
+        fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)) {
+        NSRect proposed = self.contentView.bounds;
+        proposed.origin.x -= event.scrollingDeltaY * self.horizontalLineScroll;
+        GAScrollToProposedBounds(self, proposed);
+        return;
+    }
+    if (!self.onScrollWheel || !self.onScrollWheel(event)) [super scrollWheel:event];
 }
 
 @end

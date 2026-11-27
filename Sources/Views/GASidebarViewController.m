@@ -1613,13 +1613,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         collection.dataSource = self;
         collection.delegate = self;
         self.galleryCollectionView = collection;
-        _glyphGalleryView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+        _glyphGalleryView = [[GAGlyphGalleryScrollView alloc] initWithFrame:NSZeroRect];
         _glyphGalleryView.hasHorizontalScroller = YES;
         _glyphGalleryView.autohidesScrollers = YES;
         _glyphGalleryView.automaticallyAdjustsContentInsets = NO;
         _glyphGalleryView.documentView = collection;
-        // A scrolling collection background makes AppKit paint the clip view.
-        _glyphGalleryView.backgroundColor = NSColor.clearColor;
         _glyphGalleryView.contentView.postsBoundsChangedNotifications = YES;
         _glyphGalleryView.accessibilityLabel = self.scrollView.accessibilityLabel;
         [collection reloadData];

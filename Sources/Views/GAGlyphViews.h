@@ -36,9 +36,13 @@ FOUNDATION_EXPORT const CGFloat GAGlyphGalleryHeight;
 @interface GAGlyphGalleryView : NSCollectionView
 @property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
-@property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
 - (void)refreshAppearance;
 - (void)closeNamePopover;
+@end
+
+/// Receives wheel events across the entire strip, including its empty edges.
+@interface GAGlyphGalleryScrollView : NSScrollView
+@property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
 @end
 
 NS_ASSUME_NONNULL_END

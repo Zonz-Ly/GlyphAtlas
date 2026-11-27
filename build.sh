@@ -73,6 +73,7 @@ for ARCH in $ARCHS; do
     -arch "$ARCH" \
     -I "$ROOT/Sources" \
     -framework Cocoa \
+    -framework QuartzCore \
     -framework CoreText \
     -framework UniformTypeIdentifiers \
     -licucore \

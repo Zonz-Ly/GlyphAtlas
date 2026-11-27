@@ -1,5 +1,6 @@
 #import "GABoundingBoxView.h"
 #import "GAAppKit.h"
+#import <QuartzCore/QuartzCore.h>
 
 @interface GABoundingBoxView ()
 @property (nonatomic) CGFloat magnificationStartPage;
@@ -185,6 +186,12 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 - (void)setBottomContentInset:(CGFloat)bottomContentInset {
     _bottomContentInset = bottomContentInset;
     self.needsDisplay = YES;
+    if (self.onBottomContentInsetChanged) self.onBottomContentInsetChanged(bottomContentInset);
+}
+
++ (id)defaultAnimationForKey:(NSAnimatablePropertyKey)key {
+    if ([key isEqualToString:@"bottomContentInset"]) return [CABasicAnimation animation];
+    return [super defaultAnimationForKey:key];
 }
 
 - (void)setVariant:(GAGlyphVariant *)variant {

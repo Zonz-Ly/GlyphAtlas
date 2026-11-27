@@ -121,6 +121,17 @@
     self.boundingBoxView.onScrollWheel = ^BOOL(NSEvent *event) {
         return weakSelf.onGalleryScroll ? weakSelf.onGalleryScroll(event) : NO;
     };
+    self.boundingBoxView.onBottomContentInsetChanged = ^(CGFloat inset) {
+        GADetailViewController *controller = weakSelf;
+        // One AppKit-animated value drives both the canvas and drawer. Do not
+        // start a second implicit frame animation for each intermediate value.
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = 0;
+            context.allowsImplicitAnimation = NO;
+            controller.galleryBottomConstraint.constant = controller.galleryHeightConstraint.constant - inset;
+            [controller.view layoutSubtreeIfNeeded];
+        } completionHandler:nil];
+    };
     GADetailContainerView *container = (GADetailContainerView *)self.view;
     container.resizeHandler = ^(void (^changes)(void)) {
         GADetailViewController *controller = weakSelf;
@@ -312,7 +323,7 @@
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
     __weak typeof(self) weakSelf = self;
-    gallery.onScrollWheel = ^BOOL(NSEvent *event) {
+    ((GAGlyphGalleryScrollView *)glyphGalleryView).onScrollWheel = ^BOOL(NSEvent *event) {
         return weakSelf.onGalleryScroll ? weakSelf.onGalleryScroll(event) : NO;
     };
     [self updateGalleryLayout];
@@ -339,20 +350,15 @@
         height += [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
     [self.view layoutSubtreeIfNeeded];
     NSUInteger transition = ++self.galleryTransition;
-    void (^changes)(void) = ^{
-        self.galleryHeightConstraint.constant = height;
-        self.galleryBottomConstraint.constant = visible ? 0 : -height;
-        self.boundingBoxView.bottomContentInset = visible ? height : 0;
-        [self.view layoutSubtreeIfNeeded];
-    };
+    self.galleryHeightConstraint.constant = height;
     BOOL animate = animated && self.view.window.isVisible &&
         !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     self.glyphGalleryView.hidden = !visible && !animate;
     if (!visible) [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-        if (animate) context.allowsImplicitAnimation = YES;
-        else context.duration = 0;
-        changes();
+        if (!animate) context.duration = 0;
+        GABoundingBoxView *canvas = animate ? self.boundingBoxView.animator : self.boundingBoxView;
+        canvas.bottomContentInset = visible ? height : 0;
     } completionHandler:^{
         if (self.galleryTransition == transition) self.glyphGalleryView.hidden = !self.showsGlyphGallery;
     }];
