@@ -1334,11 +1334,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     // document content, so compensate for the user's device inversion.
     CGFloat delta = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY;
     self.glyphGalleryVisible = delta > 0;
-    [self updateGlyphGallery];
+    [self updateGlyphGalleryAnimated:YES];
     return YES;
 }
 
 - (void)updateGlyphGallery {
+    [self updateGlyphGalleryAnimated:NO];
+}
+
+- (void)updateGlyphGalleryAnimated:(BOOL)animated {
     self.glyphGalleryVisible &= self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph && self.lastSelectedVariant != nil;
     BOOL shows = self.glyphGalleryVisible;
     NSView *gallery = self.detailViewController.glyphGalleryView;
@@ -1347,7 +1351,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         [(NSView *)responder isDescendantOf:gallery];
     BOOL changed = self.detailViewController.showsGlyphGallery != shows;
     if (shows && !gallery) self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
-    self.detailViewController.showsGlyphGallery = shows;
+    [self.detailViewController setShowsGlyphGallery:shows animated:animated];
     if (shows && changed) {
         [self.sidebarViewController revealGlyphListSelection];
         if (!self.sidebarViewController.inputFocused) [self.sidebarViewController focusGlyphList];

@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) GAViewMode viewMode;
 @property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;
 @property (nonatomic) BOOL showsGlyphGallery;
+- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated;
 @property (nonatomic, copy, nullable) BOOL (^onGalleryScroll)(NSEvent *event);
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 - (BOOL)performFocusedPreviewScrollCommand:(SEL)command;

@@ -49,6 +49,8 @@
 @property (nonatomic) BOOL updatingMultiLayout;
 @property (nonatomic) CGFloat boundingBoxInsetFraction;
 @property (nonatomic, strong) NSLayoutConstraint *galleryHeightConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *galleryBottomConstraint;
+@property (nonatomic) NSUInteger galleryTransition;
 @end
 
 @implementation GADetailViewController
@@ -296,18 +298,19 @@
     _glyphGalleryView = glyphGalleryView;
     if (!glyphGalleryView) return;
     [self view];
+    glyphGalleryView.wantsLayer = YES;
     glyphGalleryView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:glyphGalleryView];
+    self.galleryBottomConstraint = [glyphGalleryView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
     [NSLayoutConstraint activateConstraints:@[
         [glyphGalleryView.leadingAnchor constraintEqualToAnchor:self.boundingBoxView.leadingAnchor],
         [glyphGalleryView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [glyphGalleryView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        self.galleryBottomConstraint,
     ]];
     self.galleryHeightConstraint = [glyphGalleryView.heightAnchor constraintEqualToConstant:GAGlyphGalleryHeight];
     self.galleryHeightConstraint.active = YES;
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
-    glyphGalleryView.backgroundColor = [self.previewColors colorForRole:GAPreviewColorBackground];
     __weak typeof(self) weakSelf = self;
     gallery.onScrollWheel = ^BOOL(NSEvent *event) {
         return weakSelf.onGalleryScroll ? weakSelf.onGalleryScroll(event) : NO;
@@ -316,19 +319,43 @@
 }
 
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery {
+    [self setShowsGlyphGallery:showsGlyphGallery animated:NO];
+}
+
+- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated {
+    if (animated && _showsGlyphGallery == showsGlyphGallery) return;
     _showsGlyphGallery = showsGlyphGallery;
-    if (self.isViewLoaded) [self updateGalleryLayout];
+    if (self.isViewLoaded) [self updateGalleryLayoutAnimated:animated];
 }
 
 - (void)updateGalleryLayout {
+    [self updateGalleryLayoutAnimated:NO];
+}
+
+- (void)updateGalleryLayoutAnimated:(BOOL)animated {
     BOOL visible = self.showsGlyphGallery;
-    self.glyphGalleryView.hidden = !visible;
     CGFloat height = GAGlyphGalleryHeight;
     if (self.glyphGalleryView.scrollerStyle == NSScrollerStyleLegacy)
         height += [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
-    self.galleryHeightConstraint.constant = height;
-    self.boundingBoxView.bottomContentInset = visible ? height : 0;
     [self.view layoutSubtreeIfNeeded];
+    NSUInteger transition = ++self.galleryTransition;
+    void (^changes)(void) = ^{
+        self.galleryHeightConstraint.constant = height;
+        self.galleryBottomConstraint.constant = visible ? 0 : -height;
+        self.boundingBoxView.bottomContentInset = visible ? height : 0;
+        [self.view layoutSubtreeIfNeeded];
+    };
+    BOOL animate = animated && self.view.window.isVisible &&
+        !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    self.glyphGalleryView.hidden = !visible && !animate;
+    if (!visible) [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        if (animate) context.allowsImplicitAnimation = YES;
+        else context.duration = 0;
+        changes();
+    } completionHandler:^{
+        if (self.galleryTransition == transition) self.glyphGalleryView.hidden = !self.showsGlyphGallery;
+    }];
 }
 
 #pragma mark - Shared display state
@@ -350,7 +377,6 @@
     [self.multiView refreshPreviewColors];
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
-    self.glyphGalleryView.backgroundColor = [self.previewColors colorForRole:GAPreviewColorBackground];
     [gallery refreshAppearance];
 }
 

@@ -38,7 +38,6 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
 @property (nonatomic, strong, nullable) GAGlyphVariant *variant;
 @property (nonatomic, strong, nullable) NSColor *foregroundColor;
 @property (nonatomic) CGFloat emSize;
-@property (nonatomic) BOOL centersInkHorizontally;
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle;
 @end
 
@@ -50,8 +49,7 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
 - (void)setVariant:(GAGlyphVariant *)variant {
     _variant = variant;
     if (variant != nil) {
-        _glyphPage = [GAFontDocument pageForVariant:variant
-                                 usesVerticalMetrics:NO];
+        _glyphPage = [GAFontDocument thumbnailPageForVariant:variant];
     }
     [self setNeedsDisplay:YES];
 }
@@ -84,8 +82,6 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     CGFloat pageWidth = _glyphPage.size.width * unitScale;
     CGFloat pageHeight = _glyphPage.size.height * unitScale;
     CGFloat originX = NSMidX(self.bounds) - pageWidth * 0.5;
-    if (self.centersInkHorizontally)
-        originX = NSMidX(self.bounds) - CGRectGetMidX(_glyphPage.ink) * unitScale;
     CGFloat originY = NSMidY(self.bounds) - pageHeight * 0.5 +
         _glyphPage.baseline * unitScale;
 
@@ -333,11 +329,13 @@ static NSFont *GABadgeFont(void) {
 #pragma mark - Variant row
 
 @interface GAVariantCellView ()
+@property (nonatomic) BOOL showsGlyphThumbnail;
 @property (nonatomic, strong) GAGlyphView *glyphView;
 @property (nonatomic, strong) NSTextField *nameLabel;
 @property (nonatomic, strong) NSTextField *sourceLabel;
 @property (nonatomic, strong) GAUnicodeCodesView *codesView;
 @property (nonatomic, strong) NSLayoutConstraint *nameTopConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *nameLeadingConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *sourceTopConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *sourceHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *codesWidthConstraint;
@@ -399,6 +397,9 @@ static NSFont *GABadgeFont(void) {
         _sourceHeightConstraint = [_sourceLabel.heightAnchor constraintEqualToConstant:0];
         _codesWidthConstraint = [_codesView.widthAnchor constraintEqualToConstant:0];
         _codesHeightConstraint = [_codesView.heightAnchor constraintEqualToConstant:0];
+        _nameLeadingConstraint = [_nameLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor
+            constant:GAVariantHorizontalInset + GAGlyphSide + 8];
+        _showsGlyphThumbnail = YES;
 
         [NSLayoutConstraint activateConstraints:@[
             [_glyphView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor
@@ -407,8 +408,7 @@ static NSFont *GABadgeFont(void) {
             [_glyphView.widthAnchor constraintEqualToConstant:GAGlyphSide],
             [_glyphView.heightAnchor constraintEqualToConstant:GAGlyphSide],
 
-            [_nameLabel.leadingAnchor constraintEqualToAnchor:_glyphView.trailingAnchor
-                                                      constant:8],
+            _nameLeadingConstraint,
             [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_codesView.leadingAnchor
                                                                  constant:-8],
             _nameTopConstraint,
@@ -427,6 +427,13 @@ static NSFont *GABadgeFont(void) {
         ]];
     }
     return self;
+}
+
+- (void)setShowsGlyphThumbnail:(BOOL)showsGlyphThumbnail {
+    _showsGlyphThumbnail = showsGlyphThumbnail;
+    self.glyphView.hidden = !showsGlyphThumbnail;
+    self.nameLeadingConstraint.constant = GAVariantHorizontalInset +
+        (showsGlyphThumbnail ? GAGlyphSide + 8 : 0);
 }
 
 - (void)configureWithVariant:(GAGlyphVariant *)variant {
@@ -472,7 +479,7 @@ static NSFont *GABadgeFont(void) {
 - (NSSize)fullyExpandedSize {
     CGFloat labelWidth = MAX(self.nameLabel.intrinsicContentSize.width,
         self.sourceLabel.hidden ? 0 : self.sourceLabel.intrinsicContentSize.width);
-    CGFloat width = GAVariantHorizontalInset * 2 + GAGlyphSide + 8 + labelWidth + 8 +
+    CGFloat width = self.nameLeadingConstraint.constant + GAVariantHorizontalInset + labelWidth + 8 +
         self.codesWidthConstraint.constant;
     return NSMakeSize(ceil(width), [self.class rowHeightForVariant:self.glyphView.variant]);
 }
@@ -515,14 +522,20 @@ static NSFont *GABadgeFont(void) {
 
 #pragma mark - Horizontal glyph gallery
 
-/// Contiguous, ink-sized hit regions keep hovering alive between glyphs.
+/// Contiguous advance-sized hit regions keep hovering alive between glyphs.
 /// The square selection is drawn behind items, independent of their widths.
-@interface GAGlyphGalleryLayout : NSCollectionViewLayout
+@interface GAGlyphGalleryLayout : NSCollectionViewFlowLayout
 @end
 
 @implementation GAGlyphGalleryLayout {
     NSArray<NSCollectionViewLayoutAttributes *> *_items;
     NSSize _contentSize;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) self.scrollDirection = NSCollectionViewScrollDirectionHorizontal;
+    return self;
 }
 
 - (void)prepareLayout {
@@ -535,10 +548,9 @@ static NSFont *GABadgeFont(void) {
     CGFloat total = 0;
     for (NSUInteger index = 0; index < count; index++) {
         GAGlyphVariant *variant = [(id<GAGlyphGalleryDataSource>)gallery.dataSource glyphGalleryVariantAtIndex:index];
-        GAGlyphPage page = [GAFontDocument pageForVariant:variant usesVerticalMetrics:NO];
+        GAGlyphPage page = [GAFontDocument thumbnailPageForVariant:variant];
         CGFloat units = MAX(1, CTFontGetUnitsPerEm(variant.fontBox.font));
-        CGFloat inkWidth = CGRectIsEmpty(page.ink) ? page.size.width : CGRectGetWidth(page.ink);
-        CGFloat width = MAX(0, inkWidth) * GAGlyphGalleryEmSize / units + GAGlyphGalleryEmSize * GAGlyphGallerySpacingEm;
+        CGFloat width = page.size.width * GAGlyphGalleryEmSize / units + GAGlyphGalleryEmSize * GAGlyphGallerySpacingEm;
         [widths addObject:@(width)];
         total += width;
     }
@@ -585,9 +597,7 @@ static NSFont *GABadgeFont(void) {
 - (void)drawRect:(NSRect)dirtyRect {
     (void)dirtyRect;
     GAGlyphGalleryView *gallery = self.gallery;
-    NSColor *color = gallery.window.isKeyWindow
-        ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor;
-    [color setFill];
+    [NSColor.selectedContentBackgroundColor setFill];
     for (NSIndexPath *path in gallery.selectionIndexPaths) {
         NSRect item = [gallery layoutAttributesForItemAtIndexPath:path].frame;
         NSRect square = NSMakeRect(NSMidX(item) - GAGlyphGallerySelectionSide * 0.5,
@@ -606,7 +616,6 @@ static NSFont *GABadgeFont(void) {
 - (void)loadView {
     _glyphView = [[GAGlyphView alloc] initWithFrame:NSMakeRect(0, 0, GAGlyphGalleryItemSide, GAGlyphGalleryItemSide)];
     _glyphView.emSize = GAGlyphGalleryEmSize;
-    _glyphView.centersInkHorizontally = YES;
     self.view = _glyphView;
 }
 
@@ -633,7 +642,7 @@ static NSFont *GABadgeFont(void) {
 - (void)refreshAppearance {
     if (!self.isViewLoaded) return;
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.collectionView;
-    BOOL emphasized = self.isSelected && gallery.window.isKeyWindow;
+    BOOL emphasized = self.isSelected;
     _glyphView.foregroundColor = [gallery.previewColors colorForRole:GAPreviewColorGlyph];
     [_glyphView setBackgroundStyle:emphasized ? NSBackgroundStyleEmphasized : NSBackgroundStyleNormal];
     gallery.backgroundView.needsDisplay = YES;
@@ -789,6 +798,7 @@ static NSFont *GABadgeFont(void) {
 - (NSPopover *)informationPopoverForVariant:(GAGlyphVariant *)variant {
     if (!_namePopover) {
         _informationView = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
+        _informationView.showsGlyphThumbnail = NO;
         _informationView.translatesAutoresizingMaskIntoConstraints = NO;
         NSViewController *content = [NSViewController new];
         content.view = [[NSView alloc] initWithFrame:NSZeroRect];

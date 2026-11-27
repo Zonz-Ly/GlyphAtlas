@@ -236,6 +236,9 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
 
 /// The shared immutable substitution program owns table bytes, not this document.
 @interface GAFontDocument ()
++ (GAGlyphPage)pageForVariant:(GAGlyphVariant *)variant
+        usesVerticalMetrics:(BOOL)usesVerticalMetrics
+       requiresPositiveSize:(BOOL)requiresPositiveSize;
 - (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor URL:(NSURL *)url
                     sourceDocument:(GAFontDocument *)source NS_DESIGNATED_INITIALIZER;
 @end
@@ -853,6 +856,17 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
 
 + (GAGlyphPage)pageForVariant:(GAGlyphVariant *)variant
            usesVerticalMetrics:(BOOL)usesVerticalMetrics {
+    return [self pageForVariant:variant usesVerticalMetrics:usesVerticalMetrics
+          requiresPositiveSize:YES];
+}
+
++ (GAGlyphPage)thumbnailPageForVariant:(GAGlyphVariant *)variant {
+    return [self pageForVariant:variant usesVerticalMetrics:NO requiresPositiveSize:NO];
+}
+
++ (GAGlyphPage)pageForVariant:(GAGlyphVariant *)variant
+        usesVerticalMetrics:(BOOL)usesVerticalMetrics
+       requiresPositiveSize:(BOOL)requiresPositiveSize {
     NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
     NSUInteger count = glyphIDs.count;
     if (count == 0) {
@@ -901,10 +915,12 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
         }
     }
     free(glyphs);
-    if (width <= 0) {
+    // The fitted canvas still depends on positive page dimensions. Em-scaled
+    // thumbnails retain real metrics, including a combining mark's zero width.
+    if (requiresPositiveSize && width <= 0) {
         width = hasInk ? CGRectGetWidth(ink) : unitsPerEm * 0.01;
     }
-    if (height <= 0) {
+    if (requiresPositiveSize && height <= 0) {
         height = hasInk ? CGRectGetHeight(ink) : unitsPerEm;
     }
 

@@ -938,8 +938,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (void)setGlyphListDimmed:(BOOL)dimmed {
     CGFloat alpha = dimmed ? GASidebarInactiveGlyphListAlpha : 1.0;
     self.tableView.alphaValue = alpha;
-    self.galleryCollectionView.alphaValue = alpha;
-    [self.galleryCollectionView refreshAppearance];
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)obj {
@@ -1614,14 +1612,14 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         collection.commandTarget = self;
         collection.dataSource = self;
         collection.delegate = self;
-        collection.alphaValue = self.tableView.alphaValue;
         self.galleryCollectionView = collection;
         _glyphGalleryView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-        _glyphGalleryView.drawsBackground = YES;
         _glyphGalleryView.hasHorizontalScroller = YES;
         _glyphGalleryView.autohidesScrollers = YES;
         _glyphGalleryView.automaticallyAdjustsContentInsets = NO;
         _glyphGalleryView.documentView = collection;
+        // A scrolling collection background makes AppKit paint the clip view.
+        _glyphGalleryView.backgroundColor = NSColor.clearColor;
         _glyphGalleryView.contentView.postsBoundsChangedNotifications = YES;
         _glyphGalleryView.accessibilityLabel = self.scrollView.accessibilityLabel;
         [collection reloadData];
