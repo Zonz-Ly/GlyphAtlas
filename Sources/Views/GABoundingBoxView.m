@@ -138,6 +138,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         // The caster is a drawing aid, never a replacement metric width.
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
         NSBezierPath *line = [NSBezierPath bezierPath];
+        // Give the blur enough coverage without changing the metric page.
+        line.lineWidth = shadow.shadowBlurRadius;
         CGFloat shift = NSMinX(page) - CGRectGetMinX(CGContextGetClipBoundingBox(context)) + line.lineWidth;
         CGSize offset = CGContextConvertSizeToDeviceSpace(context, CGSizeMake(shift, 0));
         shadow.shadowOffset = NSMakeSize(shadow.shadowOffset.width + offset.width,
