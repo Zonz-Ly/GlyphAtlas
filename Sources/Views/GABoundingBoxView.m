@@ -133,9 +133,25 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     }];
     shadow.shadowBlurRadius = 22;
     shadow.shadowOffset = NSMakeSize(0, -8);
-    [shadow set];
-    [[colors colorForRole:GAPreviewColorBackground] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:page xRadius:2 yRadius:2] fill];
+    if (NSWidth(page) == 0) {
+        // Cast from outside the clip so only the shadow reaches the page.
+        // The caster is a drawing aid, never a replacement metric width.
+        CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+        NSBezierPath *line = [NSBezierPath bezierPath];
+        CGFloat shift = NSMinX(page) - CGRectGetMinX(CGContextGetClipBoundingBox(context)) + line.lineWidth;
+        CGSize offset = CGContextConvertSizeToDeviceSpace(context, CGSizeMake(shift, 0));
+        shadow.shadowOffset = NSMakeSize(shadow.shadowOffset.width + offset.width,
+                                         shadow.shadowOffset.height + offset.height);
+        [shadow set];
+        [NSColor.blackColor setStroke];
+        [line moveToPoint:NSMakePoint(NSMinX(page) - shift, NSMinY(page))];
+        [line lineToPoint:NSMakePoint(NSMinX(page) - shift, NSMaxY(page))];
+        [line stroke];
+    } else {
+        [shadow set];
+        [[colors colorForRole:GAPreviewColorBackground] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:page xRadius:2 yRadius:2] fill];
+    }
     [NSGraphicsContext restoreGraphicsState];
 }
 

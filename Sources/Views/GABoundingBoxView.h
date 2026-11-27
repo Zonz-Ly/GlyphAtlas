@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Fills the definition page and draws its preview shadow.
+/// Draws the metric page and its shadow; zero-width pages show only the shadow.
 FOUNDATION_EXPORT void GADrawPage(NSRect page, NSAppearance *appearance,
                                  GAPreviewColors *colors);
 
