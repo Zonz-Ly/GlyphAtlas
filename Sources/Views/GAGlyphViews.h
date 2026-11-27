@@ -21,6 +21,11 @@ FOUNDATION_EXPORT const CGFloat GAGlyphGalleryHeight;
 @interface GAVariantCellView : NSTableCellView
 - (void)configureWithVariant:(GAGlyphVariant *)variant;
 + (CGFloat)rowHeightForVariant:(GAGlyphVariant *)variant;
+@property (nonatomic, readonly) NSSize fullyExpandedSize;
+@end
+
+@protocol GAGlyphGalleryDataSource <NSCollectionViewDataSource>
+- (nullable GAGlyphVariant *)glyphGalleryVariantAtIndex:(NSUInteger)index;
 @end
 
 @interface GAGlyphGalleryItem : NSCollectionViewItem
@@ -31,6 +36,7 @@ FOUNDATION_EXPORT const CGFloat GAGlyphGalleryHeight;
 @interface GAGlyphGalleryView : NSCollectionView
 @property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
+@property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
 - (void)refreshAppearance;
 - (void)closeNamePopover;
 @end

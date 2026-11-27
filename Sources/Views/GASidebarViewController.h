@@ -95,6 +95,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// A second presentation of the same rows and selection, hosted in the detail pane.
 @property (nonatomic, strong, readonly) NSScrollView *glyphGalleryView;
 - (void)revealGlyphListSelection;
+@property (nonatomic, readonly) BOOL glyphListFocused;
 /// Created when first selected for use directly in the toolbar item.
 @property (nonatomic, strong, readonly, nullable) NSTextField *toolbarInputField;
 /// Selects the toolbar input, or the sidebar input when NO.

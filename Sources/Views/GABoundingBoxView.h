@@ -40,6 +40,8 @@ FOUNDATION_EXPORT void GAPreserveScrollPosition(NSScrollView * _Nullable scrollV
 @property(nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong, nullable) GAGlyphVariant *variant;
 @property (nonatomic) BOOL constrainsPageAtToolbar;
+@property (nonatomic) CGFloat bottomContentInset;
+@property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
 /// Fraction of the view width/height used as page inset. Default: two
 /// zoom-outs from a full page.
 @property (nonatomic) CGFloat sideInsetFraction;

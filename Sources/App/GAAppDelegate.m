@@ -644,8 +644,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
                         [item.identifier isEqualToString:@"TextAlignment"];
         item.hidden =
             (textOnly && !GAViewModeSupportsTextLayout(mode)) ||
-            (item.action == @selector(toggleShowMetrics:) && !GAViewModeSupportsMetrics(mode)) ||
-            (item.action == @selector(toggleGlyphGallery:) && !controller.canShowGlyphGallery);
+            (item.action == @selector(toggleShowMetrics:) && !GAViewModeSupportsMetrics(mode));
         if ([item.identifier isEqualToString:@"GlyphFeatureFilter"]) {
             item.hidden = !controller || mode != GAViewModeAllGlyphs;
             item.enabled = !item.hidden && controller.fontURL != nil;
@@ -937,9 +936,6 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
         item.tag = mode;
         if (@available(macOS 26.0, *)) GASetViewModeMenuItemImage(item, mode);
     }
-    NSMenuItem *gallery = [menu addItemWithTitle:NSLocalizedString(@"Gallery", @"Toggle the horizontal glyph gallery")
-                                        action:@selector(toggleGlyphGallery:) keyEquivalent:@""];
-    gallery.target = self;
     [menu addItem:[NSMenuItem separatorItem]];
     if (!includeZoom) {
         [self addGlyphFeatureFilterToMenu:menu];
@@ -1275,10 +1271,6 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
     [controller setGlyphNavigationEnabled:!controller.glyphNavigationEnabled];
 }
 
-- (void)toggleGlyphGallery:(NSMenuItem *)sender {
-    [[self controllerForViewMenu:sender.menu] toggleGlyphGallery];
-}
-
 - (void)toggleSidebar:(NSMenuItem *)sender {
     [[self controllerForViewMenu:sender.menu] toggleSidebar];
 }
@@ -1480,10 +1472,6 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
             : NSLocalizedString(@"Hide Sidebar", @"Hide the glyph sidebar");
         return controller != nil;
     }
-    if (action == @selector(toggleGlyphGallery:)) {
-        item.state = controller.glyphGalleryEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-        return controller.canShowGlyphGallery;
-    }
     if (action == @selector(toggleGlyphNavigation:)) {
         item.state = controller.glyphNavigationEnabled ? NSControlStateValueOn : NSControlStateValueOff;
         return controller.fontURL != nil;
@@ -1496,8 +1484,8 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
         NSString *key = item.keyEquivalent;
         unichar character = key.length == 1 ? [key characterAtIndex:0] : 0;
         BOOL arrowShortcut = character == NSLeftArrowFunctionKey || character == NSRightArrowFunctionKey;
-        if (arrowShortcut && [responder isKindOfClass:NSTextView.class] &&
-            [(NSTextView *)responder isFieldEditor]) return NO;
+        if (arrowShortcut && (controller.glyphListFocused ||
+            ([responder isKindOfClass:NSTextView.class] && [(NSTextView *)responder isFieldEditor]))) return NO;
         return action == @selector(navigateBack:) ? controller.canNavigateBack : controller.canNavigateForward;
     }
     if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:) ||

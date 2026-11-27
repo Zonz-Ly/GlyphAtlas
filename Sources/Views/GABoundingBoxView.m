@@ -178,6 +178,15 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     [self.window performWindowDragWithEvent:event];
 }
 
+- (void)scrollWheel:(NSEvent *)event {
+    if (!self.onScrollWheel || !self.onScrollWheel(event)) [super scrollWheel:event];
+}
+
+- (void)setBottomContentInset:(CGFloat)bottomContentInset {
+    _bottomContentInset = bottomContentInset;
+    self.needsDisplay = YES;
+}
+
 - (void)setVariant:(GAGlyphVariant *)variant {
     _variant = variant;
     // View size, zoom and metrics visibility do not affect the page, and an
@@ -280,10 +289,13 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
                              GABoundingBoxBoundaryMargin);
 
     NSRect pageLimit = contentRect;
-    if (self.constrainsPageAtToolbar && self.safeAreaInsets.top > 0) {
-        CGFloat toolbarBottom = NSMaxY(self.bounds) - self.safeAreaInsets.top;
-        pageLimit.size.height = MIN(NSMaxY(contentRect), toolbarBottom) - NSMinY(pageLimit);
-        glyphLimit.size.height = MIN(NSMaxY(glyphLimit), toolbarBottom) - NSMinY(glyphLimit);
+    CGFloat topInset = self.constrainsPageAtToolbar ? self.safeAreaInsets.top : 0;
+    if (topInset > 0 || self.bottomContentInset > 0) {
+        NSRect unobscured = self.bounds;
+        unobscured.origin.y += self.bottomContentInset;
+        unobscured.size.height -= topInset + self.bottomContentInset;
+        pageLimit = NSIntersectionRect(pageLimit, unobscured);
+        glyphLimit = NSIntersectionRect(glyphLimit, unobscured);
         if (NSHeight(pageLimit) <= 0) return;
         scale = MIN(scale, NSHeight(pageLimit) / MAX(heightUnits, 0.001));
     }

@@ -48,8 +48,7 @@
 @property (nonatomic, strong) NSScrollView *multiScrollView;
 @property (nonatomic) BOOL updatingMultiLayout;
 @property (nonatomic) CGFloat boundingBoxInsetFraction;
-@property (nonatomic, strong) NSLayoutConstraint *previewBottomConstraint;
-@property (nonatomic, strong) NSLayoutGuide *previewLayoutGuide;
+@property (nonatomic, strong) NSLayoutConstraint *galleryHeightConstraint;
 @end
 
 @implementation GADetailViewController
@@ -107,27 +106,19 @@
         [self.view.trailingAnchor constraintGreaterThanOrEqualToAnchor:contentLeading constant:300],
         [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:300],
     ]];
-    self.previewLayoutGuide = [NSLayoutGuide new];
-    [self.view addLayoutGuide:self.previewLayoutGuide];
-    self.previewBottomConstraint =
-        [self.previewLayoutGuide.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.previewLayoutGuide.leadingAnchor constraintEqualToAnchor:contentLeading],
-        [self.previewLayoutGuide.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.previewLayoutGuide.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        self.previewBottomConstraint,
-    ]];
     for (NSView *view in @[self.boundingBoxView, self.allGlyphsView, self.multiScrollView]) {
         [NSLayoutConstraint activateConstraints:@[
             [view.leadingAnchor constraintEqualToAnchor:contentLeading],
             [view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
             [view.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-            [view.bottomAnchor constraintEqualToAnchor:view == self.allGlyphsView
-                ? self.view.bottomAnchor : self.previewLayoutGuide.bottomAnchor],
+            [view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         ]];
     }
 
     __weak typeof(self) weakSelf = self;
+    self.boundingBoxView.onScrollWheel = ^BOOL(NSEvent *event) {
+        return weakSelf.onGalleryScroll ? weakSelf.onGalleryScroll(event) : NO;
+    };
     GADetailContainerView *container = (GADetailContainerView *)self.view;
     container.resizeHandler = ^(void (^changes)(void)) {
         GADetailViewController *controller = weakSelf;
@@ -308,12 +299,19 @@
     glyphGalleryView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:glyphGalleryView];
     [NSLayoutConstraint activateConstraints:@[
-        [glyphGalleryView.leadingAnchor constraintEqualToAnchor:self.previewLayoutGuide.leadingAnchor],
-        [glyphGalleryView.trailingAnchor constraintEqualToAnchor:self.previewLayoutGuide.trailingAnchor],
-        [glyphGalleryView.topAnchor constraintEqualToAnchor:self.previewLayoutGuide.bottomAnchor],
+        [glyphGalleryView.leadingAnchor constraintEqualToAnchor:self.boundingBoxView.leadingAnchor],
+        [glyphGalleryView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [glyphGalleryView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
     ]];
-    ((GAGlyphGalleryView *)glyphGalleryView.documentView).previewColors = self.previewColors;
+    self.galleryHeightConstraint = [glyphGalleryView.heightAnchor constraintEqualToConstant:GAGlyphGalleryHeight];
+    self.galleryHeightConstraint.active = YES;
+    GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
+    gallery.previewColors = self.previewColors;
+    glyphGalleryView.backgroundColor = [self.previewColors colorForRole:GAPreviewColorBackground];
+    __weak typeof(self) weakSelf = self;
+    gallery.onScrollWheel = ^BOOL(NSEvent *event) {
+        return weakSelf.onGalleryScroll ? weakSelf.onGalleryScroll(event) : NO;
+    };
     [self updateGalleryLayout];
 }
 
@@ -325,14 +323,12 @@
 - (void)updateGalleryLayout {
     BOOL visible = self.showsGlyphGallery;
     self.glyphGalleryView.hidden = !visible;
-    CGFloat bottom = visible ? -GAGlyphGalleryHeight : 0;
-    if (self.previewBottomConstraint.constant == bottom) return;
-    GAPreserveScrollPosition(self.viewMode == GAViewModeMultiCharacter ? self.multiScrollView : nil, ^{
-        self.previewBottomConstraint.constant = bottom;
-        [self.view layoutSubtreeIfNeeded];
-        [self updateMultiLayout];
-    });
-    [self updateToolbarAppearance];
+    CGFloat height = GAGlyphGalleryHeight;
+    if (self.glyphGalleryView.scrollerStyle == NSScrollerStyleLegacy)
+        height += [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+    self.galleryHeightConstraint.constant = height;
+    self.boundingBoxView.bottomContentInset = visible ? height : 0;
+    [self.view layoutSubtreeIfNeeded];
 }
 
 #pragma mark - Shared display state
@@ -354,6 +350,7 @@
     [self.multiView refreshPreviewColors];
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
+    self.glyphGalleryView.backgroundColor = [self.previewColors colorForRole:GAPreviewColorBackground];
     [gallery refreshAppearance];
 }
 

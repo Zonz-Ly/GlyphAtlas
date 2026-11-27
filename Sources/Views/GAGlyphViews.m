@@ -10,8 +10,17 @@ static const CGFloat GAGlyphSide = 34.0;
 // 10 pt visible inset from the sidebar edge.
 static const CGFloat GAVariantHorizontalInset = 4.0;
 static const CGFloat GACodeLineHeight = 13.0;
-const CGFloat GAGlyphGalleryHeight = 96.0;
-static const CGFloat GAGlyphGalleryItemSide = 64.0;
+// Finder's default icon is 48 pt; untitled item metrics add em/16 on
+// each edge. The corner radius is 4 pt, outer insets 5 pt; the visible
+// 54 pt selection was measured by the user rather than inferred from padding.
+// The requested 0.5 em is the visible gap BETWEEN glyphs, independent of
+// the gallery's outer inset and the information popover's content margins.
+static const CGFloat GAGlyphGalleryEmSize = 48.0;
+static const CGFloat GAGlyphGallerySpacingEm = 0.5;
+static const CGFloat GAGlyphGalleryItemSide = 54.0;
+static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
+static const CGFloat GAGlyphGalleryEdgeInset = 5.0;
+const CGFloat GAGlyphGalleryHeight = 64.0;
 
 NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     if (variant.glyphName.length) return variant.glyphName;
@@ -28,6 +37,8 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
 @interface GAGlyphView : NSView
 @property (nonatomic, strong, nullable) GAGlyphVariant *variant;
 @property (nonatomic, strong, nullable) NSColor *foregroundColor;
+@property (nonatomic) CGFloat emSize;
+@property (nonatomic) BOOL centersInkHorizontally;
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle;
 @end
 
@@ -64,7 +75,8 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
         return;
     }
 
-    CGFloat side = MAX(1.0, MIN(NSWidth(self.bounds), NSHeight(self.bounds)) - 2.0);
+    CGFloat side = self.emSize > 0 ? self.emSize
+        : MAX(1.0, MIN(NSWidth(self.bounds), NSHeight(self.bounds)) - 2.0);
     // The glyph size stays real relative to the em; the page metric only
     // decides where the advance box and baseline sit inside the icon.
     CGFloat scale = side / GAFontShapingSize;
@@ -72,6 +84,8 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     CGFloat pageWidth = _glyphPage.size.width * unitScale;
     CGFloat pageHeight = _glyphPage.size.height * unitScale;
     CGFloat originX = NSMidX(self.bounds) - pageWidth * 0.5;
+    if (self.centersInkHorizontally)
+        originX = NSMidX(self.bounds) - CGRectGetMidX(_glyphPage.ink) * unitScale;
     CGFloat originY = NSMidY(self.bounds) - pageHeight * 0.5 +
         _glyphPage.baseline * unitScale;
 
@@ -455,6 +469,14 @@ static NSFont *GABadgeFont(void) {
     self.accessibilityLabel = [descriptionParts componentsJoinedByString:@", "];
 }
 
+- (NSSize)fullyExpandedSize {
+    CGFloat labelWidth = MAX(self.nameLabel.intrinsicContentSize.width,
+        self.sourceLabel.hidden ? 0 : self.sourceLabel.intrinsicContentSize.width);
+    CGFloat width = GAVariantHorizontalInset * 2 + GAGlyphSide + 8 + labelWidth + 8 +
+        self.codesWidthConstraint.constant;
+    return NSMakeSize(ceil(width), [self.class rowHeightForVariant:self.glyphView.variant]);
+}
+
 - (void)applyBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
     [self.glyphView setBackgroundStyle:backgroundStyle];
     [self.sourceLabel setTextColor:backgroundStyle == NSBackgroundStyleEmphasized
@@ -493,27 +515,99 @@ static NSFont *GABadgeFont(void) {
 
 #pragma mark - Horizontal glyph gallery
 
+/// Contiguous, ink-sized hit regions keep hovering alive between glyphs.
+/// The square selection is drawn behind items, independent of their widths.
+@interface GAGlyphGalleryLayout : NSCollectionViewLayout
+@end
+
+@implementation GAGlyphGalleryLayout {
+    NSArray<NSCollectionViewLayoutAttributes *> *_items;
+    NSSize _contentSize;
+}
+
+- (void)prepareLayout {
+    [super prepareLayout];
+    NSCollectionView *gallery = self.collectionView;
+    CGFloat viewport = gallery.enclosingScrollView.contentSize.width;
+    CGFloat height = MAX(GAGlyphGalleryHeight, gallery.enclosingScrollView.contentSize.height);
+    NSUInteger count = (NSUInteger)[gallery numberOfItemsInSection:0];
+    NSMutableArray<NSNumber *> *widths = [NSMutableArray arrayWithCapacity:count];
+    CGFloat total = 0;
+    for (NSUInteger index = 0; index < count; index++) {
+        GAGlyphVariant *variant = [(id<GAGlyphGalleryDataSource>)gallery.dataSource glyphGalleryVariantAtIndex:index];
+        GAGlyphPage page = [GAFontDocument pageForVariant:variant usesVerticalMetrics:NO];
+        CGFloat units = MAX(1, CTFontGetUnitsPerEm(variant.fontBox.font));
+        CGFloat inkWidth = CGRectIsEmpty(page.ink) ? page.size.width : CGRectGetWidth(page.ink);
+        CGFloat width = MAX(0, inkWidth) * GAGlyphGalleryEmSize / units + GAGlyphGalleryEmSize * GAGlyphGallerySpacingEm;
+        [widths addObject:@(width)];
+        total += width;
+    }
+    CGFloat edge = GAGlyphGalleryEdgeInset;
+    if (count) edge = MAX(edge, (GAGlyphGallerySelectionSide - MIN(widths.firstObject.doubleValue, widths.lastObject.doubleValue)) * 0.5);
+    CGFloat x = MAX(edge, (viewport - total) * 0.5);
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:count];
+    for (NSUInteger index = 0; index < count; index++) {
+        NSCollectionViewLayoutAttributes *attributes = [NSCollectionViewLayoutAttributes
+            layoutAttributesForItemWithIndexPath:[NSIndexPath indexPathForItem:(NSInteger)index inSection:0]];
+        attributes.frame = NSMakeRect(x, (height - GAGlyphGalleryItemSide) * 0.5,
+                                      widths[index].doubleValue, GAGlyphGalleryItemSide);
+        [items addObject:attributes];
+        x = NSMaxX(attributes.frame);
+    }
+    _items = items;
+    _contentSize = NSMakeSize(MAX(viewport, x + edge), height);
+}
+
+- (NSSize)collectionViewContentSize { return _contentSize; }
+
+- (BOOL)shouldInvalidateLayoutForBoundsChange:(NSRect)newBounds {
+    return !NSEqualSizes(self.collectionView.bounds.size, newBounds.size);
+}
+
+- (NSCollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path {
+    return path.item >= 0 && (NSUInteger)path.item < _items.count ? [_items[(NSUInteger)path.item] copy] : nil;
+}
+
+- (NSArray<NSCollectionViewLayoutAttributes *> *)layoutAttributesForElementsInRect:(NSRect)rect {
+    NSMutableArray *visible = [NSMutableArray array];
+    for (NSCollectionViewLayoutAttributes *item in _items)
+        if (NSIntersectsRect(rect, item.frame)) [visible addObject:[item copy]];
+    return visible;
+}
+
+@end
+
+@interface GAGlyphGallerySelectionView : NSView
+@property (nonatomic, weak) GAGlyphGalleryView *gallery;
+@end
+
+@implementation GAGlyphGallerySelectionView
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    GAGlyphGalleryView *gallery = self.gallery;
+    NSColor *color = gallery.window.isKeyWindow
+        ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor;
+    [color setFill];
+    for (NSIndexPath *path in gallery.selectionIndexPaths) {
+        NSRect item = [gallery layoutAttributesForItemAtIndexPath:path].frame;
+        NSRect square = NSMakeRect(NSMidX(item) - GAGlyphGallerySelectionSide * 0.5,
+            NSMidY(item) - GAGlyphGallerySelectionSide * 0.5,
+            GAGlyphGallerySelectionSide, GAGlyphGallerySelectionSide);
+        [[NSBezierPath bezierPathWithRoundedRect:[self convertRect:square fromView:gallery]
+                                       xRadius:4 yRadius:4] fill];
+    }
+}
+@end
+
 @implementation GAGlyphGalleryItem {
     GAGlyphView *_glyphView;
 }
 
 - (void)loadView {
-    NSBox *box = [[NSBox alloc] initWithFrame:NSMakeRect(0, 0, GAGlyphGalleryItemSide, GAGlyphGalleryItemSide)];
-    box.boxType = NSBoxCustom;
-    box.borderWidth = 0;
-    box.titlePosition = NSNoTitle;
-    box.cornerRadius = 8;
-    box.contentViewMargins = NSZeroSize;
-    self.view = box;
-    _glyphView = [[GAGlyphView alloc] initWithFrame:NSZeroRect];
-    _glyphView.translatesAutoresizingMaskIntoConstraints = NO;
-    [box.contentView addSubview:_glyphView];
-    [NSLayoutConstraint activateConstraints:@[
-        [_glyphView.leadingAnchor constraintEqualToAnchor:box.contentView.leadingAnchor constant:8],
-        [_glyphView.trailingAnchor constraintEqualToAnchor:box.contentView.trailingAnchor constant:-8],
-        [_glyphView.topAnchor constraintEqualToAnchor:box.contentView.topAnchor constant:8],
-        [_glyphView.bottomAnchor constraintEqualToAnchor:box.contentView.bottomAnchor constant:-8],
-    ]];
+    _glyphView = [[GAGlyphView alloc] initWithFrame:NSMakeRect(0, 0, GAGlyphGalleryItemSide, GAGlyphGalleryItemSide)];
+    _glyphView.emSize = GAGlyphGalleryEmSize;
+    _glyphView.centersInkHorizontally = YES;
+    self.view = _glyphView;
 }
 
 - (void)configureWithVariant:(GAGlyphVariant *)variant {
@@ -538,14 +632,11 @@ static NSFont *GABadgeFont(void) {
 
 - (void)refreshAppearance {
     if (!self.isViewLoaded) return;
-    BOOL selected = self.isSelected || self.highlightState == NSCollectionViewItemHighlightForSelection;
-    BOOL emphasized = selected && self.collectionView.window.isKeyWindow;
-    ((NSBox *)self.view).fillColor = selected
-        ? (emphasized ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor)
-        : NSColor.clearColor;
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.collectionView;
+    BOOL emphasized = self.isSelected && gallery.window.isKeyWindow;
     _glyphView.foregroundColor = [gallery.previewColors colorForRole:GAPreviewColorGlyph];
     [_glyphView setBackgroundStyle:emphasized ? NSBackgroundStyleEmphasized : NSBackgroundStyleNormal];
+    gallery.backgroundView.needsDisplay = YES;
 }
 
 @end
@@ -554,20 +645,19 @@ static NSFont *GABadgeFont(void) {
     NSTrackingArea *_nameTrackingArea;
     NSIndexPath *_hoveredIndexPath;
     NSPopover *_namePopover;
-    NSTextField *_nameLabel;
+    GAVariantCellView *_informationView;
     NSArray<id> *_nameObservers;
+    NSSize _layoutViewportSize;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        NSCollectionViewFlowLayout *layout = [NSCollectionViewFlowLayout new];
-        layout.scrollDirection = NSCollectionViewScrollDirectionHorizontal;
-        layout.itemSize = NSMakeSize(GAGlyphGalleryItemSide, GAGlyphGalleryItemSide);
-        layout.minimumLineSpacing = 8;
-        layout.minimumInteritemSpacing = 0;
-        layout.sectionInset = NSEdgeInsetsMake(8, 12, 8, 12);
-        self.collectionViewLayout = layout;
+        self.collectionViewLayout = [GAGlyphGalleryLayout new];
+        GAGlyphGallerySelectionView *background = [GAGlyphGallerySelectionView new];
+        background.gallery = self;
+        self.backgroundView = background;
+        self.backgroundViewScrollsWithContent = YES;
         self.backgroundColors = @[NSColor.clearColor];
         self.selectable = YES;
         self.allowsMultipleSelection = NO;
@@ -601,7 +691,7 @@ static NSFont *GABadgeFont(void) {
 
 - (void)scrollWheel:(NSEvent *)event {
     [self closeNamePopover];
-    [super scrollWheel:event];
+    if (!self.onScrollWheel || !self.onScrollWheel(event)) [super scrollWheel:event];
 }
 
 - (void)updateTrackingAreas {
@@ -648,7 +738,14 @@ static NSFont *GABadgeFont(void) {
 
 - (void)galleryEvent:(NSNotification *)notification {
     [self closeNamePopover];
-    if ([notification.name isEqualToString:NSViewBoundsDidChangeNotification]) [self updateHoveredName];
+    if ([notification.name isEqualToString:NSViewBoundsDidChangeNotification]) {
+        NSSize size = self.enclosingScrollView.contentView.bounds.size;
+        if (!NSEqualSizes(size, _layoutViewportSize)) {
+            _layoutViewportSize = size;
+            [self.collectionViewLayout invalidateLayout];
+        }
+        [self updateHoveredName];
+    }
     else if ([notification.name isEqualToString:NSWindowDidResignKeyNotification]) [self refreshAppearance];
 }
 
@@ -672,10 +769,12 @@ static NSFont *GABadgeFont(void) {
     NSPoint point = [self convertPoint:[self.window convertPointFromScreen:NSEvent.mouseLocation] fromView:nil];
     NSIndexPath *path = NSPointInRect(point, self.visibleRect) ? [self indexPathForItemAtPoint:point] : nil;
     if ([_hoveredIndexPath isEqual:path]) return;
-    [self closeNamePopover];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    if (!path) { [self closeNamePopover]; return; }
     _hoveredIndexPath = path;
-    if (path) [self performSelector:@selector(showHoveredName) withObject:nil afterDelay:0.5
-                           inModes:@[NSRunLoopCommonModes]];
+    if (_namePopover.isShown) [self showHoveredName];
+    else [self performSelector:@selector(showHoveredName) withObject:nil afterDelay:0.5
+                      inModes:@[NSRunLoopCommonModes]];
 }
 
 - (void)showHoveredName {
@@ -683,28 +782,32 @@ static NSFont *GABadgeFont(void) {
     GAGlyphGalleryItem *item = (GAGlyphGalleryItem *)[self itemAtIndexPath:_hoveredIndexPath];
     GAGlyphVariant *variant = item.representedObject;
     if (!variant) return;
+    [[self informationPopoverForVariant:variant] showRelativeToRect:item.view.bounds
+                                                           ofView:item.view preferredEdge:NSRectEdgeMaxY];
+}
+
+- (NSPopover *)informationPopoverForVariant:(GAGlyphVariant *)variant {
     if (!_namePopover) {
-        _nameLabel = [NSTextField labelWithString:@""];
-        _nameLabel.font = [NSFont systemFontOfSize:14];
-        _nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        _nameLabel.maximumNumberOfLines = 1;
-        _nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _informationView = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
+        _informationView.translatesAutoresizingMaskIntoConstraints = NO;
         NSViewController *content = [NSViewController new];
-        content.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 80, 34)];
-        [content.view addSubview:_nameLabel];
+        content.view = [[NSView alloc] initWithFrame:NSZeroRect];
+        [content.view addSubview:_informationView];
         [NSLayoutConstraint activateConstraints:@[
-            [_nameLabel.leadingAnchor constraintEqualToAnchor:content.view.leadingAnchor constant:12],
-            [_nameLabel.trailingAnchor constraintEqualToAnchor:content.view.trailingAnchor constant:-12],
-            [_nameLabel.centerYAnchor constraintEqualToAnchor:content.view.centerYAnchor],
+            [content.view.widthAnchor constraintLessThanOrEqualToConstant:400],
+            [_informationView.leadingAnchor constraintEqualToAnchor:content.view.leadingAnchor constant:10],
+            [_informationView.trailingAnchor constraintEqualToAnchor:content.view.trailingAnchor constant:-10],
+            [_informationView.topAnchor constraintEqualToAnchor:content.view.topAnchor constant:4],
+            [_informationView.bottomAnchor constraintEqualToAnchor:content.view.bottomAnchor constant:-4],
         ]];
         _namePopover = [NSPopover new];
         _namePopover.behavior = NSPopoverBehaviorApplicationDefined;
-        _namePopover.animates = NO;
         _namePopover.contentViewController = content;
     }
-    _nameLabel.stringValue = GAVariantDisplayName(variant);
-    _namePopover.contentSize = NSMakeSize(MIN(400, ceil(_nameLabel.intrinsicContentSize.width) + 24), 34);
-    [_namePopover showRelativeToRect:item.view.bounds ofView:item.view preferredEdge:NSRectEdgeMaxY];
+    [_informationView configureWithVariant:variant];
+    NSSize size = _informationView.fullyExpandedSize;
+    _namePopover.contentSize = NSMakeSize(MIN(400, size.width + 20), size.height + 8);
+    return _namePopover;
 }
 
 - (void)closeNamePopover {
@@ -719,6 +822,7 @@ static NSFont *GABadgeFont(void) {
 }
 
 - (void)refreshAppearance {
+    self.backgroundView.needsDisplay = YES;
     for (GAGlyphGalleryItem *item in self.visibleItems) [item refreshAppearance];
 }
 
