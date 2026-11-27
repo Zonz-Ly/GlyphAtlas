@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Draws the metric page and its shadow; zero-width pages show only the shadow.
+/// Draws the metric page with a minimum shadow width and a background-colored zero-width axis.
 FOUNDATION_EXPORT void GADrawPage(NSRect page, NSAppearance *appearance,
                                  GAPreviewColors *colors);
 

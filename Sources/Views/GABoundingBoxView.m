@@ -133,24 +133,36 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     }];
     shadow.shadowBlurRadius = 22;
     shadow.shadowOffset = NSMakeSize(0, -8);
-    if (NSWidth(page) == 0) {
-        // Cast from outside the clip so only the shadow reaches the page.
-        // The caster is a drawing aid, never a replacement metric width.
+    // Tuned against the visible shadow outside a normal-width page.
+    CGFloat minimumShadowWidth = 8;
+    if (NSWidth(page) < minimumShadowWidth) {
+        // Keep narrow shadows comparable to a normal page edge. The wider
+        // caster and its blur stay outside the clip before the shadow offset
+        // places the result. Neither replaces the metric page.
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
-        NSBezierPath *line = [NSBezierPath bezierPath];
-        // Give the blur enough coverage without changing the metric page.
-        line.lineWidth = shadow.shadowBlurRadius;
-        CGFloat shift = NSMinX(page) - CGRectGetMinX(CGContextGetClipBoundingBox(context)) + line.lineWidth;
+        CGFloat shift = NSMidX(page) - CGRectGetMinX(CGContextGetClipBoundingBox(context))
+                      + minimumShadowWidth + shadow.shadowBlurRadius;
+        NSRect caster = NSMakeRect(NSMidX(page) - minimumShadowWidth * 0.5 - shift,
+                                   NSMinY(page), minimumShadowWidth, NSHeight(page));
         CGSize offset = CGContextConvertSizeToDeviceSpace(context, CGSizeMake(shift, 0));
         shadow.shadowOffset = NSMakeSize(shadow.shadowOffset.width + offset.width,
                                          shadow.shadowOffset.height + offset.height);
         [shadow set];
-        [NSColor.blackColor setStroke];
-        [line moveToPoint:NSMakePoint(NSMinX(page) - shift, NSMinY(page))];
-        [line lineToPoint:NSMakePoint(NSMinX(page) - shift, NSMaxY(page))];
-        [line stroke];
+        [NSColor.blackColor setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:caster xRadius:2 yRadius:2] fill];
+        // Fill the true page without casting a second shadow.
+        shadow.shadowColor = nil;
+        [shadow set];
     } else {
         [shadow set];
+    }
+    if (NSWidth(page) == 0) {
+        NSBezierPath *line = [NSBezierPath bezierPath];
+        [[colors colorForRole:GAPreviewColorBackground] setStroke];
+        [line moveToPoint:NSMakePoint(NSMinX(page), NSMinY(page))];
+        [line lineToPoint:NSMakePoint(NSMinX(page), NSMaxY(page))];
+        [line stroke];
+    } else {
         [[colors colorForRole:GAPreviewColorBackground] setFill];
         [[NSBezierPath bezierPathWithRoundedRect:page xRadius:2 yRadius:2] fill];
     }
