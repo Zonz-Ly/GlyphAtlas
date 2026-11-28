@@ -460,7 +460,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
     __weak typeof(self) weakSelf = self;
     ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
-        return [weakSelf handleSingleGlyphKeyEvent:event];
+        return [weakSelf handleGlyphKeyEvent:event];
     };
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
         GAMainWindowController *controller = weakSelf;
@@ -1243,16 +1243,19 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 #pragma mark - Window and input focus
 
-- (BOOL)handleSingleGlyphKeyEvent:(NSEvent *)event {
-    if (self.viewMode != GAViewModeSingleGlyph ||
-        [self.window.firstResponder isKindOfClass:NSText.class]) return NO;
+- (BOOL)handleGlyphKeyEvent:(NSEvent *)event {
+    if ([self.window.firstResponder isKindOfClass:NSText.class]) return NO;
+    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
+    if (self.viewMode == GAViewModeAllGlyphs && sideways && GAModifiersAre(event.modifierFlags, 0))
+        return [self.detailViewController performPreviewScrollCommand:
+            event.keyCode == 123 ? @selector(moveLeft:) : @selector(moveRight:)];
+    if (self.viewMode != GAViewModeSingleGlyph) return NO;
     if ([self.sidebarViewController performGlyphActivationForEvent:event]) return YES;
     if (event.keyCode == 49 && self.sidebarHidden && GAModifiersAre(event.modifierFlags, 0)) {
         self.glyphGalleryOpen = !self.glyphGalleryOpen;
         [self updateGlyphGalleryAnimated:YES];
         return YES;
     }
-    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
     if (sideways && GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)) {
         // Keep history keys out of NSCollectionView's own arrow handling,
         // including when the corresponding history command is unavailable.
@@ -1270,7 +1273,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         GAPreviewKeyBinding *binding = [GAPreviewKeyBinding new];
         [binding interpretKeyEvents:@[event]];
         SEL command = binding.command;
-        if ([self.detailViewController performFocusedPreviewScrollCommand:command]) return;
+        if ([self.detailViewController performPreviewScrollCommand:command]) return;
     }
     [super keyDown:event];
 }
@@ -1507,6 +1510,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         }
         [controller updateGlyphGallery];
         if (!hidden) {
+            [controller.sidebarViewController revealGlyphListSelection];
             [currentWindow invalidateCursorRectsForView:controller.titleFontNameField];
         }
     };

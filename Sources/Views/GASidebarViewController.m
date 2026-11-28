@@ -1125,7 +1125,9 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (NSRect)glyphListVisibleRect {
-    if (self.glyphListIsHorizontal) return self.galleryCollectionView.visibleRect;
+    // The drawer can be outside the window during opening/closing. Its
+    // viewport stays valid even when the collection's visibleRect is empty.
+    if (self.glyphListIsHorizontal) return self.glyphGalleryView.contentView.documentVisibleRect;
     NSClipView *clipView = self.scrollView.contentView;
     NSRect safeRect = [self.tableView convertRect:clipView.safeAreaRect fromView:clipView];
     return NSIntersectionRect(self.tableView.visibleRect, safeRect);

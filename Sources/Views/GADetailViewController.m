@@ -184,12 +184,16 @@
     return nil;
 }
 
-- (BOOL)performFocusedPreviewScrollCommand:(SEL)command {
+- (BOOL)performPreviewScrollCommand:(SEL)command {
     NSScrollView *scrollView = [self activePreviewScrollView];
     if (!scrollView) return NO;
 
     NSWindow *window = self.view.window;
-    if (window.firstResponder != window && window.firstResponder != scrollView) return NO;
+    BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
+    BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
+    BOOL gridPage = self.viewMode == GAViewModeAllGlyphs && (left || right);
+    if ([window.firstResponder isKindOfClass:NSText.class] ||
+        (!gridPage && window.firstResponder != window && window.firstResponder != scrollView)) return NO;
     [scrollView layoutSubtreeIfNeeded];
     if (command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:))
         GAScrollToVerticalEdge(scrollView, NO);
@@ -209,8 +213,10 @@
             CGFloat vertical = line * (scrollView.contentView.flipped ? 1 : -1);
             if (command == @selector(moveUp:) || command == @selector(scrollLineUp:)) bounds.origin.y -= vertical;
             else bounds.origin.y += vertical;
-        } else if (command == @selector(moveLeft:) || command == @selector(moveBackward:)) bounds.origin.x -= scrollView.horizontalLineScroll;
-        else if (command == @selector(moveRight:) || command == @selector(moveForward:)) bounds.origin.x += scrollView.horizontalLineScroll;
+        } else if (gridPage) {
+            CGFloat page = NSHeight(scrollView.contentView.safeAreaRect);
+            bounds.origin.y += page * (scrollView.contentView.flipped == right ? 1 : -1);
+        } else if (left || right) bounds.origin.x += scrollView.horizontalLineScroll * (right ? 1 : -1);
         else return NO;
         GAScrollToProposedBounds(scrollView, bounds);
     }
