@@ -841,10 +841,12 @@ static NSFont *GABadgeFont(void) {
 
 - (void)scrollWheel:(NSEvent *)event {
     [(GAGlyphGalleryView *)self.documentView closeNamePopover];
-    if (!event.hasPreciseScrollingDeltas && GAModifiersAre(event.modifierFlags, 0) &&
+    BOOL gesture = event.phase != NSEventPhaseNone || event.momentumPhase != NSEventPhaseNone;
+    if (!gesture && GAModifiersAre(event.modifierFlags, 0) &&
         fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)) {
         NSRect proposed = self.contentView.bounds;
-        proposed.origin.x -= event.scrollingDeltaY * self.horizontalLineScroll;
+        CGFloat unit = event.hasPreciseScrollingDeltas ? 1 : self.horizontalLineScroll;
+        proposed.origin.x -= event.scrollingDeltaY * unit;
         GAScrollToProposedBounds(self, proposed);
         return;
     }

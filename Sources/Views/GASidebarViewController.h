@@ -51,6 +51,8 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Handles unmodified Backspace outside text editing, deleting the selected
 /// row's surviving source through the retained editor without taking focus.
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
+/// Return / Shift-Return share activation with the single-glyph window.
+- (BOOL)performGlyphActivationForEvent:(NSEvent *)event;
 /// One selection implementation for sidebar keys and the hidden-sidebar canvas.
 - (BOOL)performGlyphNavigationForEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
 - (void)clearGroups;

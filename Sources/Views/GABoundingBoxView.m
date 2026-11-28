@@ -147,9 +147,9 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
                       + shadowWidth + shadow.shadowBlurRadius;
         NSRect caster = NSMakeRect(NSMidX(page) - shadowWidth * 0.5 - shift,
                                    NSMinY(page), shadowWidth, NSHeight(page));
-        CGSize offset = CGContextConvertSizeToDeviceSpace(context, CGSizeMake(shift, 0));
-        shadow.shadowOffset = NSMakeSize(shadow.shadowOffset.width + offset.width,
-                                         shadow.shadowOffset.height + offset.height);
+        // NSShadow uses the view's base points, including on Retina displays.
+        shadow.shadowOffset = NSMakeSize(shadow.shadowOffset.width + shift,
+                                         shadow.shadowOffset.height);
         [shadow set];
         [NSColor.blackColor setFill];
         [[NSBezierPath bezierPathWithRoundedRect:caster xRadius:2 yRadius:2] fill];

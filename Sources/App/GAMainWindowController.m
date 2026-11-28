@@ -75,7 +75,7 @@ static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
 @interface GADropWindow : NSWindow
 @property (nonatomic, copy, nullable) void (^onFontDrop)(NSURL *url);
 @property (nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *hitView);
-@property (nonatomic, copy, nullable) BOOL (^onSelectionKey)(NSEvent *event);
+@property (nonatomic, copy, nullable) BOOL (^onGlyphKey)(NSEvent *event);
 @property (nonatomic, copy, nullable) BOOL (^glyphDoubleClickHitTest)(NSPoint point);
 @property (nonatomic, readonly) BOOL lastMouseDownWasGlyphDoubleClick;
 @end
@@ -90,7 +90,7 @@ static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
 
 - (void)sendEvent:(NSEvent *)event {
     if (event.type == NSEventTypeKeyDown) {
-        if (self.onSelectionKey && self.onSelectionKey(event)) return;
+        if (self.onGlyphKey && self.onGlyphKey(event)) return;
     } else if (event.type == NSEventTypeLeftMouseDown) {
         // Capture the original hit before input callbacks, reflow or navigation.
         // Keep it through mouse-up; the next primary click replaces it.
@@ -290,9 +290,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property(nonatomic, copy) NSString *typesettingLanguageTag;
 @property (nonatomic, strong, nullable) GAGlyphVariant *lastSelectedVariant;
 @property (nonatomic) BOOL glyphNavigationEnabled;
-@property (nonatomic) BOOL glyphGalleryVisible;
+@property (nonatomic) BOOL glyphGalleryOpen;
 @property (nonatomic) BOOL galleryGestureTracking;
-@property (nonatomic) BOOL galleryGestureStartVisible;
+@property (nonatomic) BOOL galleryGestureStartOpen;
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
@@ -333,6 +333,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
         _viewMode = (GAViewMode)[settings[@"viewMode"] integerValue];
         _showsMetrics = settings[@"showsMetrics"] ? [settings[@"showsMetrics"] boolValue] : YES;
+        _glyphGalleryOpen = [settings[@"glyphGalleryOpen"] boolValue];
         _verticalWriting = [settings[@"vertical"] boolValue];
         _textAlignment = (NSTextAlignment)[settings[@"alignment"] integerValue];
         _underlined = [settings[@"underlined"] boolValue];
@@ -459,8 +460,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self updateSidebarAccessoryTopInsetForHiddenSidebar:NO];
 
     __weak typeof(self) weakSelf = self;
-    ((GADropWindow *)window).onSelectionKey = ^BOOL(NSEvent *event) {
-        return [weakSelf handleSingleGlyphSelectionKey:event];
+    ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
+        return [weakSelf handleSingleGlyphKeyEvent:event];
     };
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
         GAMainWindowController *controller = weakSelf;
@@ -1112,6 +1113,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         @"typesettingLanguageTag":self.typesettingLanguageTag,
         @"windowSize":NSStringFromSize(windowSize), @"fullScreen":@(fullScreen),
         @"sidebarHidden":@(self.sidebarHidden),
+        @"glyphGalleryOpen":@(self.glyphGalleryOpen),
         @"sidebarWidth":@(sidebarWidth),
     }];
     [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAOpeningSettingsKey];
@@ -1242,9 +1244,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 #pragma mark - Window and input focus
 
-- (BOOL)handleSingleGlyphSelectionKey:(NSEvent *)event {
+- (BOOL)handleSingleGlyphKeyEvent:(NSEvent *)event {
     if (self.viewMode != GAViewModeSingleGlyph ||
         [self.window.firstResponder isKindOfClass:NSText.class]) return NO;
+    if ([self.sidebarViewController performGlyphActivationForEvent:event]) return YES;
+    if (event.keyCode == 49 && self.sidebarHidden && GAModifiersAre(event.modifierFlags, 0)) {
+        self.glyphGalleryOpen = !self.glyphGalleryOpen;
+        [self updateGlyphGalleryAnimated:YES];
+        return YES;
+    }
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
     if (sideways && GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)) {
         // Keep history keys out of NSCollectionView's own arrow handling,
@@ -1346,7 +1354,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (BOOL)glyphGalleryAvailable {
-    return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph && self.lastSelectedVariant != nil;
+    return !self.sidebarTransitionInProgress && self.sidebarHidden &&
+        self.viewMode == GAViewModeSingleGlyph && self.lastSelectedVariant != nil;
 }
 
 - (void)prepareGlyphGallery {
@@ -1358,7 +1367,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (!self.glyphGalleryAvailable) return NO;
     if (!GAModifiersAre(event.modifierFlags, 0)) {
         if (self.galleryGestureTracking && self.galleryGestureAxis == NSEventGestureAxisVertical) {
-            self.glyphGalleryVisible = self.galleryGestureStartVisible;
+            self.glyphGalleryOpen = self.galleryGestureStartOpen;
             [self updateGlyphGalleryAnimated:YES];
         }
         self.galleryGestureTracking = NO;
@@ -1374,7 +1383,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         if ((event.phase & NSEventPhaseBegan) ||
             (!self.galleryGestureTracking && (event.phase & NSEventPhaseChanged))) {
             self.galleryGestureTracking = YES;
-            self.galleryGestureStartVisible = self.glyphGalleryVisible;
+            self.galleryGestureStartOpen = self.glyphGalleryOpen;
             self.galleryGestureAxis = NSEventGestureAxisNone;
         }
         if (!self.galleryGestureTracking) return NO;
@@ -1384,7 +1393,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                 ? NSEventGestureAxisVertical : NSEventGestureAxisHorizontal;
             if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
                 [self prepareGlyphGallery];
-                if (!self.glyphGalleryVisible) [self.sidebarViewController revealGlyphListSelection];
+                if (!self.glyphGalleryOpen) [self.sidebarViewController revealGlyphListSelection];
             }
         }
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical;
@@ -1392,8 +1401,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             self.detailViewController.glyphGalleryReveal += delta;
         if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) {
             if (vertical) {
-                self.glyphGalleryVisible = event.phase & NSEventPhaseCancelled
-                    ? self.galleryGestureStartVisible
+                self.glyphGalleryOpen = event.phase & NSEventPhaseCancelled
+                    ? self.galleryGestureStartOpen
                     : self.detailViewController.glyphGalleryReveal > self.detailViewController.glyphGalleryHeight * 0.5;
                 [self updateGlyphGalleryAnimated:YES];
             }
@@ -1403,8 +1412,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     if (fabs(event.scrollingDeltaY) <= fabs(event.scrollingDeltaX)) return NO;
     BOOL visible = delta > 0;
-    if (self.glyphGalleryVisible != visible) {
-        self.glyphGalleryVisible = visible;
+    if (self.glyphGalleryOpen != visible) {
+        self.glyphGalleryOpen = visible;
         [self updateGlyphGalleryAnimated:YES];
     }
     return YES;
@@ -1416,8 +1425,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)updateGlyphGalleryAnimated:(BOOL)animated {
     self.galleryGestureTracking = NO;
-    self.glyphGalleryVisible &= self.glyphGalleryAvailable;
-    BOOL shows = self.glyphGalleryVisible;
+    BOOL shows = self.glyphGalleryOpen && self.glyphGalleryAvailable;
     NSView *gallery = self.detailViewController.glyphGalleryView;
     NSResponder *responder = self.window.firstResponder;
     BOOL hadFocus = gallery && [responder isKindOfClass:NSView.class] &&
@@ -1435,15 +1443,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)toggleSidebar {
     if (self.sidebarTransitionInProgress) return;
     BOOL hidden = !self.sidebarHidden;
-    if (!hidden) {
-        self.glyphGalleryVisible = NO;
-        [self updateGlyphGallery];
-    }
     NSWindow *window = self.window;
     NSRange selection = self.sidebarViewController.inputSelectionRange;
     if (selection.location != NSNotFound && ![window makeFirstResponder:nil]) return;
 
     self.sidebarTransitionInProgress = YES;
+    [self updateGlyphGallery];
     if (self.variationPopover.shown && !self.variationPopover.detached)
         [self.variationPopover close];
 
@@ -1478,7 +1483,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             [controller.sidebarViewController setSidebarContentTopPinned:NO];
         }
         controller.sidebarTransitionInProgress = NO;
-        [controller updateGlyphGallery];
         if (currentWindow.firstResponder == currentWindow) {
             if (restoreSelection.location != NSNotFound) {
                 [currentWindow.contentView.superview layoutSubtreeIfNeeded];
@@ -1487,6 +1491,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                 [controller.sidebarViewController focusGlyphList];
             }
         }
+        [controller updateGlyphGallery];
         if (!hidden) {
             [currentWindow invalidateCursorRectsForView:controller.titleFontNameField];
         }

@@ -694,19 +694,17 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     }
 }
 
+- (BOOL)performGlyphActivationForEvent:(NSEvent *)event {
+    if ((event.keyCode != 36 && event.keyCode != 76) ||
+        !(GAModifiersAre(event.modifierFlags, 0) ||
+          GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))) return NO;
+    [self activateSelectedVariantWithModifiers:event.modifierFlags];
+    return YES;
+}
+
 - (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal {
-    if ([self performGlyphDeletionForEvent:event]) return YES;
-    // Return works with no modifier or Shift only.
-    BOOL canActivate =
-        GAModifiersAre(event.modifierFlags, 0) ||
-        GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
-    BOOL commandOnly =
-        GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-    if (canActivate && (event.keyCode == 36 || event.keyCode == 76)) {
-        [self
-            activateSelectedVariantWithModifiers:event.modifierFlags];
-        return YES;
-    }
+    if ([self performGlyphDeletionForEvent:event] || [self performGlyphActivationForEvent:event]) return YES;
+    BOOL commandOnly = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
     if (commandOnly &&
         [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"] &&
         ![self selectedGlyphHasEncoding]) {
