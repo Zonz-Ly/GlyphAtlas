@@ -247,6 +247,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) CGFloat sidebarExpandedWidth;
 @property (nonatomic, strong) NSLayoutConstraint *toolbarInputWidthLimit;
 @property (nonatomic) BOOL sidebarTransitionInProgress;
+@property (nonatomic) BOOL sidebarTransitionHides;
 @property (nonatomic, strong) GASidebarViewController *sidebarViewController;
 @property (nonatomic, strong) GADetailViewController *detailViewController;
 @property (nonatomic, strong, nullable) GAFontDocument *fontDocument;
@@ -1246,9 +1247,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (BOOL)handleGlyphKeyEvent:(NSEvent *)event {
     if ([self.window.firstResponder isKindOfClass:NSText.class]) return NO;
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
-    if (self.viewMode == GAViewModeAllGlyphs && sideways && GAModifiersAre(event.modifierFlags, 0))
-        return [self.detailViewController performPreviewScrollCommand:
-            event.keyCode == 123 ? @selector(moveLeft:) : @selector(moveRight:)];
     if (self.viewMode != GAViewModeSingleGlyph) return NO;
     if ([self.sidebarViewController performGlyphActivationForEvent:event]) return YES;
     if (event.keyCode == 49 && self.sidebarHidden && GAModifiersAre(event.modifierFlags, 0)) {
@@ -1356,7 +1354,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (BOOL)glyphGalleryAvailable {
-    return !self.sidebarTransitionInProgress && self.sidebarHidden &&
+    BOOL hidden = self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
+    return hidden &&
         self.viewMode == GAViewModeSingleGlyph && self.lastSelectedVariant != nil;
 }
 
@@ -1381,7 +1380,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (BOOL)handleGlyphGalleryScroll:(NSEvent *)event {
-    if (!self.glyphGalleryAvailable) return NO;
+    if (self.sidebarTransitionInProgress || !self.glyphGalleryAvailable) return NO;
     if (!GAModifiersAre(event.modifierFlags, 0)) {
         if (self.galleryGestureTracking && self.galleryGestureAxis == NSEventGestureAxisVertical) {
             self.glyphGalleryOpen = self.galleryGestureStartOpen;
@@ -1452,7 +1451,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self.detailViewController setShowsGlyphGallery:shows animated:animated];
     if (shows && changed) {
         [self.sidebarViewController revealGlyphListSelection];
-        if (!self.sidebarViewController.inputFocused) [self.sidebarViewController focusGlyphList];
+        if (!self.sidebarTransitionInProgress && !self.sidebarViewController.inputFocused)
+            [self.sidebarViewController focusGlyphList];
     }
     if (!shows && hadFocus) [self.window makeFirstResponder:nil];
 }
@@ -1464,8 +1464,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSRange selection = self.sidebarViewController.inputSelectionRange;
     if (selection.location != NSNotFound && ![window makeFirstResponder:nil]) return;
 
+    self.sidebarTransitionHides = hidden;
     self.sidebarTransitionInProgress = YES;
-    [self updateGlyphGallery];
     if (self.variationPopover.shown && !self.variationPopover.detached)
         [self.variationPopover close];
 
@@ -1485,6 +1485,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (!hidden) [self unpinSidebarTitle];
     [self updateToolbarForHiddenSidebar:hidden];
     if (hidden) [self pinSidebarTitleAtFrame:titleFrame];
+    [self updateGlyphGallery];
     [window.contentView.superview layoutSubtreeIfNeeded];
     __weak typeof(self) weakSelf = self;
     void (^finish)(void) = ^{
@@ -1500,11 +1501,14 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             [controller.sidebarViewController setSidebarContentTopPinned:NO];
         }
         controller.sidebarTransitionInProgress = NO;
-        if (currentWindow.firstResponder == currentWindow) {
+        NSResponder *responder = currentWindow.firstResponder;
+        BOOL focusInHiddenSidebar = hidden && [responder isKindOfClass:NSView.class] &&
+            [(NSView *)responder isDescendantOf:controller.sidebarViewController.view];
+        if (responder == currentWindow || focusInHiddenSidebar) {
             if (restoreSelection.location != NSNotFound) {
                 [currentWindow.contentView.superview layoutSubtreeIfNeeded];
                 [controller.sidebarViewController restoreInputSelection:restoreSelection];
-            } else if (!hidden) {
+            } else {
                 [controller.sidebarViewController focusGlyphList];
             }
         }

@@ -658,6 +658,7 @@ static NSFont *GABadgeFont(void) {
     NSIndexPath *_hoveredIndexPath;
     NSPopover *_namePopover;
     GAVariantCellView *_informationView;
+    NSLayoutConstraint *_informationHeightConstraint;
     NSArray<id> *_nameObservers;
     NSSize _layoutViewportSize;
 }
@@ -800,6 +801,7 @@ static NSFont *GABadgeFont(void) {
         NSViewController *content = [NSViewController new];
         content.view = [[NSView alloc] initWithFrame:NSZeroRect];
         [content.view addSubview:_informationView];
+        _informationHeightConstraint = [content.view.heightAnchor constraintEqualToConstant:0];
         [NSLayoutConstraint activateConstraints:@[
             [content.view.widthAnchor constraintLessThanOrEqualToConstant:400],
             [_informationView.leadingAnchor constraintEqualToAnchor:content.view.leadingAnchor constant:10],
@@ -812,7 +814,11 @@ static NSFont *GABadgeFont(void) {
     }
     [_informationView configureWithVariant:variant];
     NSSize size = _informationView.fullyExpandedSize;
-    _namePopover.contentSize = NSMakeSize(MIN(400, size.width + 20), size.height + 8);
+    NSSize contentSize = NSMakeSize(MIN(400, size.width + 20), size.height + 8);
+    // NSPopover uses Auto Layout's fitting height on its first presentation.
+    _informationHeightConstraint.constant = contentSize.height;
+    _informationHeightConstraint.active = YES;
+    _namePopover.contentSize = contentSize;
     return _namePopover;
 }
 

@@ -192,8 +192,7 @@
     BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
     BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
     BOOL gridPage = self.viewMode == GAViewModeAllGlyphs && (left || right);
-    if ([window.firstResponder isKindOfClass:NSText.class] ||
-        (!gridPage && window.firstResponder != window && window.firstResponder != scrollView)) return NO;
+    if (window.firstResponder != window && window.firstResponder != scrollView) return NO;
     [scrollView layoutSubtreeIfNeeded];
     if (command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:))
         GAScrollToVerticalEdge(scrollView, NO);
