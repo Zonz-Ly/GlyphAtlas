@@ -848,7 +848,11 @@ static NSFont *GABadgeFont(void) {
         GAScrollToProposedBounds(self, proposed);
         return;
     }
-    if (!self.onScrollWheel || !self.onScrollWheel(event)) [super scrollWheel:event];
+    BOOL handled = self.onScrollWheel && self.onScrollWheel(event);
+    // A zero-delta begin may already have reached NSScrollView. Finish its
+    // native gesture even when the drawer consumed the vertical motion.
+    if (!handled || (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)))
+        [super scrollWheel:event];
 }
 
 @end

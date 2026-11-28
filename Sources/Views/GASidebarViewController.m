@@ -713,26 +713,32 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         NSBeep();
         return YES;
     }
-    BOOL arrow = event.keyCode >= 123 && event.keyCode <= 126;
-    if (arrow) {
-        BOOL forward = event.keyCode == 124 || event.keyCode == 125;
-        if (GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption)) {
-            [self selectAdjacentBaseForward:forward];
-            return YES;
-        }
-        if (commandOnly || GAModifiersAre(event.modifierFlags, 0)) {
-            NSInteger count = (NSInteger)self.rows.count;
-            if (!count) return YES;
-            NSInteger selected = self.tableView.selectedRow;
-            NSInteger row = commandOnly ? (forward ? count - 1 : 0)
-                : (selected < 0 ? 0 : MIN(count - 1, MAX(0, selected + (forward ? 1 : -1))));
-            [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-            if (commandOnly && !horizontal) GAScrollToVerticalEdge(self.scrollView, forward);
-            else [self scrollGroupContainingRow:row];
-            return YES;
-        }
+    return [self performGlyphNavigationForEvent:event horizontal:horizontal];
+}
+
+- (BOOL)performGlyphNavigationForEvent:(NSEvent *)event horizontal:(BOOL)horizontal {
+    if ([self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
+    BOOL commandOnly = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
+    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
+    BOOL arrow = event.keyCode == 125 || event.keyCode == 126 ||
+        (horizontal && sideways && !commandOnly);
+    BOOL optionOnly = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
+    if (!arrow || !(commandOnly || optionOnly || GAModifiersAre(event.modifierFlags, 0))) return NO;
+    [self.galleryCollectionView closeNamePopover];
+    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
+    if (optionOnly) {
+        [self selectAdjacentBaseForward:forward];
+        return YES;
     }
-    return NO;
+    NSInteger count = (NSInteger)self.rows.count;
+    if (!count) return YES;
+    NSInteger selected = self.tableView.selectedRow;
+    NSInteger row = commandOnly ? (forward ? count - 1 : 0)
+        : (selected < 0 ? 0 : MIN(count - 1, MAX(0, selected + (forward ? 1 : -1))));
+    [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    if (commandOnly && !self.glyphListIsHorizontal) GAScrollToVerticalEdge(self.scrollView, forward);
+    else [self scrollGroupContainingRow:row];
+    return YES;
 }
 
 - (void)copy:(id)sender {
@@ -1096,11 +1102,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         }
     }
     return baseRow;
-}
-
-- (BOOL)glyphListFocused {
-    NSResponder *responder = self.inputField.window.firstResponder;
-    return responder == self.tableView || (self.galleryCollectionView && responder == self.galleryCollectionView);
 }
 
 - (NSRange)rowRangeContainingRow:(NSInteger)row {

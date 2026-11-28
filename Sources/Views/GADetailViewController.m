@@ -339,7 +339,6 @@
 }
 
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated {
-    if (animated && _showsGlyphGallery == showsGlyphGallery) return;
     _showsGlyphGallery = showsGlyphGallery;
     if (self.isViewLoaded) [self updateGalleryLayoutAnimated:animated];
 }
@@ -348,11 +347,32 @@
     [self updateGalleryLayoutAnimated:NO];
 }
 
-- (void)updateGalleryLayoutAnimated:(BOOL)animated {
-    BOOL visible = self.showsGlyphGallery;
+- (CGFloat)glyphGalleryHeight {
     CGFloat height = GAGlyphGalleryHeight;
     if (self.glyphGalleryView.scrollerStyle == NSScrollerStyleLegacy)
         height += [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+    return height;
+}
+
+- (CGFloat)glyphGalleryReveal {
+    return self.boundingBoxView.bottomContentInset;
+}
+
+- (void)setGlyphGalleryReveal:(CGFloat)reveal {
+    ++self.galleryTransition;
+    CGFloat height = self.glyphGalleryHeight;
+    self.galleryHeightConstraint.constant = height;
+    self.glyphGalleryView.hidden = NO;
+    [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = 0;
+        self.boundingBoxView.bottomContentInset = MIN(height, MAX(0, reveal));
+    } completionHandler:nil];
+}
+
+- (void)updateGalleryLayoutAnimated:(BOOL)animated {
+    BOOL visible = self.showsGlyphGallery;
+    CGFloat height = self.glyphGalleryHeight;
     [self.view layoutSubtreeIfNeeded];
     NSUInteger transition = ++self.galleryTransition;
     self.galleryHeightConstraint.constant = height;

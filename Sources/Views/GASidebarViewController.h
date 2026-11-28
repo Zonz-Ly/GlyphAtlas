@@ -51,6 +51,8 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Handles unmodified Backspace outside text editing, deleting the selected
 /// row's surviving source through the retained editor without taking focus.
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
+/// One selection implementation for sidebar keys and the hidden-sidebar canvas.
+- (BOOL)performGlyphNavigationForEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
 - (void)clearGroups;
 /// Publishes a text/list snapshot, preserving visible rows across source edits.
 /// A selected temporary row is rebound while its source and parent survive.
@@ -95,7 +97,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// A second presentation of the same rows and selection, hosted in the detail pane.
 @property (nonatomic, strong, readonly) NSScrollView *glyphGalleryView;
 - (void)revealGlyphListSelection;
-@property (nonatomic, readonly) BOOL glyphListFocused;
 /// Created when first selected for use directly in the toolbar item.
 @property (nonatomic, strong, readonly, nullable) NSTextField *toolbarInputField;
 /// Selects the toolbar input, or the sidebar input when NO.

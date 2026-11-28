@@ -133,17 +133,20 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     }];
     shadow.shadowBlurRadius = 22;
     shadow.shadowOffset = NSMakeSize(0, -8);
-    // Tuned against the visible shadow outside a normal-width page.
-    CGFloat minimumShadowWidth = 8;
-    if (NSWidth(page) < minimumShadowWidth) {
+    // Start at 6pt, then smoothly remove the extra coverage over one blur
+    // radius. Both the width and its slope meet the normal page at the end.
+    CGFloat width = NSWidth(page);
+    CGFloat t = MIN(1, width / shadow.shadowBlurRadius);
+    CGFloat shadowWidth = width + (hypot(width, 6) - width) * (1 - t) * (1 - t) * (1 + 2 * t);
+    if (shadowWidth > width) {
         // Keep narrow shadows comparable to a normal page edge. The wider
         // caster and its blur stay outside the clip before the shadow offset
         // places the result. Neither replaces the metric page.
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
         CGFloat shift = NSMidX(page) - CGRectGetMinX(CGContextGetClipBoundingBox(context))
-                      + minimumShadowWidth + shadow.shadowBlurRadius;
-        NSRect caster = NSMakeRect(NSMidX(page) - minimumShadowWidth * 0.5 - shift,
-                                   NSMinY(page), minimumShadowWidth, NSHeight(page));
+                      + shadowWidth + shadow.shadowBlurRadius;
+        NSRect caster = NSMakeRect(NSMidX(page) - shadowWidth * 0.5 - shift,
+                                   NSMinY(page), shadowWidth, NSHeight(page));
         CGSize offset = CGContextConvertSizeToDeviceSpace(context, CGSizeMake(shift, 0));
         shadow.shadowOffset = NSMakeSize(shadow.shadowOffset.width + offset.width,
                                          shadow.shadowOffset.height + offset.height);

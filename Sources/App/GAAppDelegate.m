@@ -1484,8 +1484,8 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
         NSString *key = item.keyEquivalent;
         unichar character = key.length == 1 ? [key characterAtIndex:0] : 0;
         BOOL arrowShortcut = character == NSLeftArrowFunctionKey || character == NSRightArrowFunctionKey;
-        if (arrowShortcut && (controller.glyphListFocused ||
-            ([responder isKindOfClass:NSTextView.class] && [(NSTextView *)responder isFieldEditor]))) return NO;
+        if (arrowShortcut && [responder isKindOfClass:NSTextView.class] &&
+            [(NSTextView *)responder isFieldEditor]) return NO;
         return action == @selector(navigateBack:) ? controller.canNavigateBack : controller.canNavigateForward;
     }
     if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:) ||
