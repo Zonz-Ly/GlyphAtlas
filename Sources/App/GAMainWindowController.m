@@ -1487,6 +1487,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (hidden) [self pinSidebarTitleAtFrame:titleFrame];
     [self updateGlyphGallery];
     [window.contentView.superview layoutSubtreeIfNeeded];
+    if (!hidden) [self.sidebarViewController revealGlyphListSelection];
     __weak typeof(self) weakSelf = self;
     void (^finish)(void) = ^{
         GAMainWindowController *controller = weakSelf;
@@ -1514,7 +1515,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         }
         [controller updateGlyphGallery];
         if (!hidden) {
-            [controller.sidebarViewController revealGlyphListSelection];
             [currentWindow invalidateCursorRectsForView:controller.titleFontNameField];
         }
     };
