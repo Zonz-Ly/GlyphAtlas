@@ -13,7 +13,7 @@ static const CGFloat GAGlyphSide = 34.0;
 static const CGFloat GAVariantHorizontalInset = 4.0;
 static const CGFloat GACodeLineHeight = 13.0;
 // Finder's default icon is 48 pt; untitled item metrics add em/16 on
-// each edge. The corner radius is 4 pt, outer insets 5 pt; the visible
+// each edge. Outer insets are 5 pt; the visible
 // 54 pt selection was measured by the user rather than inferred from padding.
 // The requested 0.5 em is the gap BETWEEN advance boxes, independent of
 // the gallery's outer inset and the information popover's content margins.
@@ -598,6 +598,8 @@ static NSFont *GABadgeFont(void) {
 - (void)drawRect:(NSRect)dirtyRect {
     (void)dirtyRect;
     GAGlyphGalleryView *gallery = self.gallery;
+    CGFloat radius = 4;
+    if (@available(macOS 26.0, *)) radius = 8;
     [NSColor.selectedContentBackgroundColor setFill];
     for (NSIndexPath *path in gallery.selectionIndexPaths) {
         NSRect item = [gallery layoutAttributesForItemAtIndexPath:path].frame;
@@ -605,7 +607,7 @@ static NSFont *GABadgeFont(void) {
             NSMidY(item) - GAGlyphGallerySelectionSide * 0.5,
             GAGlyphGallerySelectionSide, GAGlyphGallerySelectionSide);
         [[NSBezierPath bezierPathWithRoundedRect:[self convertRect:square fromView:gallery]
-                                       xRadius:4 yRadius:4] fill];
+                                       xRadius:radius yRadius:radius] fill];
     }
 }
 @end

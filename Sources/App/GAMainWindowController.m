@@ -377,8 +377,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)dealloc {
-    [NSNotificationCenter.defaultCenter removeObserver:self
-                                                 name:GAInputBlankClickNotification object:nil];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
 - (void)initializeSidebarWithWidth:(CGFloat)width {
@@ -1359,8 +1358,23 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)prepareGlyphGallery {
-    if (!self.detailViewController.glyphGalleryView)
+    if (!self.detailViewController.glyphGalleryView) {
         self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
+        self.detailViewController.glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
+            name:NSViewFrameDidChangeNotification object:self.detailViewController.glyphGalleryView.contentView];
+    }
+}
+
+- (void)glyphGalleryGeometryDidChange:(NSNotification *)notification {
+    (void)notification;
+    CGFloat height = self.detailViewController.glyphGalleryHeight;
+    if (fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - height) <= 0.5) return;
+    // Let NSScrollView finish retiling before updating the drawer constraint.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - self.detailViewController.glyphGalleryHeight) > 0.5)
+            [self updateGlyphGallery];
+    });
 }
 
 - (BOOL)handleGlyphGalleryScroll:(NSEvent *)event {
