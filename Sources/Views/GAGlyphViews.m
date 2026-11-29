@@ -622,7 +622,9 @@ static NSFont *GABadgeFont(void) {
     GAGlyphGalleryView *gallery = self.gallery;
     CGFloat radius = 4;
     if (@available(macOS 26.0, *)) radius = 8;
-    [NSColor.selectedContentBackgroundColor setFill];
+    NSColor *color = gallery.window.isKeyWindow
+        ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor;
+    [color setFill];
     for (NSIndexPath *path in gallery.selectionIndexPaths) {
         NSRect item = [gallery layoutAttributesForItemAtIndexPath:path].frame;
         NSRect square = GAGlyphGallerySelectionRect(item);
@@ -665,8 +667,9 @@ static NSFont *GABadgeFont(void) {
 - (void)refreshAppearance {
     if (!self.isViewLoaded) return;
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.collectionView;
-    BOOL emphasized = self.isSelected;
-    _glyphView.foregroundColor = [gallery.previewColors colorForRole:GAPreviewColorGlyph];
+    BOOL emphasized = self.isSelected && gallery.window.isKeyWindow;
+    _glyphView.foregroundColor = self.isSelected && !emphasized
+        ? NSColor.unemphasizedSelectedTextColor : [gallery.previewColors colorForRole:GAPreviewColorGlyph];
     [_glyphView setBackgroundStyle:emphasized ? NSBackgroundStyleEmphasized : NSBackgroundStyleNormal];
     gallery.backgroundView.needsDisplay = YES;
 }
@@ -753,6 +756,7 @@ static NSFont *GABadgeFont(void) {
     __weak typeof(self) weakSelf = self;
     NSMutableArray *tokens = [NSMutableArray array];
     NSArray *sources = @[
+        @[NSWindowDidBecomeKeyNotification, self.window],
         @[NSWindowDidResignKeyNotification, self.window],
         @[NSViewBoundsDidChangeNotification, self.enclosingScrollView.contentView],
         @[NSMenuDidBeginTrackingNotification, NSNull.null],
@@ -787,7 +791,8 @@ static NSFont *GABadgeFont(void) {
     }
     else {
         [self closeNamePopover];
-        if ([notification.name isEqualToString:NSWindowDidResignKeyNotification]) [self refreshAppearance];
+        if ([notification.name isEqualToString:NSWindowDidBecomeKeyNotification] ||
+            [notification.name isEqualToString:NSWindowDidResignKeyNotification]) [self refreshAppearance];
     }
 }
 
