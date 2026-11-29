@@ -6,7 +6,8 @@
 @property (nonatomic) CGFloat magnificationStartPage;
 @end
 
-const CGFloat GAGlyphZoomStep = 1.12;
+// Ten steps either side of 1: r^10 / r^-10 = 10, so r = 10^(1/20), rounded to 1.122.
+const CGFloat GAGlyphZoomStep = 1.122;
 const CGFloat GAGlyphZoomStep10 =
     (GAGlyphZoomStep * GAGlyphZoomStep) *
     (GAGlyphZoomStep * GAGlyphZoomStep) *
@@ -14,12 +15,12 @@ const CGFloat GAGlyphZoomStep10 =
     (GAGlyphZoomStep * GAGlyphZoomStep) *
     (GAGlyphZoomStep * GAGlyphZoomStep);
 /// The default page is two zoom-outs from a full page. The maximum inset is
-/// the page after twenty more zoom-outs: `0.5 * (1 - 1 / 1.12^22)`.
+/// the page after twenty more zoom-outs: `0.5 * (1 - 1 / GAGlyphZoomStep^22)`.
 const CGFloat GABoundingBoxMaxInsetFraction =
     0.5 * (1.0 - 1.0 /
         (GAGlyphZoomStep10 * GAGlyphZoomStep10 *
          GAGlyphZoomStep * GAGlyphZoomStep));
-/// Two 1.12× zoom-outs from a bounding box that fills the viewport.
+/// Two zoom-outs from a bounding box that fills the viewport.
 const CGFloat GABoundingBoxDefaultSideInsetFraction =
     0.5 * (1.0 - 1.0 / (GAGlyphZoomStep * GAGlyphZoomStep));
 static const CGFloat GABoundingBoxBoundaryMargin = 1.0;

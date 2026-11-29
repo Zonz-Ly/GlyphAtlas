@@ -13,13 +13,13 @@ FOUNDATION_EXPORT void GADrawPage(NSRect page, NSAppearance *appearance,
 FOUNDATION_EXPORT NSRect GAInsetRectByFraction(NSRect rect, CGFloat fraction);
 
 /// The one bounding-box zoom range both views share. The maximum inset is
-/// `0.5 * (1 - 1 / 1.12^22)`; 0 fills the viewport.
+/// `0.5 * (1 - 1 / GAGlyphZoomStep^22)`; 0 fills the viewport.
 FOUNDATION_EXPORT const CGFloat GABoundingBoxMaxInsetFraction;
-/// Default page inset. Two 1.12× zoom-outs from a full page.
+/// Default page inset. Two zoom-outs from a full page.
 FOUNDATION_EXPORT const CGFloat GABoundingBoxDefaultSideInsetFraction;
-/// Multiplicative step for keyboard zoom of a glyph or text size.
+/// Multiplicative step: `10^(1/20)` rounded to 1.122; ±10-step limits span about 10×.
 FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep;
-/// Ten zoom steps: `1.12^10`. Used to express the ten- and twenty-step limits.
+/// Ten zoom steps: `GAGlyphZoomStep^10`. Used for ten- and twenty-step limits.
 FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep10;
 
 /// Clamps a page inset to the range the bounding box supports.

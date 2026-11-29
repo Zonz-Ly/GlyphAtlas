@@ -19,8 +19,8 @@ static NSRect GAAllGlyphsInkRect(GAGlyphPage page, CGPoint origin, CGFloat unitS
     return NSInsetRect(ink, -GAAllGlyphsInkOutset, -GAAllGlyphsInkOutset);
 }
 
-/// Ten zoom-outs and ten zoom-ins from the default cell: `1 / 1.12^10` to
-/// `1.12^10`.
+/// Ten zoom-outs and ten zoom-ins from the default cell: `1 / GAGlyphZoomStep^10`
+/// to `GAGlyphZoomStep^10`.
 static CGFloat GAAllGlyphsClampScale(CGFloat scale) {
     return MIN(GAGlyphZoomStep10, MAX(1.0 / GAGlyphZoomStep10, scale));
 }

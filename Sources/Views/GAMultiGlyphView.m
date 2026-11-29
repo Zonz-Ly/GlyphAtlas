@@ -66,7 +66,7 @@ typedef NS_ENUM(NSUInteger, GAMagnificationControl) {
     [super touchesCancelledWithEvent:event];
 }
 @end
-/// Twenty zoom-outs and twenty zoom-ins: `1 / 1.12^20` to `1.12^20`.
+/// Twenty zoom-outs and twenty zoom-ins: `1 / GAGlyphZoomStep^20` to `GAGlyphZoomStep^20`.
 static CGFloat GAMultiClampTextScale(CGFloat scale) {
     CGFloat maximum = GAGlyphZoomStep10 * GAGlyphZoomStep10;
     return MIN(maximum, MAX(1.0 / maximum, scale));

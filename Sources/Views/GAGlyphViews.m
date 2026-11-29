@@ -19,6 +19,7 @@ static const CGFloat GACodeLineHeight = 13.0;
 static const CGFloat GAGlyphGalleryEmSize = 44.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
+static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
 const CGFloat GAGlyphGalleryHeight = 64.0;
 
 static NSRect GAGlyphGallerySelectionRect(NSRect item) {
@@ -819,7 +820,7 @@ static NSFont *GABadgeFont(void) {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
     _hoveredIndexPath = path;
     if (_namePopover.isShown) [self showHoveredName];
-    else [self performSelector:@selector(showHoveredName) withObject:nil afterDelay:0.5
+    else [self performSelector:@selector(showHoveredName) withObject:nil afterDelay:GAGlyphGalleryHoverDelay
                       inModes:@[NSRunLoopCommonModes]];
 }
 
@@ -828,8 +829,9 @@ static NSFont *GABadgeFont(void) {
     GAGlyphGalleryItem *item = (GAGlyphGalleryItem *)[self itemAtIndexPath:_hoveredIndexPath];
     GAGlyphVariant *variant = item.representedObject;
     if (!variant) return;
-    [[self informationPopoverForVariant:variant] showRelativeToRect:item.view.bounds
-                                                           ofView:item.view preferredEdge:NSRectEdgeMaxY];
+    NSPopover *popover = [self informationPopoverForVariant:variant];
+    popover.animates = NO;
+    [popover showRelativeToRect:item.view.bounds ofView:item.view preferredEdge:NSRectEdgeMaxY];
 }
 
 - (NSPopover *)informationPopoverForVariant:(GAGlyphVariant *)variant {
@@ -864,6 +866,7 @@ static NSFont *GABadgeFont(void) {
 - (void)closeNamePopover {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
     _hoveredIndexPath = nil;
+    _namePopover.animates = YES;
     [_namePopover close];
 }
 
