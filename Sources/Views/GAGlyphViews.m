@@ -20,8 +20,8 @@ static const CGFloat GAGlyphGalleryEmSize = 44.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
-static const CGFloat GAGlyphGalleryOuterInset = 10.0;
-static const CGFloat GAGlyphGalleryLegacyBottomInset = 20.0; // Includes the native scroller.
+static const CGFloat GAGlyphGalleryOuterInset = 11.0;
+static const CGFloat GAGlyphGalleryLegacyBottomInset = 17.0; // Includes the native scroller.
 const CGFloat GAGlyphGalleryHeight = GAGlyphGallerySelectionSide + 2 * GAGlyphGalleryOuterInset;
 
 CGFloat GAGlyphGalleryHeightForScrollerStyle(NSScrollerStyle style) {
