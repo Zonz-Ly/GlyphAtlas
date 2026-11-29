@@ -20,7 +20,10 @@ static const CGFloat GAGlyphGalleryEmSize = 44.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
-const CGFloat GAGlyphGalleryHeight = 64.0;
+// Each outer inset equals the gap between highlights of adjacent 1 em glyphs.
+static const CGFloat GAGlyphGalleryOuterInset =
+    GAGlyphGalleryEmSize * (1 + GAGlyphGallerySpacingEm) - GAGlyphGallerySelectionSide;
+const CGFloat GAGlyphGalleryHeight = GAGlyphGallerySelectionSide + 2 * GAGlyphGalleryOuterInset;
 
 static NSRect GAGlyphGallerySelectionRect(NSRect item) {
     return NSMakeRect(NSMidX(item) - GAGlyphGallerySelectionSide * 0.5,
@@ -31,9 +34,8 @@ static NSRect GAGlyphGallerySelectionRect(NSRect item) {
 NSRect GAGlyphGalleryRevealRect(NSRect item) {
     CGFloat advance = NSWidth(item) - GAGlyphGalleryEmSize * GAGlyphGallerySpacingEm;
     CGFloat width = MAX(advance, GAGlyphGallerySelectionSide);
-    CGFloat clearance = NSMinY(item);
-    return NSMakeRect(NSMidX(item) - width * 0.5 - clearance, NSMinY(item),
-                      width + clearance * 2, NSHeight(item));
+    return NSMakeRect(NSMidX(item) - width * 0.5 - GAGlyphGalleryOuterInset, NSMinY(item),
+                      width + GAGlyphGalleryOuterInset * 2, NSHeight(item));
 }
 
 NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
