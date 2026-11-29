@@ -1146,6 +1146,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return self.glyphListIsHorizontal ? NSMinX(rect) : NSMinY(rect);
 }
 
+- (NSRect)rectToRevealGlyphAtIndex:(NSInteger)index {
+    NSRect rect = [self rectForGlyphAtIndex:index];
+    return self.glyphListIsHorizontal ? GAGlyphGalleryRevealRect(rect) : rect;
+}
+
 - (CGFloat)glyphListLength:(NSRect)rect {
     return self.glyphListIsHorizontal ? NSWidth(rect) : NSHeight(rect);
 }
@@ -1163,7 +1168,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (row < 0 || row >= (NSInteger)self.rows.count) return;
     if (self.glyphListIsHorizontal) [self synchronizeGallerySelection];
     [self.activeGlyphScrollView layoutSubtreeIfNeeded];
-    NSRect rect = [self rectForGlyphAtIndex:row];
+    NSRect rect = [self rectToRevealGlyphAtIndex:row];
     if (!NSIntersectsRect(rect, self.glyphListVisibleRect))
         [self scrollGlyphListToOffset:[self glyphListStart:rect]];
 }
@@ -1195,7 +1200,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (self.isViewLoaded) [self.view.window.contentView layoutSubtreeIfNeeded];
     if (self.glyphListIsHorizontal) [self synchronizeGallerySelection];
     [self.activeGlyphScrollView layoutSubtreeIfNeeded];
-    NSRect selectedRect = [self rectForGlyphAtIndex:row];
+    NSRect selectedRect = [self rectToRevealGlyphAtIndex:row];
     NSRect visibleRect = self.glyphListVisibleRect;
     CGFloat selectedStart = [self glyphListStart:selectedRect];
     CGFloat selectedEnd = selectedStart + [self glyphListLength:selectedRect];
@@ -1216,7 +1221,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         [self scrollGlyphListToOffset:groupCenter - visibleLength * 0.5];
     }
     // The gallery only reveals the selection; the sidebar first centers its group.
-    selectedRect = [self rectForGlyphAtIndex:row];
+    selectedRect = [self rectToRevealGlyphAtIndex:row];
     selectedStart = [self glyphListStart:selectedRect];
     selectedEnd = selectedStart + [self glyphListLength:selectedRect];
     visibleStart = [self glyphListStart:self.glyphListVisibleRect];

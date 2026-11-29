@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 FOUNDATION_EXPORT const CGFloat GAGlyphGalleryHeight;
+/// Advance/highlight union plus the same horizontal clearance as below the highlight.
+FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 
 /// Both list presentations send commands to the same selection owner.
 @protocol GAGlyphListActions <NSObject, NSUserInterfaceValidations>

@@ -19,8 +19,21 @@ static const CGFloat GACodeLineHeight = 13.0;
 static const CGFloat GAGlyphGalleryEmSize = 44.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
-static const CGFloat GAGlyphGalleryEdgeInset = 7.0;
 const CGFloat GAGlyphGalleryHeight = 64.0;
+
+static NSRect GAGlyphGallerySelectionRect(NSRect item) {
+    return NSMakeRect(NSMidX(item) - GAGlyphGallerySelectionSide * 0.5,
+        NSMidY(item) - GAGlyphGallerySelectionSide * 0.5,
+        GAGlyphGallerySelectionSide, GAGlyphGallerySelectionSide);
+}
+
+NSRect GAGlyphGalleryRevealRect(NSRect item) {
+    CGFloat advance = NSWidth(item) - GAGlyphGalleryEmSize * GAGlyphGallerySpacingEm;
+    CGFloat width = MAX(advance, GAGlyphGallerySelectionSide);
+    CGFloat clearance = NSMinY(item);
+    return NSMakeRect(NSMidX(item) - width * 0.5 - clearance, NSMinY(item),
+                      width + clearance * 2, NSHeight(item));
+}
 
 NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     if (variant.glyphName.length) return variant.glyphName;
@@ -554,20 +567,29 @@ static NSFont *GABadgeFont(void) {
         [widths addObject:@(width)];
         total += width;
     }
-    CGFloat edge = GAGlyphGalleryEdgeInset;
-    if (count) edge = MAX(edge, (GAGlyphGallerySelectionSide - MIN(widths.firstObject.doubleValue, widths.lastObject.doubleValue)) * 0.5 + 2);
-    CGFloat x = MAX(edge, (viewport - total) * 0.5);
+    CGFloat y = (height - GAGlyphGallerySelectionSide) * 0.5;
+    CGFloat leading = 0, trailing = 0;
+    if (count) {
+        NSRect first = NSMakeRect(0, y, widths.firstObject.doubleValue, GAGlyphGallerySelectionSide);
+        NSRect last = NSMakeRect(0, y, widths.lastObject.doubleValue, GAGlyphGallerySelectionSide);
+        leading = -NSMinX(GAGlyphGalleryRevealRect(first));
+        trailing = NSMaxX(GAGlyphGalleryRevealRect(last)) - NSWidth(last);
+    }
+    CGFloat scrollWidth = total + leading + trailing;
+    // Center by advances until either end reaches its clearance, then pin
+    // that end while the other consumes its slack before scrolling begins.
+    CGFloat x = MAX(leading, MIN((viewport - total) * 0.5, viewport - total - trailing));
     NSMutableArray *items = [NSMutableArray arrayWithCapacity:count];
     for (NSUInteger index = 0; index < count; index++) {
         NSCollectionViewLayoutAttributes *attributes = [NSCollectionViewLayoutAttributes
             layoutAttributesForItemWithIndexPath:[NSIndexPath indexPathForItem:(NSInteger)index inSection:0]];
-        attributes.frame = NSMakeRect(x, (height - GAGlyphGallerySelectionSide) * 0.5,
+        attributes.frame = NSMakeRect(x, y,
                                       widths[index].doubleValue, GAGlyphGallerySelectionSide);
         [items addObject:attributes];
         x = NSMaxX(attributes.frame);
     }
     _items = items;
-    _contentSize = NSMakeSize(MAX(viewport, x + edge), height);
+    _contentSize = NSMakeSize(MAX(viewport, scrollWidth), height);
 }
 
 - (NSSize)collectionViewContentSize { return _contentSize; }
@@ -602,9 +624,7 @@ static NSFont *GABadgeFont(void) {
     [NSColor.selectedContentBackgroundColor setFill];
     for (NSIndexPath *path in gallery.selectionIndexPaths) {
         NSRect item = [gallery layoutAttributesForItemAtIndexPath:path].frame;
-        NSRect square = NSMakeRect(NSMidX(item) - GAGlyphGallerySelectionSide * 0.5,
-            NSMidY(item) - GAGlyphGallerySelectionSide * 0.5,
-            GAGlyphGallerySelectionSide, GAGlyphGallerySelectionSide);
+        NSRect square = GAGlyphGallerySelectionRect(item);
         [[NSBezierPath bezierPathWithRoundedRect:[self convertRect:square fromView:gallery]
                                        xRadius:radius yRadius:radius] fill];
     }
