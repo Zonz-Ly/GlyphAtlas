@@ -1461,8 +1461,13 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (self.sidebarTransitionInProgress) return;
     BOOL hidden = !self.sidebarHidden;
     NSWindow *window = self.window;
-    NSRange selection = self.sidebarViewController.inputSelectionRange;
-    if (selection.location != NSNotFound && ![window makeFirstResponder:nil]) return;
+    NSRange selection = self.sidebarViewController.inputFocused
+        ? self.sidebarViewController.inputSelectionRange : NSMakeRange(NSNotFound, 0);
+    NSResponder *responder = window.firstResponder;
+    BOOL focusInSidebar = hidden && [responder isKindOfClass:NSView.class] &&
+        [(NSView *)responder isDescendantOf:self.sidebarViewController.view];
+    // Release the disappearing list before AppKit advances to the input field.
+    if ((selection.location != NSNotFound || focusInSidebar) && ![window makeFirstResponder:nil]) return;
 
     self.sidebarTransitionHides = hidden;
     self.sidebarTransitionInProgress = YES;
@@ -1495,7 +1500,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         NSWindow *currentWindow = controller.window;
         NSRange restoreSelection = selection;
         if (!hidden) {
-            if (controller.sidebarViewController.inputFocused) {
+            if (selection.location != NSNotFound && controller.sidebarViewController.inputFocused) {
                 restoreSelection = controller.sidebarViewController.inputSelectionRange;
                 [currentWindow makeFirstResponder:nil];
             }
