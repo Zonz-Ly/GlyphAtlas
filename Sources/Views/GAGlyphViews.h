@@ -13,6 +13,7 @@ FOUNDATION_EXPORT const CGFloat GAGlyphGalleryHeight;
 - (void)copy:(nullable id)sender;
 - (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
+- (void)selectGlyphGalleryItemAtIndex:(NSUInteger)index;
 @end
 
 @interface GAVariantRowView : NSTableRowView

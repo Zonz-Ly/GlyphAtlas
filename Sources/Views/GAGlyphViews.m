@@ -12,15 +12,14 @@ static const CGFloat GAGlyphSide = 34.0;
 // 10 pt visible inset from the sidebar edge.
 static const CGFloat GAVariantHorizontalInset = 4.0;
 static const CGFloat GACodeLineHeight = 13.0;
-// Finder's default icon is 48 pt; untitled item metrics add em/16 on
-// each edge. Outer insets are 5 pt; the visible
-// 54 pt selection was measured by the user rather than inferred from padding.
+// The glyph em and outer insets are product choices; the 54 pt selection
+// follows the user's Finder measurement and remains independent of glyph size.
 // The requested 0.5 em is the gap BETWEEN advance boxes, independent of
 // the gallery's outer inset and the information popover's content margins.
-static const CGFloat GAGlyphGalleryEmSize = 48.0;
+static const CGFloat GAGlyphGalleryEmSize = 44.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
-static const CGFloat GAGlyphGalleryEdgeInset = 5.0;
+static const CGFloat GAGlyphGalleryEdgeInset = 7.0;
 const CGFloat GAGlyphGalleryHeight = 64.0;
 
 NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
@@ -556,7 +555,7 @@ static NSFont *GABadgeFont(void) {
         total += width;
     }
     CGFloat edge = GAGlyphGalleryEdgeInset;
-    if (count) edge = MAX(edge, (GAGlyphGallerySelectionSide - MIN(widths.firstObject.doubleValue, widths.lastObject.doubleValue)) * 0.5);
+    if (count) edge = MAX(edge, (GAGlyphGallerySelectionSide - MIN(widths.firstObject.doubleValue, widths.lastObject.doubleValue)) * 0.5 + 2);
     CGFloat x = MAX(edge, (viewport - total) * 0.5);
     NSMutableArray *items = [NSMutableArray arrayWithCapacity:count];
     for (NSUInteger index = 0; index < count; index++) {
@@ -693,11 +692,24 @@ static NSFont *GABadgeFont(void) {
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    [self closeNamePopover];
-    NSIndexPath *path = [self indexPathForItemAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
-    [super mouseDown:event];
+    [self.window makeFirstResponder:self];
+    NSIndexPath *path = [self selectGlyphForMouseEvent:event];
     if (path && event.clickCount == 2)
         [self.commandTarget activateSelectedVariantWithModifiers:event.modifierFlags];
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    [self autoscroll:event];
+    [self selectGlyphForMouseEvent:event];
+}
+
+- (NSIndexPath *)selectGlyphForMouseEvent:(NSEvent *)event {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSIndexPath *path = NSPointInRect(point, self.visibleRect) ? [self indexPathForItemAtPoint:point] : nil;
+    if (path && ![self.selectionIndexPaths containsObject:path])
+        [self.commandTarget selectGlyphGalleryItemAtIndex:(NSUInteger)path.item];
+    [self updateHoveredNameAtPoint:point];
+    return path;
 }
 
 - (void)updateTrackingAreas {
@@ -743,7 +755,6 @@ static NSFont *GABadgeFont(void) {
 }
 
 - (void)galleryEvent:(NSNotification *)notification {
-    [self closeNamePopover];
     if ([notification.name isEqualToString:NSViewBoundsDidChangeNotification]) {
         self.backgroundView.needsDisplay = YES;
         NSSize size = self.enclosingScrollView.contentView.bounds.size;
@@ -753,7 +764,10 @@ static NSFont *GABadgeFont(void) {
         }
         [self updateHoveredName];
     }
-    else if ([notification.name isEqualToString:NSWindowDidResignKeyNotification]) [self refreshAppearance];
+    else {
+        [self closeNamePopover];
+        if ([notification.name isEqualToString:NSWindowDidResignKeyNotification]) [self refreshAppearance];
+    }
 }
 
 - (void)mouseEntered:(NSEvent *)event {
@@ -772,12 +786,17 @@ static NSFont *GABadgeFont(void) {
 }
 
 - (void)updateHoveredName {
-    if (self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
     NSPoint point = [self convertPoint:[self.window convertPointFromScreen:NSEvent.mouseLocation] fromView:nil];
-    NSIndexPath *path = NSPointInRect(point, self.visibleRect) ? [self indexPathForItemAtPoint:point] : nil;
+    [self updateHoveredNameAtPoint:point];
+}
+
+- (void)updateHoveredNameAtPoint:(NSPoint)point {
+    if (self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
+    if (!NSPointInRect(point, self.visibleRect)) { [self closeNamePopover]; return; }
+    NSIndexPath *path = [self indexPathForItemAtPoint:point];
+    if (!path) return;
     if ([_hoveredIndexPath isEqual:path]) return;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
-    if (!path) { [self closeNamePopover]; return; }
     _hoveredIndexPath = path;
     if (_namePopover.isShown) [self showHoveredName];
     else [self performSelector:@selector(showHoveredName) withObject:nil afterDelay:0.5

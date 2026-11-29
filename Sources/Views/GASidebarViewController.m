@@ -1203,17 +1203,19 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     CGFloat visibleLength = [self glyphListLength:visibleRect];
     if (selectedStart >= visibleStart && selectedEnd <= visibleStart + visibleLength) return;
 
-    NSRange groupRows = [self rowRangeContainingRow:row];
-    NSInteger first = (NSInteger)groupRows.location, last = (NSInteger)NSMaxRange(groupRows) - 1;
-    [self rectForGlyphAtIndex:first];
-    [self rectForGlyphAtIndex:last];
-    NSRect firstRect = [self rectForGlyphAtIndex:first];
-    NSRect lastRect = [self rectForGlyphAtIndex:last];
-    visibleLength = [self glyphListLength:self.glyphListVisibleRect];
-    CGFloat groupCenter = ([self glyphListStart:firstRect] + [self glyphListStart:lastRect] +
-                           [self glyphListLength:lastRect]) * 0.5;
-    [self scrollGlyphListToOffset:groupCenter - visibleLength * 0.5];
-    // The selection decides the minimal correction when its group is wider/taller than the viewport.
+    if (!self.glyphListIsHorizontal) {
+        NSRange groupRows = [self rowRangeContainingRow:row];
+        NSInteger first = (NSInteger)groupRows.location, last = (NSInteger)NSMaxRange(groupRows) - 1;
+        [self rectForGlyphAtIndex:first];
+        [self rectForGlyphAtIndex:last];
+        NSRect firstRect = [self rectForGlyphAtIndex:first];
+        NSRect lastRect = [self rectForGlyphAtIndex:last];
+        visibleLength = [self glyphListLength:self.glyphListVisibleRect];
+        CGFloat groupCenter = ([self glyphListStart:firstRect] + [self glyphListStart:lastRect] +
+                               [self glyphListLength:lastRect]) * 0.5;
+        [self scrollGlyphListToOffset:groupCenter - visibleLength * 0.5];
+    }
+    // The gallery only reveals the selection; the sidebar first centers its group.
     selectedRect = [self rectForGlyphAtIndex:row];
     selectedStart = [self glyphListStart:selectedRect];
     selectedEnd = selectedStart + [self glyphListLength:selectedRect];
@@ -1669,8 +1671,12 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     (void)collectionView;
     if (self.synchronizingGallerySelection) return;
     NSIndexPath *path = indexPaths.anyObject;
-    if (path && self.galleryRows.location != NSNotFound && (NSUInteger)path.item < self.galleryRows.length)
-        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:self.galleryRows.location + (NSUInteger)path.item]
+    if (path) [self selectGlyphGalleryItemAtIndex:(NSUInteger)path.item];
+}
+
+- (void)selectGlyphGalleryItemAtIndex:(NSUInteger)index {
+    if (self.galleryRows.location != NSNotFound && index < self.galleryRows.length)
+        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:self.galleryRows.location + index]
                    byExtendingSelection:NO];
 }
 
