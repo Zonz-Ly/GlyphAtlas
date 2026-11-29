@@ -20,10 +20,14 @@ static const CGFloat GAGlyphGalleryEmSize = 44.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
-// Each outer inset equals the gap between highlights of adjacent 1 em glyphs.
-static const CGFloat GAGlyphGalleryOuterInset =
-    GAGlyphGalleryEmSize * (1 + GAGlyphGallerySpacingEm) - GAGlyphGallerySelectionSide;
+static const CGFloat GAGlyphGalleryOuterInset = 10.0;
+static const CGFloat GAGlyphGalleryLegacyBottomInset = 20.0; // Includes the native scroller.
 const CGFloat GAGlyphGalleryHeight = GAGlyphGallerySelectionSide + 2 * GAGlyphGalleryOuterInset;
+
+CGFloat GAGlyphGalleryHeightForScrollerStyle(NSScrollerStyle style) {
+    return GAGlyphGallerySelectionSide + GAGlyphGalleryOuterInset +
+        (style == NSScrollerStyleLegacy ? GAGlyphGalleryLegacyBottomInset : GAGlyphGalleryOuterInset);
+}
 
 static NSRect GAGlyphGallerySelectionRect(NSRect item) {
     return NSMakeRect(NSMidX(item) - GAGlyphGallerySelectionSide * 0.5,
@@ -557,8 +561,12 @@ static NSFont *GABadgeFont(void) {
 - (void)prepareLayout {
     [super prepareLayout];
     NSCollectionView *gallery = self.collectionView;
-    CGFloat viewport = gallery.enclosingScrollView.contentSize.width;
-    CGFloat height = MAX(GAGlyphGalleryHeight, gallery.enclosingScrollView.contentSize.height);
+    NSScrollView *scrollView = gallery.enclosingScrollView;
+    CGFloat viewport = scrollView.contentSize.width;
+    CGFloat height = GAGlyphGalleryHeightForScrollerStyle(scrollView.scrollerStyle);
+    if (scrollView.scrollerStyle == NSScrollerStyleLegacy)
+        height -= [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
+    height = MAX(height, scrollView.contentSize.height);
     NSUInteger count = (NSUInteger)[gallery numberOfItemsInSection:0];
     NSMutableArray<NSNumber *> *widths = [NSMutableArray arrayWithCapacity:count];
     CGFloat total = 0;
@@ -570,7 +578,7 @@ static NSFont *GABadgeFont(void) {
         [widths addObject:@(width)];
         total += width;
     }
-    CGFloat y = (height - GAGlyphGallerySelectionSide) * 0.5;
+    CGFloat y = GAGlyphGalleryOuterInset;
     CGFloat leading = 0, trailing = 0;
     if (count) {
         NSRect first = NSMakeRect(0, y, widths.firstObject.doubleValue, GAGlyphGallerySelectionSide);

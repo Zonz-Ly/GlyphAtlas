@@ -1365,13 +1365,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         self.detailViewController.glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
             name:NSViewFrameDidChangeNotification object:self.detailViewController.glyphGalleryView.contentView];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
+            name:NSPreferredScrollerStyleDidChangeNotification object:nil];
     }
 }
 
 - (void)glyphGalleryGeometryDidChange:(NSNotification *)notification {
-    (void)notification;
     CGFloat height = self.detailViewController.glyphGalleryHeight;
-    if (fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - height) <= 0.5) return;
+    BOOL styleChanged = [notification.name isEqualToString:NSPreferredScrollerStyleDidChangeNotification];
+    if (!styleChanged && fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - height) <= 0.5) return;
     // Let NSScrollView finish retiling before updating the drawer constraint.
     dispatch_async(dispatch_get_main_queue(), ^{
         if (fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - self.detailViewController.glyphGalleryHeight) > 0.5)

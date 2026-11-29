@@ -353,10 +353,7 @@
 }
 
 - (CGFloat)glyphGalleryHeight {
-    CGFloat height = GAGlyphGalleryHeight;
-    if (self.glyphGalleryView.scrollerStyle == NSScrollerStyleLegacy)
-        height += [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
-    return height;
+    return GAGlyphGalleryHeightForScrollerStyle(self.glyphGalleryView.scrollerStyle);
 }
 
 - (CGFloat)glyphGalleryReveal {
