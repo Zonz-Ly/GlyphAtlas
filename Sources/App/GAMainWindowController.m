@@ -1331,6 +1331,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSWindow *window = event.window;
     if (window == nil) return;
     BOOL mainClick = window == self.window;
+    if (mainClick && [[(GADropWindow *)window viewAtWindowPoint:event.locationInWindow]
+        isDescendantOf:self.backToolbarItem.view]) return;
     if (!mainClick && window != self.variationPopover.contentViewController.view.window) return;
     if (!GAEndInputEditingOutsideWindow(window)) return;
     if (mainClick) {
@@ -1650,8 +1652,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         NSInteger systemVersion = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
         if (@available(macOS 26.0, *)) {
             item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (systemVersion < 14) {
-            host.alignmentWidth = hasToolbarInput ? 31 : 23;
+        } else if (hasToolbarInput && systemVersion < 14) {
+            host.alignmentWidth = 31;
         } else if (hasToolbarInput && systemVersion <= 15) {
             [host.control setWidth:21 forSegment:0];
         }
