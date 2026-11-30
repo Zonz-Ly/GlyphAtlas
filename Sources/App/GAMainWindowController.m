@@ -98,13 +98,10 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
     BOOL contextClick = event.type == NSEventTypeRightMouseDown ||
         (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl));
     if (contextClick) {
-        NSToolbar *toolbar = self.toolbar;
-        NSUInteger index = GAIndexOfToolbarItem(toolbar, GABackItem);
-        if (index != NSNotFound) {
-            NSView *back = toolbar.items[index].view;
-            NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            if (back && [hit isDescendantOf:back]) {
-                [back rightMouseDown:event];
+        NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
+        for (NSView *view = hit; view; view = view.superview) {
+            if ([view isKindOfClass:GABackToolbarHostView.class]) {
+                [view rightMouseDown:event];
                 return;
             }
         }
