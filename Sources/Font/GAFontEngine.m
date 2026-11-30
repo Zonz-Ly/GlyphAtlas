@@ -832,6 +832,14 @@ static CGFloat GAAdvanceWidthInFontUnits(CTFontRef font, const CGGlyph *glyphs, 
     return width;
 }
 
+static CGGlyph *GACopyVariantGlyphs(GAGlyphVariant *variant) {
+    NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
+    CGGlyph *glyphs = calloc(glyphIDs.count, sizeof(CGGlyph));
+    for (NSUInteger index = 0; index < glyphIDs.count; index++)
+        glyphs[index] = glyphIDs[index].unsignedShortValue;
+    return glyphs;
+}
+
 static BOOL GAHasVerticalMetrics(CTFontRef font) {
     NSData *vmtx = CFBridgingRelease(CTFontCopyTable(font, kCTFontTableVmtx, 0));
     NSData *vhea = CFBridgingRelease(CTFontCopyTable(font, kCTFontTableVhea, 0));
@@ -851,6 +859,14 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
     return height;
 }
 
++ (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant {
+    if (!variant.glyphIDs.count) return 0;
+    CGGlyph *glyphs = GACopyVariantGlyphs(variant);
+    CGFloat width = GAAdvanceWidthInFontUnits(variant.fontBox.font, glyphs, variant.glyphIDs.count);
+    free(glyphs);
+    return width;
+}
+
 + (GAGlyphPage)pageForVariant:(GAGlyphVariant *)variant
            usesVerticalMetrics:(BOOL)usesVerticalMetrics {
     NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
@@ -858,9 +874,7 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
     if (count == 0) {
         return (GAGlyphPage){0};
     }
-    CGGlyph *glyphs = calloc(count, sizeof(CGGlyph));
-    for (NSUInteger index = 0; index < count; index++)
-        glyphs[index] = glyphIDs[index].unsignedShortValue;
+    CGGlyph *glyphs = GACopyVariantGlyphs(variant);
     CTFontRef font = variant.fontBox.font;
     CGFloat unitsPerEm = CTFontGetUnitsPerEm(font);
     CGFloat shapeToUnits = unitsPerEm / GAFontShapingSize;

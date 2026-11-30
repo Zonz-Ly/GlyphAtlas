@@ -1,6 +1,6 @@
 #import "GASidebarViewController.h"
 #import "GAInput.h"
-#import "GAGlyphViews.h"
+#import "GAGlyphGalleryView.h"
 #import "GABoundingBoxView.h"
 #import "Font/GAUnicode.h"
 #import "GAAppKit.h"
@@ -632,6 +632,15 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (!row) return YES;
     NSRange range = [self currentInputRangeForDisplayedRange:GAExactGlyphSourceRange(row.variant, row.group)];
     NSMutableAttributedString *text = [self.attributedText mutableCopy];
+    if (range.location == NSNotFound && self.pendingSelectionGlyphIDs != nil &&
+        self.pendingSelectionGlyphIDs.count == 0) {
+        // The deleted row can outlive its source until analysis publishes.
+        // Resolve the automatic target through surviving nominal sources,
+        // keeping surrogate pairs, UVS and explicit GID runs indivisible.
+        GACharacterGroup *group = [self groupContainingTextRange:self.pendingSelectionTextRange
+                                                inCurrentInput:YES];
+        if (group) range = [self currentInputRangeForDisplayedRange:group.textRange];
+    }
     if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return YES;
     GASourceEdit edit = {range, -(NSInteger)range.length};
     NSRange next = [self autoSelectionRangeAfterDeleting:edit];
@@ -1071,6 +1080,23 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return nil;
 }
 
+/// Pending base selection and repeated Delete use the same source-group rule.
+/// Before publication, only groups that survived the actual edits can match.
+- (GACharacterGroup *)groupContainingTextRange:(NSRange)textRange
+                              inCurrentInput:(BOOL)currentInput {
+    if (!textRange.length || textRange.location == NSNotFound) return nil;
+    GACharacterGroup *containing;
+    for (GACharacterGroup *group in self.groups) {
+        NSRange range = currentInput
+            ? [self currentInputRangeForDisplayedRange:group.textRange] : group.textRange;
+        if (range.location == NSNotFound) continue;
+        if (NSEqualRanges(range, textRange)) return group;
+        if (!containing && textRange.location >= range.location && NSMaxRange(textRange) <= NSMaxRange(range))
+            containing = group;
+    }
+    return containing;
+}
+
 /// Resolves the pending selection by text range first. An empty GID list
 /// requests the base row directly; an unavailable GID also falls back to it.
 - (NSInteger)rowForPendingSelection {
@@ -1079,15 +1105,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         return NSNotFound;
     }
     NSRange range = self.pendingSelectionTextRange;
-    GACharacterGroup *group = [self groupForTextRange:range];
-    if (group == nil) {
-        for (GACharacterGroup *candidate in self.groups)
-            if (range.location >= candidate.textRange.location &&
-                NSMaxRange(range) <= NSMaxRange(candidate.textRange)) {
-                group = candidate;
-                break;
-            }
-    }
+    GACharacterGroup *group = [self groupContainingTextRange:range inCurrentInput:NO];
     if (group == nil)
         return NSNotFound;
     BOOL requestsExactGlyph = glyphIDs.count > 0;
@@ -1342,11 +1360,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
             self.temporaryResolution = temporary;
             self.rows = rows;
             [self reloadTableGeometry];
-            [self restoreScrollAnchor:anchor];
         }
         [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index]
                     byExtendingSelection:NO];
         [self rememberSelectedRow:(NSInteger)index];
+        if (replacesRows) [self restoreScrollAnchor:anchor];
         [self scrollGroupContainingRow:index];
         self.suppressSelectionCallback = NO;
         [self notifySelection];
@@ -1371,7 +1389,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         }
     [self restoreScrollAnchor:anchor];
     self.suppressSelectionCallback = NO;
-    [self synchronizeGallerySelection];
 }
 
 - (void)showGlyphResolution:(GAGlyphResolution *)resolution {
@@ -1554,6 +1571,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)restoreScrollAnchor:(NSDictionary *)anchor {
+    // Row reloads invalidate galleryRows. Establish the final selected group
+    // and native layout before reading any of its item positions.
+    [self synchronizeGallerySelection];
+    if (self.glyphListIsHorizontal) [self.activeGlyphScrollView layoutSubtreeIfNeeded];
     NSPoint origin = [anchor[@"origin"] pointValue];
     GASourceEdit edit = GASourceEditBetween(anchor[@"text"], self.displayedText);
     for (NSDictionary *visible in anchor[@"rows"]) {
@@ -1571,12 +1592,19 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         if (row == NSNotFound && group.variants.count)
             row = [self rowForGlyphIdentity:group.variants.firstObject.glyphIdentity inGroup:group];
         if (row == NSNotFound) continue;
+        if (self.glyphListIsHorizontal &&
+            (self.galleryRows.location == NSNotFound ||
+             !NSLocationInRange((NSUInteger)row, self.galleryRows))) continue;
         NSRect rect = [self rectForGlyphAtIndex:row];
+        if (NSIsEmptyRect(rect)) continue;
         CGFloat target = [self glyphListStart:rect] +
             MIN([visible[@"offset"] doubleValue], [self glyphListLength:rect] - 1);
-        CGFloat shift = target - [self glyphListStart:self.activeGlyphScrollView.contentView.documentVisibleRect];
-        if (self.glyphListIsHorizontal) origin.x += shift;
-        else origin.y += shift;
+        NSClipView *clipView = self.activeGlyphScrollView.contentView;
+        CGFloat shift = target - [self glyphListStart:clipView.documentVisibleRect];
+        // AppKit can clamp/reset the clip origin while reloading its document.
+        // The shift was measured from that current origin, not the saved one.
+        if (self.glyphListIsHorizontal) origin.x = clipView.bounds.origin.x + shift;
+        else origin.y = clipView.bounds.origin.y + shift;
         break;
     }
     NSScrollView *scrollView = self.activeGlyphScrollView;

@@ -2,7 +2,7 @@
 #import "GABoundingBoxView.h"
 #import "GAAllGlyphsView.h"
 #import "GAMultiGlyphView.h"
-#import "GAGlyphViews.h"
+#import "GAGlyphGalleryView.h"
 #import "App/GAAppDelegate.h"
 #import <math.h>
 

@@ -7,6 +7,9 @@
 #import <math.h>
 
 static const CGFloat GAMultiBaseFontSize = 51.0;
+// Native attachment metrics normally settle on the next layout. Stop applying
+// corrections if TextKit keeps changing its answer for the same display text.
+static const NSUInteger GAMaxAttachmentBaselinePasses = 8;
 
 typedef struct {
     CGFloat ascent;
@@ -471,7 +474,8 @@ static NSArray<GAGlyphLayoutRun *> *MapGlyphLayoutRuns(
 static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     NSTextLayoutManager *layout, NSArray<NSNumber *> *sourceIndices,
     NSArray<NSValue *> *atomicRanges, NSString *sourceText, NSString *fontName,
-    NSMutableIndexSet *foreignCharacters, BOOL *attachmentsChanged) {
+    NSMutableIndexSet *foreignCharacters, BOOL updateAttachmentBaselines,
+    BOOL *attachmentsChanged) {
     NSTextContentManager *content = layout.textContentManager;
     id<NSTextLocation> start = content.documentRange.location;
     NSMutableArray *result = [NSMutableArray array];
@@ -498,7 +502,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                 NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
                 GAMissingGlyphAttachment *attachment = attributes[NSAttachmentAttributeName];
                 BOOL missingAttachment = [attachment isKindOfClass:GAMissingGlyphAttachment.class];
-                if (missingAttachment) {
+                if (missingAttachment && updateAttachmentBaselines) {
                     CGPoint position;
                     CTRunGetPositions(run, CFRangeMake(0, 1), &position);
                     if ([attachment updateNativeBaselineOffset:position.y]) *attachmentsChanged = YES;
@@ -936,7 +940,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 }
 
 /// Builds fixed-GID display text without changing the user's source text.
-- (NSAttributedString *)displayStringForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
+- (nullable NSAttributedString *)displayStringForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
                                      baseString:(NSString *)baseString font:(NSFont *)font
                                      attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes {
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] init];
@@ -1145,6 +1149,8 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
             } else {
                 source = fixedRange;
                 i = NSMaxRange(source);
+                // GID 0 is the final repair, not another request to retry it.
+                if (fixed.glyphID == 0) continue;
             }
             unichar units[2];
             CGGlyph nominal[2] = {0, 0};
@@ -1291,14 +1297,19 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
                                                               hasFixedGroups:hasFixedGroups];
     NSString *fontName = CFBridgingRelease(CTFontCopyPostScriptName((__bridge CTFontRef)font));
     NSTextLayoutManager *layout = self.textView.textLayoutManager;
+    NSUInteger attachmentBaselinePasses = 0;
     while (YES) {
         self.textView.textStorage.attributedString = display;
         [layout ensureLayoutForRange:layout.documentRange];
         NSMutableIndexSet *foreign = [NSMutableIndexSet indexSet];
         BOOL attachmentsChanged = NO;
         NSArray *hits = GAReadDisplayGlyphRuns(layout,
-            sourceIndices, atomic, self.text, fontName, foreign, &attachmentsChanged);
-        if (attachmentsChanged) continue;
+            sourceIndices, atomic, self.text, fontName, foreign,
+            attachmentBaselinePasses < GAMaxAttachmentBaselinePasses, &attachmentsChanged);
+        if (attachmentsChanged) {
+            attachmentBaselinePasses++;
+            continue;
+        }
         NSMutableIndexSet *controls = [NSMutableIndexSet indexSet];
         NSDictionary<NSValue *, NSNumber *> *replacements = foreign.count
             ? GAForeignGlyphsToReplace(display, foreign, font, controls) : nil;
@@ -1308,6 +1319,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
                 [sourceIndices removeObjectsInRange:range];
                 [display deleteCharactersInRange:range];
             }];
+            attachmentBaselinePasses = 0;
             continue;
         }
         if (!replacements.count) {
@@ -1318,6 +1330,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
             ^NSComparisonResult(NSValue *a, NSValue *b) {
                 return a.rangeValue.location > b.rangeValue.location ? NSOrderedAscending : NSOrderedDescending;
             }];
+        BOOL displayChanged = NO;
         for (NSValue *value in ranges) {
             NSRange range = value.rangeValue;
             NSString *base = [display.string substringWithRange:range];
@@ -1327,8 +1340,17 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
             [native removeObjectForKey:NSGlyphInfoAttributeName];
             NSAttributedString *replacement = [self displayStringForGlyphIDs:@[replacements[value]]
                 baseString:base font:font attributes:native];
-            if (replacement) GAReplaceSeedDisplayRange(display, sourceIndices, range, replacement);
+            if (replacement && ![replacement isEqualToAttributedString:
+                    [display attributedSubstringFromRange:range]]) {
+                GAReplaceSeedDisplayRange(display, sourceIndices, range, replacement);
+                displayChanged = YES;
+            }
         }
+        if (!displayChanged) {
+            self.glyphHits = hits;
+            break;
+        }
+        attachmentBaselinePasses = 0;
     }
     self.displaySourceIndices = sourceIndices;
 

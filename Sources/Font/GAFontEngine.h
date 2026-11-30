@@ -198,6 +198,10 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// if the font's programs produce one.
 - (nullable NSNumber *)verticalSubstituteForGlyph:(CGGlyph)glyph;
 
+/// Sum of raw horizontal advances in font units, excluding size-dependent trak.
+/// Shares the page-width calculation without measuring ink or vertical metrics.
++ (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant;
+
 /// Page, baseline and ink for a variant, in font units. With
 /// `usesVerticalMetrics` YES and vmtx/vhea present, the height is the current
 /// vertical advance and the baseline is `height - vertical origin`, where the
