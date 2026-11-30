@@ -260,6 +260,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 @interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate>
 // Window components and toolbar
+@property (nonatomic) BOOL didFocusInitialField;
+@property (nonatomic) BOOL opensFullScreen;
+@property (nonatomic) NSSize windowedSize;
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
 @property (nonatomic, strong) NSSplitViewItem *sidebarItem;
 @property (nonatomic) CGFloat sidebarExpandedWidth;
@@ -279,9 +282,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong, nullable) GAFontResource *fontResource;
 @property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *variationCoordinates;
 @property (nonatomic) NSUInteger fontLoadGeneration;
-// Analysis queues and requests
-/// Owned by analysisQueue, independently of the main-thread display document.
-@property (nonatomic, strong, nullable) GAFontDocument *workerFontDocument;
+// Queues
 @property (nonatomic, strong) dispatch_queue_t fontQueue;
 @property (nonatomic, strong) dispatch_queue_t analysisQueue;
 // All-glyph filtering
@@ -291,14 +292,14 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong, nullable) GAGlyphNavigationStep *pendingFilterNavigationStep;
 @property (nonatomic, copy, readwrite, nullable) NSString *allGlyphFeatureTag;
 @property (nonatomic, weak, nullable) GAFontDocument *appliedGlyphFilterDocument;
-// Query input and published layout
+// Analysis-queue state, independent of the main-thread display document.
 @property(nonatomic, strong, nullable) GATextQueryModel *queryModel;
+@property (nonatomic, strong, nullable) GAFontDocument *workerFontDocument;
+// Requests handed off under @synchronized (self).
 @property (nonatomic, copy, nullable) NSString *pendingWorkerText;
 @property (nonatomic, copy, nullable) NSArray<GAGlyphSelectionRun *> *pendingWorkerSelections;
 @property (nonatomic, strong, nullable) GAFontDocument *pendingWorkerDocument;
-@property (nonatomic) BOOL didFocusInitialField;
-@property (nonatomic) BOOL opensFullScreen;
-@property (nonatomic) NSSize windowedSize;
+// Main-thread snapshot publication
 @property (nonatomic, strong, nullable) GAScanDisplaySnapshot *scanSnapshot;
 @property (nonatomic) NSUInteger scanSnapshotGeneration;
 @property (nonatomic, strong, nullable) GAPendingGlyphEdit *pendingGlyphEdit;
@@ -555,13 +556,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     };
 }
 
-#pragma mark - View actions
-
-- (void)updateSelectedVariant:(GAGlyphVariant *)variant {
-    if (self.lastSelectedVariant == variant) return;
-    self.lastSelectedVariant = variant;
-    [self.detailViewController setVariant:variant];
-}
+#pragma mark - Input
 
 - (NSString *)inputText {
     return self.sidebarViewController.text;
@@ -571,6 +566,14 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeKeyAndOrderFront:nil];
     [self.sidebarViewController replaceInputText:text];
+}
+
+#pragma mark - View actions
+
+- (void)updateSelectedVariant:(GAGlyphVariant *)variant {
+    if (self.lastSelectedVariant == variant) return;
+    self.lastSelectedVariant = variant;
+    [self.detailViewController setVariant:variant];
 }
 
 - (void)revealGlyphForVariant:(GAGlyphVariant *)variant {
@@ -585,11 +588,24 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (glyphID) [self.detailViewController revealAllGlyphID:glyphID quick:quick];
 }
 
-- (NSArray<NSString *> *)allGlyphFeatureTags {
-    return self.fontDocument.glyphFeatureTags ?: @[];
+- (void)setViewMode:(GAViewMode)viewMode {
+    // Record before changing mode: a glyph jump saves its selected glyph in the old view.
+    if (_viewMode != viewMode) [self recordNavigation];
+    [self cancelPendingNavigation];
+    _viewMode = viewMode;
+    self.detailViewController.viewMode = viewMode;
+    [self updateGlyphGallery];
+    [self revealGlyphForVariant:self.lastSelectedVariant];
+    if (!self.suppressNavigationRecording)
+        [self.navigation finishAtStep:[self currentNavigationStep]];
+    [self updateNavigationButton];
 }
 
 #pragma mark - All-glyph filtering
+
+- (NSArray<NSString *> *)allGlyphFeatureTags {
+    return self.fontDocument.glyphFeatureTags ?: @[];
+}
 
 - (BOOL)glyphFilterMatchesTag:(NSString *)tag {
     return (tag == self.allGlyphFeatureTag || [tag isEqualToString:self.allGlyphFeatureTag]) &&
@@ -661,19 +677,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         [controller revealGlyphForVariant:controller.lastSelectedVariant];
         [controller updateNavigationButton];
     }];
-}
-
-- (void)setViewMode:(GAViewMode)viewMode {
-    // Record before changing mode: a glyph jump saves its selected glyph in the old view.
-    if (_viewMode != viewMode) [self recordNavigation];
-    [self cancelPendingNavigation];
-    _viewMode = viewMode;
-    self.detailViewController.viewMode = viewMode;
-    [self updateGlyphGallery];
-    [self revealGlyphForVariant:self.lastSelectedVariant];
-    if (!self.suppressNavigationRecording)
-        [self.navigation finishAtStep:[self currentNavigationStep]];
-    [self updateNavigationButton];
 }
 
 #pragma mark - Preview selection
@@ -2198,6 +2201,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         [self applyScanSnapshot:snapshot generation:generation];
     });
 }
+
+#pragma mark - Snapshot publication (main thread)
 
 /// Only a complete, single commit may replace the usual last-component target.
 /// Candidate discovery is independent of activation; confirm the native GID.
