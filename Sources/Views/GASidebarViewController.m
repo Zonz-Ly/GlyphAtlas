@@ -1085,6 +1085,13 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     GACharacterGroup *containing, *before, *after;
     NSUInteger beforeEnd = 0, afterStart = NSNotFound;
     for (GACharacterGroup *group in self.groups) {
+        if (!group.variants.count) continue;
+        if (nearest) {
+            BOOL hasBase = NO;
+            for (GAGlyphVariant *variant in group.variants)
+                if (variant.isBase) { hasBase = YES; break; }
+            if (!hasBase) continue;
+        }
         NSRange range = currentInput
             ? [self currentInputRangeForDisplayedRange:group.textRange] : group.textRange;
         if (range.location == NSNotFound) continue;
@@ -1290,6 +1297,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.rows = rows;
     if (selected >= 0 && selected < (NSInteger)rows.count) {
         [self rememberSelectedRow:selected];
+        // Identity is unchanged; move the notification baseline with its source.
+        self.lastNotifiedRange = self.selectedVariantTextRange;
     }
     NSRange visible = [self.tableView rowsInRect:self.tableView.visibleRect];
     if (visible.location != NSNotFound) {
