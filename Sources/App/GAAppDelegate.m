@@ -158,6 +158,84 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 @implementation GALoclLanguageMenu
 @end
 
+static NSImage *GATextAlignmentMenuItemImage(NSMenuItem *item, NSTextAlignment alignment) {
+    NSString *symbol;
+    switch (alignment) {
+        case NSTextAlignmentLeft: symbol = @"text.alignleft"; break;
+        case NSTextAlignmentCenter: symbol = @"text.aligncenter"; break;
+        case NSTextAlignmentRight: symbol = @"text.alignright"; break;
+        default: symbol = @"text.justify.left"; break;
+    }
+    return [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:item.title];
+}
+
+static void GAApplyMenuItemImage(NSMenuItem *item) {
+    if (@available(macOS 26.0, *)) {
+        static NSDictionary<NSString *, NSString *> *symbols;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            // Standard equivalents follow AppKit's action images and Finder's menu resources.
+            symbols = @{
+                @"RecentFonts": @"clock",
+                @"WritingDirection": @"arrow.left.arrow.right",
+                @"TypesettingLanguage": @"globe",
+                @"FontFeatures": @"textformat",
+                @"TextDecorations": @"textformat.abc.dottedunderline",
+                @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
+                @"openFont:": @"arrow.up.forward",
+                @"copyToFontBook:": @"character.book.closed",
+                @"clearRecentFonts:": @"trash",
+                @"saveCurrentText:": @"square.and.arrow.down",
+                @"clearSavedItems:": @"trash",
+                @"followSystemColors:": @"circle.lefthalf.filled",
+                @"saveCurrentPalette:": @"square.and.arrow.down",
+                @"toggleGlyphNavigation:": @"signpost.right",
+                @"navigateBack:": @"chevron.backward",
+                @"navigateForward:": @"chevron.forward",
+                @"toggleShowMetrics:": @"square.dashed",
+                @"zoomMetricsIn:": @"arrow.up.left.and.arrow.down.right",
+                @"zoomMetricsOut:": @"arrow.down.right.and.arrow.up.left",
+                @"increaseLineHeight:": @"arrow.up.and.down.text.horizontal",
+                @"decreaseLineHeight:": @"arrow.up.and.down.text.horizontal",
+                @"resetZoom:": @"1.magnifyingglass",
+                @"toggleWritingDirection:": @"arrow.left.and.right.text.vertical",
+                @"togglePreviewUnderline:": @"underline",
+                @"togglePreviewStrikethrough:": @"strikethrough",
+                @"togglePreviewOutline:": @"circle.circle",
+                @"saveOpeningSettings:": @"square.and.arrow.down",
+                @"restoreOpeningSettings:": @"arrow.counterclockwise",
+            };
+        });
+        // Preserve AppKit's automatic images and the existing view/palette images.
+        if (!item.image) {
+            NSString *symbol = item.identifier ? symbols[item.identifier] : nil;
+            if (!symbol && item.action) symbol = symbols[NSStringFromSelector(item.action)];
+            if ([item.submenu isKindOfClass:GASavedItemsMenu.class]) {
+                GASavedItemsMenu *saved = (GASavedItemsMenu *)item.submenu;
+                symbol = saved.deleting ? @"trash" : (saved.paletteMenu ? @"paintpalette" : @"text.book.closed");
+            } else if (item.action == @selector(choosePreviewColor:)) {
+                switch ((GAPreviewColorRole)item.tag) {
+                    case GAPreviewColorGlyph: symbol = @"character"; break;
+                    case GAPreviewColorBoundingBox: symbol = @"square.dashed"; break;
+                    case GAPreviewColorBackground: symbol = @"rectangle.fill"; break;
+                }
+            } else if (item.action == @selector(setTextAlignment:) ||
+                       [item.identifier isEqualToString:@"TextAlignment"]) {
+                item.image = GATextAlignmentMenuItemImage(item, item.tag);
+            } else if (item.action == @selector(setBaseWritingDirection:)) {
+                symbol = item.tag == NSWritingDirectionLeftToRight ? @"arrow.right"
+                    : item.tag == NSWritingDirectionRightToLeft ? @"arrow.left" : @"arrow.left.arrow.right";
+            }
+            if (symbol) item.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:item.title];
+        }
+        for (NSMenuItem *child in item.submenu.itemArray) GAApplyMenuItemImage(child);
+    }
+}
+
+static void GAApplyMenuItemImages(NSMenu *menu) {
+    for (NSMenuItem *item in menu.itemArray) GAApplyMenuItemImage(item);
+}
+
 @interface GAAppDelegate () <NSMenuDelegate>
 @property (nonatomic, strong) NSMutableArray<GAMainWindowController *> *windowControllers;
 @property (nonatomic, strong) NSMutableArray<NSURL *> *pendingFontURLs;
@@ -463,6 +541,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
     menu.controller = window ? (GAMainWindowController *)window.windowController : self.activeMainWindowController;
     [self rebuildSavedTextMenu:menu];
     item.submenu = menu;
+    GAApplyMenuItemImage(item);
     return item;
 }
 
@@ -587,6 +666,19 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
+    [self updateMenu:menu];
+    GAApplyMenuItemImages(menu);
+    // Submenu parents have no action, so AppKit does not validate their images.
+    if (@available(macOS 26.0, *)) {
+        GAMainWindowController *controller = [self controllerForViewMenu:menu];
+        for (NSMenuItem *item in menu.itemArray) {
+            if ([item.identifier isEqualToString:@"TextAlignment"])
+                item.image = GATextAlignmentMenuItemImage(item, controller.textAlignment);
+        }
+    }
+}
+
+- (void)updateMenu:(NSMenu *)menu {
     if (menu == self.editMenu) {
         // Keep both native alternatives bound to the window that opened the menu.
         [self bindSavedItemsInRoot:menu controller:self.activeMainWindowController];
@@ -736,6 +828,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
     NSMenu *recentMenu = [[NSMenu alloc] initWithTitle:recentTitle];
     recentMenu.delegate = self;
     recentItem.submenu = recentMenu;
+    recentItem.identifier = @"RecentFonts";
     self.recentMenu = recentMenu;
     [self rebuildRecentMenu];
 
@@ -817,6 +910,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
     help.target = self;
 
     NSApp.mainMenu = mainMenu;
+    GAApplyMenuItemImages(mainMenu);
 }
 
 - (NSString *)accessibilityDescriptionForPalette:(GAPreviewColors *)palette appearance:(NSAppearance *)appearance {
@@ -934,7 +1028,8 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
                                     keyEquivalent:viewItems[index].key];
         item.target = self;
         item.tag = mode;
-        if (@available(macOS 26.0, *)) GASetViewModeMenuItemImage(item, mode);
+        if (@available(macOS 26.0, *))
+            GASetViewModeMenuItemImage(item, mode);
     }
     [menu addItem:[NSMenuItem separatorItem]];
     if (!includeZoom) {
@@ -1208,6 +1303,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 - (NSMenu *)viewMenuForContextInView:(NSView *)view {
     GAContextViewMenu *menu = (GAContextViewMenu *)[self buildViewMenuIncludingZoom:NO];
     menu.contextView = view;
+    GAApplyMenuItemImages(menu);
     return menu;
 }
 
@@ -1536,6 +1632,8 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
         item.state = controller.textAlignment == (NSTextAlignment)item.tag
             ? NSControlStateValueOn : NSControlStateValueOff;
         item.title = [self alignmentTitle:item.tag vertical:controller.verticalWriting];
+        if (@available(macOS 26.0, *))
+            item.image = GATextAlignmentMenuItemImage(item, item.tag);
         return GAViewModeSupportsTextLayout(controller.viewMode);
     }
     if (action == @selector(toggleWritingDirection:)) {

@@ -76,7 +76,7 @@ NS_INLINE NSString *GAViewModeTitle(GAViewMode mode) {
 
 NS_INLINE void GASetViewModeMenuItemImage(NSMenuItem *item, GAViewMode mode) {
     NSString *symbol = mode == GAViewModeAllGlyphs ? @"square.grid.3x3"
-        : mode == GAViewModeMultiCharacter ? @"text.alignleft" : @"square";
+        : mode == GAViewModeMultiCharacter ? @"rectangle.grid.1x2" : @"square";
     item.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:GAViewModeTitle(mode)];
     if (@available(macOS 27.0, *)) item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
 }
