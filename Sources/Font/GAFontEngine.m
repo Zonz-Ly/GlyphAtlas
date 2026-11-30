@@ -1,4 +1,5 @@
 #import "GAFontEngine.h"
+#import "GAUnicode.h"
 #import "FontLayout/GASubstitutionEngine.h"
 #import "FontLayout/GAGlyphLabels.h"
 #import <AppKit/AppKit.h>
@@ -210,18 +211,11 @@ void GADrawGlyphVariant(GAGlyphVariant *variant, CGContextRef context) {
 
 static NSArray<NSNumber *> *GAScalarsForString(NSString *string) {
     NSMutableArray<NSNumber *> *scalars = [NSMutableArray array];
-    for (NSUInteger index = 0; index < string.length; index++) {
-        unichar unit = [string characterAtIndex:index];
-        if (CFStringIsSurrogateHighCharacter(unit) &&
-            index + 1 < string.length &&
-            CFStringIsSurrogateLowCharacter([string characterAtIndex:index + 1])) {
-            unichar low = [string characterAtIndex:index + 1];
-            uint32_t scalar = CFStringGetLongCharacterForSurrogatePair(unit, low);
-            [scalars addObject:@(scalar)];
-            index++;
-        } else {
-            [scalars addObject:@(unit)];
-        }
+    for (NSUInteger index = 0; index < string.length;) {
+        uint32_t scalar;
+        NSRange range = GAUnicodeScalarRangeAtIndex(string, index, &scalar);
+        [scalars addObject:@(scalar)];
+        index = NSMaxRange(range);
     }
     return scalars;
 }

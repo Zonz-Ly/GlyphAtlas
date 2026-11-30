@@ -1329,11 +1329,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return [self rowForGlyphIdentity:identity textRange:range] != NSNotFound;
 }
 - (BOOL)selectGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range {
-    NSInteger index=[self rowForGlyphIdentity:identity textRange:range];
-    if (index==NSNotFound) return NO;
-    GARowItem *row=self.rows[index];
-    return [self selectVariant:row.variant inGroup:row.group
-        temporaryResolution:row.variant.isTemporary ? self.temporaryResolution:nil];
+    return [self selectRowAtIndex:[self rowForGlyphIdentity:identity textRange:range]];
 }
 
 - (NSDictionary<NSValue *, NSSet<NSArray<NSNumber *> *> *> *)glyphSequencesForTextRanges:(NSSet<NSValue *> *)ranges {
@@ -1352,7 +1348,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (BOOL)selectGlyphIDs:(NSArray<NSNumber *> *)glyphIDs textRange:(NSRange)range {
-    NSInteger index = [self rowForGlyphIDs:glyphIDs textRange:range];
+    return [self selectRowAtIndex:[self rowForGlyphIDs:glyphIDs textRange:range]];
+}
+
+- (BOOL)selectRowAtIndex:(NSInteger)index {
     if (index == NSNotFound) return NO;
     GARowItem *row = self.rows[(NSUInteger)index];
     return [self selectVariant:row.variant inGroup:row.group

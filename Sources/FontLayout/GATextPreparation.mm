@@ -1,5 +1,6 @@
 #import "GATextPreparation.h"
 #import "Font/GAGlyphSelection.h"
+#import "Font/GAUnicode.h"
 #include "GACmap.h"
 #include <cctype>
 #include <cstring>
@@ -36,13 +37,11 @@ static Tag scriptTag(const char *name) {
 }
 static std::vector<uint32_t> scalars(NSString *text) {
     std::vector<uint32_t> result;
-    for (NSUInteger i = 0; i < text.length; i++) {
-        uint32_t scalar = [text characterAtIndex:i];
-        if (CFStringIsSurrogateHighCharacter(scalar) && i + 1 < text.length &&
-            CFStringIsSurrogateLowCharacter([text characterAtIndex:i + 1])) {
-            scalar = CFStringGetLongCharacterForSurrogatePair(scalar, [text characterAtIndex:++i]);
-        }
+    for (NSUInteger i = 0; i < text.length;) {
+        uint32_t scalar;
+        NSRange range = GAUnicodeScalarRangeAtIndex(text, i, &scalar);
         result.push_back(scalar);
+        i = NSMaxRange(range);
     }
     return result;
 }
@@ -57,10 +56,9 @@ static std::vector<Span> scalarSources(NSString *source, NSRange range,
         return {{uint32_t(range.location), uint32_t(NSMaxRange(range))}};
     std::map<uint32_t, std::deque<Span>> origins;
     for (NSUInteger i = 0; i < source.length;) {
-        NSUInteger length = CFStringIsSurrogateHighCharacter([source characterAtIndex:i]) &&
-                                    i + 1 < source.length &&
-                                    CFStringIsSurrogateLowCharacter([source characterAtIndex:i + 1])
-                                ? 2 : 1;
+        uint32_t scalar;
+        NSRange scalarRange = GAUnicodeScalarRangeAtIndex(source, i, &scalar);
+        NSUInteger length = scalarRange.length;
         NSString *part = [source substringWithRange:NSMakeRange(i, length)];
         Span span{uint32_t(range.location + i), uint32_t(range.location + i + length)};
         for (uint32_t scalar : scalars(part.decomposedStringWithCanonicalMapping))

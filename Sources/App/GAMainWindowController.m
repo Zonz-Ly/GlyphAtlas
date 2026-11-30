@@ -204,6 +204,53 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @implementation GAPendingGlyphEdit
 @end
 
+/// Immutable inputs shared by preview-hit and history resolution.
+@interface GAGlyphResolutionContext : NSObject
+@property (nonatomic, strong, readonly) GAFontDocument *document;
+@property (nonatomic, strong, readonly) GAScanDisplaySnapshot *snapshot;
+@property (nonatomic, readonly) BOOL vertical;
+@property (nonatomic, readonly) NSWritingDirection direction;
+@property (nonatomic, copy, readonly) NSString *language;
+@property (nonatomic, copy, readonly) NSArray *features;
+- (instancetype)initWithDocument:(GAFontDocument *)document snapshot:(GAScanDisplaySnapshot *)snapshot
+                       vertical:(BOOL)vertical direction:(NSWritingDirection)direction
+                       language:(NSString *)language features:(NSArray *)features;
+- (BOOL)matchesContext:(GAGlyphResolutionContext *)other;
+- (GAGlyphResolution *)resolveGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
+                            identity:(GAGlyphIdentity *)identity range:(NSRange)range
+                           cancelled:(BOOL (^)(void))cancelled;
+@end
+
+@implementation GAGlyphResolutionContext
+- (instancetype)initWithDocument:(GAFontDocument *)document snapshot:(GAScanDisplaySnapshot *)snapshot
+                       vertical:(BOOL)vertical direction:(NSWritingDirection)direction
+                       language:(NSString *)language features:(NSArray *)features {
+    self = [super init];
+    if (self) {
+        _document = document;
+        _snapshot = snapshot;
+        _vertical = vertical;
+        _direction = direction;
+        _language = [language copy];
+        _features = [features copy];
+    }
+    return self;
+}
+- (BOOL)matchesContext:(GAGlyphResolutionContext *)other {
+    return other && self.document == other.document && self.snapshot == other.snapshot &&
+        self.vertical == other.vertical && self.direction == other.direction &&
+        [self.language isEqualToString:other.language] && [self.features isEqualToArray:other.features];
+}
+- (GAGlyphResolution *)resolveGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
+                            identity:(GAGlyphIdentity *)identity range:(NSRange)range
+                           cancelled:(BOOL (^)(void))cancelled {
+    return [self.document resolveGlyphIDs:glyphIDs matchingIdentity:identity textRange:range
+        text:self.snapshot.text selections:self.snapshot.selections groups:self.snapshot.display
+        vertical:self.vertical featureSettings:self.features baseWritingDirection:self.direction
+        languageTag:self.language cancelled:cancelled];
+}
+@end
+
 /// A completed lookup in the current input/layout context; nil means unavailable.
 @interface GAHistoryGlyphResolution : NSObject
 @property (nonatomic, strong, nullable) GAGlyphResolution *resolution;
@@ -267,7 +314,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
-@property (nonatomic, copy, nullable) NSArray *historyResolutionContext;
+@property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
 @property (nonatomic, strong) NSMutableDictionary<NSArray *, GAHistoryGlyphResolution *> *historyResolutions;
 /// A fresh filter action awaiting its navigation record, not a restored history item.
 @property (nonatomic) BOOL navigationFilterChange;
@@ -643,28 +690,17 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         [self finishLayoutNavigationForDoubleClick:doubleClick];
         return;
     }
-    BOOL vertical = self.verticalWriting;
-    NSWritingDirection direction = self.baseWritingDirection;
-    NSString *languageTag = self.typesettingLanguageTag;
-    NSArray *features = self.fontFeatures.replaySettings ?: @[];
+    GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
     NSProgress *progress = [NSProgress discreteProgressWithTotalUnitCount:1];
     self.layoutLookup = progress;
     dispatch_async(self.analysisQueue, ^{
         if (progress.cancelled) return;
-        GAGlyphResolution *resolution = [document resolveGlyphIDs:glyphIDs matchingIdentity:nil textRange:source
-            text:snapshot.text selections:snapshot.selections groups:snapshot.display
-            vertical:vertical featureSettings:features
-            baseWritingDirection:direction
-            languageTag:languageTag
+        GAGlyphResolution *resolution = [context resolveGlyphIDs:glyphIDs identity:nil range:source
             cancelled:^BOOL { return progress.cancelled; }];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (progress.cancelled || self.scanSnapshot != snapshot ||
+            if (progress.cancelled || ![context matchesContext:[self currentGlyphResolutionContext]] ||
                 ![self canEditFromScanSnapshotForText:self.sidebarViewController.text] ||
-                self.fontDocument != document || self.viewMode != GAViewModeMultiCharacter ||
-                self.verticalWriting != vertical ||
-                self.baseWritingDirection != direction ||
-                ![self.typesettingLanguageTag isEqualToString:languageTag] ||
-                ![(self.fontFeatures.replaySettings ?: @[]) isEqualToArray:features]) return;
+                self.viewMode != GAViewModeMultiCharacter) return;
             if (resolution)
                 [self.sidebarViewController showGlyphResolution:resolution];
             else if (leadingSource.location == NSNotFound ||
@@ -722,10 +758,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     return self.fontDocument && ![self canEditFromScanSnapshotForText:self.sidebarViewController.text];
 }
 
-- (NSArray *)currentHistoryResolutionContext {
+- (GAGlyphResolutionContext *)currentGlyphResolutionContext {
     if (!self.fontDocument || !self.scanSnapshot) return nil;
-    return @[self.fontDocument, self.scanSnapshot, @(self.verticalWriting),
-        self.fontFeatures.replaySettings ?: @[], @(self.baseWritingDirection), self.typesettingLanguageTag];
+    return [[GAGlyphResolutionContext alloc] initWithDocument:self.fontDocument snapshot:self.scanSnapshot
+        vertical:self.verticalWriting direction:self.baseWritingDirection language:self.typesettingLanguageTag
+        features:self.fontFeatures.replaySettings ?: @[]];
 }
 
 - (NSArray *)historyResolutionKeyForStep:(GAGlyphNavigationStep *)step {
@@ -733,8 +770,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (GAHistoryGlyphResolution *)historyResolutionForStep:(GAGlyphNavigationStep *)step {
-    NSArray *context = [self currentHistoryResolutionContext];
-    if (![self.historyResolutionContext isEqual:context]) {
+    GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
+    if (![self.historyResolutionContext matchesContext:context]) {
         self.historyResolutionContext = context;
         self.historyResolutions = [NSMutableDictionary dictionary];
     }
@@ -858,29 +895,21 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     dispatch_block_t retry = self.pendingHistoryNavigation;
     [self cancelPendingNavigation];
     [self cancelGlyphFilterRequest];
-    NSArray *context = [self currentHistoryResolutionContext];
+    GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
     NSArray *key = [self historyResolutionKeyForStep:step];
-    GAFontDocument *document = self.fontDocument;
-    GAScanDisplaySnapshot *snapshot = self.scanSnapshot;
     GAGlyphIdentity *identity = step.glyphIdentity;
     NSRange range = step.range;
-    BOOL vertical = self.verticalWriting;
-    NSInteger direction = self.baseWritingDirection;
-    NSString *language = self.typesettingLanguageTag;
-    NSArray *features = self.fontFeatures.replaySettings ?: @[];
     NSProgress *progress = [NSProgress discreteProgressWithTotalUnitCount:1];
     self.layoutLookup = progress;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.analysisQueue, ^{
         if (progress.cancelled) return;
-        GAGlyphResolution *resolution = [document resolveGlyphIDs:identity.glyphIDs matchingIdentity:identity
-            textRange:range text:snapshot.text selections:snapshot.selections groups:snapshot.display
-            vertical:vertical featureSettings:features baseWritingDirection:direction languageTag:language
+        GAGlyphResolution *resolution = [context resolveGlyphIDs:identity.glyphIDs identity:identity range:range
             cancelled:^BOOL { return progress.cancelled; }];
         dispatch_async(dispatch_get_main_queue(), ^{
             GAMainWindowController *controller = weakSelf;
             if (!controller || progress.cancelled || controller.layoutLookup != progress ||
-                ![context isEqual:[controller currentHistoryResolutionContext]]) return;
+                ![context matchesContext:[controller currentGlyphResolutionContext]]) return;
             controller.layoutLookup = nil;
             [controller historyResolutionForStep:step];
             GAHistoryGlyphResolution *known = [GAHistoryGlyphResolution new];
