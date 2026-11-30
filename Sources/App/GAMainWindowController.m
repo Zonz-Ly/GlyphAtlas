@@ -1449,14 +1449,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             (event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0)) {
             self.galleryGestureAxis = fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)
                 ? NSEventGestureAxisVertical : NSEventGestureAxisHorizontal;
-            if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
-                [self prepareGlyphGallery];
-                if (!self.glyphGalleryOpen) [self.sidebarViewController revealGlyphListSelection];
-            }
+            if (self.galleryGestureAxis == NSEventGestureAxisVertical) [self prepareGlyphGallery];
         }
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical;
-        if (vertical && !(event.phase & NSEventPhaseCancelled))
+        if (vertical && !(event.phase & NSEventPhaseCancelled)) {
+            BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
+            // Unhide first so the shared reveal method targets the gallery.
             self.detailViewController.glyphGalleryReveal += delta;
+            if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
+        }
         if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) {
             if (vertical) {
                 self.glyphGalleryOpen = event.phase & NSEventPhaseCancelled
