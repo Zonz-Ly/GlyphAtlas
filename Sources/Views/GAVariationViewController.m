@@ -41,6 +41,11 @@
     CGFloat axisHeight = 48;
     CGFloat contentHeight = self.resource.axes.count * axisHeight;
     CGFloat height = 100 + MIN(contentHeight, axisHeight * 5);
+    CGFloat axisSpacing = 3, bottomInset = 16;
+    if (@available(macOS 26.0, *)) {
+        axisSpacing = 6;
+        bottomInset = 19;
+    }
     GAVariationBackgroundView *background = [[GAVariationBackgroundView alloc]
         initWithFrame:NSMakeRect(0, 0, width, height)];
     self.view = background;
@@ -124,16 +129,16 @@
             [value.widthAnchor constraintEqualToConstant:75],
             [slider.leadingAnchor constraintEqualToAnchor:row.leadingAnchor],
             [slider.trailingAnchor constraintEqualToAnchor:row.trailingAnchor],
-            [slider.topAnchor constraintEqualToAnchor:value.bottomAnchor constant:4],
+            [slider.topAnchor constraintEqualToAnchor:value.bottomAnchor constant:axisSpacing],
             [slider.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
         ]];
         if (i == 0) {
-            [row.topAnchor constraintEqualToAnchor:content.topAnchor constant:12].active = YES;
+            [row.topAnchor constraintEqualToAnchor:content.topAnchor constant:11].active = YES;
         } else {
-            [row.topAnchor constraintEqualToAnchor:rows[i - 1].bottomAnchor constant:4].active = YES;
+            [row.topAnchor constraintEqualToAnchor:rows[i - 1].bottomAnchor constant:axisSpacing].active = YES;
         }
         if (i + 1 == self.resource.axes.count) {
-            [row.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-18].active = YES;
+            [row.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-bottomInset].active = YES;
         }
     }
     NSLayoutGuide *margins = self.view.layoutMarginsGuide;

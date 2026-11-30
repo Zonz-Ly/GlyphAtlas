@@ -1396,9 +1396,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (event.momentumPhase != NSEventPhaseNone)
         return self.galleryGestureAxis == NSEventGestureAxisVertical ||
             (self.galleryGestureAxis == NSEventGestureAxisNone && fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX));
-    // This opens a drawer in the gesture's direction rather than scrolling
-    // document content, so compensate for the user's device inversion.
-    CGFloat delta = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY;
+    // Follow the system's content scrolling direction, including Natural
+    // Scrolling. Upward content motion reveals the drawer.
+    CGFloat delta = -event.scrollingDeltaY;
     if (event.hasPreciseScrollingDeltas && event.phase != NSEventPhaseNone) {
         if ((event.phase & NSEventPhaseBegan) ||
             (!self.galleryGestureTracking && (event.phase & NSEventPhaseChanged))) {

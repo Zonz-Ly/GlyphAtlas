@@ -914,6 +914,20 @@ static NSFont *GABadgeFont(void) {
 
 @implementation GAGlyphGalleryScrollView
 
+- (void)setScrollerStyle:(NSScrollerStyle)style {
+    NSScrollerStyle previous = self.scrollerStyle;
+    [super setScrollerStyle:style];
+    if (@available(macOS 26.0, *)) {
+        if (previous != style && self.hasHorizontalScroller && !self.horizontalScroller.hidden) {
+            // Recreate the visible horizontal scroller on either style change
+            // so it does not retain drawing state from the previous style.
+            NSScroller *scroller = self.horizontalScroller;
+            self.horizontalScroller = [[NSScroller alloc] initWithFrame:scroller.frame];
+            [self reflectScrolledClipView:self.contentView];
+        }
+    }
+}
+
 - (void)scrollWheel:(NSEvent *)event {
     [(GAGlyphGalleryView *)self.documentView closeNamePopover];
     BOOL gesture = event.phase != NSEventPhaseNone || event.momentumPhase != NSEventPhaseNone;

@@ -219,9 +219,6 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                     case GAPreviewColorBoundingBox: symbol = @"square.dashed"; break;
                     case GAPreviewColorBackground: symbol = @"rectangle.fill"; break;
                 }
-            } else if (item.action == @selector(setTextAlignment:) ||
-                       [item.identifier isEqualToString:@"TextAlignment"]) {
-                item.image = GATextAlignmentMenuItemImage(item, item.tag);
             } else if (item.action == @selector(setBaseWritingDirection:)) {
                 symbol = item.tag == NSWritingDirectionLeftToRight ? @"arrow.right"
                     : item.tag == NSWritingDirectionRightToLeft ? @"arrow.left" : @"arrow.left.arrow.right";
