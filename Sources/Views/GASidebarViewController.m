@@ -1526,9 +1526,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSPoint origin = scrollView.contentView.bounds.origin;
     NSMutableIndexSet *visible = [NSMutableIndexSet indexSet];
     if (self.glyphListIsHorizontal) {
-        for (NSIndexPath *path in self.galleryCollectionView.indexPathsForVisibleItems)
-            if (self.galleryRows.location != NSNotFound)
-                [visible addIndex:self.galleryRows.location + (NSUInteger)path.item];
+        for (NSIndexPath *path in self.galleryCollectionView.indexPathsForVisibleItems) {
+            NSInteger row = [self rowForGalleryItemAtIndex:(NSUInteger)path.item];
+            if (row != NSNotFound) [visible addIndex:(NSUInteger)row];
+        }
     } else {
         NSRange range = [self.tableView rowsInRect:self.tableView.visibleRect];
         if (range.location != NSNotFound) [visible addIndexesInRange:range];
@@ -1654,9 +1655,13 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [gallery refreshAppearance];
 }
 
+- (NSInteger)rowForGalleryItemAtIndex:(NSUInteger)index {
+    return self.galleryRows.location != NSNotFound && index < self.galleryRows.length
+        ? (NSInteger)(self.galleryRows.location + index) : NSNotFound;
+}
+
 - (GAGlyphVariant *)glyphGalleryVariantAtIndex:(NSUInteger)index {
-    if (self.galleryRows.location == NSNotFound || index >= self.galleryRows.length) return nil;
-    return [self rowItemAtIndex:(NSInteger)(self.galleryRows.location + index)].variant;
+    return [self rowItemAtIndex:[self rowForGalleryItemAtIndex:index]].variant;
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
@@ -1680,8 +1685,9 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)selectGlyphGalleryItemAtIndex:(NSUInteger)index {
-    if (self.galleryRows.location != NSNotFound && index < self.galleryRows.length)
-        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:self.galleryRows.location + index]
+    NSInteger row = [self rowForGalleryItemAtIndex:index];
+    if (row != NSNotFound)
+        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row]
                    byExtendingSelection:NO];
 }
 

@@ -339,10 +339,6 @@
     ((GAGlyphGalleryScrollView *)self.glyphGalleryView).onScrollWheel = self.onGalleryScroll;
 }
 
-- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery {
-    [self setShowsGlyphGallery:showsGlyphGallery animated:NO];
-}
-
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated {
     _showsGlyphGallery = showsGlyphGallery;
     if (self.isViewLoaded) [self updateGalleryLayoutAnimated:animated];

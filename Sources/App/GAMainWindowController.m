@@ -18,6 +18,10 @@ static NSToolbarItemIdentifier const GAVariationItem = @"GAVariation";
 static NSToolbarItemIdentifier const GABackItem = @"GABack";
 static const CGFloat GAMacOS26SidebarInputTopOffset = -8;
 
+static BOOL GAResponderIsInView(NSResponder *responder, NSView *view) {
+    return view && [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view];
+}
+
 static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifier identifier) {
     return [toolbar.items indexOfObjectPassingTest:^BOOL(NSToolbarItem *item, NSUInteger index, BOOL *stop) {
         (void)index; (void)stop;
@@ -1443,9 +1447,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     self.galleryGestureTracking = NO;
     BOOL shows = self.glyphGalleryOpen && self.glyphGalleryAvailable;
     NSView *gallery = self.detailViewController.glyphGalleryView;
-    NSResponder *responder = self.window.firstResponder;
-    BOOL hadFocus = gallery && [responder isKindOfClass:NSView.class] &&
-        [(NSView *)responder isDescendantOf:gallery];
+    BOOL hadFocus = GAResponderIsInView(self.window.firstResponder, gallery);
     BOOL changed = self.detailViewController.showsGlyphGallery != shows;
     if (shows) [self prepareGlyphGallery];
     [self.detailViewController setShowsGlyphGallery:shows animated:animated];
@@ -1463,9 +1465,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSWindow *window = self.window;
     NSRange selection = self.sidebarViewController.inputFocused
         ? self.sidebarViewController.inputSelectionRange : NSMakeRange(NSNotFound, 0);
-    NSResponder *responder = window.firstResponder;
-    BOOL focusInSidebar = hidden && [responder isKindOfClass:NSView.class] &&
-        [(NSView *)responder isDescendantOf:self.sidebarViewController.view];
+    BOOL focusInSidebar = hidden && GAResponderIsInView(window.firstResponder, self.sidebarViewController.view);
     // Release the disappearing list before AppKit advances to the input field.
     if ((selection.location != NSNotFound || focusInSidebar) && ![window makeFirstResponder:nil]) return;
 
@@ -1508,8 +1508,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         }
         controller.sidebarTransitionInProgress = NO;
         NSResponder *responder = currentWindow.firstResponder;
-        BOOL focusInHiddenSidebar = hidden && [responder isKindOfClass:NSView.class] &&
-            [(NSView *)responder isDescendantOf:controller.sidebarViewController.view];
+        BOOL focusInHiddenSidebar = hidden && GAResponderIsInView(responder, controller.sidebarViewController.view);
         if (responder == currentWindow || focusInHiddenSidebar) {
             if (restoreSelection.location != NSNotFound) {
                 [currentWindow.contentView.superview layoutSubtreeIfNeeded];

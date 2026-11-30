@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
 @property (nonatomic) GAViewMode viewMode;
 @property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;
-@property (nonatomic) BOOL showsGlyphGallery;
+@property (nonatomic, readonly) BOOL showsGlyphGallery;
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated;
 /// Drawer geometry in points; direct manipulation shares the animated inset.
 @property (nonatomic, readonly) CGFloat glyphGalleryHeight;

@@ -20,6 +20,9 @@ static const CGFloat GAGlyphGalleryEmSize = 44.0;
 static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
+static const CGFloat GAGlyphGalleryInfoHorizontalInset = 10.0;
+static const CGFloat GAGlyphGalleryInfoVerticalInset = 4.0;
+static const CGFloat GAGlyphGalleryInfoMaxWidth = 400.0;
 static const CGFloat GAGlyphGalleryOuterInset = 11.0;
 static const CGFloat GAGlyphGalleryScrollerExtraInset = 7.0;
 const CGFloat GAGlyphGalleryHeight = GAGlyphGallerySelectionSide + 2 * GAGlyphGalleryOuterInset;
@@ -672,11 +675,7 @@ static NSFont *GABadgeFont(void) {
 - (void)setSelected:(BOOL)selected {
     [super setSelected:selected];
     [self refreshAppearance];
-}
-
-- (void)setHighlightState:(NSCollectionViewItemHighlightState)highlightState {
-    [super setHighlightState:highlightState];
-    [self refreshAppearance];
+    self.collectionView.backgroundView.needsDisplay = YES;
 }
 
 - (void)refreshAppearance {
@@ -686,7 +685,6 @@ static NSFont *GABadgeFont(void) {
     _glyphView.foregroundColor = self.isSelected && !emphasized
         ? NSColor.unemphasizedSelectedTextColor : [gallery.previewColors colorForRole:GAPreviewColorGlyph];
     [_glyphView setBackgroundStyle:emphasized ? NSBackgroundStyleEmphasized : NSBackgroundStyleNormal];
-    gallery.backgroundView.needsDisplay = YES;
 }
 
 @end
@@ -864,18 +862,19 @@ static NSFont *GABadgeFont(void) {
         [content.view addSubview:_informationView];
         _informationHeightConstraint = [content.view.heightAnchor constraintEqualToConstant:0];
         [NSLayoutConstraint activateConstraints:@[
-            [content.view.widthAnchor constraintLessThanOrEqualToConstant:400],
-            [_informationView.leadingAnchor constraintEqualToAnchor:content.view.leadingAnchor constant:10],
-            [_informationView.trailingAnchor constraintEqualToAnchor:content.view.trailingAnchor constant:-10],
-            [_informationView.topAnchor constraintEqualToAnchor:content.view.topAnchor constant:4],
-            [_informationView.bottomAnchor constraintEqualToAnchor:content.view.bottomAnchor constant:-4],
+            [content.view.widthAnchor constraintLessThanOrEqualToConstant:GAGlyphGalleryInfoMaxWidth],
+            [_informationView.leadingAnchor constraintEqualToAnchor:content.view.leadingAnchor constant:GAGlyphGalleryInfoHorizontalInset],
+            [_informationView.trailingAnchor constraintEqualToAnchor:content.view.trailingAnchor constant:-GAGlyphGalleryInfoHorizontalInset],
+            [_informationView.topAnchor constraintEqualToAnchor:content.view.topAnchor constant:GAGlyphGalleryInfoVerticalInset],
+            [_informationView.bottomAnchor constraintEqualToAnchor:content.view.bottomAnchor constant:-GAGlyphGalleryInfoVerticalInset],
         ]];
         _namePopover = [NSPopover new];
         _namePopover.contentViewController = content;
     }
     [_informationView configureWithVariant:variant];
     NSSize size = _informationView.fullyExpandedSize;
-    NSSize contentSize = NSMakeSize(MIN(400, size.width + 20), size.height + 8);
+    NSSize contentSize = NSMakeSize(MIN(GAGlyphGalleryInfoMaxWidth,
+        size.width + 2 * GAGlyphGalleryInfoHorizontalInset), size.height + 2 * GAGlyphGalleryInfoVerticalInset);
     // NSPopover uses Auto Layout's fitting height on its first presentation.
     _informationHeightConstraint.constant = contentSize.height;
     _informationHeightConstraint.active = YES;
