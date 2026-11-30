@@ -7,6 +7,7 @@
 #import "Font/GAUnicode.h"
 #import "Font/GAFontResource.h"
 #import "Views/GAVariationViewController.h"
+#import "Views/GABackToolbarHostView.h"
 #import "Views/GAInput.h"
 #import "Font/GAFontFeatures.h"
 #import <CoreText/CoreText.h>
@@ -104,22 +105,6 @@ static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
         if (handleClick) {
             NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
             if (hit) handleClick(hit);
-        }
-    } else if (event.type == NSEventTypeRightMouseDown) {
-        NSToolbar *toolbar = self.toolbar;
-        NSUInteger index = GAIndexOfToolbarItem(toolbar, GABackItem);
-        if (index != NSNotFound) {
-            NSMenuToolbarItem *back = (NSMenuToolbarItem *)toolbar.items[index];
-            NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            for (NSView *view = hit; view; view = view.superview) {
-                if ([view isKindOfClass:NSControl.class] && ((NSControl *)view).target == back) {
-                    // The generated button is not exposed through the item's view.
-                    [back.menu.delegate menuNeedsUpdate:back.menu];
-                    if (back.menu.numberOfItems)
-                        [NSMenu popUpContextMenu:back.menu withEvent:event forView:view];
-                    return;
-                }
-            }
         }
     }
     [super sendEvent:event];
@@ -305,7 +290,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong) NSMutableDictionary<NSArray *, GAHistoryGlyphResolution *> *historyResolutions;
 /// A fresh filter action awaiting its navigation record, not a restored history item.
 @property (nonatomic) BOOL navigationFilterChange;
-@property (nonatomic, strong, nullable) NSMenuToolbarItem *backToolbarItem;
+@property (nonatomic, strong, nullable) NSToolbarItem *backToolbarItem;
 @property (nonatomic) BOOL suppressNavigationRecording;
 @property (nonatomic, strong, nullable) GAPendingNavigation *pendingNavigation;
 @property (nonatomic) BOOL navigationInputReplay;
@@ -470,6 +455,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
         GAMainWindowController *controller = weakSelf;
         if (!controller) return;
+        if ([hit isDescendantOf:controller.backToolbarItem.view]) return;
         BOOL preview = [hit isDescendantOf:controller.detailViewController.view];
         BOOL sidebar = [hit isDescendantOf:controller.sidebarViewController.view];
         BOOL layoutJump = controller.pendingNavigation.layoutSourceRange != nil;
@@ -816,11 +802,19 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)updateNavigationButton {
-    self.backToolbarItem.enabled = self.canNavigateBack;
+    GABackToolbarHostView *host = (GABackToolbarHostView *)self.backToolbarItem.view;
+    if (!host) return;
+    host.control.enabled = self.canNavigateBack;
+    // Keep the host/item interactive for protection and forward-only history.
+    // The command itself lives on the genuinely disabled native control.
+    BOOL hasHistory = self.navigation.backSteps.count || self.navigation.forwardSteps.count;
+    if (hasHistory != (host.history.numberOfItems > 0)) [self menuNeedsUpdate:host.history];
+    self.backToolbarItem.menuFormRepresentation.enabled = hasHistory;
 }
 
 - (void)navigateBack:(id)sender {
     (void)sender;
+    if (!self.canNavigateBack) return;
     __weak typeof(self) weakSelf = self;
     [self performHistoryNavigation:^{
         [weakSelf navigateToStep:[weakSelf nextNavigationStepForward:NO]];
@@ -1008,6 +1002,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     } else {
         NSUInteger index = [toolbar.items indexOfObject:self.backToolbarItem];
         if (index != NSNotFound) [toolbar removeItemAtIndex:index];
+        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
         self.backToolbarItem = nil;
     }
 }
@@ -1545,6 +1540,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         self.toolbarInputWidthLimit.constant = NSWidth(window.frame);
         [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
     }
+    [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
+    self.backToolbarItem = nil;
     while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
     if (hidden) {
         [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
@@ -1622,7 +1619,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         // The toolbar is rebuilt before the sidebar's collapsed state changes.
         BOOL hasToolbarInput = GAIndexOfToolbarItem(toolbar, GATextInputItem) != NSNotFound;
 
-        NSMenuToolbarItem *item = [[NSMenuToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
+        NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
         item.label = NSLocalizedString(@"Back", @"Return to the previous glyph or view");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"chevron.backward" accessibilityDescription:item.label];
         if (@available(macOS 27.0, *)) {
@@ -1636,31 +1633,21 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         history.delegate = self;
         if (self.navigation.backSteps.count || self.navigation.forwardSteps.count)
             [self menuNeedsUpdate:history];
-        item.menu = history;
-        item.showsIndicator = NO;
-        item.target = self;
-        item.action = @selector(navigateBack:);
-
+        GABackToolbarHostView *host = [[GABackToolbarHostView alloc] initWithImage:image
+            history:history target:self action:@selector(navigateBack:)];
         if (@available(macOS 26.0, *)) {
             item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
         } else if (hasToolbarInput && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion <= 15) {
-            NSImage *symbol = [image imageWithSymbolConfiguration:
+            image = [image imageWithSymbolConfiguration:
                 [NSImageSymbolConfiguration configurationWithPointSize:NSFont.systemFontSize
                     weight:NSFontWeightMedium scale:NSImageSymbolScaleLarge]];
-            NSSize size = symbol.size;
-            // Preserve the existing 43 pt button frame without stretching the arrow.
-            image = [NSImage imageWithSize:NSMakeSize(15, size.height) flipped:NO
-                drawingHandler:^BOOL(NSRect rect) {
-                    [symbol drawInRect:NSMakeRect(NSMidX(rect) - size.width / 2,
-                                                 NSMinY(rect), size.width, size.height)];
-                    return YES;
-                }];
-            image.template = symbol.isTemplate;
-            image.alignmentRect = NSMakeRect(0, NSMinY(symbol.alignmentRect),
-                                             15, NSHeight(symbol.alignmentRect));
-            image.accessibilityDescription = item.label;
+            [host.control setImage:image forSegment:0];
         }
-        item.image = image;
+        item.view = host;
+        item.bordered = NO;
+        NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
+        overflow.submenu = history;
+        item.menuFormRepresentation = overflow;
         item.autovalidates = NO;
         self.backToolbarItem = item;
         [self updateNavigationButton];
@@ -1834,6 +1821,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)windowWillClose:(NSNotification *)notification {
     [self cancelLayoutNavigation];
     if (notification.object == self.window) {
+        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
+        self.backToolbarItem = nil;
         self.sidebarTransitionInProgress = NO;
         [self cancelGlyphFilterRequest];
         @synchronized (self) {

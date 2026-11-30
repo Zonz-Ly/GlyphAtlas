@@ -85,6 +85,8 @@
         CGFloat maximum = [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue];
         NSView *row = [[NSView alloc] initWithFrame:NSZeroRect];
         row.translatesAutoresizingMaskIntoConstraints = NO;
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 14)
+            row.clipsToBounds = NO;
         [content addSubview:row];
         [rows addObject:row];
         NSTextField *label = [NSTextField labelWithString:name];
