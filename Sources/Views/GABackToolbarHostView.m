@@ -43,25 +43,7 @@
 
 - (void)setControlSize:(NSControlSize)controlSize {
     self.control.controlSize = controlSize;
-    [self updateSegmentWidth];
     [self invalidateIntrinsicContentSize];
-}
-
-- (void)setAlignmentWidth:(CGFloat)alignmentWidth {
-    _alignmentWidth = alignmentWidth;
-    [self.control setWidth:alignmentWidth forSegment:0];
-    [self updateSegmentWidth];
-    [self invalidateIntrinsicContentSize];
-}
-
-- (void)updateSegmentWidth {
-    if (self.alignmentWidth > 0) {
-        // Explicit segment widths still include native padding in the control's
-        // alignment size. Measure that padding after the toolbar chooses its size.
-        CGFloat adjustment = self.alignmentWidth - self.control.intrinsicContentSize.width;
-        if (adjustment != 0)
-            [self.control setWidth:[self.control widthForSegment:0] + adjustment forSegment:0];
-    }
 }
 
 - (BOOL)mouseDownCanMoveWindow { return NO; }
