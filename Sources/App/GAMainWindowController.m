@@ -90,7 +90,18 @@ static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
 - (nullable NSView *)viewAtWindowPoint:(NSPoint)point {
     NSView *root = self.contentView.superview;
     NSPoint rootPoint = [root convertPoint:point fromView:nil];
-    return [root hitTest:[root convertPoint:rootPoint toView:root.superview]];
+    NSView *hit = [root hitTest:[root convertPoint:rootPoint toView:root.superview]];
+    NSUInteger index = GAIndexOfToolbarItem(self.toolbar, GABackItem);
+    if (hit && index != NSNotFound) {
+        NSView *back = self.toolbar.items[index].view;
+        if (back.window == self && [back isDescendantOf:hit]) {
+            // Some systems stop at a toolbar ancestor instead of its item view.
+            NSPoint backPoint = [back convertPoint:point fromView:nil];
+            NSView *backHit = [back hitTest:[back convertPoint:backPoint toView:back.superview]];
+            if (backHit) return backHit;
+        }
+    }
+    return hit;
 }
 
 - (void)sendEvent:(NSEvent *)event {
