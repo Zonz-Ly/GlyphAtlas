@@ -102,7 +102,7 @@ static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
         if (index != NSNotFound) {
             NSView *back = toolbar.items[index].view;
             NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            if (back && (hit == back || [hit isDescendantOf:back])) {
+            if (back && [hit isDescendantOf:back]) {
                 [back rightMouseDown:event];
                 return;
             }
