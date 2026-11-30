@@ -55,9 +55,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)zoomTextOut;
 /// Reuses the current native glyph hit for a uniquely identified text span.
 - (BOOL)selectGlyphInTextRange:(NSRange)range doubleClick:(BOOL)doubleClick;
-/// Reads one actual nonmissing glyph owning exactly this source span. Performs
-/// pending native layout on demand without changing selection or active mode.
-- (nullable NSNumber *)singleGlyphForSourceRange:(NSRange)range;
+/// Actual single nonmissing glyphs owning the requested source spans. Hidden
+/// previews request only their native fragments, retaining full text context.
+- (NSDictionary<NSValue *, NSNumber *> *)singleGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges;
 
 @end
 

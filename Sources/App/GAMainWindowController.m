@@ -2204,26 +2204,33 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (BOOL)prepareCommittedGlyphSelectionInSnapshot:(GAScanDisplaySnapshot *)snapshot {
     NSRange inserted = self.sidebarViewController.pendingInputCommitRange;
     if (inserted.length < 2) return NO;
-    BOOL prepared = NO;
+    NSMutableArray<GACharacterGroup *> *candidates = [NSMutableArray array];
+    NSMutableSet<NSValue *> *ranges = [NSMutableSet set];
+    // These complete candidates share the commit's last source position.
+    // Their recorded spans already encode the matching suffixes, including
+    // direct multi-character substitutions with no intermediate replacement.
     for (GACharacterGroup *group in snapshot.display) {
         NSRange range = group.textRange;
         if (!group.insertedLigature || range.location < inserted.location ||
-            NSMaxRange(range) > NSMaxRange(inserted) ||
-            !NSLocationInRange(NSMaxRange(inserted) - 1, range)) continue;
-        if (!prepared) {
-            [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
-            prepared = YES;
-        }
-        NSNumber *glyph = [self.detailViewController singleMultiGlyphForSourceRange:range];
+            NSMaxRange(range) != NSMaxRange(inserted)) continue;
+        [candidates addObject:group];
+        [ranges addObject:[NSValue valueWithRange:range]];
+    }
+    if (!ranges.count) return NO;
+    [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+    NSDictionary<NSValue *, NSNumber *> *glyphs =
+        [self.detailViewController singleMultiGlyphsForSourceRanges:ranges];
+    for (GACharacterGroup *group in candidates) {
+        NSNumber *glyph = glyphs[[NSValue valueWithRange:group.textRange]];
         if (!glyph) continue;
         for (GAGlyphVariant *variant in group.variants) {
             if (variant.glyphIDs.count != 1 || ![variant.glyphIDs.firstObject isEqual:glyph]) continue;
             [self.sidebarViewController selectGlyphIdentityAfterNextReload:variant.glyphIdentity
-                textRange:range scroll:GAPendingSelectionScrollGroup];
+                textRange:group.textRange scroll:GAPendingSelectionScrollGroup];
             return YES;
         }
     }
-    return prepared;
+    return YES;
 }
 
 - (void)applyScanSnapshot:(GAScanDisplaySnapshot *)snapshot generation:(NSUInteger)generation {

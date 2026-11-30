@@ -520,14 +520,14 @@
     GAScrollToProposedBounds(self.multiScrollView, bounds);
 }
 
-- (NSNumber *)singleMultiGlyphForSourceRange:(NSRange)range {
+- (NSDictionary<NSValue *, NSNumber *> *)singleMultiGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
     [self updateMultiLayoutIncludingHidden:YES];
-    NSNumber *glyph = [self.multiView singleGlyphForSourceRange:range];
+    NSDictionary *glyphs = [self.multiView singleGlyphsForSourceRanges:ranges];
     NSRect bounds = self.multiScrollView.contentView.bounds;
     bounds.origin = origin;
     GAScrollToProposedBounds(self.multiScrollView, bounds);
-    return glyph;
+    return glyphs;
 }
 
 - (void)setTextAlignment:(NSTextAlignment)alignment {
