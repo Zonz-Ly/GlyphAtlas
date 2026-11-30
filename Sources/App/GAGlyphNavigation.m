@@ -1,5 +1,5 @@
 #import "GAGlyphNavigation.h"
-#import "Font/GAFontEngine.h"
+#import "Font/GAGlyphModels.h"
 
 @implementation GAGlyphNavigationStep
 
