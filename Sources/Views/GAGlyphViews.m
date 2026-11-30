@@ -21,12 +21,17 @@ static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
 static const CGFloat GAGlyphGalleryOuterInset = 11.0;
-static const CGFloat GAGlyphGalleryLegacyBottomInset = 18.0; // Includes the native scroller.
+static const CGFloat GAGlyphGalleryScrollerExtraInset = 7.0;
 const CGFloat GAGlyphGalleryHeight = GAGlyphGallerySelectionSide + 2 * GAGlyphGalleryOuterInset;
 
-CGFloat GAGlyphGalleryHeightForScrollerStyle(NSScrollerStyle style) {
-    return GAGlyphGallerySelectionSide + GAGlyphGalleryOuterInset +
-        (style == NSScrollerStyleLegacy ? GAGlyphGalleryLegacyBottomInset : GAGlyphGalleryOuterInset);
+static BOOL GAGlyphGalleryShowsLegacyScroller(NSScrollView *scrollView) {
+    return scrollView.scrollerStyle == NSScrollerStyleLegacy &&
+        scrollView.hasHorizontalScroller && !scrollView.horizontalScroller.hidden;
+}
+
+CGFloat GAGlyphGalleryHeightForScrollView(NSScrollView *scrollView) {
+    return GAGlyphGalleryHeight +
+        (GAGlyphGalleryShowsLegacyScroller(scrollView) ? GAGlyphGalleryScrollerExtraInset : 0);
 }
 
 static NSRect GAGlyphGallerySelectionRect(NSRect item) {
@@ -563,8 +568,8 @@ static NSFont *GABadgeFont(void) {
     NSCollectionView *gallery = self.collectionView;
     NSScrollView *scrollView = gallery.enclosingScrollView;
     CGFloat viewport = scrollView.contentSize.width;
-    CGFloat height = GAGlyphGalleryHeightForScrollerStyle(scrollView.scrollerStyle);
-    if (scrollView.scrollerStyle == NSScrollerStyleLegacy)
+    CGFloat height = GAGlyphGalleryHeightForScrollView(scrollView);
+    if (GAGlyphGalleryShowsLegacyScroller(scrollView))
         height -= [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy];
     height = MAX(height, scrollView.contentSize.height);
     NSUInteger count = (NSUInteger)[gallery numberOfItemsInSection:0];

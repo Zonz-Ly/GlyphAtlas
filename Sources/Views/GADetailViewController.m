@@ -353,7 +353,7 @@
 }
 
 - (CGFloat)glyphGalleryHeight {
-    return GAGlyphGalleryHeightForScrollerStyle(self.glyphGalleryView.scrollerStyle);
+    return GAGlyphGalleryHeightForScrollView(self.glyphGalleryView);
 }
 
 - (CGFloat)glyphGalleryReveal {

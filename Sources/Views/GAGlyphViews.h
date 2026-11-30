@@ -7,8 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 FOUNDATION_EXPORT const CGFloat GAGlyphGalleryHeight;
-/// Total row height; the legacy bottom inset already includes the scroller.
-FOUNDATION_EXPORT CGFloat GAGlyphGalleryHeightForScrollerStyle(NSScrollerStyle style);
+/// Extra bottom space applies only while a legacy horizontal scroller is shown.
+FOUNDATION_EXPORT CGFloat GAGlyphGalleryHeightForScrollView(NSScrollView *scrollView);
 /// Advance/highlight union plus the shared top and horizontal clearance.
 FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 
