@@ -12,7 +12,6 @@
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26)
             _control.segmentStyle = NSSegmentStyleSeparated;
         _control.accessibilityLabel = image.accessibilityDescription;
-        [_control setToolTip:image.accessibilityDescription forSegment:0];
         [_control setMenu:history forSegment:0];
         [_control setShowsMenuIndicator:NO forSegment:0];
         _control.menu = history;
