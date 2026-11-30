@@ -174,7 +174,9 @@ static GAMultiTextView *GACreateMultiTextView(void) {
     textView.textContainer.widthTracksTextView = NO;
     textView.verticallyResizable = NO;
     textView.menu = nil;
-    textView.textLayoutManager.requiresCTLineRef = YES;
+    NSTextLayoutManager *layout = textView.textLayoutManager;
+    if ([layout respondsToSelector:@selector(setRequiresCTLineRef:)])
+        layout.requiresCTLineRef = YES;
     return textView;
 }
 
@@ -480,7 +482,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                                            toLocation:fragment.rangeInElement.location];
         if (offset < 0) return YES;
         for (NSTextLineFragment *line in fragment.textLineFragments) {
-            CTLineRef native = line.lineRef;
+            CTLineRef native = [line respondsToSelector:@selector(lineRef)] ? line.lineRef : NULL;
             if (!native || !line.characterRange.length)
                 continue;
             NSMutableArray<GAGlyphLayoutRun *> *atoms = [NSMutableArray array];
