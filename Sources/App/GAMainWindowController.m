@@ -1652,10 +1652,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         NSInteger systemVersion = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
         if (@available(macOS 26.0, *)) {
             item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (hasToolbarInput && systemVersion < 14) {
-            host.alignmentWidth = 31;
         } else if (hasToolbarInput && systemVersion <= 15) {
-            [host.control setWidth:21 forSegment:0];
+            host.alignmentWidth = 31;
         }
         item.view = host;
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
