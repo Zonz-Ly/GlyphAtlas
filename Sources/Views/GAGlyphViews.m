@@ -23,9 +23,14 @@ static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery
 static const CGFloat GAGlyphGalleryInfoHorizontalInset = 10.0;
 static const CGFloat GAGlyphGalleryInfoVerticalInset = 4.0;
 static const CGFloat GAGlyphGalleryInfoMaxWidth = 400.0;
-static const CGFloat GAGlyphGalleryOuterInset = 11.0;
-static const CGFloat GAGlyphGalleryScrollerExtraInset = 7.0;
-const CGFloat GAGlyphGalleryHeight = GAGlyphGallerySelectionSide + 2 * GAGlyphGalleryOuterInset;
+static NSEdgeInsets GAGlyphGalleryInsets(BOOL showsScroller) {
+    CGFloat outer = 11, scrollerBottom = 18;
+    if (@available(macOS 26.0, *)) {
+        outer = 12;
+        scrollerBottom = 17;
+    }
+    return NSEdgeInsetsMake(outer, outer, showsScroller ? scrollerBottom : outer, outer);
+}
 
 static BOOL GAGlyphGalleryShowsLegacyScroller(NSScrollView *scrollView) {
     return scrollView.scrollerStyle == NSScrollerStyleLegacy &&
@@ -33,8 +38,8 @@ static BOOL GAGlyphGalleryShowsLegacyScroller(NSScrollView *scrollView) {
 }
 
 CGFloat GAGlyphGalleryHeightForScrollView(NSScrollView *scrollView) {
-    return GAGlyphGalleryHeight +
-        (GAGlyphGalleryShowsLegacyScroller(scrollView) ? GAGlyphGalleryScrollerExtraInset : 0);
+    NSEdgeInsets insets = GAGlyphGalleryInsets(GAGlyphGalleryShowsLegacyScroller(scrollView));
+    return GAGlyphGallerySelectionSide + insets.top + insets.bottom;
 }
 
 static NSRect GAGlyphGallerySelectionRect(NSRect item) {
@@ -46,8 +51,9 @@ static NSRect GAGlyphGallerySelectionRect(NSRect item) {
 NSRect GAGlyphGalleryRevealRect(NSRect item) {
     CGFloat advance = NSWidth(item) - GAGlyphGalleryEmSize * GAGlyphGallerySpacingEm;
     CGFloat width = MAX(advance, GAGlyphGallerySelectionSide);
-    return NSMakeRect(NSMidX(item) - width * 0.5 - GAGlyphGalleryOuterInset, NSMinY(item),
-                      width + GAGlyphGalleryOuterInset * 2, NSHeight(item));
+    NSEdgeInsets insets = GAGlyphGalleryInsets(NO);
+    return NSMakeRect(NSMidX(item) - width * 0.5 - insets.left, NSMinY(item),
+                      width + insets.left + insets.right, NSHeight(item));
 }
 
 NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
@@ -586,7 +592,7 @@ static NSFont *GABadgeFont(void) {
         [widths addObject:@(width)];
         total += width;
     }
-    CGFloat y = GAGlyphGalleryOuterInset;
+    CGFloat y = GAGlyphGalleryInsets(NO).top;
     CGFloat leading = 0, trailing = 0;
     if (count) {
         NSRect first = NSMakeRect(0, y, widths.firstObject.doubleValue, GAGlyphGallerySelectionSide);

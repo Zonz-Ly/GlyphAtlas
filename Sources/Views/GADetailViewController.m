@@ -321,7 +321,7 @@
         [glyphGalleryView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         self.galleryBottomConstraint,
     ]];
-    self.galleryHeightConstraint = [glyphGalleryView.heightAnchor constraintEqualToConstant:GAGlyphGalleryHeight];
+    self.galleryHeightConstraint = [glyphGalleryView.heightAnchor constraintEqualToConstant:GAGlyphGalleryHeightForScrollView(glyphGalleryView)];
     self.galleryHeightConstraint.active = YES;
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;

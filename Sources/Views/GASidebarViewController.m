@@ -1619,7 +1619,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [self view];
     if (!_glyphGalleryView) {
         GAGlyphGalleryView *collection = [[GAGlyphGalleryView alloc]
-            initWithFrame:NSMakeRect(0, 0, 300, GAGlyphGalleryHeight)];
+            initWithFrame:NSMakeRect(0, 0, 300, GAGlyphGalleryHeightForScrollView(nil))];
         collection.commandTarget = self;
         collection.dataSource = self;
         collection.delegate = self;
