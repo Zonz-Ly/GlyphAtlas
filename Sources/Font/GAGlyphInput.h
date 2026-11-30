@@ -2,6 +2,8 @@
 
 @class GAGlyphVariant;
 
+// Pure glyph-input payloads, selection-run validation and source-edit mapping.
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// Prefer a non-C0/DEL mapping, keeping the first if none qualifies.

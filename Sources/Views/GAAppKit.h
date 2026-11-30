@@ -1,30 +1,5 @@
 #import <AppKit/AppKit.h>
 
-typedef NS_ENUM(NSInteger, GAViewMode) {
-    GAViewModeAllGlyphs = 0,
-    GAViewModeMultiCharacter = 1,
-    GAViewModeSingleGlyph = 2
-};
-
-/// TextKit-only controls are unavailable in the two glyph views.
-NS_INLINE BOOL GAViewModeSupportsTextLayout(GAViewMode mode) {
-    return mode == GAViewModeMultiCharacter;
-}
-NS_INLINE BOOL GAViewModeSupportsMetrics(GAViewMode mode) {
-    return mode != GAViewModeAllGlyphs;
-}
-
-NS_INLINE CGFloat GATopOffsetInView(NSView *view, NSRect rect) {
-    NSRect bounds = view.bounds;
-    return view.flipped ? NSMinY(rect) - NSMinY(bounds) : NSMaxY(bounds) - NSMaxY(rect);
-}
-
-NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect proposed) {
-    NSClipView *clip = scrollView.contentView;
-    [clip scrollToPoint:[clip constrainBoundsRect:proposed].origin];
-    [scrollView reflectScrolledClipView:clip];
-}
-
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
 static const NSControlSize NSControlSizeExtraLarge API_AVAILABLE(macos(26.0)) = 4;
 
@@ -38,6 +13,17 @@ API_AVAILABLE(macos(26.0))
 @property (nonatomic) BOOL automaticallyAdjustsSafeAreaInsets API_AVAILABLE(macos(26.0));
 - (void)addTopAlignedAccessoryViewController:(NSSplitViewItemAccessoryViewController *)controller
     API_AVAILABLE(macos(26.0));
+@end
+#endif
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 260100
+API_AVAILABLE(macos(26.1))
+@interface NSScrollEdgeEffectStyle : NSObject
+@property (class, strong, readonly) NSScrollEdgeEffectStyle *softStyle;
+@end
+
+@interface NSSplitViewItemAccessoryViewController (GAMacOS26_1SDKDeclarations)
+@property (strong) NSScrollEdgeEffectStyle *preferredScrollEdgeEffectStyle API_AVAILABLE(macos(26.1));
 @end
 #endif
 
@@ -57,16 +43,24 @@ typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
 @end
 #endif
 
-#if __MAC_OS_X_VERSION_MAX_ALLOWED < 260100
-API_AVAILABLE(macos(26.1))
-@interface NSScrollEdgeEffectStyle : NSObject
-@property (class, strong, readonly) NSScrollEdgeEffectStyle *softStyle;
-@end
+typedef NS_ENUM(NSInteger, GAViewMode) {
+    GAViewModeAllGlyphs = 0,
+    GAViewModeMultiCharacter = 1,
+    GAViewModeSingleGlyph = 2
+};
 
-@interface NSSplitViewItemAccessoryViewController (GAMacOS26_1SDKDeclarations)
-@property (strong) NSScrollEdgeEffectStyle *preferredScrollEdgeEffectStyle API_AVAILABLE(macos(26.1));
-@end
-#endif
+/// TextKit-only controls are unavailable in the two glyph views.
+NS_INLINE BOOL GAViewModeSupportsTextLayout(GAViewMode mode) {
+    return mode == GAViewModeMultiCharacter;
+}
+NS_INLINE BOOL GAViewModeSupportsMetrics(GAViewMode mode) {
+    return mode != GAViewModeAllGlyphs;
+}
+
+NS_INLINE CGFloat GATopOffsetInView(NSView *view, NSRect rect) {
+    NSRect bounds = view.bounds;
+    return view.flipped ? NSMinY(rect) - NSMinY(bounds) : NSMaxY(bounds) - NSMaxY(rect);
+}
 
 NS_INLINE NSString *GAViewModeTitle(GAViewMode mode) {
     if (mode == GAViewModeAllGlyphs) return NSLocalizedString(@"Glyph Grid", @"Glyph Grid view");

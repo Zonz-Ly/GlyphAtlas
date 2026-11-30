@@ -6,62 +6,136 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface GAMainWindowController : NSWindowController
+
+#pragma mark - Font and loading
+
 @property (nonatomic, readonly, nullable) NSURL *fontURL;
+
 /// Original file available before a collection's style has been selected.
 @property (nonatomic, readonly, nullable) NSURL *fontFileURL;
+
 /// An in-session reference to the opened file, resolved through any symlink.
 @property (nonatomic, readonly, nullable) NSURL *fontFileReference;
+
+- (void)loadFontAtURL:(NSURL *)url;
+
+#pragma mark - Input
+
 @property(nonatomic, readonly) NSString *inputText;
+
 - (void)replaceInputText:(NSString *)text;
+
+#pragma mark - Views and sidebar
+
 @property (nonatomic, readonly) GAViewMode viewMode;
+
+- (void)setViewMode:(GAViewMode)viewMode;
+
 @property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
+
+- (void)toggleSidebar;
+
+#pragma mark - Glyph navigation
+
+@property (nonatomic, readonly) BOOL glyphNavigationEnabled;
+
+- (void)setGlyphNavigationEnabled:(BOOL)enabled;
+
+@property (nonatomic, readonly) BOOL canNavigateBack;
+
+@property (nonatomic, readonly) BOOL canNavigateForward;
+
+- (void)navigateBack:(nullable id)sender;
+
+- (void)navigateForward:(nullable id)sender;
+
+#pragma mark - All-glyph filtering
+
 @property (nonatomic, copy, readonly) NSArray<NSString *> *allGlyphFeatureTags;
+
 @property (nonatomic, copy, readonly, nullable) NSString *allGlyphFeatureTag;
+
 /// Nil shows the full grid. An empty tag shows glyphs without feature outputs.
 - (void)filterAllGlyphsByFeature:(nullable NSString *)tag;
+
+#pragma mark - Zoom and metrics
+
 @property (nonatomic, readonly) BOOL showsMetrics;
-@property (nonatomic, readonly) NSTextAlignment textAlignment;
-@property (nonatomic, readonly) BOOL verticalWriting;
-@property(nonatomic, strong, readonly, nullable) GAFontFeatures *fontFeatures;
-- (void)loadFontAtURL:(NSURL *)url;
-- (void)setViewMode:(GAViewMode)viewMode;
-- (void)toggleSidebar;
-@property (nonatomic, readonly) BOOL glyphNavigationEnabled;
-- (void)setGlyphNavigationEnabled:(BOOL)enabled;
-@property (nonatomic, readonly) BOOL canNavigateBack;
-@property (nonatomic, readonly) BOOL canNavigateForward;
-- (void)navigateBack:(nullable id)sender;
-- (void)navigateForward:(nullable id)sender;
+
 - (void)toggleShowsMetrics;
+
 - (void)zoomIn;
+
 - (void)zoomOut;
-- (void)zoomMetricsIn;
-- (void)zoomMetricsOut;
-- (void)adjustLineHeight:(NSInteger)steps;
-@property(nonatomic, readonly) GAPreviewColors *previewColors;
-- (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation;
-- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role;
-- (void)followSystemColors;
+
 - (void)resetZoom;
-- (void)saveOpeningSettings;
-+ (void)restoreOpeningSettings;
-@property(nonatomic, readonly) BOOL underlined;
-@property(nonatomic, readonly) BOOL struckThrough;
-@property(nonatomic, readonly) BOOL outlined;
-@property(nonatomic, readonly) NSWritingDirection baseWritingDirection;
-@property(nonatomic, readonly) BOOL hasRightToLeftLanguages;
-@property(nonatomic, copy, readonly) NSArray<NSString *> *typesettingLanguageTags;
-@property(nonatomic, copy, readonly) NSString *typesettingLanguageTag;
-- (void)setUnderlined:(BOOL)enabled;
-- (void)setStruckThrough:(BOOL)enabled;
-- (void)setOutlined:(BOOL)enabled;
-- (void)setBaseWritingDirection:(NSWritingDirection)direction;
-- (void)setTypesettingLanguageTag:(NSString *)tag;
+
+- (void)zoomMetricsIn;
+
+- (void)zoomMetricsOut;
+
+#pragma mark - Text layout
+
+@property (nonatomic, readonly) NSTextAlignment textAlignment;
+
 - (void)setTextAlignment:(NSTextAlignment)alignment;
+
+@property (nonatomic, readonly) BOOL verticalWriting;
+
 - (void)setVerticalWriting:(BOOL)vertical;
+
+@property(nonatomic, readonly) BOOL underlined;
+
+- (void)setUnderlined:(BOOL)enabled;
+
+@property(nonatomic, readonly) BOOL struckThrough;
+
+- (void)setStruckThrough:(BOOL)enabled;
+
+@property(nonatomic, readonly) BOOL outlined;
+
+- (void)setOutlined:(BOOL)enabled;
+
+@property(nonatomic, readonly) NSWritingDirection baseWritingDirection;
+
+- (void)setBaseWritingDirection:(NSWritingDirection)direction;
+
+@property(nonatomic, readonly) BOOL hasRightToLeftLanguages;
+
+@property(nonatomic, copy, readonly) NSArray<NSString *> *typesettingLanguageTags;
+
+@property(nonatomic, copy, readonly) NSString *typesettingLanguageTag;
+
+- (void)setTypesettingLanguageTag:(NSString *)tag;
+
+@property(nonatomic, strong, readonly, nullable) GAFontFeatures *fontFeatures;
+
 - (void)applyFontFeatureChoices;
+
+- (void)adjustLineHeight:(NSInteger)steps;
+
+#pragma mark - Preview colors
+
+@property(nonatomic, readonly) GAPreviewColors *previewColors;
+
+- (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation;
+
+- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role;
+
+- (void)followSystemColors;
+
+#pragma mark - Opening settings
+
+- (void)saveOpeningSettings;
+
++ (void)restoreOpeningSettings;
+
+#pragma mark - Callbacks
+
 @property (nonatomic, copy, nullable) void (^onFontLoaded)(NSURL *url);
+
 @property (nonatomic, copy, nullable) void (^onFontDropRequest)(NSURL *url);
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -1,4 +1,5 @@
 #import "GADetailViewController.h"
+#import "GAScrollSupport.h"
 #import "GABoundingBoxView.h"
 #import "GAAllGlyphsView.h"
 #import "GAMultiGlyphView.h"

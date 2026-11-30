@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 
+// AppKit input controls, retained native editors and separator display conversion.
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// Object is the original NSEvent. One application-wide mouse monitor posts

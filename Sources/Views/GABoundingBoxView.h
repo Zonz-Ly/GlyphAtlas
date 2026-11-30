@@ -27,15 +27,6 @@ CGFloat GAClampSideInsetFraction(CGFloat fraction);
 /// Scales the page fraction (1 - 2 * inset) within the supported zoom range.
 CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor);
 
-/// Range of allowed clip view origins, including content insets.
-FOUNDATION_EXPORT NSRect GAScrollPositionLimits(NSScrollView *scrollView);
-FOUNDATION_EXPORT void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom);
-
-/// Applies a geometry change while preserving both scrollbar positions.
-/// A missing scroll view or an axis without a scroll range is treated as centered.
-FOUNDATION_EXPORT void GAPreserveScrollPosition(NSScrollView * _Nullable scrollView,
-                                                 void (^changes)(void));
-
 @interface GABoundingBoxView : NSView
 @property(nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong, nullable) GAGlyphVariant *variant;

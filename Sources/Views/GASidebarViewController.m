@@ -1,7 +1,7 @@
 #import "GASidebarViewController.h"
+#import "GAScrollSupport.h"
 #import "GAInput.h"
 #import "GAGlyphGalleryView.h"
-#import "GABoundingBoxView.h"
 #import "Font/GAUnicode.h"
 #import "GAAppKit.h"
 
@@ -58,6 +58,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
                                        NSTableViewDataSource,
                                        NSTableViewDelegate, GAGlyphGalleryDataSource,
                                        NSCollectionViewDelegate, GAGlyphListActions>
+// Input fields and layout
 @property (nonatomic, strong) NSTextField *inputField;
 @property (nonatomic, strong) GASearchField *sidebarInputField;
 @property (nonatomic, strong, nullable) NSTextField *toolbarInputField;
@@ -67,6 +68,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @property (nonatomic, copy, nullable) NSArray<NSLayoutConstraint *> *pinnedSidebarInputConstraints;
 @property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedAccessoryHeightConstraint;
 @property (nonatomic) BOOL sidebarAdjustsContentInsets;
+// List and gallery presentation
 @property (nonatomic, strong) NSTableView *tableView;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSScrollView *glyphGalleryView;
@@ -75,6 +77,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @property (nonatomic) NSRange galleryRows;
 @property (nonatomic) BOOL galleryDataInvalid;
 @property (nonatomic, strong) NSViewController *inputAccessory;
+// Published rows and source tracking
 @property (nonatomic, strong) NSArray<GACharacterGroup *> *groups;
 @property (nonatomic, strong) NSArray<GARowItem *> *rows;
 @property (nonatomic, strong, nullable) GAGlyphResolution *temporaryResolution;
@@ -82,6 +85,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @property (nonatomic, copy, nullable) NSString *trackedFieldText;
 @property (nonatomic, strong, nullable) NSMutableData *displayedSourceEdits;
 @property (nonatomic, strong) NSHashTable<GAInputSourceAnchor *> *inputSourceAnchors;
+// Selection and pending glyph commands
 @property (nonatomic, strong, nullable) GAGlyphVariant *selectedVariant;
 @property (nonatomic) NSRange selectedVariantTextRange;
 @property (nonatomic) BOOL suppressSelectionCallback;
@@ -93,6 +97,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @property (nonatomic, copy, nullable) GAGlyphIdentity *lastNotifiedIdentity;
 @property (nonatomic) NSRange lastNotifiedRange;
 @property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
+// Native input editing
 @property (nonatomic) BOOL suppressTextChangeCallback;
 @property (nonatomic) BOOL handlingNativeInputEdit;
 @property (nonatomic) BOOL inputChangedDuringReplay;

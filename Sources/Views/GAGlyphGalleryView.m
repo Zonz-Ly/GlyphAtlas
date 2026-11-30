@@ -1,4 +1,5 @@
 #import "GAGlyphGalleryView.h"
+#import "GAScrollSupport.h"
 #import "Font/GAFontEngine.h"
 #import "GAPreviewColors.h"
 #import "GAAppKit.h"

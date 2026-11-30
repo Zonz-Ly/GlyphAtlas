@@ -259,6 +259,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @end
 
 @interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate>
+// Window components and toolbar
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
 @property (nonatomic, strong) NSSplitViewItem *sidebarItem;
 @property (nonatomic) CGFloat sidebarExpandedWidth;
@@ -274,19 +275,23 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong) NSButton *variationButton;
 @property (nonatomic, strong) NSPopover *variationPopover;
 @property (nonatomic) CGFloat attachedVariationWindowHeight;
+// Font construction
 @property (nonatomic, strong, nullable) GAFontResource *fontResource;
 @property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *variationCoordinates;
 @property (nonatomic) NSUInteger fontLoadGeneration;
+// Analysis queues and requests
 /// Owned by analysisQueue, independently of the main-thread display document.
 @property (nonatomic, strong, nullable) GAFontDocument *workerFontDocument;
 @property (nonatomic, strong) dispatch_queue_t fontQueue;
 @property (nonatomic, strong) dispatch_queue_t analysisQueue;
+// All-glyph filtering
 @property (nonatomic, strong) dispatch_queue_t glyphFilterQueue;
 @property (nonatomic, strong, nullable) NSProgress *glyphFilterRequest;
 @property (nonatomic, copy, nullable) NSString *pendingGlyphFilterTag;
 @property (nonatomic, strong, nullable) GAGlyphNavigationStep *pendingFilterNavigationStep;
 @property (nonatomic, copy, readwrite, nullable) NSString *allGlyphFeatureTag;
 @property (nonatomic, weak, nullable) GAFontDocument *appliedGlyphFilterDocument;
+// Query input and published layout
 @property(nonatomic, strong, nullable) GATextQueryModel *queryModel;
 @property (nonatomic, copy, nullable) NSString *pendingWorkerText;
 @property (nonatomic, copy, nullable) NSArray<GAGlyphSelectionRun *> *pendingWorkerSelections;
@@ -297,6 +302,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong, nullable) GAScanDisplaySnapshot *scanSnapshot;
 @property (nonatomic) NSUInteger scanSnapshotGeneration;
 @property (nonatomic, strong, nullable) GAPendingGlyphEdit *pendingGlyphEdit;
+// Resolution and text settings
 @property (nonatomic, strong, nullable) NSProgress *layoutLookup;
 @property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) BOOL verticalWriting;
@@ -306,6 +312,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property(nonatomic) BOOL outlined;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguageTag;
+// Glyph selection, gallery and navigation
 @property (nonatomic, strong, nullable) GAGlyphVariant *lastSelectedVariant;
 @property (nonatomic) BOOL glyphNavigationEnabled;
 @property (nonatomic) BOOL glyphGalleryOpen;
@@ -582,6 +589,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     return self.fontDocument.glyphFeatureTags ?: @[];
 }
 
+#pragma mark - All-glyph filtering
+
 - (BOOL)glyphFilterMatchesTag:(NSString *)tag {
     return (tag == self.allGlyphFeatureTag || [tag isEqualToString:self.allGlyphFeatureTag]) &&
         (!tag || self.appliedGlyphFilterDocument == self.fontDocument);
@@ -666,6 +675,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         [self.navigation finishAtStep:[self currentNavigationStep]];
     [self updateNavigationButton];
 }
+
+#pragma mark - Preview selection
 
 - (void)selectLayoutGlyphIDs:(NSArray<NSNumber *> *)glyphIDs multiRange:(NSRange)range
               leadingGlyphIDs:(NSArray<NSNumber *> *)leadingGlyphIDs leadingRange:(NSRange)leadingRange
@@ -1286,6 +1297,22 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [super keyDown:event];
 }
 
+- (void)windowWillClose:(NSNotification *)notification {
+    [self cancelLayoutNavigation];
+    if (notification.object == self.window) {
+        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
+        self.backToolbarItem = nil;
+        self.sidebarTransitionInProgress = NO;
+        [self cancelGlyphFilterRequest];
+        @synchronized (self) {
+            self.fontLoadGeneration += 1;
+        }
+        [self invalidateWorkerQueries];
+        self.pendingGlyphEdit = nil;
+        [self.variationPopover close];
+    }
+}
+
 - (void)windowDidResize:(NSNotification *)notification {
     (void)notification;
     self.toolbarInputWidthLimit.constant = NSWidth(self.window.frame);
@@ -1697,7 +1724,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     return item;
 }
 
-#pragma mark - Opening fonts
+#pragma mark - Font loading
 
 - (NSURL *)fontURL {
     return self.fontDocument.fontURL;
@@ -1755,94 +1782,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (self.sidebarHidden) [self updateToolbarVariationItem];
     [self loadDescriptor:resource.defaultDescriptor url:url preservingSelection:NO];
 }
-
-#pragma mark - Variation controls
-
-- (void)showVariations:(id)sender {
-    if (self.variationPopover.detached) {
-        [self.variationPopover.contentViewController.view.window makeKeyAndOrderFront:nil];
-        return;
-    }
-    if (self.variationPopover.shown) {
-        [self.variationPopover close];
-        return;
-    }
-    if (self.fontDocument == nil || self.fontResource.axes.count == 0) return;
-    GAVariationViewController *controller = [[GAVariationViewController alloc]
-        initWithResource:self.fontResource coordinates:self.variationCoordinates];
-    __weak typeof(self) weakSelf = self;
-    controller.onCoordinatesChanged = ^(NSDictionary *coordinates) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (self == nil) return;
-        if ([self.variationCoordinates isEqualToDictionary:coordinates]) return;
-        self.variationCoordinates = coordinates;
-        CTFontDescriptorRef descriptor = [self.fontResource copyDescriptorWithCoordinates:coordinates];
-        [self loadDescriptor:descriptor url:self.fontURL preservingSelection:YES];
-        CFRelease(descriptor);
-    };
-    self.variationPopover = [[NSPopover alloc] init];
-    controller.title = @"";
-    self.variationPopover.delegate = self;
-    self.variationPopover.behavior = NSPopoverBehaviorTransient;
-    self.variationPopover.contentViewController = controller;
-    if (@available(macOS 14.0, *)) {
-        if ([sender isKindOfClass:NSToolbarItem.class]) {
-            [self.variationPopover showRelativeToToolbarItem:sender];
-            return;
-        }
-    }
-    NSView *anchor = sender;
-    [self.variationPopover showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSRectEdgeMinY];
-}
-
-- (BOOL)popoverShouldDetach:(NSPopover *)popover {
-    return popover == self.variationPopover;
-}
-
-- (void)popoverDidShow:(NSNotification *)notification {
-    if (notification.object != self.variationPopover) return;
-    NSView *content = self.variationPopover.contentViewController.view;
-    self.attachedVariationWindowHeight = NSHeight(content.window.frame);
-    [(GAVariationViewController *)self.variationPopover.contentViewController
-        prepareWindowFocus];
-}
-
-- (void)popoverDidDetach:(NSPopover *)popover {
-    if (popover != self.variationPopover) return;
-    NSWindow *window = popover.contentViewController.view.window;
-    NSRect frame = window.frame;
-    frame.origin.y += NSHeight(frame) - self.attachedVariationWindowHeight;
-    frame.size.height = self.attachedVariationWindowHeight;
-    [window setFrame:frame display:YES];
-    [(GAVariationViewController *)popover.contentViewController
-        prepareWindowFocus];
-}
-
-- (void)popoverDidClose:(NSNotification *)notification {
-    if (notification.object != self.variationPopover) return;
-    if ([notification.userInfo[NSPopoverCloseReasonKey]
-            isEqual:NSPopoverCloseReasonDetachToWindow]) return;
-    if (self.sidebarTransitionInProgress || self.sidebarViewController.inputFocused) return;
-    [self.sidebarViewController focusGlyphList];
-}
-
-- (void)windowWillClose:(NSNotification *)notification {
-    [self cancelLayoutNavigation];
-    if (notification.object == self.window) {
-        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
-        self.backToolbarItem = nil;
-        self.sidebarTransitionInProgress = NO;
-        [self cancelGlyphFilterRequest];
-        @synchronized (self) {
-            self.fontLoadGeneration += 1;
-        }
-        [self invalidateWorkerQueries];
-        self.pendingGlyphEdit = nil;
-        [self.variationPopover close];
-    }
-}
-
-#pragma mark - Font loading
 
 - (void)loadDescriptor:(CTFontDescriptorRef)descriptor
                    url:(NSURL *)url
@@ -1941,6 +1880,76 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             }
         });
     });
+}
+
+#pragma mark - Variation controls
+
+- (void)showVariations:(id)sender {
+    if (self.variationPopover.detached) {
+        [self.variationPopover.contentViewController.view.window makeKeyAndOrderFront:nil];
+        return;
+    }
+    if (self.variationPopover.shown) {
+        [self.variationPopover close];
+        return;
+    }
+    if (self.fontDocument == nil || self.fontResource.axes.count == 0) return;
+    GAVariationViewController *controller = [[GAVariationViewController alloc]
+        initWithResource:self.fontResource coordinates:self.variationCoordinates];
+    __weak typeof(self) weakSelf = self;
+    controller.onCoordinatesChanged = ^(NSDictionary *coordinates) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self == nil) return;
+        if ([self.variationCoordinates isEqualToDictionary:coordinates]) return;
+        self.variationCoordinates = coordinates;
+        CTFontDescriptorRef descriptor = [self.fontResource copyDescriptorWithCoordinates:coordinates];
+        [self loadDescriptor:descriptor url:self.fontURL preservingSelection:YES];
+        CFRelease(descriptor);
+    };
+    self.variationPopover = [[NSPopover alloc] init];
+    controller.title = @"";
+    self.variationPopover.delegate = self;
+    self.variationPopover.behavior = NSPopoverBehaviorTransient;
+    self.variationPopover.contentViewController = controller;
+    if (@available(macOS 14.0, *)) {
+        if ([sender isKindOfClass:NSToolbarItem.class]) {
+            [self.variationPopover showRelativeToToolbarItem:sender];
+            return;
+        }
+    }
+    NSView *anchor = sender;
+    [self.variationPopover showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSRectEdgeMinY];
+}
+
+- (BOOL)popoverShouldDetach:(NSPopover *)popover {
+    return popover == self.variationPopover;
+}
+
+- (void)popoverDidShow:(NSNotification *)notification {
+    if (notification.object != self.variationPopover) return;
+    NSView *content = self.variationPopover.contentViewController.view;
+    self.attachedVariationWindowHeight = NSHeight(content.window.frame);
+    [(GAVariationViewController *)self.variationPopover.contentViewController
+        prepareWindowFocus];
+}
+
+- (void)popoverDidDetach:(NSPopover *)popover {
+    if (popover != self.variationPopover) return;
+    NSWindow *window = popover.contentViewController.view.window;
+    NSRect frame = window.frame;
+    frame.origin.y += NSHeight(frame) - self.attachedVariationWindowHeight;
+    frame.size.height = self.attachedVariationWindowHeight;
+    [window setFrame:frame display:YES];
+    [(GAVariationViewController *)popover.contentViewController
+        prepareWindowFocus];
+}
+
+- (void)popoverDidClose:(NSNotification *)notification {
+    if (notification.object != self.variationPopover) return;
+    if ([notification.userInfo[NSPopoverCloseReasonKey]
+            isEqual:NSPopoverCloseReasonDetachToWindow]) return;
+    if (self.sidebarTransitionInProgress || self.sidebarViewController.inputFocused) return;
+    [self.sidebarViewController focusGlyphList];
 }
 
 #pragma mark - Selection runs and activation
