@@ -2199,6 +2199,33 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     });
 }
 
+/// Only a complete, single commit may replace the usual last-component target.
+/// Candidate discovery is independent of activation; confirm the native GID.
+- (BOOL)prepareCommittedGlyphSelectionInSnapshot:(GAScanDisplaySnapshot *)snapshot {
+    NSRange inserted = self.sidebarViewController.pendingInputCommitRange;
+    if (inserted.length < 2) return NO;
+    BOOL prepared = NO;
+    for (GACharacterGroup *group in snapshot.display) {
+        NSRange range = group.textRange;
+        if (!group.insertedLigature || range.location < inserted.location ||
+            NSMaxRange(range) > NSMaxRange(inserted) ||
+            !NSLocationInRange(NSMaxRange(inserted) - 1, range)) continue;
+        if (!prepared) {
+            [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+            prepared = YES;
+        }
+        NSNumber *glyph = [self.detailViewController singleMultiGlyphForSourceRange:range];
+        if (!glyph) continue;
+        for (GAGlyphVariant *variant in group.variants) {
+            if (variant.glyphIDs.count != 1 || ![variant.glyphIDs.firstObject isEqual:glyph]) continue;
+            [self.sidebarViewController selectGlyphIdentityAfterNextReload:variant.glyphIdentity
+                textRange:range scroll:GAPendingSelectionScrollGroup];
+            return YES;
+        }
+    }
+    return prepared;
+}
+
 - (void)applyScanSnapshot:(GAScanDisplaySnapshot *)snapshot generation:(NSUInteger)generation {
     if (self.fontDocument == nil || generation != self.workerGeneration ||
         ![snapshot.text isEqualToString:self.sidebarViewController.text]) {
@@ -2216,9 +2243,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     self.scanSnapshotGeneration = generation;
     self.historyResolutionContext = nil;
     self.historyResolutions = nil;
+    BOOL preparedLayout = [self prepareCommittedGlyphSelectionInSnapshot:snapshot];
     [self.sidebarViewController updateGroups:snapshot.display sourceText:snapshot.text
                                   fontDocument:self.fontDocument];
-    [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+    if (!preparedLayout)
+        [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
     GAPendingNavigation *pending = self.pendingNavigation;
     self.pendingNavigation = nil;
     if (pending && self.glyphNavigationEnabled) {

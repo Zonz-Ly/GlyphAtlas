@@ -267,7 +267,11 @@
 }
 
 - (void)updateMultiLayout {
-    if (self.updatingMultiLayout || !self.isViewLoaded || self.multiScrollView.hidden) {
+    [self updateMultiLayoutIncludingHidden:NO];
+}
+
+- (void)updateMultiLayoutIncludingHidden:(BOOL)includeHidden {
+    if (self.updatingMultiLayout || !self.isViewLoaded || (!includeHidden && self.multiScrollView.hidden)) {
         return;
     }
     NSSize viewport = self.multiScrollView.contentSize;
@@ -514,6 +518,16 @@
     NSRect bounds = self.multiScrollView.contentView.bounds;
     bounds.origin = origin;
     GAScrollToProposedBounds(self.multiScrollView, bounds);
+}
+
+- (NSNumber *)singleMultiGlyphForSourceRange:(NSRange)range {
+    NSPoint origin = self.multiScrollView.contentView.bounds.origin;
+    [self updateMultiLayoutIncludingHidden:YES];
+    NSNumber *glyph = [self.multiView singleGlyphForSourceRange:range];
+    NSRect bounds = self.multiScrollView.contentView.bounds;
+    bounds.origin = origin;
+    GAScrollToProposedBounds(self.multiScrollView, bounds);
+    return glyph;
 }
 
 - (void)setTextAlignment:(NSTextAlignment)alignment {

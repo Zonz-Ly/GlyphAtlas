@@ -296,6 +296,8 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
 /// separator from its literal symbol, independently of visual wrapping.
 @interface GAGlyphInputEditor ()
 @property (nonatomic) BOOL transitioningFieldEditor;
+/// Paste can call readSelection or insertText; report only the outer operation.
+@property (nonatomic) NSUInteger inputCommitDepth;
 @end
 
 @implementation GAGlyphInputEditor
@@ -367,16 +369,32 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
   } else if ([string isKindOfClass:[NSString class]]) {
     inserted = string;
   }
+  self.inputCommitDepth++;
   if (inserted.length && GANeedsExplicitLineBreakAttributes(inserted)) {
     NSMutableDictionary *attributes = [self.typingAttributes mutableCopy];
     [attributes removeObjectForKey:GALineBreakAttributeName];
     // AppKit resolves an unspecified range against marked text, commits the
     // composition, and registers the same native Undo as ordinary input.
-    [super insertText:GAMarkerTextFromString(inserted, attributes)
-        replacementRange:replacementRange];
+    NSAttributedString *fieldText = GAMarkerTextFromString(inserted, attributes);
+    [super insertText:fieldText replacementRange:replacementRange];
+    inserted = fieldText.string;
     self.typingAttributes = attributes;
   } else {
     [super insertText:string replacementRange:replacementRange];
+  }
+  self.inputCommitDepth--;
+  [self didCommitText:inserted];
+}
+
+- (void)didCommitText:(NSString *)inserted {
+  if (self.inputCommitDepth || self.undoManager.isUndoing || self.undoManager.isRedoing) return;
+  NSRange caret = self.selectedRange;
+  if (inserted.length && !self.hasMarkedText && !caret.length &&
+      caret.location != NSNotFound && caret.location >= inserted.length) {
+    NSRange range = NSMakeRange(caret.location - inserted.length, inserted.length);
+    if (NSMaxRange(range) <= self.string.length &&
+        [[self.string substringWithRange:range] isEqualToString:inserted] && self.onTextCommitted)
+      self.onTextCommitted(range);
   }
 }
 
@@ -388,6 +406,11 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
       [self insertText:string replacementRange:self.selectedRange];
       return YES;
     }
+    self.inputCommitDepth++;
+    BOOL read = [super readSelectionFromPasteboard:pasteboard type:type];
+    self.inputCommitDepth--;
+    if (read) [self didCommitText:string];
+    return read;
   }
   return [super readSelectionFromPasteboard:pasteboard type:type];
 }
@@ -399,7 +422,10 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
     [self insertText:string replacementRange:self.selectedRange];
     return;
   }
+  self.inputCommitDepth++;
   [super paste:sender];
+  self.inputCommitDepth--;
+  [self didCommitText:string];
 }
 
 /// Read the selection as plain text, restoring the original separators.

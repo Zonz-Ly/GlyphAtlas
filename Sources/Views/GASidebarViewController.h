@@ -70,6 +70,10 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 #pragma mark - Selection after publication
 
+/// Full source inserted by one completed native commit; empty after cancellation
+/// or when the pending selection comes from deletion, replay or an explicit GID.
+- (NSRange)pendingInputCommitRange;
+
 /// Explicit selection with a scroll policy. `Group` keeps the existing
 /// group-centering rules; `SelectedToTopIfNeeded` scrolls only when the
 /// selected row is completely outside the visible area, aligning it to the top.

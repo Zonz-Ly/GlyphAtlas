@@ -102,6 +102,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @property (nonatomic) BOOL handlingNativeInputEdit;
 @property (nonatomic) BOOL inputChangedDuringReplay;
 @property (nonatomic) NSRange inputAutoSelectionRange;
+@property (nonatomic) NSRange inputCommitRange;
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
 /// Rebinds the same visual row sequence, including shifted source ranges,
 /// without reloading the table, changing the selected row or scrolling.
@@ -167,6 +168,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.inputEditor = [[GAGlyphInputEditor alloc] initWithFrame:NSZeroRect];
     self.inputEditor.fieldEditor = YES;
     self.inputEditor.allowsUndo = YES;
+    __weak typeof(self) weakSelf = self;
+    self.inputEditor.onTextCommitted = ^(NSRange range) {
+        weakSelf.inputCommitRange = range;
+    };
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(recordFieldEdit:)
         name:NSTextStorageWillProcessEditingNotification object:self.inputEditor.textStorage];
 
@@ -654,11 +659,18 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (void)selectGlyphIDsAfterNextReload:(NSArray<NSNumber *> *)glyphIDs
                             textRange:(NSRange)textRange
                                scroll:(GAPendingSelectionScroll)scroll {
+    self.inputCommitRange = NSMakeRange(0, 0);
     if (!glyphIDs) self.pendingGlyphDeletions = nil;
     self.pendingSelectionIdentity = nil;
     self.pendingSelectionGlyphIDs = glyphIDs;
     self.pendingSelectionTextRange = textRange;
     self.pendingSelectionScroll = scroll;
+}
+
+- (NSRange)pendingInputCommitRange {
+    return !self.inputEditor.hasMarkedText && self.pendingSelectionGlyphIDs != nil &&
+        self.pendingSelectionGlyphIDs.count == 0
+        ? self.inputCommitRange : NSMakeRange(0, 0);
 }
 - (void)selectGlyphIdentityAfterNextReload:(GAGlyphIdentity *)identity textRange:(NSRange)range
                                   scroll:(GAPendingSelectionScroll)scroll {
@@ -893,6 +905,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         return;
     }
     if (!(storage.editedMask & NSTextStorageEditedCharacters)) return;
+    self.inputCommitRange = NSMakeRange(0, 0);
     NSRange changed = storage.editedRange;
     if (!replaying) {
         self.inputAutoSelectionRange = changed.length

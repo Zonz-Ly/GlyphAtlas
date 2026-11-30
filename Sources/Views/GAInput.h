@@ -22,6 +22,8 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @end
 @interface GAGlyphInputEditor : NSTextView
 @property (nonatomic, weak, nullable) NSUndoManager *inputUndoManager;
+/// One completed native insertion, after AppKit resolves selection/marked text.
+@property (nonatomic, copy, nullable) void (^onTextCommitted)(NSRange range);
 @end
 
 FOUNDATION_EXPORT BOOL GAModifiersAre(NSEventModifierFlags modifiers,

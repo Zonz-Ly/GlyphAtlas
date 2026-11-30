@@ -1389,4 +1389,19 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         ? self.onGlyphSelected(match.glyphIDs, match.range, match.leadingGlyphIDs, match.leadingRange, doubleClick) : NO;
 }
 
+- (NSNumber *)singleGlyphForSourceRange:(NSRange)range {
+    BOOL active = self.layoutActive;
+    self.layoutActive = YES;
+    NSNumber *glyph;
+    for (GAGlyphLayoutRun *hit in self.glyphHits) {
+        if (NSEqualRanges(hit.range, range) && !hit.missing && hit.glyphIDs.count == 1 &&
+            hit.glyphIDs.firstObject.unsignedIntegerValue != 0) {
+            glyph = hit.glyphIDs.firstObject;
+            break;
+        }
+    }
+    self.layoutActive = active;
+    return glyph;
+}
+
 @end

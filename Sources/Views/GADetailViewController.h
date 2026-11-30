@@ -40,6 +40,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setAllGlyphVisibleIDs:(nullable NSIndexSet *)glyphIDs;
 - (BOOL)containsAllGlyphAtWindowPoint:(NSPoint)point;
 - (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
+/// Actual native glyph for an exact source span, including while preview is hidden.
+- (nullable NSNumber *)singleMultiGlyphForSourceRange:(NSRange)range;
 - (void)activateMultiGlyphInTextRange:(NSRange)range;
 - (void)setTextAlignment:(NSTextAlignment)alignment;
 - (void)setBaseWritingDirection:(NSWritingDirection)direction;
