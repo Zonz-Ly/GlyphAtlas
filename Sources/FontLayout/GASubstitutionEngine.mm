@@ -483,39 +483,31 @@ std::optional<std::vector<Glyph>> sequenceAt(const Buffer &buffer, Span span, bo
         std::reverse(result.begin(), result.end());
     return result;
 }
-std::vector<int> componentsAt(const Buffer &buffer, Span span, bool rtl) {
-    std::vector<int> result;
-    for (const auto &item : buffer)
-        if (item.glyph != 0xffff && item.source.intersects(span))
-            result.push_back(item.component);
-    if (std::none_of(result.begin(), result.end(), [](int c) { return c >= 0; })) result.clear();
-    if (rtl) std::reverse(result.begin(), result.end());
-    return result;
-}
-std::vector<uint64_t> ligaturesAt(const Buffer &buffer, Span span, bool rtl) {
-    std::vector<uint64_t> owners;
-    for (const auto &item:buffer)
-        if (item.glyph!=0xffff && item.source.intersects(span))
-            owners.push_back(item.ligatureIdentity);
-    if (rtl) std::reverse(owners.begin(),owners.end());
-    return normalizeLigatures(componentsAt(buffer,span,rtl),owners);
-}
-Structures structuresAt(const Buffer &buffer, Span span, bool rtl) {
-    Structures result;
+struct SequenceMetadata {
     std::vector<int> components;
-    std::vector<uint64_t> owners;
+    std::vector<uint64_t> ligatures;
+    Structures structures;
+};
+// Read aligned provenance together; normalize labels only after restoring
+// logical order, retaining raw components/owners for structure normalization.
+SequenceMetadata metadataAt(const Buffer &buffer, Span span, bool rtl) {
+    SequenceMetadata result;
     for (const auto &item : buffer)
         if (item.glyph != 0xffff && item.source.intersects(span)) {
-            result.emplace_back(item.components.size(), item.ligatureIdentity);
-            components.push_back(item.component);
-            owners.push_back(item.ligatureIdentity);
+            result.components.push_back(item.component);
+            result.ligatures.push_back(item.ligatureIdentity);
+            result.structures.emplace_back(item.components.size(), item.ligatureIdentity);
         }
     if (rtl) {
-        std::reverse(result.begin(), result.end());
-        std::reverse(components.begin(), components.end());
-        std::reverse(owners.begin(), owners.end());
+        std::reverse(result.components.begin(), result.components.end());
+        std::reverse(result.ligatures.begin(), result.ligatures.end());
+        std::reverse(result.structures.begin(), result.structures.end());
     }
-    return canonicalLigatureStructures(components, owners, std::move(result));
+    result.structures = canonicalLigatureStructures(result.components, result.ligatures, std::move(result.structures));
+    if (std::none_of(result.components.begin(), result.components.end(), [](int c) { return c >= 0; }))
+        result.components.clear();
+    result.ligatures = normalizeLigatures(result.components, result.ligatures);
+    return result;
 }
 bool verticalSource(const std::string &source) {
     auto feature = source.substr(0, source.find(' '));
@@ -1137,14 +1129,19 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
             if (!after || *after != current || !before) break;
             if (*before == current) continue;
             labels.insert(labels.begin(), step->feature);
-            for (size_t i = 0; i < query.sources.size(); i++)
-                if (*before == query.sources[i] && (!query.matchComponents ||
-                    (componentsAt(step->before,query.span,settings.rtl)==query.sourceComponents[i] &&
-                     ligaturesAt(step->before,query.span,settings.rtl)==query.sourceLigatures[i])) &&
-                    (!query.matchStructures || structuresAt(step->before,query.span,settings.rtl)==query.sourceStructures[i])) {
-                    GASubstitutionOrigin *result = origin(i, labels, componentsAt(items, query.span, settings.rtl),ligaturesAt(items,query.span,settings.rtl),structuresAt(items,query.span,settings.rtl));
-                    if (!query.matchesOrigin || query.matchesOrigin(result)) return result;
-                }
+            std::optional<SequenceMetadata> beforeMetadata;
+            for (size_t i = 0; i < query.sources.size(); i++) {
+                if (*before != query.sources[i]) continue;
+                if ((query.matchComponents || query.matchStructures) && !beforeMetadata)
+                    beforeMetadata = metadataAt(step->before, query.span, settings.rtl);
+                if (query.matchComponents && (beforeMetadata->components != query.sourceComponents[i] ||
+                    beforeMetadata->ligatures != query.sourceLigatures[i])) continue;
+                if (query.matchStructures && beforeMetadata->structures != query.sourceStructures[i]) continue;
+                auto finalMetadata = metadataAt(items, query.span, settings.rtl);
+                GASubstitutionOrigin *result = origin(i, labels, finalMetadata.components,
+                    finalMetadata.ligatures, finalMetadata.structures);
+                if (!query.matchesOrigin || query.matchesOrigin(result)) return result;
+            }
             current = std::move(*before);
         }
     }
