@@ -1631,20 +1631,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         NSMenu *history = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Navigation", @"Toggle navigation")];
         history.autoenablesItems = NO;
         history.delegate = self;
-        if (self.navigation.backSteps.count || self.navigation.forwardSteps.count)
-            [self menuNeedsUpdate:history];
         GABackToolbarHostView *host = [[GABackToolbarHostView alloc] initWithImage:image
             history:history target:self action:@selector(navigateBack:)];
         if (@available(macOS 26.0, *)) {
             item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (hasToolbarInput && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion <= 15) {
-            image = [image imageWithSymbolConfiguration:
-                [NSImageSymbolConfiguration configurationWithPointSize:NSFont.systemFontSize
-                    weight:NSFontWeightMedium scale:NSImageSymbolScaleLarge]];
-            [host.control setImage:image forSegment:0];
+        } else if (hasToolbarInput && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion > 12 &&
+                   NSProcessInfo.processInfo.operatingSystemVersion.majorVersion <= 15) {
+            [host.control setWidth:21 forSegment:0];
         }
         item.view = host;
-        item.bordered = NO;
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
         overflow.submenu = history;
         item.menuFormRepresentation = overflow;

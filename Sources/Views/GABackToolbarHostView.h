@@ -6,6 +6,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface GABackToolbarHostView : NSView
 @property (nonatomic, strong, readonly) NSSegmentedControl *control;
 @property (nonatomic, strong, readonly) NSMenu *history;
+/// Allow the toolbar to select its native size through the transparent host.
+@property (nonatomic) NSControlSize controlSize;
 - (instancetype)initWithImage:(NSImage *)image history:(NSMenu *)history
                        target:(id)target action:(SEL)action;
 - (void)invalidate;
