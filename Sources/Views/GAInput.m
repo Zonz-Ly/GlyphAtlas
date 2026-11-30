@@ -360,21 +360,6 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
   [super keyDown:event];
 }
 
-- (BOOL)insertTextWithSeparatorMarkers:(NSString *)string replacementRange:(NSRange)range {
-  if (range.location == NSNotFound) {
-    range = self.selectedRange;
-  }
-  NSMutableDictionary *attributes = [self.typingAttributes mutableCopy];
-  [attributes removeObjectForKey:GALineBreakAttributeName];
-  NSAttributedString *text = GAMarkerTextFromString(string, attributes);
-  if (![self shouldChangeTextInRange:range replacementString:text.string]) return NO;
-  [self.textStorage replaceCharactersInRange:range withAttributedString:text];
-  [self didChangeText];
-  [self setSelectedRange:NSMakeRange(range.location + text.length, 0)];
-  self.typingAttributes = attributes;
-  return YES;
-}
-
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
   NSString *inserted;
   if ([string isKindOfClass:[NSAttributedString class]]) {
@@ -383,7 +368,13 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
     inserted = string;
   }
   if (inserted.length && GANeedsExplicitLineBreakAttributes(inserted)) {
-    [self insertTextWithSeparatorMarkers:inserted replacementRange:replacementRange];
+    NSMutableDictionary *attributes = [self.typingAttributes mutableCopy];
+    [attributes removeObjectForKey:GALineBreakAttributeName];
+    // AppKit resolves an unspecified range against marked text, commits the
+    // composition, and registers the same native Undo as ordinary input.
+    [super insertText:GAMarkerTextFromString(inserted, attributes)
+        replacementRange:replacementRange];
+    self.typingAttributes = attributes;
   } else {
     [super insertText:string replacementRange:replacementRange];
   }
@@ -394,7 +385,8 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
     NSString *string = [pasteboard stringForType:type];
     if (string.length && GANeedsExplicitLineBreakAttributes(string)) {
       // AppKit has already set the insertion range for the drop.
-      return [self insertTextWithSeparatorMarkers:string replacementRange:self.selectedRange];
+      [self insertText:string replacementRange:self.selectedRange];
+      return YES;
     }
   }
   return [super readSelectionFromPasteboard:pasteboard type:type];
@@ -404,7 +396,7 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
   NSString *string =
       [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
   if (string.length && GANeedsExplicitLineBreakAttributes(string)) {
-    [self insertTextWithSeparatorMarkers:string replacementRange:self.selectedRange];
+    [self insertText:string replacementRange:self.selectedRange];
     return;
   }
   [super paste:sender];

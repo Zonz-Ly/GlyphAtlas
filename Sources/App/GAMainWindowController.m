@@ -4,6 +4,7 @@
 #import "Views/GASidebarViewController.h"
 #import "Font/GAFontEngine.h"
 #import "Font/GATextQueryModel.h"
+#import "Font/GAGlyphInput.h"
 #import "Font/GAUnicode.h"
 #import "Font/GAFontResource.h"
 #import "Views/GAVariationViewController.h"
@@ -28,17 +29,6 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
         (void)index; (void)stop;
         return [item.itemIdentifier isEqualToString:identifier];
     }];
-}
-
-/// Prefer a non-C0/DEL mapping for input, keeping the first if none qualifies.
-static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
-    for (NSNumber *scalar in scalars) {
-        uint32_t value = scalar.unsignedIntValue;
-        if (value > 0x1F && value != 0x7F) {
-            return scalar;
-        }
-    }
-    return scalars.firstObject;
 }
 
 #pragma mark - Font title
@@ -184,37 +174,6 @@ static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
 }
 
 @end
-
-#pragma mark - Selection run
-
-/// Finds needle in haystack only when it occurs exactly once. Used to trim a
-/// selection attribute back after standard field-editor insertion at a run
-/// boundary (typing there inherits the run's attributes).
-static NSRange GAFindUniqueSubstring(NSString *haystack, NSString *needle) {
-    if (needle.length == 0 || haystack.length < needle.length) {
-        return NSMakeRange(NSNotFound, 0);
-    }
-    NSRange search = NSMakeRange(0, haystack.length);
-    NSRange found = NSMakeRange(NSNotFound, 0);
-    while (search.length > 0) {
-        NSRange candidate = [haystack rangeOfString:needle options:0 range:search];
-        if (candidate.location == NSNotFound) {
-            break;
-        }
-        if (found.location != NSNotFound) {
-            return NSMakeRange(NSNotFound, 0);
-        }
-        found = candidate;
-        // Advance one UTF-16 unit so overlapping occurrences are also
-        // detected and treated as ambiguous.
-        NSUInteger next = candidate.location + 1;
-        if (next >= haystack.length) {
-            break;
-        }
-        search = NSMakeRange(next, haystack.length - next);
-    }
-    return found;
-}
 
 #pragma mark - Main window
 
@@ -519,11 +478,13 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         GAMainWindowController *controller = weakSelf;
         [controller cancelLayoutNavigation];
         controller.navigationFilterChange = NO;
-        controller.lastSelectedVariant = variant;
-        [controller.detailViewController setVariant:variant];
+        [controller updateSelectedVariant:variant];
         [controller updateGlyphGallery];
         [controller revealGlyphForVariant:variant quick:quickReveal];
         if (!controller.pendingNavigation) [controller updateNavigationButton];
+    };
+    self.sidebarViewController.onSelectedVariantUpdated = ^(GAGlyphVariant *variant) {
+        [weakSelf updateSelectedVariant:variant];
     };
     self.sidebarViewController.onGlyphActivated = ^(GACharacterGroup *group,
                                                      GAGlyphVariant *variant, BOOL insert) {
@@ -544,6 +505,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 #pragma mark - View actions
+
+- (void)updateSelectedVariant:(GAGlyphVariant *)variant {
+    if (self.lastSelectedVariant == variant) return;
+    self.lastSelectedVariant = variant;
+    [self.detailViewController setVariant:variant];
+}
 
 - (NSString *)inputText {
     return self.sidebarViewController.text;
@@ -1944,8 +1911,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             if (!preserve) [self.sidebarViewController clearGroups];
             if (selected != nil) {
                 GAGlyphVariant *updated = [document rebindVariant:selected content:self.sidebarViewController.selectedGlyphSourceText];
-                self.lastSelectedVariant = updated;
-                [self.detailViewController setVariant:updated];
+                [self updateSelectedVariant:updated];
             }
             if (self.sidebarViewController.text.length == 0) {
                 [self.detailViewController setVariant:nil];
@@ -1959,110 +1925,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 #pragma mark - Selection runs and activation
-
-- (NSArray<GAGlyphSelectionRun *> *)selectionRunsInAttributedText:(NSMutableAttributedString *)text
-                                                   changedRanges:(NSArray<NSValue *> **)changedRanges {
-    NSMutableArray<GAGlyphSelectionRun *> *runs = [NSMutableArray array];
-    NSMutableArray<NSValue *> *rangesToClear = [NSMutableArray array];
-    NSMutableArray<GAGlyphSelectionRun *> *trimmedRuns = [NSMutableArray array];
-    NSRange inputSelection = self.sidebarViewController.inputSelectionRange;
-    [text enumerateAttribute:GAGlyphSelectionAttributeName
-                     inRange:NSMakeRange(0, text.length)
-                     options:0
-                  usingBlock:^(id value, NSRange range, BOOL *stop) {
-        (void)stop;
-        if (value == nil) {
-            return;
-        }
-        if (![value isKindOfClass:[GAGlyphSelection class]] ||
-            range.length == 0) {
-            [rangesToClear addObject:[NSValue valueWithRange:range]];
-            return;
-        }
-        GAGlyphSelection *selection = value;
-        if (selection.sourceText.length == 0 || selection.glyphIDs.count == 0) {
-            [rangesToClear addObject:[NSValue valueWithRange:range]];
-            return;
-        }
-
-        NSString *current = [text.string substringWithRange:range];
-        GAGlyphSelectionRun *run = [[GAGlyphSelectionRun alloc] init];
-        run.selection = selection;
-        if ([current isEqualToString:selection.sourceText]) {
-            run.range = range;
-            [runs addObject:run];
-            return;
-        }
-
-        if (current.length > selection.sourceText.length) {
-            // The field editor extends the run's attributes when text is
-            // inserted at a run boundary. Use the caret to tell which side
-            // grew; this disambiguates duplicate source strings such as "11".
-            NSString *source = selection.sourceText;
-            NSUInteger insertedLength = current.length - source.length;
-            BOOL caretAtStart = inputSelection.location != NSNotFound &&
-                inputSelection.length == 0 &&
-                inputSelection.location == range.location + insertedLength;
-            BOOL caretAtEnd = inputSelection.location != NSNotFound &&
-                inputSelection.length == 0 &&
-                inputSelection.location == NSMaxRange(range);
-
-            NSRange match;
-            if (caretAtEnd && [current hasPrefix:source]) {
-                match = NSMakeRange(range.location, source.length);
-            } else if (caretAtStart && [current hasSuffix:source]) {
-                match = NSMakeRange(NSMaxRange(range) - source.length,
-                                    source.length);
-            } else {
-                match = GAFindUniqueSubstring(current, source);
-                if (match.location != NSNotFound) {
-                    match.location += range.location;
-                }
-            }
-            if (match.location != NSNotFound) {
-                run.range = match;
-                [runs addObject:run];
-                [trimmedRuns addObject:run];
-                [rangesToClear addObject:[NSValue valueWithRange:range]];
-                return;
-            }
-        }
-
-        // The user edited inside the run. The stored source text no longer
-        // matches this range, so dissolve the run instead of guessing.
-        [rangesToClear addObject:[NSValue valueWithRange:range]];
-    }];
-
-    for (NSValue *value in rangesToClear) {
-        [text removeAttribute:GAGlyphSelectionAttributeName
-                        range:value.rangeValue];
-    }
-    for (GAGlyphSelectionRun *run in trimmedRuns) {
-        [text addAttribute:GAGlyphSelectionAttributeName
-                     value:run.selection
-                     range:run.range];
-    }
-    *changedRanges = rangesToClear;
-    return runs;
-}
-
-- (NSRange)fullSelectionRangeCoveringRange:(NSRange)range
-                          inAttributedText:(NSAttributedString *)text {
-    if (range.location == NSNotFound || range.length == 0 || text.length == 0) {
-        return range;
-    }
-    __block NSRange expanded = range;
-    [text enumerateAttribute:GAGlyphSelectionAttributeName
-                     inRange:NSMakeRange(0, text.length)
-                     options:0
-                  usingBlock:^(id value, NSRange candidate, BOOL *stop) {
-        (void)stop;
-        if (value != nil && NSIntersectionRange(candidate, expanded).length > 0) {
-            expanded = NSUnionRange(expanded, candidate);
-        }
-    }];
-    return expanded;
-}
 
 - (NSRange)sourceRangeForVariant:(GAGlyphVariant *)variant
                          inGroup:(GACharacterGroup *)group
@@ -2079,38 +1941,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         }
     }
     return range;
-}
-
-/// Returns the text that activation puts at the source range. An encoded glyph
-/// contributes its preferred input scalar; an unencoded glyph contributes the
-/// existing source text and a run through `outSelection`.
-/// The caller must provide a variable to receive the optional selection.
-- (NSString *)activationPayloadForVariant:(GAGlyphVariant *)variant
-                               sourceText:(NSString *)sourceText
-                                selection:(GAGlyphSelection **)outSelection {
-    NSArray<NSNumber *> *scalars = variant.unicodeScalars;
-    if (variant.glyphIDs.count == 1 && scalars.count > 0) {
-        NSString *replacement =
-            GAStringFromUnicodeScalars(@[GAInputScalarForGlyph(scalars)]);
-        if (replacement.length == 0) {
-            return nil;
-        }
-        *outSelection = nil;
-        return replacement;
-    }
-    if (variant.glyphIDs.count == 0) {
-        *outSelection = nil;
-        return @""; // A multiple-substitution deletion removes its source.
-    }
-    GAGlyphSelection *selection = [[GAGlyphSelection alloc]
-        initWithSourceText:sourceText
-                  glyphIDs:variant.glyphIDs
-            markComponents:variant.markComponents markLigatures:variant.markLigatures
-            ligatureStructures:variant.ligatureStructures
-            featureSources:variant.featureSources
-                  ligature:variant.isLigature || sourceText.length > 1];
-    *outSelection = selection;
-    return sourceText;
 }
 
 - (BOOL)canEditFromScanSnapshotForText:(NSString *)text {
@@ -2182,8 +2012,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
 
     GAGlyphSelection *selection;
-    NSString *payload = [self activationPayloadForVariant:variant sourceText:[text substringWithRange:range]
-                                               selection:&selection];
+    NSString *payload = GAActivationPayloadForVariant(variant, [text substringWithRange:range], &selection);
     if (payload == nil) {
         NSBeep();
         return;
@@ -2199,7 +2028,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         // Shift insertion keeps the current selection.
         [attributedText insertAttributedString:inserted atIndex:NSMaxRange(range)];
     } else {
-        NSRange removalRange = [self fullSelectionRangeCoveringRange:range inAttributedText:attributedText];
+        NSRange removalRange = GAFullSelectionRangeCoveringRange(range, attributedText);
         if (removalRange.location != NSNotFound && removalRange.length > 0 &&
             NSMaxRange(removalRange) <= attributedText.length) {
             [attributedText removeAttribute:GAGlyphSelectionAttributeName range:removalRange];
@@ -2251,8 +2080,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         [self.sidebarViewController.attributedText mutableCopy];
     NSArray<NSValue *> *changedRanges;
     NSArray<GAGlyphSelectionRun *> *selections =
-        [self selectionRunsInAttributedText:attributedText
-                             changedRanges:&changedRanges];
+        GASelectionRunsInAttributedText(attributedText,
+            self.sidebarViewController.inputSelectionRange, &changedRanges);
     if (changedRanges.count) {
         [self.sidebarViewController updateGlyphSelectionsFromText:attributedText ranges:changedRanges];
     }

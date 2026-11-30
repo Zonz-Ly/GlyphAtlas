@@ -123,15 +123,19 @@ void GADrawGlyphVariant(GAGlyphVariant *variant, CGContextRef context) {
     NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
     NSArray<NSValue *> *origins = variant.positions;
     NSUInteger count = glyphIDs.count;
-    CGGlyph *glyphs = calloc(count, sizeof(CGGlyph));
-    CGPoint *positions = calloc(count, sizeof(CGPoint));
+    CGGlyph singleGlyph;
+    CGPoint singlePosition;
+    CGGlyph *glyphs = count == 1 ? &singleGlyph : calloc(count, sizeof(CGGlyph));
+    CGPoint *positions = count == 1 ? &singlePosition : calloc(count, sizeof(CGPoint));
     for (NSUInteger index = 0; index < count; index++) {
         glyphs[index] = glyphIDs[index].unsignedShortValue;
         positions[index] = GAGlyphPositionAtIndex(origins, index);
     }
     CTFontDrawGlyphs(variant.fontBox.font, glyphs, positions, count, context);
-    free(glyphs);
-    free(positions);
+    if (count != 1) {
+        free(glyphs);
+        free(positions);
+    }
 }
 
 #pragma mark - GACharacterGroup
@@ -724,21 +728,23 @@ static void GAPublishVariantBuilders(NSMapTable *builders) {
 }
 
 - (NSArray<GAAllGlyphEntry *> *)allGlyphEntries {
-    if (_allGlyphEntries != nil) {
+    @synchronized(self) {
+        if (_allGlyphEntries != nil) {
+            return _allGlyphEntries;
+        }
+        NSDictionary<NSNumber *, NSArray<NSNumber *> *> *map = [self unicodeMap];
+        CFIndex glyphCount = CTFontGetGlyphCount(_font);
+        NSMutableArray<GAAllGlyphEntry *> *entries =
+            [NSMutableArray arrayWithCapacity:(NSUInteger)MAX(0, glyphCount)];
+        for (CFIndex glyph = 0; glyph < glyphCount; glyph++) {
+            GAAllGlyphEntry *entry = [[GAAllGlyphEntry alloc] init];
+            entry.glyphID = @(glyph);
+            entry.unicodeScalars = map[@(glyph)] ?: @[];
+            [entries addObject:entry];
+        }
+        _allGlyphEntries = [entries copy];
         return _allGlyphEntries;
     }
-    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *map = [self unicodeMap];
-    CFIndex glyphCount = CTFontGetGlyphCount(_font);
-    NSMutableArray<GAAllGlyphEntry *> *entries =
-        [NSMutableArray arrayWithCapacity:(NSUInteger)MAX(0, glyphCount)];
-    for (CFIndex glyph = 0; glyph < glyphCount; glyph++) {
-        GAAllGlyphEntry *entry = [[GAAllGlyphEntry alloc] init];
-        entry.glyphID = @(glyph);
-        entry.unicodeScalars = map[@(glyph)] ?: @[];
-        [entries addObject:entry];
-    }
-    _allGlyphEntries = [entries copy];
-    return _allGlyphEntries;
 }
 
 - (NSNumber *)verticalSubstituteForGlyph:(CGGlyph)glyph {

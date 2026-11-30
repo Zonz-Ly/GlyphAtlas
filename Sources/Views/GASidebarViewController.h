@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "Font/GAFontEngine.h"
+#import "Font/GAGlyphInput.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -8,19 +9,14 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollSelectedToTopIfNeeded,
 };
 
-/// A source range in the current input, following exact edits until publication.
-@interface GAInputSourceAnchor : NSObject
-@property (nonatomic, readonly) NSRange range;
-/// An imprecise edit lost a tracked range; exact source edits do not enable this recovery.
-@property (nonatomic, readonly) BOOL needsRecovery;
-@end
-
 @interface GASidebarViewController : NSViewController
 
 /// Requests analysis after native input or an append prepares its pending selection.
 @property (nonatomic, copy, nullable) void (^onTextChanged)(void);
 @property (nonatomic, copy, nullable) void (^onInputUndoRedo)(void);
 @property (nonatomic, copy, nullable) void (^onSelectionChanged)(GAGlyphVariant * _Nullable variant, BOOL quickReveal);
+/// Refreshes the selected object's data without navigation, scroll or highlight.
+@property (nonatomic, copy, nullable) void (^onSelectedVariantUpdated)(GAGlyphVariant * _Nullable variant);
 /// Shift+Return and Shift+double-click insert after the row's source range.
 @property (nonatomic, copy, nullable) void (^onGlyphActivated)(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert);
 /// Called before an explicit list/layout selection changes, never for query publication.
