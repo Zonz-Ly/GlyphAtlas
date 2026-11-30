@@ -2213,6 +2213,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (inserted.length < 2) return NO;
     NSMutableArray<GACharacterGroup *> *candidates = [NSMutableArray array];
     NSMutableSet<NSValue *> *ranges = [NSMutableSet set];
+    BOOL hasSingleGlyphCandidate = NO;
     // These complete candidates share the commit's last source position.
     // Their recorded spans already encode the matching suffixes, including
     // direct multi-character substitutions with no intermediate replacement.
@@ -2222,9 +2223,19 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             NSMaxRange(range) != NSMaxRange(inserted)) continue;
         [candidates addObject:group];
         [ranges addObject:[NSValue valueWithRange:range]];
+        if (!hasSingleGlyphCandidate) {
+            for (GAGlyphVariant *variant in group.variants) {
+                if (variant.glyphIDs.count == 1 && variant.glyphIDs.firstObject.unsignedIntegerValue != 0) {
+                    hasSingleGlyphCandidate = YES;
+                    break;
+                }
+            }
+        }
     }
     if (!ranges.count) return NO;
     [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+    // Native readback cannot select a multi-GID sequence or a missing glyph.
+    if (!hasSingleGlyphCandidate) return YES;
     NSDictionary<NSValue *, NSNumber *> *glyphs =
         [self.detailViewController singleMultiGlyphsForSourceRanges:ranges];
     for (GACharacterGroup *group in candidates) {
