@@ -433,6 +433,16 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
     return [scalars.allObjects sortedArrayUsingSelector:@selector(compare:)];
 }
 
+- (NSNumber *)unicodeScalarForReplacementOfGlyph:(NSNumber *)glyph {
+    NSArray<GASubstitutionMatch *> *matches = [_substitutionEngine discoverGlyphIDs:@[glyph]
+        markComponents:@[] markLigatures:@[] ligatureStructures:@[] cancelled:nil];
+    for (GASubstitutionMatch *match in matches) {
+        NSNumber *scalar = [self unicodeScalarsForGlyphIDs:match.glyphIDs].firstObject;
+        if (scalar) return scalar;
+    }
+    return nil;
+}
+
 - (void)decorateVariant:(GAGlyphVariant *)variant {
     variant.unicodeScalars = [self unicodeScalarsForGlyphIDs:variant.glyphIDs];
     if (variant.glyphIDs.count == 0) {

@@ -153,6 +153,8 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 - (NSArray<GAAllGlyphEntry *> *)allGlyphEntries;
 /// Actual cmap aliases, sorted and deduplicated; does not add source-text hints.
 - (NSArray<NSNumber *> *)unicodeScalarsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs;
+/// First encoded replacement's first alias, in the normal candidate order.
+- (nullable NSNumber *)unicodeScalarForReplacementOfGlyph:(NSNumber *)glyph;
 - (NSArray<NSString *> *)glyphFeatureTags;
 /// An empty tag returns the glyphs outside the union of the listed feature outputs.
 - (nullable NSIndexSet *)glyphOutputsForFeatureTag:(NSString *)tag

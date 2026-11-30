@@ -1196,14 +1196,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (scalar == nil) {
         // The clicked glyph has no Unicode mapping of its own. Borrow the first
         // mapping from its replacement set and pin the clicked glyph with a run.
-        NSArray<GAGlyphVariant *> *variants =
-            [self.fontDocument variantsForGlyphIDs:@[entry.glyphID] cancelled:nil];
-        for (GAGlyphVariant *variant in variants) {
-            if (variant.unicodeScalars.count > 0) {
-                scalar = variant.unicodeScalars.firstObject;
-                break;
-            }
-        }
+        scalar = [self.fontDocument unicodeScalarForReplacementOfGlyph:entry.glyphID];
     }
     NSString *string = scalar != nil ? GAStringFromUnicodeScalars(@[scalar]) : @"\uFFFD";
     if (string.length == 0) {
