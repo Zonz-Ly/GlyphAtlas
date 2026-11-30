@@ -1,21 +1,5 @@
 #import "GABackToolbarHostView.h"
 
-static NSMenu *GAUpdatedBackHistory(NSMenu *menu) {
-    [menu.delegate menuNeedsUpdate:menu];
-    return menu;
-}
-
-@interface GABackSegmentedControl : NSSegmentedControl
-@end
-
-@implementation GABackSegmentedControl
-- (NSMenu *)menuForEvent:(NSEvent *)event {
-    (void)event;
-    // Return even an empty menu, so a secondary click stays in this component.
-    return GAUpdatedBackHistory(self.menu);
-}
-@end
-
 @implementation GABackToolbarHostView
 
 - (instancetype)initWithImage:(NSImage *)image history:(NSMenu *)history
@@ -23,7 +7,7 @@ static NSMenu *GAUpdatedBackHistory(NSMenu *menu) {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         _history = history;
-        _control = [GABackSegmentedControl segmentedControlWithImages:@[image]
+        _control = [NSSegmentedControl segmentedControlWithImages:@[image]
             trackingMode:NSSegmentSwitchTrackingMomentary target:target action:action];
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26)
             _control.segmentStyle = NSSegmentStyleSeparated;
@@ -32,8 +16,6 @@ static NSMenu *GAUpdatedBackHistory(NSMenu *menu) {
         [_control setMenu:history forSegment:0];
         [_control setShowsMenuIndicator:NO forSegment:0];
         _control.menu = history;
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 12)
-            [_control setWidth:31 forSegment:0];
         _control.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_control];
         // Both views expose the native alignment rect, so matching their
@@ -62,7 +44,25 @@ static NSMenu *GAUpdatedBackHistory(NSMenu *menu) {
 
 - (void)setControlSize:(NSControlSize)controlSize {
     self.control.controlSize = controlSize;
+    [self updateSegmentWidth];
     [self invalidateIntrinsicContentSize];
+}
+
+- (void)setAlignmentWidth:(CGFloat)alignmentWidth {
+    _alignmentWidth = alignmentWidth;
+    [self.control setWidth:alignmentWidth forSegment:0];
+    [self updateSegmentWidth];
+    [self invalidateIntrinsicContentSize];
+}
+
+- (void)updateSegmentWidth {
+    if (self.alignmentWidth > 0) {
+        // Explicit segment widths still include native padding in the control's
+        // alignment size. Measure that padding after the toolbar chooses its size.
+        CGFloat adjustment = self.alignmentWidth - self.control.intrinsicContentSize.width;
+        if (adjustment != 0)
+            [self.control setWidth:[self.control widthForSegment:0] + adjustment forSegment:0];
+    }
 }
 
 - (BOOL)mouseDownCanMoveWindow { return NO; }
@@ -82,7 +82,8 @@ static NSMenu *GAUpdatedBackHistory(NSMenu *menu) {
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     (void)event;
-    return GAUpdatedBackHistory(self.history);
+    [self.history.delegate menuNeedsUpdate:self.history];
+    return self.history;
 }
 
 - (void)rightMouseDown:(NSEvent *)event {
@@ -91,7 +92,7 @@ static NSMenu *GAUpdatedBackHistory(NSMenu *menu) {
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    if (event.modifierFlags & NSEventModifierFlagControl) [self rightMouseDown:event];
+    (void)event;
     // NSWindow keeps delivering this sequence here, even if the segment becomes
     // enabled or the pointer leaves. Never forward it to the native control.
 }

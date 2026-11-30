@@ -94,6 +94,20 @@ static NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
 }
 
 - (void)sendEvent:(NSEvent *)event {
+    BOOL contextClick = event.type == NSEventTypeRightMouseDown ||
+        (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl));
+    if (contextClick) {
+        NSToolbar *toolbar = self.toolbar;
+        NSUInteger index = GAIndexOfToolbarItem(toolbar, GABackItem);
+        if (index != NSNotFound) {
+            NSView *back = toolbar.items[index].view;
+            NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
+            if (back && [hit isDescendantOf:back]) {
+                [back rightMouseDown:event];
+                return;
+            }
+        }
+    }
     if (event.type == NSEventTypeKeyDown) {
         if (self.onGlyphKey && self.onGlyphKey(event)) return;
     } else if (event.type == NSEventTypeLeftMouseDown) {
@@ -1633,10 +1647,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         history.delegate = self;
         GABackToolbarHostView *host = [[GABackToolbarHostView alloc] initWithImage:image
             history:history target:self action:@selector(navigateBack:)];
+        NSInteger systemVersion = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
         if (@available(macOS 26.0, *)) {
             item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (hasToolbarInput && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion > 12 &&
-                   NSProcessInfo.processInfo.operatingSystemVersion.majorVersion <= 15) {
+        } else if (systemVersion < 14) {
+            host.alignmentWidth = hasToolbarInput ? 31 : 23;
+        } else if (hasToolbarInput && systemVersion <= 15) {
             [host.control setWidth:21 forSegment:0];
         }
         item.view = host;
