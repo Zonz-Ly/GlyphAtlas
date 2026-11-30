@@ -2206,6 +2206,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 /// Only a complete, single commit may replace the usual last-component target.
 /// Candidate discovery is independent of activation; confirm the native GID.
+/// Returns YES once multi-text is set, even if no selection matches. The caller
+/// must then skip its usual multi-text update; this is not a selection result.
 - (BOOL)prepareCommittedGlyphSelectionInSnapshot:(GAScanDisplaySnapshot *)snapshot {
     NSRange inserted = self.sidebarViewController.pendingInputCommitRange;
     if (inserted.length < 2) return NO;
@@ -2255,10 +2257,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     self.scanSnapshotGeneration = generation;
     self.historyResolutionContext = nil;
     self.historyResolutions = nil;
-    BOOL preparedLayout = [self prepareCommittedGlyphSelectionInSnapshot:snapshot];
+    BOOL didSetMultiText = [self prepareCommittedGlyphSelectionInSnapshot:snapshot];
     [self.sidebarViewController updateGroups:snapshot.display sourceText:snapshot.text
                                   fontDocument:self.fontDocument];
-    if (!preparedLayout)
+    if (!didSetMultiText)
         [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
     GAPendingNavigation *pending = self.pendingNavigation;
     self.pendingNavigation = nil;

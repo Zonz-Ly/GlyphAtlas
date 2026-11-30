@@ -1115,11 +1115,17 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     self.textView.firstBaselineOffset = baseline - self.naturalFirstBaseline;
 }
 
-/// Retain the complete display text so native matching can inspect context
-/// outside the requested source. Only the requested fragments need layout.
-- (NSArray<GAGlyphLayoutRun *> *)nativeGlyphRunsForFont:(NSFont *)font
-                                         sourceRange:(NSRange)sourceRange
-                                      displayIndices:(NSArray<NSNumber *> **)displayIndices {
+/// Rebuilds display text and source mapping, replaces native textStorage, and
+/// lays out and repairs native fragments before returning source-mapped runs.
+/// Retains full text context; sourceRange.location == NSNotFound requests full
+/// layout, otherwise only fragments covering that source range are requested.
+/// Optionally returns the display-to-source map through displayIndices.
+/// Does not publish glyphHits, page geometry or baseline metrics, or clear
+/// layoutPending. rebuildLayout publishes complete results; hidden partial
+/// queries leave those states intact so later activation still lays out fully.
+- (NSArray<GAGlyphLayoutRun *> *)layoutAndReadNativeGlyphRunsForFont:(NSFont *)font
+                                                    sourceRange:(NSRange)sourceRange
+                                                 displayIndices:(NSArray<NSNumber *> **)displayIndices {
     NSSize page = self.pageArea.size;
     CGFloat lineLength = self.vertical ? page.height : page.width;
     [self updateTextContainerInset];
@@ -1250,7 +1256,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     }
 
     NSArray<NSNumber *> *indices;
-    self.glyphHits = [self nativeGlyphRunsForFont:font
+    self.glyphHits = [self layoutAndReadNativeGlyphRunsForFont:font
         sourceRange:NSMakeRange(NSNotFound, 0) displayIndices:&indices];
     self.displaySourceIndices = indices;
 
@@ -1438,7 +1444,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
             if (!font || page.width < 1 || page.height < 1 || !ranges.count) return @{};
             NSRange extent = ranges.anyObject.rangeValue;
             for (NSValue *value in ranges) extent = NSUnionRange(extent, value.rangeValue);
-            hits = [self nativeGlyphRunsForFont:font sourceRange:extent displayIndices:NULL];
+            hits = [self layoutAndReadNativeGlyphRunsForFont:font sourceRange:extent displayIndices:NULL];
         }
     }
     NSMutableDictionary *glyphs = [NSMutableDictionary dictionary];
