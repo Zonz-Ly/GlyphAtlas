@@ -79,6 +79,8 @@ static CGFloat GAMultiClampTextScale(CGFloat scale) {
 /// keeps working.
 @interface GAMultiTextView : NSTextView
 @property(nonatomic) CGFloat firstBaselineOffset;
+/// The manually assembled macOS 12 text system is owned by its storage.
+@property(nonatomic, strong) NSTextContentStorage *ownedTextContentStorage;
 @end
 
 @implementation GAMultiTextView
@@ -151,8 +153,19 @@ NS_ASSUME_NONNULL_END
 @end
 
 static GAMultiTextView *GACreateMultiTextView(void) {
-    GAMultiTextView *textView =
-        [[GAMultiTextView alloc] initUsingTextLayoutManager:YES];
+    GAMultiTextView *textView;
+    // The convenience initializer is absent on macOS 12 despite its unannotated SDK declaration.
+    if (@available(macOS 13.0, *)) {
+        textView = [[GAMultiTextView alloc] initUsingTextLayoutManager:YES];
+    } else {
+        NSTextLayoutManager *layout = [[NSTextLayoutManager alloc] init];
+        NSTextContainer *container = [[NSTextContainer alloc] initWithSize:NSZeroSize];
+        layout.textContainer = container;
+        NSTextContentStorage *storage = [[NSTextContentStorage alloc] init];
+        [storage addTextLayoutManager:layout];
+        textView = [[GAMultiTextView alloc] initWithFrame:NSZeroRect textContainer:container];
+        textView.ownedTextContentStorage = storage;
+    }
     textView.hidden = YES;
     textView.editable = NO;
     textView.selectable = NO;
