@@ -45,7 +45,8 @@ The default build uses the current machine's architecture. Use a flag to select 
 - Use the menu bar to copy the font open in the current window to your user Fonts folder in one click. Hold `⌥` to copy it to the Fonts folder for all users.
 - When you open a variable font, a variation panel appears beside the window controls. Drag it out to keep it open. Select a numeric value and use `↑`/`↓` or `⇧↑`/`⇧↓` to adjust it.
 - Type one or more characters in the sidebar to see all associated glyphs. Use `⌥⏎` to insert a line break. You can also right-click and choose “Saved Text” to save the current text or quickly enter text you’ve saved before. Hold `⌥` in the menu bar to quickly delete saved text. Use `⇥` and `⇧⇥` to cycle through saved text.
-- Double-click a glyph, or select it and press `⏎`, to replace the default glyph and show its alternates. Hold `⇧` while doing this to add the glyph.
+- With the sidebar hidden, scroll up in Single Glyph or press the Space bar to show all glyphs associated with the current glyph. Use the same keyboard shortcuts as in the sidebar to move between glyphs.
+- Double-click a glyph, or select it and press `⏎`, to replace the default glyph and show its alternates. Hold `⇧` while doing this to add the glyph. Press `⌫` to delete this character from the text you have entered.
 - Use `↑`/`↓` to move between glyphs, `⌥↑`/`⌥↓` to move between base glyphs, and `⌘↑`/`⌘↓` to jump to the first or last glyph in the list.
 - Hover over a Unicode badge to see the character name defined by the Unicode standard. Use `⌘C` to copy all encoded characters of the selected glyph.
 - Right-click to switch views, or press `⌘1` for Single Glyph, `⌘2` for Characters, or `⌘3` for Glyph Grid. Use `⌃⌘S` to show or hide the sidebar.
@@ -63,5 +64,5 @@ The default build uses the current machine's architecture. Use a flag to select 
 - Glyph names are read directly from the font's `post` and `CFF` tables by an in-house parser. It shows GID when unavailable. CID-keyed CFF fonts show their actual CID.
 - Glyph width comes from CoreText's horizontal advance.
 - Glyph height comes from CoreText's vertical advance when `vmtx` is present. Otherwise it uses `sTypoAscender + abs(sTypoDescender)`. If those are unavailable, or in the Characters view, it uses CoreText `ascent + descent`.
-- The system TextView provides layout and metrics for the Characters view, reflecting how macOS actually typesets the text. The app filters missing glyphs out of the preview because TextView has no option to turn off font fallback.
+- The system TextView provides layout and metrics for the Characters view, reflecting how macOS actually typesets the text.
 - Trackpad pinch gestures may occasionally get stuck due to a longstanding macOS issue. Here’s hoping Apple fixes it.
