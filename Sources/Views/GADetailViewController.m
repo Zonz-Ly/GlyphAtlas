@@ -41,6 +41,40 @@
 
 @end
 
+@interface GAGlyphGalleryDrawerDocumentView : NSView
+@end
+
+@implementation GAGlyphGalleryDrawerDocumentView
+- (BOOL)isFlipped { return YES; }
+@end
+
+/// A transparent native vertical viewport over the canvas. Only the actual
+/// horizontal gallery receives hits; canvas dragging and magnification stay put.
+@interface GAGlyphGalleryDrawerView : NSScrollView
+@property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
+- (void)scrollGalleryWithEvent:(NSEvent *)event;
+@end
+
+@implementation GAGlyphGalleryDrawerView
+
+- (NSView *)hitTest:(NSPoint)point {
+    NSView *hit = [super hitTest:point];
+    return hit == self || hit == self.contentView || hit == self.documentView ? nil : hit;
+}
+
+- (void)scrollGalleryWithEvent:(NSEvent *)event {
+    [super scrollWheel:event];
+}
+
+- (void)scrollWheel:(NSEvent *)event {
+    // Direct events and a horizontal child's phase completion share Main's
+    // axis routing. Only scrollGalleryWithEvent: enters native vertical scroll.
+    if (!self.onScrollWheel || !self.onScrollWheel(event))
+        [self.nextResponder scrollWheel:event];
+}
+
+@end
+
 @interface GADetailViewController ()
 @property(nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) GABoundingBoxView *boundingBoxView;
@@ -49,8 +83,8 @@
 @property (nonatomic, strong) NSScrollView *multiScrollView;
 @property (nonatomic) BOOL updatingMultiLayout;
 @property (nonatomic) CGFloat boundingBoxInsetFraction;
-@property (nonatomic, strong) NSLayoutConstraint *galleryHeightConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *galleryBottomConstraint;
+@property (nonatomic, strong) GAGlyphGalleryDrawerView *galleryDrawer;
+@property (nonatomic) BOOL updatingGalleryGeometry;
 @property (nonatomic) NSUInteger galleryTransition;
 @end
 
@@ -120,17 +154,6 @@
 
     __weak typeof(self) weakSelf = self;
     [self updateGalleryScrollHandler];
-    self.boundingBoxView.onBottomContentInsetChanged = ^(CGFloat inset) {
-        GADetailViewController *controller = weakSelf;
-        // One AppKit-animated value drives both the canvas and drawer. Do not
-        // start a second implicit frame animation for each intermediate value.
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-            context.duration = 0;
-            context.allowsImplicitAnimation = NO;
-            controller.galleryBottomConstraint.constant = controller.galleryHeightConstraint.constant - inset;
-            [controller.view layoutSubtreeIfNeeded];
-        } completionHandler:nil];
-    };
     GADetailContainerView *container = (GADetailContainerView *)self.view;
     container.resizeHandler = ^(void (^changes)(void)) {
         GADetailViewController *controller = weakSelf;
@@ -313,21 +336,46 @@
 
 - (void)setGlyphGalleryView:(NSScrollView *)glyphGalleryView {
     if (_glyphGalleryView == glyphGalleryView) return;
+    NSNotificationCenter *notifications = NSNotificationCenter.defaultCenter;
+    if (_glyphGalleryView) {
+        [notifications removeObserver:self name:NSViewFrameDidChangeNotification object:_glyphGalleryView.contentView];
+        [notifications removeObserver:self name:nil object:self.galleryDrawer.contentView];
+    }
     [_glyphGalleryView removeFromSuperview];
+    [self.galleryDrawer removeFromSuperview];
+    self.galleryDrawer = nil;
     _glyphGalleryView = glyphGalleryView;
     if (!glyphGalleryView) return;
     [self view];
+
+    GAGlyphGalleryDrawerView *drawer = [[GAGlyphGalleryDrawerView alloc] initWithFrame:self.boundingBoxView.frame];
+    self.galleryDrawer = drawer;
+    drawer.drawsBackground = NO;
+    drawer.contentView.drawsBackground = NO;
+    drawer.automaticallyAdjustsContentInsets = NO;
+    drawer.verticalScrollElasticity = NSScrollElasticityAllowed;
+    drawer.horizontalScrollElasticity = NSScrollElasticityNone;
+    drawer.wantsLayer = YES;
+    drawer.translatesAutoresizingMaskIntoConstraints = NO;
+    drawer.documentView = [[GAGlyphGalleryDrawerDocumentView alloc] initWithFrame:NSZeroRect];
+    [self.view addSubview:drawer];
     glyphGalleryView.wantsLayer = YES;
-    glyphGalleryView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:glyphGalleryView];
-    self.galleryBottomConstraint = [glyphGalleryView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
+    [drawer.documentView addSubview:glyphGalleryView];
     [NSLayoutConstraint activateConstraints:@[
-        [glyphGalleryView.leadingAnchor constraintEqualToAnchor:self.boundingBoxView.leadingAnchor],
-        [glyphGalleryView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        self.galleryBottomConstraint,
+        [drawer.leadingAnchor constraintEqualToAnchor:self.boundingBoxView.leadingAnchor],
+        [drawer.trailingAnchor constraintEqualToAnchor:self.boundingBoxView.trailingAnchor],
+        [drawer.topAnchor constraintEqualToAnchor:self.boundingBoxView.topAnchor],
+        [drawer.bottomAnchor constraintEqualToAnchor:self.boundingBoxView.bottomAnchor],
     ]];
-    self.galleryHeightConstraint = [glyphGalleryView.heightAnchor constraintEqualToConstant:GAGlyphGalleryHeightForScrollView(glyphGalleryView)];
-    self.galleryHeightConstraint.active = YES;
+    drawer.contentView.postsFrameChangedNotifications = YES;
+    drawer.contentView.postsBoundsChangedNotifications = YES;
+    glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
+    [notifications addObserver:self selector:@selector(galleryGeometryDidChange:)
+                         name:NSViewFrameDidChangeNotification object:drawer.contentView];
+    [notifications addObserver:self selector:@selector(galleryGeometryDidChange:)
+                         name:NSViewFrameDidChangeNotification object:glyphGalleryView.contentView];
+    [notifications addObserver:self selector:@selector(galleryPositionDidChange:)
+                         name:NSViewBoundsDidChangeNotification object:drawer.contentView];
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
     [self updateGalleryScrollHandler];
@@ -342,15 +390,16 @@
 - (void)updateGalleryScrollHandler {
     self.boundingBoxView.onScrollWheel = self.onGalleryScroll;
     ((GAGlyphGalleryScrollView *)self.glyphGalleryView).onScrollWheel = self.onGalleryScroll;
+    self.galleryDrawer.onScrollWheel = self.onGalleryScroll;
 }
 
-- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated {
+- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated preservingElasticity:(BOOL)preservingElasticity {
     _showsGlyphGallery = showsGlyphGallery;
-    if (self.isViewLoaded) [self updateGalleryLayoutAnimated:animated];
+    if (self.isViewLoaded) [self updateGalleryLayoutAnimated:animated preservingElasticity:preservingElasticity];
 }
 
 - (void)updateGalleryLayout {
-    [self updateGalleryLayoutAnimated:NO];
+    [self updateGalleryLayoutAnimated:NO preservingElasticity:NO];
 }
 
 - (CGFloat)glyphGalleryHeight {
@@ -358,35 +407,74 @@
 }
 
 - (CGFloat)glyphGalleryReveal {
-    return self.boundingBoxView.bottomContentInset;
+    return self.galleryDrawer.contentView.bounds.origin.y;
 }
 
-- (void)setGlyphGalleryReveal:(CGFloat)reveal {
+- (void)scrollGlyphGalleryWithEvent:(NSEvent *)event {
     ++self.galleryTransition;
-    CGFloat height = self.glyphGalleryHeight;
-    self.galleryHeightConstraint.constant = height;
-    self.glyphGalleryView.hidden = NO;
+    [self layoutGalleryDocument];
+    if (event.momentumPhase == NSEventPhaseNone) self.glyphGalleryView.hidden = NO;
     [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-        context.duration = 0;
-        self.boundingBoxView.bottomContentInset = MIN(height, MAX(0, reveal));
-    } completionHandler:nil];
+    [self.galleryDrawer scrollGalleryWithEvent:event];
 }
 
-- (void)updateGalleryLayoutAnimated:(BOOL)animated {
+- (void)galleryGeometryDidChange:(NSNotification *)notification {
+    if (self.updatingGalleryGeometry) return;
+    if (notification.object == self.galleryDrawer.contentView) {
+        [self layoutGalleryDocument];
+    } else {
+        // The horizontal scroll view must finish tiling before its visible
+        // legacy scroller can determine the shared row height.
+        dispatch_async(dispatch_get_main_queue(), ^{ [self layoutGalleryDocument]; });
+    }
+}
+
+- (void)layoutGalleryDocument {
+    if (!self.galleryDrawer || self.updatingGalleryGeometry) return;
+    NSClipView *clip = self.galleryDrawer.contentView;
+    CGFloat height = self.glyphGalleryHeight;
+    NSSize viewport = clip.bounds.size;
+    NSRect documentFrame = NSMakeRect(0, 0, viewport.width, viewport.height + height);
+    NSRect galleryFrame = NSMakeRect(0, viewport.height, viewport.width, height);
+    if (NSEqualRects(self.galleryDrawer.documentView.frame, documentFrame) &&
+        NSEqualRects(self.glyphGalleryView.frame, galleryFrame)) return;
+    self.updatingGalleryGeometry = YES;
+    CGFloat reveal = self.glyphGalleryReveal;
+    CGFloat previousHeight = NSHeight(self.glyphGalleryView.frame);
+    if (previousHeight > 0 && reveal >= previousHeight)
+        reveal += height - previousHeight;
+    self.galleryDrawer.documentView.frame = documentFrame;
+    self.glyphGalleryView.frame = galleryFrame;
+    [clip scrollToPoint:NSMakePoint(0, reveal)];
+    self.updatingGalleryGeometry = NO;
+    [self galleryPositionDidChange:nil];
+}
+
+- (void)galleryPositionDidChange:(NSNotification *)notification {
+    (void)notification;
+    self.boundingBoxView.bottomContentInset = MAX(0, self.glyphGalleryReveal);
+}
+
+- (void)updateGalleryLayoutAnimated:(BOOL)animated preservingElasticity:(BOOL)preservingElasticity {
     BOOL visible = self.showsGlyphGallery;
     CGFloat height = self.glyphGalleryHeight;
     [self.view layoutSubtreeIfNeeded];
+    [self layoutGalleryDocument];
     NSUInteger transition = ++self.galleryTransition;
-    self.galleryHeightConstraint.constant = height;
+    // Beyond either endpoint AppKit is already returning the native clip view
+    // to that endpoint. A second animation here would replace its rebound.
+    if (preservingElasticity) {
+        self.glyphGalleryView.hidden = !visible;
+        return;
+    }
     BOOL animate = animated && self.view.window.isVisible &&
         !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     self.glyphGalleryView.hidden = !visible && !animate;
     if (!visible) [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
         if (!animate) context.duration = 0;
-        GABoundingBoxView *canvas = animate ? self.boundingBoxView.animator : self.boundingBoxView;
-        canvas.bottomContentInset = visible ? height : 0;
+        NSClipView *clip = self.galleryDrawer.contentView;
+        [(animate ? clip.animator : clip) setBoundsOrigin:NSMakePoint(0, visible ? height : 0)];
     } completionHandler:^{
         if (self.galleryTransition == transition) self.glyphGalleryView.hidden = !self.showsGlyphGallery;
     }];

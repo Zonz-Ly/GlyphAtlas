@@ -320,6 +320,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) BOOL galleryGestureTracking;
 @property (nonatomic) BOOL galleryGestureStartOpen;
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
+@property (nonatomic, strong, nullable) NSEvent *galleryGestureBeginEvent;
+@property (nonatomic) BOOL galleryGestureRebounding;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
 @property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
@@ -1402,23 +1404,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)prepareGlyphGallery {
-    if (!self.detailViewController.glyphGalleryView) {
+    if (!self.detailViewController.glyphGalleryView)
         self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
-        self.detailViewController.glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
-        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
-            name:NSViewFrameDidChangeNotification object:self.detailViewController.glyphGalleryView.contentView];
-    }
-}
-
-- (void)glyphGalleryGeometryDidChange:(NSNotification *)notification {
-    (void)notification;
-    CGFloat height = self.detailViewController.glyphGalleryHeight;
-    if (fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - height) <= 0.5) return;
-    // Let NSScrollView finish retiling before updating the drawer constraint.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - self.detailViewController.glyphGalleryHeight) > 0.5)
-            [self updateGlyphGallery];
-    });
 }
 
 - (BOOL)handleGlyphGalleryScroll:(NSEvent *)event {
@@ -1429,11 +1416,16 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             [self updateGlyphGalleryAnimated:YES];
         }
         self.galleryGestureTracking = NO;
+        self.galleryGestureBeginEvent = nil;
         return NO;
     }
-    if (event.momentumPhase != NSEventPhaseNone)
-        return self.galleryGestureAxis == NSEventGestureAxisVertical ||
+    if (event.momentumPhase != NSEventPhaseNone) {
+        BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical ||
             (self.galleryGestureAxis == NSEventGestureAxisNone && fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX));
+        if (vertical && self.galleryGestureRebounding)
+            [self.detailViewController scrollGlyphGalleryWithEvent:event];
+        return vertical;
+    }
     // Follow the system's content scrolling direction, including Natural
     // Scrolling. Upward content motion reveals the drawer.
     CGFloat delta = -event.scrollingDeltaY;
@@ -1443,6 +1435,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             self.galleryGestureTracking = YES;
             self.galleryGestureStartOpen = self.glyphGalleryOpen;
             self.galleryGestureAxis = NSEventGestureAxisNone;
+            self.galleryGestureBeginEvent = event.phase & NSEventPhaseBegan ? event : nil;
+            self.galleryGestureRebounding = NO;
         }
         if (!self.galleryGestureTracking) return NO;
         if (self.galleryGestureAxis == NSEventGestureAxisNone &&
@@ -1452,20 +1446,28 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             if (self.galleryGestureAxis == NSEventGestureAxisVertical) [self prepareGlyphGallery];
         }
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical;
-        if (vertical && !(event.phase & NSEventPhaseCancelled)) {
+        if (vertical) {
             BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
-            // Unhide first so the shared reveal method targets the gallery.
-            self.detailViewController.glyphGalleryReveal += delta;
+            // Keep the real zero-delta Began until the axis is known, then
+            // deliver the complete native gesture without fabricating events.
+            if (self.galleryGestureBeginEvent && self.galleryGestureBeginEvent != event)
+                [self.detailViewController scrollGlyphGalleryWithEvent:self.galleryGestureBeginEvent];
+            self.galleryGestureBeginEvent = nil;
+            [self.detailViewController scrollGlyphGalleryWithEvent:event];
             if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
         }
         if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) {
             if (vertical) {
-                self.glyphGalleryOpen = event.phase & NSEventPhaseCancelled
-                    ? self.galleryGestureStartOpen
-                    : self.detailViewController.glyphGalleryReveal > self.detailViewController.glyphGalleryHeight * 0.5;
-                [self updateGlyphGalleryAnimated:YES];
+                CGFloat reveal = self.detailViewController.glyphGalleryReveal;
+                CGFloat height = self.detailViewController.glyphGalleryHeight;
+                BOOL released = !(event.phase & NSEventPhaseCancelled);
+                self.glyphGalleryOpen = released ? reveal > height * 0.5 : self.galleryGestureStartOpen;
+                self.galleryGestureRebounding = released &&
+                    (reveal < 0 || reveal > height);
+                [self updateGlyphGalleryAnimated:YES preservingElasticity:self.galleryGestureRebounding];
             }
             self.galleryGestureTracking = NO;
+            self.galleryGestureBeginEvent = nil;
         }
         return vertical;
     }
@@ -1483,13 +1485,19 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)updateGlyphGalleryAnimated:(BOOL)animated {
+    [self updateGlyphGalleryAnimated:animated preservingElasticity:NO];
+}
+
+- (void)updateGlyphGalleryAnimated:(BOOL)animated preservingElasticity:(BOOL)preservingElasticity {
     self.galleryGestureTracking = NO;
+    self.galleryGestureBeginEvent = nil;
+    if (!preservingElasticity) self.galleryGestureRebounding = NO;
     BOOL shows = self.glyphGalleryOpen && self.glyphGalleryAvailable;
     NSView *gallery = self.detailViewController.glyphGalleryView;
     BOOL hadFocus = GAResponderIsInView(self.window.firstResponder, gallery);
     BOOL changed = self.detailViewController.showsGlyphGallery != shows;
     if (shows) [self prepareGlyphGallery];
-    [self.detailViewController setShowsGlyphGallery:shows animated:animated];
+    [self.detailViewController setShowsGlyphGallery:shows animated:animated preservingElasticity:preservingElasticity];
     if (shows && changed) {
         [self.sidebarViewController revealGlyphListSelection];
         if (!self.sidebarTransitionInProgress && !self.sidebarViewController.inputFocused)
