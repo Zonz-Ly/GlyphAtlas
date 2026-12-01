@@ -21,7 +21,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) CGFloat glyphGalleryReveal;
 - (void)scrollGlyphGalleryWithEvent:(NSEvent *)event;
 @property (nonatomic, copy, nullable) BOOL (^onGalleryScroll)(NSEvent *event);
-@property (nonatomic, copy, nullable) void (^onGalleryScrollEnded)(void);
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
 - (BOOL)performPreviewScrollCommand:(SEL)command;
