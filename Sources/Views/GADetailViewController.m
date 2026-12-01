@@ -506,9 +506,12 @@
 - (void)galleryPositionDidChange:(NSNotification *)notification {
     (void)notification;
     self.boundingBoxView.bottomContentInset = MAX(0, self.glyphGalleryReveal);
-    // Paint the dirty canvas in the same programmatic reveal tick; native
-    // dragging and rebound retain their normal drawing schedule.
-    if (self.galleryDrawer.updatingReveal) [self.boundingBoxView displayIfNeeded];
+    // Request a commit after this tick's synchronous drawing. It waits for the
+    // enclosing update group; native dragging and rebound use their normal schedule.
+    if (self.galleryDrawer.updatingReveal) {
+        [self.boundingBoxView displayIfNeeded];
+        [CATransaction flush];
+    }
 }
 
 - (void)galleryNativeScrollStateDidChange:(NSNotification *)notification {
