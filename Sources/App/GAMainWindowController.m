@@ -324,6 +324,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) BOOL galleryGestureCancelled;
 /// The released gesture exceeded the drawer's range; let AppKit finish it.
 @property (nonatomic) BOOL galleryGestureElastic;
+/// Framework live scrolling can outlast finger tracking and its momentum input.
+@property (nonatomic) BOOL galleryNativeScrollActive;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
 @property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
@@ -518,6 +520,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                                               name:GAInputBlankClickNotification object:nil];
     self.detailViewController.onGalleryScroll = ^BOOL(NSEvent *event) {
         return [weakSelf handleGlyphGalleryScroll:event];
+    };
+    self.detailViewController.onGalleryScrollStateChanged = ^(BOOL scrolling) {
+        GAMainWindowController *controller = weakSelf;
+        controller.galleryNativeScrollActive = scrolling;
+        if (!scrolling) [controller finishGlyphGalleryElasticScroll];
     };
     self.sidebarViewController.onTextChanged = ^{
         [weakSelf scheduleAnalysisForReason:GAAnalysisInput];
@@ -1471,6 +1478,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                 BOOL preservesElasticity = !self.galleryGestureCancelled &&
                     (releasedReveal < 0 || releasedReveal > height);
                 [self updateGlyphGalleryAnimated:YES preservingElasticity:preservesElasticity];
+                // Native DidEnd may have arrived synchronously inside Ended,
+                // before the released gesture's elastic policy was recorded.
+                [self finishGlyphGalleryElasticScroll];
             }
         }
         if (ended) self.galleryGestureBeginEvent = nil;
@@ -1487,6 +1497,20 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)updateGlyphGallery {
     [self updateGlyphGalleryAnimated:NO];
+}
+
+- (void)finishGlyphGalleryElasticScroll {
+    if (!self.galleryGestureElastic || self.galleryNativeScrollActive) return;
+    CGFloat reveal = self.detailViewController.glyphGalleryReveal;
+    CGFloat height = self.detailViewController.glyphGalleryHeight;
+    if (reveal < 0 || reveal > height) return;
+    // Reversing an unfinished rebound can leave native scrolling inside the
+    // normal range. Keep the release decision rather than choosing it again.
+    CGFloat target = self.glyphGalleryOpen ? height : 0;
+    if (reveal != target)
+        [self updateGlyphGalleryAnimated:YES];
+    else
+        self.galleryGestureElastic = NO;
 }
 
 - (void)updateGlyphGalleryAnimated:(BOOL)animated {

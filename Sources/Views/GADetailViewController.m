@@ -389,6 +389,7 @@
     if (_glyphGalleryView) {
         [notifications removeObserver:self name:NSViewFrameDidChangeNotification object:_glyphGalleryView.contentView];
         [notifications removeObserver:self name:nil object:self.galleryDrawer.contentView];
+        [notifications removeObserver:self name:nil object:self.galleryDrawer];
     }
     [_glyphGalleryView removeFromSuperview];
     [self.galleryDrawer removeFromSuperview];
@@ -425,6 +426,10 @@
                          name:NSViewFrameDidChangeNotification object:glyphGalleryView.contentView];
     [notifications addObserver:self selector:@selector(galleryPositionDidChange:)
                          name:NSViewBoundsDidChangeNotification object:drawer.contentView];
+    for (NSNotificationName name in @[NSScrollViewWillStartLiveScrollNotification,
+                                      NSScrollViewDidEndLiveScrollNotification])
+        [notifications addObserver:self selector:@selector(galleryNativeScrollStateDidChange:)
+                             name:name object:drawer];
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
     [self updateGalleryScrollHandler];
@@ -501,6 +506,14 @@
 - (void)galleryPositionDidChange:(NSNotification *)notification {
     (void)notification;
     self.boundingBoxView.bottomContentInset = MAX(0, self.glyphGalleryReveal);
+    // Paint the dirty canvas in the same programmatic reveal tick; native
+    // dragging and rebound retain their normal drawing schedule.
+    if (self.galleryDrawer.updatingReveal) [self.boundingBoxView displayIfNeeded];
+}
+
+- (void)galleryNativeScrollStateDidChange:(NSNotification *)notification {
+    if (self.onGalleryScrollStateChanged)
+        self.onGalleryScrollStateChanged([notification.name isEqualToString:NSScrollViewWillStartLiveScrollNotification]);
 }
 
 - (void)updateGalleryLayoutAnimated:(BOOL)animated preservingElasticity:(BOOL)preservingElasticity {
@@ -517,7 +530,9 @@
     }
     BOOL animate = animated && self.view.window.isVisible &&
         !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    self.glyphGalleryView.hidden = !visible && !animate;
+    // An elastic close may already have hidden the row. Correcting its final
+    // position must not reveal it again while the canvas finishes expanding.
+    if (visible || !animate) self.glyphGalleryView.hidden = !visible;
     if (!visible) [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
     __weak typeof(self) weakSelf = self;
     [self.galleryDrawer setReveal:visible ? height : 0 animated:animate completionHandler:^{
