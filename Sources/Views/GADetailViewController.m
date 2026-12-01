@@ -5,6 +5,7 @@
 #import "GAMultiGlyphView.h"
 #import "GAGlyphGalleryView.h"
 #import "App/GAAppDelegate.h"
+#import <QuartzCore/QuartzCore.h>
 #import <math.h>
 
 @interface GADetailContainerView : NSView
@@ -52,10 +53,37 @@
 /// horizontal gallery receives hits; canvas dragging and magnification stay put.
 @interface GAGlyphGalleryDrawerView : NSScrollView
 @property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
+@property (nonatomic) CGFloat reveal;
+- (void)setReveal:(CGFloat)reveal animated:(BOOL)animated completionHandler:(void (^ _Nullable)(void))completion;
 - (void)scrollGalleryWithEvent:(NSEvent *)event;
 @end
 
 @implementation GAGlyphGalleryDrawerView
+
+- (CGFloat)reveal {
+    return self.contentView.bounds.origin.y;
+}
+
+- (void)setReveal:(CGFloat)reveal {
+    NSRect bounds = self.contentView.bounds;
+    bounds.origin.y = reveal;
+    // Use the shared scroll entry point. Animating boundsOrigin directly makes
+    // NSClipView alternate fractional animation values and pixel-aligned ones.
+    GAScrollToProposedBounds(self, bounds);
+}
+
++ (id)defaultAnimationForKey:(NSAnimatablePropertyKey)key {
+    if ([key isEqualToString:@"reveal"]) return [CABasicAnimation animation];
+    return [super defaultAnimationForKey:key];
+}
+
+- (void)setReveal:(CGFloat)reveal animated:(BOOL)animated completionHandler:(void (^)(void))completion {
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        if (!animated) context.duration = 0;
+        GAGlyphGalleryDrawerView *drawer = animated ? self.animator : self;
+        drawer.reveal = reveal;
+    } completionHandler:completion];
+}
 
 - (NSView *)hitTest:(NSPoint)point {
     NSView *hit = [super hitTest:point];
@@ -63,6 +91,13 @@
 }
 
 - (void)scrollGalleryWithEvent:(NSEvent *)event {
+    if (event.phase & NSEventPhaseBegan) {
+        CGFloat reveal = self.reveal;
+        CGFloat height = NSHeight(self.documentView.frame) - NSHeight(self.contentView.bounds);
+        // Replace a programmatic animation without clamping a live overscroll.
+        if (reveal >= 0 && reveal <= height)
+            [self setReveal:reveal animated:NO completionHandler:nil];
+    }
     [super scrollWheel:event];
 }
 
@@ -410,7 +445,7 @@
 }
 
 - (CGFloat)glyphGalleryReveal {
-    return self.galleryDrawer.contentView.bounds.origin.y;
+    return self.galleryDrawer.reveal;
 }
 
 - (void)scrollGlyphGalleryWithEvent:(NSEvent *)event {
@@ -460,13 +495,7 @@
 
 - (void)galleryScrollDidEnd:(NSNotification *)notification {
     (void)notification;
-    NSUInteger transition = self.galleryTransition;
-    // Let the native scroll event finish updating its bounds before snapping.
-    // A newer event or programmatic transition invalidates this completion.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (self.galleryTransition == transition && self.onGalleryScrollEnded)
-            self.onGalleryScrollEnded();
-    });
+    if (self.onGalleryScrollEnded) self.onGalleryScrollEnded();
 }
 
 - (void)updateGalleryLayoutAnimated:(BOOL)animated preservingElasticity:(BOOL)preservingElasticity {
@@ -485,12 +514,11 @@
         !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     self.glyphGalleryView.hidden = !visible && !animate;
     if (!visible) [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-        if (!animate) context.duration = 0;
-        NSClipView *clip = self.galleryDrawer.contentView;
-        [(animate ? clip.animator : clip) setBoundsOrigin:NSMakePoint(0, visible ? height : 0)];
-    } completionHandler:^{
-        if (self.galleryTransition == transition) self.glyphGalleryView.hidden = !self.showsGlyphGallery;
+    __weak typeof(self) weakSelf = self;
+    [self.galleryDrawer setReveal:visible ? height : 0 animated:animate completionHandler:^{
+        GADetailViewController *controller = weakSelf;
+        if (controller.galleryTransition == transition)
+            controller.glyphGalleryView.hidden = !controller.showsGlyphGallery;
     }];
 }
 

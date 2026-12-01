@@ -323,6 +323,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong, nullable) NSEvent *galleryGestureBeginEvent;
 @property (nonatomic) BOOL galleryScrollPending;
 @property (nonatomic) BOOL galleryGestureCancelled;
+@property (nonatomic) BOOL galleryNativeScrollEnded;
+@property (nonatomic) BOOL galleryMomentumActive;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
 @property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
@@ -519,7 +521,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         return [weakSelf handleGlyphGalleryScroll:event];
     };
     self.detailViewController.onGalleryScrollEnded = ^{
-        [weakSelf finishGlyphGalleryScroll];
+        [weakSelf glyphGalleryNativeScrollDidEnd];
     };
     self.sidebarViewController.onTextChanged = ^{
         [weakSelf scheduleAnalysisForReason:GAAnalysisInput];
@@ -1428,8 +1430,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (event.momentumPhase != NSEventPhaseNone) {
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical ||
             (self.galleryGestureAxis == NSEventGestureAxisNone && fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX));
-        if (vertical && self.galleryScrollPending)
+        if (vertical && self.galleryScrollPending) {
+            self.galleryMomentumActive = !(event.momentumPhase & (NSEventPhaseEnded | NSEventPhaseCancelled));
             [self.detailViewController scrollGlyphGalleryWithEvent:event];
+            if (!self.galleryMomentumActive) [self finishGlyphGalleryScroll];
+        }
         return vertical;
     }
     // Follow the system's content scrolling direction, including Natural
@@ -1444,6 +1449,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             self.galleryGestureBeginEvent = event.phase & NSEventPhaseBegan ? event : nil;
             self.galleryScrollPending = NO;
             self.galleryGestureCancelled = !unmodified;
+            self.galleryNativeScrollEnded = NO;
+            self.galleryMomentumActive = NO;
         }
         if (!self.galleryGestureTracking) return NO;
         if (self.galleryGestureAxis == NSEventGestureAxisNone &&
@@ -1481,8 +1488,18 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     return YES;
 }
 
+- (void)glyphGalleryNativeScrollDidEnd {
+    if (!self.galleryScrollPending) return;
+    // Native movement may stop before the device's momentum sequence ends.
+    // Remember that fact; later momentum events must not discard it.
+    self.galleryNativeScrollEnded = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf finishGlyphGalleryScroll]; });
+}
+
 - (void)finishGlyphGalleryScroll {
-    if (!self.galleryScrollPending || self.galleryGestureTracking) return;
+    if (!self.galleryScrollPending || self.galleryGestureTracking ||
+        !self.galleryNativeScrollEnded || self.galleryMomentumActive) return;
     CGFloat reveal = self.detailViewController.glyphGalleryReveal;
     CGFloat height = self.detailViewController.glyphGalleryHeight;
     self.glyphGalleryOpen = self.galleryGestureCancelled
@@ -1506,6 +1523,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     self.galleryGestureBeginEvent = nil;
     self.galleryScrollPending = NO;
     self.galleryGestureCancelled = NO;
+    self.galleryNativeScrollEnded = NO;
+    self.galleryMomentumActive = NO;
     BOOL shows = self.glyphGalleryOpen && self.glyphGalleryAvailable;
     NSView *gallery = self.detailViewController.glyphGalleryView;
     BOOL hadFocus = GAResponderIsInView(self.window.firstResponder, gallery);
