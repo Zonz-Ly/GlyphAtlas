@@ -1414,6 +1414,16 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
     try {
         checkCancellation(check);
         const auto &r = *self.program->resource;
+        // Pair and attachment lookups need a second glyph. With no single
+        // positioning coverage, the only origin is zero regardless of advance.
+        // Oversized source still follows prepareText's existing failure path.
+        if (glyphIDs.count == 1 && r.unitsPerEm > 0 && content.length <= INT32_MAX &&
+            !r.gpos.mayPositionSingleGlyph(glyphIDs.firstObject.unsignedShortValue)) {
+            static NSArray<NSValue *> *zeroOrigin;
+            static dispatch_once_t once;
+            dispatch_once(&once, ^{ zeroOrigin = @[[NSValue valueWithPoint:NSZeroPoint]]; });
+            return zeroOrigin;
+        }
         Settings settings;
         if (content.length) {
             NSArray<NSNumber *> *context = [self.program.positioningContexts objectForKey:content];
@@ -1434,15 +1444,6 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                         setObject:@[@(settings.script), @(settings.rtl)]
                            forKey:[content copy] cost:content.length * 2 + 128];
             }
-        }
-        // Pair and attachment lookups need a second glyph. With no single
-        // positioning coverage, the only origin is zero regardless of advance.
-        if (glyphIDs.count == 1 && r.unitsPerEm > 0 &&
-            !r.gpos.mayPositionSingleGlyph(glyphIDs.firstObject.unsignedShortValue)) {
-            static NSArray<NSValue *> *zeroOrigin;
-            static dispatch_once_t once;
-            dispatch_once(&once, ^{ zeroOrigin = @[[NSValue valueWithPoint:NSZeroPoint]]; });
-            return zeroOrigin;
         }
         Buffer items = literalBuffer(glyphVector(glyphIDs, check), components, ligatures, check);
         if (settings.rtl)
