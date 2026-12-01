@@ -340,6 +340,7 @@
     if (_glyphGalleryView) {
         [notifications removeObserver:self name:NSViewFrameDidChangeNotification object:_glyphGalleryView.contentView];
         [notifications removeObserver:self name:nil object:self.galleryDrawer.contentView];
+        [notifications removeObserver:self name:NSScrollViewDidEndLiveScrollNotification object:self.galleryDrawer];
     }
     [_glyphGalleryView removeFromSuperview];
     [self.galleryDrawer removeFromSuperview];
@@ -376,6 +377,8 @@
                          name:NSViewFrameDidChangeNotification object:glyphGalleryView.contentView];
     [notifications addObserver:self selector:@selector(galleryPositionDidChange:)
                          name:NSViewBoundsDidChangeNotification object:drawer.contentView];
+    [notifications addObserver:self selector:@selector(galleryScrollDidEnd:)
+                         name:NSScrollViewDidEndLiveScrollNotification object:drawer];
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
     [self updateGalleryScrollHandler];
@@ -453,6 +456,17 @@
 - (void)galleryPositionDidChange:(NSNotification *)notification {
     (void)notification;
     self.boundingBoxView.bottomContentInset = MAX(0, self.glyphGalleryReveal);
+}
+
+- (void)galleryScrollDidEnd:(NSNotification *)notification {
+    (void)notification;
+    NSUInteger transition = self.galleryTransition;
+    // Let the native scroll event finish updating its bounds before snapping.
+    // A newer event or programmatic transition invalidates this completion.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.galleryTransition == transition && self.onGalleryScrollEnded)
+            self.onGalleryScrollEnded();
+    });
 }
 
 - (void)updateGalleryLayoutAnimated:(BOOL)animated preservingElasticity:(BOOL)preservingElasticity {
