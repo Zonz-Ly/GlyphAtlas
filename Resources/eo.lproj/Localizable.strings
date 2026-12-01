@@ -135,7 +135,7 @@
 
 /* Help. */
 "Help.01" = "Elektu «Malfermi…» en la menubreto aŭ premu ⌘O por malfermi tiparon rekte el tipardosierujo. Vi ankaŭ povas treni tipardosieron sur la bildsimbolon de la programo aŭ en fenestron, en kiu jam estas malfermita tiparo. Vi povas elekti Glyph Atlas kiel la aprioran programon por malfermi tipardosierojn. Vi ankaŭ povas remalfermi lastatempe malfermitajn dosierojn.";
-"Help.02" = "En la menubreto vi povas unuklake kopii la tiparon malfermitan en la nuna fenestro al via propra tipardosierujo. Tenu ⌥ por kopii ĝin al la tipardosierujo por ĉiuj uzantoj.";
+"Help.02" = "En la menubreto vi povas unuklake kopii la tiparon malfermitan en la nuna fenestro al via propra tipardosierujo. Tenu ⌥ en la menuo por elekti «Kopii por ĉiuj uzantoj».";
 "Help.03" = "Kiam vi malfermas varieblan tiparon, apud la fenestrobutonoj aperas panelo kun ĝiaj parametroj. Trenu la panelon eksteren por teni ĝin malfermita. Elektu nombran valoron kaj ĝustigu ĝin per ↑/↓ aŭ ⇧↑/⇧↓.";
 "Help.04" = "Tajpu unu aŭ plurajn signojn en la flankobreto por vidi ĉiujn rilatajn glifojn. Premu ⌥⏎ por enmeti linifinon. Vi povas dekstre alklaki kaj elekti «Konservita teksto» por konservi la nunan tekston aŭ rapide enigi antaŭe konservitan tekston. Tenu ⌥ dum la menuo estas malfermita por rapide forigi konservitan tekston. Uzu ⇥ kaj ⇧⇥ por rapide cirkuli tra konservitaj tekstoj.";
 "Help.04a" = "Kiam la flankobreto estas kaŝita, rulumu supren en «Unuopa glifo» aŭ premu la spacoklavon por montri ĉiujn glifojn rilatajn al la nuna glifo. La klavkombinoj por moviĝi inter glifoj estas la samaj kiel en la flankobreto.";

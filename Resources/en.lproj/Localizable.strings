@@ -135,7 +135,7 @@
 
 /* Help. */
 "Help.01" = "Use “Open…” in the menu bar or press ⌘O to open a font directly from a Fonts folder. You can also drag a font onto the app icon or onto a window with a font already open, or set Glyph Atlas as the default app for opening font files. Use “Open Recent” to reopen fonts you’ve opened before.";
-"Help.02" = "Use the menu bar to copy the font open in the current window to your user Fonts folder in one click. Hold ⌥ to copy it to the Fonts folder for all users.";
+"Help.02" = "Use the menu bar to copy the font open in the current window to your user Fonts folder in one click. Hold ⌥ in the menu to choose “Copy to All Users” instead.";
 "Help.03" = "When you open a variable font, a variation panel appears beside the window controls. Drag it out to keep it open. Select a numeric value and use ↑/↓ or ⇧↑/⇧↓ to adjust it.";
 "Help.04" = "Type one or more characters in the sidebar to see all associated glyphs. Use ⌥⏎ to insert a line break. You can also right-click and choose “Saved Text” to save the current text or quickly enter text you’ve saved before. Hold ⌥ in the menu bar to quickly delete saved text. Use ⇥ and ⇧⇥ to cycle through previously saved text.";
 "Help.04a" = "With the sidebar hidden, scroll up in Single Glyph or press the Space bar to show all glyphs associated with the current glyph. Use the same keyboard shortcuts as in the sidebar to move between glyphs.";

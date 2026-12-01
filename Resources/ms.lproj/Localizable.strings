@@ -135,7 +135,7 @@
 
 /* Help. */
 "Help.01" = "Gunakan “Buka…” dalam bar menu atau tekan ⌘O untuk membuka fon terus daripada folder fon. Anda juga boleh menyeret fail fon ke ikon app atau ke tetingkap yang sudah membuka fon, atau menetapkan Glyph Atlas sebagai app lalai untuk membuka fail fon. Item yang dibuka baru-baru ini boleh dibuka semula.";
-"Help.02" = "Gunakan bar menu untuk menyalin fon yang dibuka dalam tetingkap semasa ke folder fon pengguna anda dengan satu klik. Tekan dan tahan ⌥ untuk menyalinnya ke folder fon semua pengguna.";
+"Help.02" = "Gunakan bar menu untuk menyalin fon yang dibuka dalam tetingkap semasa ke folder fon pengguna anda dengan satu klik. Tekan dan tahan ⌥ dalam menu untuk memilih “Salin untuk Semua Pengguna”.";
 "Help.03" = "Apabila anda membuka fon boleh ubah, panel variasi muncul di sebelah kawalan tetingkap. Seret panel keluar supaya ia kekal terbuka. Pilih nilai angka dan gunakan ↑/↓ atau ⇧↑/⇧↓ untuk melaraskannya.";
 "Help.04" = "Taip satu aksara atau lebih dalam bar sisi untuk melihat semua glif yang berkaitan. Gunakan ⌥⏎ untuk menyisipkan pemisah baris. Anda juga boleh klik sekunder dan pilih “Teks Disimpan” untuk menyimpan teks semasa atau memasukkan semula teks yang pernah disimpan dengan cepat. Tekan dan tahan ⌥ dalam bar menu untuk memadam teks yang disimpan dengan cepat. Gunakan ⇥ dan ⇧⇥ untuk bertukar dengan cepat antara teks yang disimpan.";
 "Help.04a" = "Apabila bar sisi disembunyikan, skrol ke atas dalam “Glif Tunggal” atau tekan bar ruang untuk menunjukkan semua glif yang berkaitan dengan glif semasa. Pintasan untuk bertukar antara glif adalah sama seperti dalam bar sisi.";
