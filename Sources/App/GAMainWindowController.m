@@ -1437,9 +1437,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         }
         return vertical;
     }
-    // Follow the system's content scrolling direction, including Natural
-    // Scrolling. Upward content motion reveals the drawer.
-    CGFloat delta = -event.scrollingDeltaY;
     if (event.hasPreciseScrollingDeltas && event.phase != NSEventPhaseNone) {
         if ((event.phase & NSEventPhaseBegan) ||
             (!self.galleryGestureTracking && (event.phase & NSEventPhaseChanged))) {
@@ -1457,7 +1454,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             (event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0)) {
             self.galleryGestureAxis = fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)
                 ? NSEventGestureAxisVertical : NSEventGestureAxisHorizontal;
-            if (self.galleryGestureAxis == NSEventGestureAxisVertical) [self prepareGlyphGallery];
+            if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
+                [self prepareGlyphGallery];
+                self.galleryScrollPending = YES;
+            }
         }
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical;
         BOOL ended = (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) != 0;
@@ -1466,7 +1466,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             if (event.phase & NSEventPhaseCancelled) self.galleryGestureCancelled = YES;
         }
         if (vertical) {
-            self.galleryScrollPending = YES;
             BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
             // Keep the real zero-delta Began until the axis is known, then
             // deliver the complete native gesture without fabricating events.
@@ -1480,7 +1479,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         return vertical;
     }
     if (fabs(event.scrollingDeltaY) <= fabs(event.scrollingDeltaX)) return NO;
-    BOOL visible = delta > 0;
+    BOOL visible = event.scrollingDeltaY < 0;
     if (self.glyphGalleryOpen != visible) {
         self.glyphGalleryOpen = visible;
         [self updateGlyphGalleryAnimated:YES];
@@ -1488,18 +1487,23 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     return YES;
 }
 
+- (BOOL)canFinishGlyphGalleryScroll {
+    return self.galleryScrollPending && !self.galleryGestureTracking &&
+        self.galleryNativeScrollEnded && !self.galleryMomentumActive;
+}
+
 - (void)glyphGalleryNativeScrollDidEnd {
     if (!self.galleryScrollPending) return;
     // Native movement may stop before the device's momentum sequence ends.
     // Remember that fact; later momentum events must not discard it.
     self.galleryNativeScrollEnded = YES;
+    if (![self canFinishGlyphGalleryScroll]) return;
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf finishGlyphGalleryScroll]; });
 }
 
 - (void)finishGlyphGalleryScroll {
-    if (!self.galleryScrollPending || self.galleryGestureTracking ||
-        !self.galleryNativeScrollEnded || self.galleryMomentumActive) return;
+    if (![self canFinishGlyphGalleryScroll]) return;
     CGFloat reveal = self.detailViewController.glyphGalleryReveal;
     CGFloat height = self.detailViewController.glyphGalleryHeight;
     self.glyphGalleryOpen = self.galleryGestureCancelled

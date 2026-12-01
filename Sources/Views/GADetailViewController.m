@@ -450,7 +450,6 @@
 
 - (void)scrollGlyphGalleryWithEvent:(NSEvent *)event {
     ++self.galleryTransition;
-    [self layoutGalleryDocument];
     if (event.momentumPhase == NSEventPhaseNone) self.glyphGalleryView.hidden = NO;
     [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
     [self.galleryDrawer scrollGalleryWithEvent:event];

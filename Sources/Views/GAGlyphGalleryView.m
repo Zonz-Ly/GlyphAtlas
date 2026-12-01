@@ -394,6 +394,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)closeNamePopover {
+    if (!_hoveredIndexPath && !_namePopover.isShown) return;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
     _hoveredIndexPath = nil;
     _namePopover.animates = YES;
