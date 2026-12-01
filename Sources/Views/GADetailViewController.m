@@ -54,6 +54,8 @@
 @interface GAGlyphGalleryDrawerView : NSScrollView
 @property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
 @property (nonatomic) CGFloat reveal;
+@property (nonatomic) BOOL programmaticOwnsPosition;
+@property (nonatomic) BOOL updatingReveal;
 - (void)setReveal:(CGFloat)reveal animated:(BOOL)animated completionHandler:(void (^ _Nullable)(void))completion;
 - (void)scrollGalleryWithEvent:(NSEvent *)event;
 @end
@@ -69,7 +71,9 @@
     bounds.origin.y = reveal;
     // Use the shared scroll entry point. Animating boundsOrigin directly makes
     // NSClipView alternate fractional animation values and pixel-aligned ones.
+    self.updatingReveal = YES;
     GAScrollToProposedBounds(self, bounds);
+    self.updatingReveal = NO;
 }
 
 + (id)defaultAnimationForKey:(NSAnimatablePropertyKey)key {
@@ -78,11 +82,19 @@
 }
 
 - (void)setReveal:(CGFloat)reveal animated:(BOOL)animated completionHandler:(void (^)(void))completion {
+    self.programmaticOwnsPosition = YES;
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
         if (!animated) context.duration = 0;
         GAGlyphGalleryDrawerView *drawer = animated ? self.animator : self;
         drawer.reveal = reveal;
     } completionHandler:completion];
+}
+
+- (void)scrollClipView:(NSClipView *)clipView toPoint:(NSPoint)point {
+    // Native scrolling can still have scheduled movement after finger release.
+    // Once a snap takes over, only its reveal setter may move our viewport.
+    if (clipView == self.contentView && self.programmaticOwnsPosition && !self.updatingReveal) return;
+    [super scrollClipView:clipView toPoint:point];
 }
 
 - (NSView *)hitTest:(NSPoint)point {
@@ -97,6 +109,8 @@
         // Replace a programmatic animation without clamping a live overscroll.
         if (reveal >= 0 && reveal <= height)
             [self setReveal:reveal animated:NO completionHandler:nil];
+        // A new gesture owns native movement, including its elastic rebound.
+        self.programmaticOwnsPosition = NO;
     }
     [super scrollWheel:event];
 }
