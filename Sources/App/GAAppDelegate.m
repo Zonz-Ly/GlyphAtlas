@@ -1742,6 +1742,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         NSLocalizedString(@"Help.02", @"Usage paragraph 2"),
         NSLocalizedString(@"Help.03", @"Usage paragraph 3"),
         NSLocalizedString(@"Help.04", @"Usage paragraph 4"),
+        NSLocalizedString(@"Help.04a", @"Related glyphs when the sidebar is hidden"),
         NSLocalizedString(@"Help.05", @"Usage paragraph 5"),
         NSLocalizedString(@"Help.06", @"Usage paragraph 6"),
         NSLocalizedString(@"Help.07", @"Unicode character name and encoded characters"),

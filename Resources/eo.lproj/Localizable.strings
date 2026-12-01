@@ -138,7 +138,8 @@
 "Help.02" = "En la menubreto vi povas unuklake kopii la tiparon malfermitan en la nuna fenestro al via propra tipardosierujo. Tenu ⌥ por kopii ĝin al la tipardosierujo por ĉiuj uzantoj.";
 "Help.03" = "Kiam vi malfermas varieblan tiparon, apud la fenestrobutonoj aperas panelo kun ĝiaj parametroj. Trenu la panelon eksteren por teni ĝin malfermita. Elektu nombran valoron kaj ĝustigu ĝin per ↑/↓ aŭ ⇧↑/⇧↓.";
 "Help.04" = "Tajpu unu aŭ plurajn signojn en la flankobreto por vidi ĉiujn rilatajn glifojn. Premu ⌥⏎ por enmeti linifinon. Vi povas dekstre alklaki kaj elekti «Konservita teksto» por konservi la nunan tekston aŭ rapide enigi antaŭe konservitan tekston. Tenu ⌥ dum la menuo estas malfermita por rapide forigi konservitan tekston. Uzu ⇥ kaj ⇧⇥ por rapide cirkuli tra konservitaj tekstoj.";
-"Help.05" = "Duoble alklaku glifon, aŭ elektu ĝin kaj premu ⏎, por anstataŭigi la aprioran glifon kaj vidi ĝiajn alternativojn. Tenu ⇧ dum la ago por aldoni la glifon.";
+"Help.04a" = "Kiam la flankobreto estas kaŝita, rulumu supren en «Unuopa glifo» aŭ premu la spacoklavon por montri ĉiujn glifojn rilatajn al la nuna glifo. La klavkombinoj por moviĝi inter glifoj estas la samaj kiel en la flankobreto.";
+"Help.05" = "Duoble alklaku glifon, aŭ elektu ĝin kaj premu ⏎, por anstataŭigi la aprioran glifon kaj vidi ĝiajn alternativojn. Tenu ⇧ dum la ago por aldoni la glifon. Premu ⌫ por forigi ĉi tiun signon el la enigita teksto.";
 "Help.06" = "Uzu ↑/↓ por moviĝi inter glifoj, ⌥↑/⌥↓ por moviĝi inter bazaj glifoj kaj ⌘↑/⌘↓ por salti al la unua aŭ lasta glifo en la listo.";
 "Help.07" = "Metu la musmontrilon sur Unikodan etikedon por vidi la nomon de la signo laŭ la Unikoda normo. Premu ⌘C por kopii ĉiujn Unikodajn signojn respondajn al la elektita glifo.";
 "Help.08" = "Dekstre alklaku por ŝanĝi la vidon, aŭ premu ⌘1 por Unuopa glifo, ⌘2 por Signoj aŭ ⌘3 por Glifa krado. Premu ⌃⌘S por montri aŭ kaŝi la flankobreton.";
