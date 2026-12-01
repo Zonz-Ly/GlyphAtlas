@@ -211,9 +211,8 @@ static NSFont *GABadgeFont(void) {
 @interface GAUnicodeCodesView : NSView
 @property (nonatomic, getter=isRowSelected) BOOL rowSelected;
 @property (nonatomic, copy) NSArray<NSNumber *> *unicodeScalars;
-- (void)setUnicodeScalars:(NSArray<NSNumber *> *)unicodeScalars;
+@property (nonatomic, readonly) CGFloat columnWidth;
 + (CGFloat)heightForScalars:(NSArray<NSNumber *> * _Nonnull)scalars;
-+ (CGFloat)widthForScalars:(NSArray<NSNumber *> * _Nonnull)scalars;
 @property (nonatomic, strong) NSMutableArray<GAUnicodeBadgeView *> *labels;
 @property (nonatomic) NSBackgroundStyle backgroundStyle;
 @end
@@ -245,6 +244,7 @@ static NSFont *GABadgeFont(void) {
         [badge removeFromSuperview];
     }
     [self.labels removeAllObjects];
+    _columnWidth = 0;
 
     NSMutableArray<NSString *> *codes = [NSMutableArray array];
     for (NSNumber *scalarNumber in unicodeScalars) {
@@ -255,11 +255,13 @@ static NSFont *GABadgeFont(void) {
         badge.backgroundStyle = self.backgroundStyle;
         badge.label.rowSelected = self.isRowSelected;
         badge.translatesAutoresizingMaskIntoConstraints = NO;
+        CGFloat width = badge.badgeWidth;
+        _columnWidth = MAX(_columnWidth, width);
         GAUnicodeBadgeView *previous = self.labels.lastObject;
         [self addSubview:badge];
         [NSLayoutConstraint activateConstraints:@[
             [badge.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [badge.widthAnchor constraintEqualToConstant:badge.badgeWidth],
+            [badge.widthAnchor constraintEqualToConstant:width],
             [badge.heightAnchor constraintEqualToConstant:GABadgeHeight],
             previous
                 ? [badge.topAnchor constraintEqualToAnchor:previous.bottomAnchor constant:GABadgeGap]
@@ -291,15 +293,6 @@ static NSFont *GABadgeFont(void) {
         return 0;
     }
     return scalars.count * GABadgeHeight + (scalars.count - 1) * GABadgeGap;
-}
-
-+ (CGFloat)widthForScalars:(NSArray<NSNumber *> *)scalars {
-    CGFloat width = 0;
-    for (NSNumber *scalarNumber in scalars) {
-        NSString *text = [self codeTextForScalar:scalarNumber.unsignedIntValue];
-        width = MAX(width, [GAUnicodeBadgeView widthForText:text]);
-    }
-    return width;
 }
 
 @end
@@ -431,10 +424,9 @@ static NSFont *GABadgeFont(void) {
     self.sourceHeightConstraint.constant = [self.class sourceHeightForVariant:variant];
 
     CGFloat codeHeight = [GAUnicodeCodesView heightForScalars:variant.unicodeScalars];
-    CGFloat codeWidth = [GAUnicodeCodesView widthForScalars:variant.unicodeScalars];
     [self.codesView setUnicodeScalars:variant.unicodeScalars];
     self.codesHeightConstraint.constant = codeHeight;
-    self.codesWidthConstraint.constant = codeWidth;
+    self.codesWidthConstraint.constant = self.codesView.columnWidth;
     self.codesView.hidden = codeHeight <= 0;
 
     CGFloat rowHeight = [self.class rowHeightForVariant:variant];
