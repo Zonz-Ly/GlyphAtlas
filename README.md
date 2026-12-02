@@ -1,13 +1,11 @@
-[**繁體中文**](README/zh-Hant.md)｜[長沙話](README/hsn-Hant.md)｜[潮州話](README/nan-Hant-teochew.md)｜[閩南話](README/nan-Hant-hokkien.md)｜[廣東話](README/yue-Hant.md)｜[上海話](README/wuu-Hant.md)\
-[**简体中文**](README/zh-Hans.md)｜[长沙话](README/hsn-Hans.md)｜[潮州话](README/nan-Hans-teochew.md)｜[闽南话](README/nan-Hans-hokkien.md)｜[广东话](README/yue-Hans.md)｜[上海话](README/wuu-Hans.md)
+**[繁體中文](README/zh-Hant.md)**｜[長沙話](README/hsn-Hant.md)｜[潮州話](README/nan-Hant-teochew.md)｜[閩南話](README/nan-Hant-hokkien.md)｜[廣東話](README/yue-Hant.md)｜[上海話](README/wuu-Hant.md)
+**[简体中文](README/zh-Hans.md)**｜[长沙话](README/hsn-Hans.md)｜[潮州话](README/nan-Hans-teochew.md)｜[闽南话](README/nan-Hans-hokkien.md)｜[广东话](README/yue-Hans.md)｜[上海话](README/wuu-Hans.md)
 
 # Glyph Atlas
 
 A native macOS font and alternate-glyph inspector. Type text to see every alternate glyph, contextual substitution, and ligature the font provides for it, along with the typeset result and every glyph in the font.
 
-<img width="712" height="512" alt="圖片" src="https://github.com/user-attachments/assets/62d2aca2-83aa-4f3f-ac30-e96c50b5aa45" />
-
-<img width="712" height="512" alt="圖片" src="https://github.com/user-attachments/assets/da0c8b0d-6379-4665-b72f-7e3c42c1bddf" />
+<img width="1424" height="1024" alt="ScreenShot" src="https://github.com/user-attachments/assets/92dfec7a-404c-4197-a8cb-559dbda713ed" />
 
 ## Requirements
 
