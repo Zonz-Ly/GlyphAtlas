@@ -3,6 +3,10 @@
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
 static const NSControlSize NSControlSizeExtraLarge API_AVAILABLE(macos(26.0)) = 4;
 
+@interface NSGestureRecognizer (GAMacOS26SDKDeclarations)
+@property (readonly) NSEventModifierFlags modifierFlags API_AVAILABLE(macos(26.0));
+@end
+
 /// Public Tahoe API, declared here for builds using an earlier SDK.
 API_AVAILABLE(macos(26.0))
 @interface NSSplitViewItemAccessoryViewController : NSViewController
@@ -30,6 +34,10 @@ API_AVAILABLE(macos(26.1))
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 270000
 @interface NSGestureRecognizer (GAMacOS27SDKDeclarations)
 @property (getter=isCancellableByScrollGesture) BOOL cancellableByScrollGesture API_AVAILABLE(macos(27.0));
+@end
+
+@interface NSPanGestureRecognizer (GAMacOS27SDKDeclarations)
+@property NSInteger maximumNumberOfTouches API_AVAILABLE(macos(27.0));
 @end
 
 typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {

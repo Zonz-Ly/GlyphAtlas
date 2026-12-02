@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Object is the original NSEvent. One application-wide mouse monitor posts
 /// blank-area left-mouse-down events while editing is active.
 FOUNDATION_EXPORT NSNotificationName const GAInputBlankClickNotification;
+/// Shared eligibility check for our mouse and touch blank-area focus handling.
+FOUNDATION_EXPORT BOOL GAInputShouldEndEditingForBlankHit(NSView * _Nullable hitView);
 FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 
 /// Let AppKit validate and end field editing outside the clicked window.

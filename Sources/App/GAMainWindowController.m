@@ -10,6 +10,8 @@
 #import "Views/GAVariationViewController.h"
 #import "Views/GABackToolbarHostView.h"
 #import "Views/GAInput.h"
+#import "Views/GAMultiGlyphView.h"
+#import "Views/GAGlyphGalleryView.h"
 #import "Font/GAFontFeatures.h"
 #import <CoreText/CoreText.h>
 #import <math.h>
@@ -76,6 +78,29 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
 @end
 
 #pragma mark - Drop window
+
+/// Observe completed touches alongside native control clicks, yielding to
+/// presses, scrolling and pinching without delaying the controls' actions.
+@interface GATouchClickObserver : NSClickGestureRecognizer
+@property (nonatomic, copy, nullable) dispatch_block_t onClick;
+@end
+
+@implementation GATouchClickObserver
+- (BOOL)canPreventGestureRecognizer:(NSGestureRecognizer *)other {
+    (void)other;
+    return NO;
+}
+- (BOOL)canBePreventedByGestureRecognizer:(NSGestureRecognizer *)other {
+    return [other isKindOfClass:NSPanGestureRecognizer.class] ||
+        [other isKindOfClass:NSPressGestureRecognizer.class] ||
+        [other isKindOfClass:NSMagnificationGestureRecognizer.class] ||
+        [other isKindOfClass:NSRotationGestureRecognizer.class];
+}
+- (void)reset {
+    [super reset];
+    self.onClick = nil;
+}
+@end
 
 @interface GADropWindow : NSWindow
 @property (nonatomic, copy, nullable) void (^onFontDrop)(NSURL *url);
@@ -268,7 +293,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @implementation GAHistoryGlyphResolution
 @end
 
-@interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate>
+@interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
 // Window components and toolbar
 @property (nonatomic) BOOL didFocusInitialField;
 @property (nonatomic) BOOL opensFullScreen;
@@ -331,6 +356,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) BOOL galleryGestureStartOpen;
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
 @property (nonatomic) CGFloat galleryGesturePosition;
+@property (nonatomic, strong) NSPanGestureRecognizer *galleryTouchPan;
+@property (nonatomic) CGFloat galleryTouchTranslation;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
 @property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
@@ -500,24 +527,19 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         return [weakSelf handleGlyphKeyEvent:event];
     };
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
-        GAMainWindowController *controller = weakSelf;
-        if (!controller) return;
-        if ([hit isDescendantOf:controller.backToolbarItem.view]) return;
-        BOOL preview = [hit isDescendantOf:controller.detailViewController.view];
-        BOOL sidebar = [hit isDescendantOf:controller.sidebarViewController.view];
-        BOOL layoutJump = controller.pendingNavigation.layoutSourceRange != nil;
-        if (!preview && !sidebar && !layoutJump) return;
-        if (controller.pendingNavigation.opensSingleGlyph || controller.pendingFilterNavigationStep)
-            [controller cancelPendingNavigation];
-        else
-            [controller cancelLayoutNavigation];
-        BOOL glyphList = (sidebar && [hit.enclosingScrollView.documentView isKindOfClass:NSTableView.class]) ||
-            (controller.detailViewController.glyphGalleryView &&
-             [hit isDescendantOf:controller.detailViewController.glyphGalleryView]);
-        if (glyphList)
-            [controller.sidebarViewController selectGlyphIDsAfterNextReload:nil
-                textRange:NSMakeRange(NSNotFound, 0) scroll:GAPendingSelectionScrollGroup];
+        [weakSelf handlePrimaryClick:hit];
     };
+    if (@available(macOS 27.0, *)) {
+        GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
+        click.buttonMask = 0;
+        click.delegate = self;
+        [window.contentView.superview addGestureRecognizer:click];
+        self.galleryTouchPan = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleGlyphGalleryTouchPan:)];
+        self.galleryTouchPan.buttonMask = 0;
+        self.galleryTouchPan.maximumNumberOfTouches = 0;
+        self.galleryTouchPan.delegate = self;
+        [self.detailViewController.view addGestureRecognizer:self.galleryTouchPan];
+    }
     ((GADropWindow *)window).glyphDoubleClickHitTest = ^BOOL(NSPoint point) {
         return [weakSelf.detailViewController containsAllGlyphAtWindowPoint:point];
     };
@@ -1279,6 +1301,84 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 #pragma mark - Window and input focus
 
+- (void)handlePrimaryClick:(NSView *)hit {
+    if ([hit isDescendantOf:self.backToolbarItem.view]) return;
+    BOOL preview = [hit isDescendantOf:self.detailViewController.view];
+    BOOL sidebar = [hit isDescendantOf:self.sidebarViewController.view];
+    BOOL layoutJump = self.pendingNavigation.layoutSourceRange != nil;
+    if (!preview && !sidebar && !layoutJump) return;
+    if (self.pendingNavigation.opensSingleGlyph || self.pendingFilterNavigationStep)
+        [self cancelPendingNavigation];
+    else
+        [self cancelLayoutNavigation];
+    BOOL glyphList = (sidebar && [hit.enclosingScrollView.documentView isKindOfClass:NSTableView.class]) ||
+        (self.detailViewController.glyphGalleryView &&
+         [hit isDescendantOf:self.detailViewController.glyphGalleryView]);
+    if (glyphList)
+        [self.sidebarViewController selectGlyphIDsAfterNextReload:nil
+            textRange:NSMakeRange(NSNotFound, 0) scroll:GAPendingSelectionScrollGroup];
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
+    if (touch.type != NSTouchTypeDirect) return NO;
+    if (gesture == self.galleryTouchPan) {
+        NSView *canvas = self.detailViewController.view;
+        NSPoint point = [touch locationInView:canvas];
+        return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
+            NSPointInRect(point, canvas.bounds) &&
+            (canvas.flipped ? point.y >= NSMidY(canvas.bounds) : point.y <= NSMidY(canvas.bounds));
+    }
+    GATouchClickObserver *click = (GATouchClickObserver *)gesture;
+    NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];
+    BOOL mouseCompatibleTap = [hit isKindOfClass:GAMultiGlyphView.class] ||
+        [hit isKindOfClass:GAFontTitleField.class];
+    // Save the work that predates this touch. A child control may publish a
+    // new request before this observer's action runs; that request must survive.
+    GAPendingNavigation *pending = self.pendingNavigation;
+    GAGlyphNavigationStep *filter = self.pendingFilterNavigationStep;
+    NSProgress *lookup = self.layoutLookup;
+    dispatch_block_t history = self.pendingHistoryNavigation;
+    NSValue *source = pending.layoutSourceRange;
+    NSUInteger generation = self.workerGeneration;
+    BOOL preservesInputFocus = [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView
+        showsTouchNamePopover];
+    __weak typeof(self) weakSelf = self;
+    click.onClick = ^{
+        GAMainWindowController *controller = weakSelf;
+        if (!controller) return;
+        if (!mouseCompatibleTap && controller.pendingNavigation == pending && controller.pendingFilterNavigationStep == filter &&
+            controller.layoutLookup == lookup && controller.pendingHistoryNavigation == history &&
+            controller.pendingNavigation.layoutSourceRange == source && controller.workerGeneration == generation)
+            [controller handlePrimaryClick:hit];
+        NSScrollView *gallery = controller.detailViewController.glyphGalleryView;
+        if (gallery && ![hit isDescendantOf:gallery])
+            [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
+        if (!mouseCompatibleTap && !preservesInputFocus && GAInputShouldEndEditingForBlankHit(hit))
+            [controller handleInputBlankClickInWindow:hit.window hitView:hit];
+    };
+    return YES;
+}
+
+- (void)handleTouchClick:(GATouchClickObserver *)gesture {
+    if (gesture.onClick) gesture.onClick();
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
+    if (gesture != self.galleryTouchPan) return YES;
+    NSPoint movement = [self.galleryTouchPan translationInView:self.detailViewController.view];
+    return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
+        GAModifiersAre(gesture.modifierFlags, 0) && fabs(movement.y) > fabs(movement.x);
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
+    shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
+    if (gesture != self.galleryTouchPan || ![other isKindOfClass:NSPressGestureRecognizer.class]) return NO;
+    // Only the canvas's emulated window drag waits for this pan. The gallery's
+    // own press must remain free to begin its information-browsing interaction.
+    NSView *gallery = self.detailViewController.glyphGalleryView;
+    return !gallery || ![other.view isDescendantOf:gallery];
+}
+
 - (BOOL)handleGlyphKeyEvent:(NSEvent *)event {
     if ([self.window.firstResponder isKindOfClass:NSText.class]) return NO;
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
@@ -1367,10 +1467,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)handleInputBlankClick:(NSNotification *)notification {
     NSEvent *event = notification.object;
     NSWindow *window = event.window;
+    NSView *hit = window == self.window
+        ? [(GADropWindow *)window viewAtWindowPoint:event.locationInWindow] : nil;
+    [self handleInputBlankClickInWindow:window hitView:hit];
+}
+
+- (void)handleInputBlankClickInWindow:(NSWindow *)window hitView:(NSView *)hit {
     if (window == nil) return;
     BOOL mainClick = window == self.window;
-    if (mainClick && [[(GADropWindow *)window viewAtWindowPoint:event.locationInWindow]
-        isDescendantOf:self.backToolbarItem.view]) return;
+    if (mainClick && [hit isDescendantOf:self.backToolbarItem.view]) return;
     if (!mainClick && window != self.variationPopover.contentViewController.view.window) return;
     if (!GAEndInputEditingOutsideWindow(window)) return;
     if (mainClick) {
@@ -1432,14 +1537,60 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     });
 }
 
+- (void)beginGlyphGalleryGesture {
+    self.galleryGestureTracking = YES;
+    self.galleryGestureStartOpen = self.glyphGalleryOpen;
+    self.galleryGestureAxis = NSEventGestureAxisNone;
+}
+
+- (void)beginGlyphGalleryVerticalGesture {
+    self.galleryGestureAxis = NSEventGestureAxisVertical;
+    [self prepareGlyphGallery];
+    // Both input paths resume at the current animated position without a jump.
+    self.galleryGesturePosition = GAGlyphGalleryElasticPosition(
+        self.detailViewController.glyphGalleryReveal, self.detailViewController.glyphGalleryHeight, YES);
+}
+
+- (void)moveGlyphGalleryBy:(CGFloat)delta {
+    BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
+    self.galleryGesturePosition += delta;
+    self.detailViewController.glyphGalleryReveal = GAGlyphGalleryElasticPosition(
+        self.galleryGesturePosition, self.detailViewController.glyphGalleryHeight, NO);
+    if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
+}
+
+- (void)endGlyphGalleryGestureCancelled:(BOOL)cancelled {
+    if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
+        self.glyphGalleryOpen = cancelled ? self.galleryGestureStartOpen
+            : self.detailViewController.glyphGalleryReveal > self.detailViewController.glyphGalleryHeight * 0.5;
+        [self updateGlyphGalleryAnimated:YES];
+    }
+    self.galleryGestureTracking = NO;
+}
+
+- (void)handleGlyphGalleryTouchPan:(NSPanGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
+    if (gesture.state == NSGestureRecognizerStateBegan) {
+        [self beginGlyphGalleryGesture];
+        [self beginGlyphGalleryVerticalGesture];
+        self.galleryTouchTranslation = 0;
+    }
+    if (!self.galleryGestureTracking) return;
+    BOOL cancelled = gesture.state == NSGestureRecognizerStateCancelled ||
+        !GAModifiersAre(gesture.modifierFlags, 0);
+    if (!cancelled) {
+        CGFloat translation = [gesture translationInView:self.detailViewController.view].y;
+        if (self.detailViewController.view.flipped) translation = -translation;
+        [self moveGlyphGalleryBy:translation - self.galleryTouchTranslation];
+        self.galleryTouchTranslation = translation;
+    }
+    if (cancelled || gesture.state == NSGestureRecognizerStateEnded)
+        [self endGlyphGalleryGestureCancelled:cancelled];
+}
+
 - (BOOL)handleGlyphGalleryScroll:(NSEvent *)event {
     if (self.sidebarTransitionInProgress || !self.glyphGalleryAvailable) return NO;
     if (!GAModifiersAre(event.modifierFlags, 0)) {
-        if (self.galleryGestureTracking && self.galleryGestureAxis == NSEventGestureAxisVertical) {
-            self.glyphGalleryOpen = self.galleryGestureStartOpen;
-            [self updateGlyphGalleryAnimated:YES];
-        }
-        self.galleryGestureTracking = NO;
+        if (self.galleryGestureTracking) [self endGlyphGalleryGestureCancelled:YES];
         return NO;
     }
     if (event.momentumPhase != NSEventPhaseNone)
@@ -1450,41 +1601,19 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     CGFloat delta = -event.scrollingDeltaY;
     if (event.hasPreciseScrollingDeltas && event.phase != NSEventPhaseNone) {
         if ((event.phase & NSEventPhaseBegan) ||
-            (!self.galleryGestureTracking && (event.phase & NSEventPhaseChanged))) {
-            self.galleryGestureTracking = YES;
-            self.galleryGestureStartOpen = self.glyphGalleryOpen;
-            self.galleryGestureAxis = NSEventGestureAxisNone;
-        }
+            (!self.galleryGestureTracking && (event.phase & NSEventPhaseChanged)))
+            [self beginGlyphGalleryGesture];
         if (!self.galleryGestureTracking) return NO;
         if (self.galleryGestureAxis == NSEventGestureAxisNone &&
             (event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0)) {
-            self.galleryGestureAxis = fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)
-                ? NSEventGestureAxisVertical : NSEventGestureAxisHorizontal;
-            if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
-                [self prepareGlyphGallery];
-                // Resume at the current animated position without a jump.
-                self.galleryGesturePosition = GAGlyphGalleryElasticPosition(
-                    self.detailViewController.glyphGalleryReveal, self.detailViewController.glyphGalleryHeight, YES);
-            }
+            if (fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX))
+                [self beginGlyphGalleryVerticalGesture];
+            else self.galleryGestureAxis = NSEventGestureAxisHorizontal;
         }
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical;
-        if (vertical && !(event.phase & NSEventPhaseCancelled)) {
-            BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
-            // Unhide first so the shared reveal method targets the gallery.
-            self.galleryGesturePosition += delta;
-            self.detailViewController.glyphGalleryReveal = GAGlyphGalleryElasticPosition(
-                self.galleryGesturePosition, self.detailViewController.glyphGalleryHeight, NO);
-            if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
-        }
-        if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) {
-            if (vertical) {
-                self.glyphGalleryOpen = event.phase & NSEventPhaseCancelled
-                    ? self.galleryGestureStartOpen
-                    : self.detailViewController.glyphGalleryReveal > self.detailViewController.glyphGalleryHeight * 0.5;
-                [self updateGlyphGalleryAnimated:YES];
-            }
-            self.galleryGestureTracking = NO;
-        }
+        if (vertical && !(event.phase & NSEventPhaseCancelled)) [self moveGlyphGalleryBy:delta];
+        if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled))
+            [self endGlyphGalleryGestureCancelled:(event.phase & NSEventPhaseCancelled) != 0];
         return vertical;
     }
     if (fabs(event.scrollingDeltaY) <= fabs(event.scrollingDeltaX)) return NO;

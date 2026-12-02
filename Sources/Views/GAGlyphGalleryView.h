@@ -22,6 +22,8 @@ FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 @interface GAGlyphGalleryView : NSCollectionView
 @property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
+/// Blank taps dismiss touch information without ending field editing.
+@property (nonatomic, readonly) BOOL showsTouchNamePopover;
 - (void)refreshAppearance;
 - (void)closeNamePopover;
 @end

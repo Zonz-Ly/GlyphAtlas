@@ -1,4 +1,5 @@
 #import "GAGlyphGalleryView.h"
+#import "GAAppKit.h"
 #import "GAScrollSupport.h"
 #import "Font/GAFontEngine.h"
 #import "GAPreviewColors.h"
@@ -199,7 +200,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 @end
 
-@interface GAGlyphGalleryView () <NSPopoverDelegate>
+@interface GAGlyphGalleryView () <NSPopoverDelegate, NSGestureRecognizerDelegate>
 @end
 
 @implementation GAGlyphGalleryView {
@@ -211,6 +212,11 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     NSLayoutConstraint *_informationHeightConstraint;
     NSArray<id> *_nameObservers;
     NSSize _layoutViewportSize;
+    NSClickGestureRecognizer *_touchClick;
+    NSClickGestureRecognizer *_touchDoubleClick;
+    NSPressGestureRecognizer *_touchPress;
+    BOOL _touchInput;
+    BOOL _touchNamePopover;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -224,6 +230,17 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         self.selectable = YES;
         self.allowsEmptySelection = NO;
         [self registerClass:GAGlyphGalleryItem.class forItemWithIdentifier:@"Glyph"];
+        if (@available(macOS 27.0, *)) {
+            _touchClick = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(touchClicked:)];
+            _touchDoubleClick = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(touchDoubleClicked:)];
+            _touchDoubleClick.numberOfClicksRequired = 2;
+            _touchPress = [[NSPressGestureRecognizer alloc] initWithTarget:self action:@selector(touchPressed:)];
+            _touchClick.buttonMask = _touchDoubleClick.buttonMask = _touchPress.buttonMask = 0;
+            for (NSGestureRecognizer *gesture in @[_touchClick, _touchDoubleClick, _touchPress]) {
+                gesture.delegate = self;
+                [self addGestureRecognizer:gesture];
+            }
+        }
     }
     return self;
 }
@@ -243,24 +260,84 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    _touchInput = _touchNamePopover = NO;
     [self.window makeFirstResponder:self];
-    NSIndexPath *path = [self selectGlyphForMouseEvent:event];
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSIndexPath *path = [self selectGlyphAtPoint:point];
+    [self updateHoveredNameAtPoint:point];
     if (path && event.clickCount == 2)
         [self.commandTarget activateSelectedVariantWithModifiers:event.modifierFlags];
 }
 
 - (void)mouseDragged:(NSEvent *)event {
     [self autoscroll:event];
-    [self selectGlyphForMouseEvent:event];
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    [self selectGlyphAtPoint:point];
+    [self updateHoveredNameAtPoint:point];
 }
 
-- (NSIndexPath *)selectGlyphForMouseEvent:(NSEvent *)event {
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+- (NSIndexPath *)selectGlyphAtPoint:(NSPoint)point {
     NSIndexPath *path = NSPointInRect(point, self.visibleRect) ? [self indexPathForItemAtPoint:point] : nil;
     if (path && ![self.selectionIndexPaths containsObject:path])
         [self.commandTarget selectGlyphGalleryItemAtIndex:(NSUInteger)path.item];
-    [self updateHoveredNameAtPoint:point];
     return path;
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
+    (void)gesture;
+    if (touch.type != NSTouchTypeDirect) return NO;
+    _touchInput = YES;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    return YES;
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
+    if (gesture != _touchPress) return YES;
+    NSPoint point = [gesture locationInView:self];
+    return NSPointInRect(point, self.visibleRect) && [self indexPathForItemAtPoint:point] != nil;
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
+    shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
+    (void)gesture;
+    // Keep automatic medium-press mouse tracking from taking a touch away
+    // from scrolling. Our native press keeps the system's long-press timing.
+    return other.view == self && other != _touchClick && other != _touchDoubleClick &&
+        other != _touchPress && ([other isKindOfClass:NSClickGestureRecognizer.class] ||
+                                [other isKindOfClass:NSPressGestureRecognizer.class]);
+}
+
+- (void)touchClicked:(NSClickGestureRecognizer *)gesture {
+    NSPoint point = [gesture locationInView:self];
+    NSIndexPath *previous = _hoveredIndexPath;
+    BOOL showing = self.showsTouchNamePopover;
+    NSIndexPath *path = [self selectGlyphAtPoint:point];
+    if (path) [self.window makeFirstResponder:self];
+    if (!showing || !path || [previous isEqual:path]) {
+        [self closeNamePopover];
+    } else {
+        _hoveredIndexPath = path;
+        [self showHoveredName];
+    }
+}
+
+- (void)touchDoubleClicked:(NSClickGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
+    if ([self selectGlyphAtPoint:[gesture locationInView:self]])
+        [self.commandTarget activateSelectedVariantWithModifiers:gesture.modifierFlags];
+}
+
+- (void)touchPressed:(NSPressGestureRecognizer *)gesture {
+    if (gesture.state == NSGestureRecognizerStateCancelled) {
+        [self closeNamePopover];
+        return;
+    }
+    if (gesture.state != NSGestureRecognizerStateBegan && gesture.state != NSGestureRecognizerStateChanged) return;
+    NSIndexPath *path = [self selectGlyphAtPoint:[gesture locationInView:self]];
+    if (!path || (_touchNamePopover && [_hoveredIndexPath isEqual:path])) return;
+    [self.window makeFirstResponder:self];
+    _touchNamePopover = YES;
+    _hoveredIndexPath = path;
+    [self showHoveredName];
 }
 
 - (void)updateTrackingAreas {
@@ -286,6 +363,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         @[NSWindowDidBecomeKeyNotification, self.window],
         @[NSWindowDidResignKeyNotification, self.window],
         @[NSViewBoundsDidChangeNotification, self.enclosingScrollView.contentView],
+        @[NSScrollViewWillStartLiveScrollNotification, self.enclosingScrollView],
         @[NSMenuDidBeginTrackingNotification, NSNull.null],
     ];
     for (NSArray *source in sources) {
@@ -314,7 +392,10 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
             _layoutViewportSize = size;
             [self.collectionViewLayout invalidateLayout];
         }
-        [self updateHoveredName];
+        if (!_touchInput) [self updateHoveredName];
+    }
+    else if ([notification.name isEqualToString:NSScrollViewWillStartLiveScrollNotification]) {
+        if (_touchInput) [self closeNamePopover];
     }
     else {
         [self closeNamePopover];
@@ -325,17 +406,18 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)mouseEntered:(NSEvent *)event {
     (void)event;
-    [self updateHoveredName];
+    if (!_touchInput) [self updateHoveredName];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
     (void)event;
+    _touchInput = _touchNamePopover = NO;
     [self updateHoveredName];
 }
 
 - (void)mouseExited:(NSEvent *)event {
     (void)event;
-    [self closeNamePopover];
+    if (!_touchInput) [self closeNamePopover];
 }
 
 - (void)updateHoveredName {
@@ -362,7 +444,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     GAGlyphVariant *variant = item.representedObject;
     if (!variant) return;
     NSPopover *popover = [self informationPopoverForVariant:variant];
-    popover.animates = NO;
+    popover.animates = _touchNamePopover;
     [popover showRelativeToRect:item.view.bounds ofView:item.view preferredEdge:NSRectEdgeMaxY];
 }
 
@@ -397,7 +479,12 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     return _namePopover;
 }
 
+- (BOOL)showsTouchNamePopover {
+    return _touchNamePopover && _namePopover.isShown && !_namePopoverClosing;
+}
+
 - (void)closeNamePopover {
+    _touchNamePopover = NO;
     if (!_hoveredIndexPath && !_namePopover.isShown) return;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
     _hoveredIndexPath = nil;
@@ -410,10 +497,10 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 - (void)popoverDidClose:(NSNotification *)notification {
     (void)notification;
     _namePopoverClosing = NO;
-    // Only a new hover during closing can request another presentation.
-    // Recheck the live pointer after AppKit finishes, never queue a native show.
+    // Only a new pointer or touch request during closing can reopen it.
+    // Recheck the live pointer only for pointer input, never queue a native show.
     if (!_hoveredIndexPath) return;
-    [self updateHoveredName];
+    if (!_touchInput) [self updateHoveredName];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
     [self showHoveredName];
 }

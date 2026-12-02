@@ -51,6 +51,9 @@ static void GAInsertTextMenuItem(NSMenu *menu, NSMenuItem *item) {
 
 NSNotificationName const GAInputBlankClickNotification = @"GAInputBlankClickNotification";
 
+// Field editor callbacks and local event delivery run on the main thread.
+static id GAInputClickMonitorToken;
+
 static BOOL GAWindowHasFocusedInput(NSWindow *window) {
     NSResponder *responder = window.firstResponder;
     return window.visible && [responder isKindOfClass:NSTextView.class] &&
@@ -72,14 +75,17 @@ BOOL GAEndInputEditingOutsideWindow(NSWindow *destination) {
     return YES;
 }
 
-static BOOL GAIsBlankAreaClick(NSEvent *event) {
+static NSView *GAInputHitViewForEvent(NSEvent *event) {
     NSView *content = event.window.contentView;
     NSView *root = content.superview ?: content;
-    if (root == nil) return NO;
+    if (root == nil) return nil;
     NSPoint point = [root convertPoint:event.locationInWindow fromView:nil];
-    NSView *hit = [root hitTest:[root convertPoint:point toView:root.superview]];
-    if (hit == nil) return NO;
-    for (NSView *view = hit; view != nil; view = view.superview) {
+    return [root hitTest:[root convertPoint:point toView:root.superview]];
+}
+
+BOOL GAInputShouldEndEditingForBlankHit(NSView *hitView) {
+    if (!GAInputClickMonitorToken || !hitView || !GAHasFocusedInput()) return NO;
+    for (NSView *view = hitView; view != nil; view = view.superview) {
         if ([view isKindOfClass:NSTextField.class]) {
             NSTextField *field = (NSTextField *)view;
             if (!field.editable && !field.selectable) continue;
@@ -93,15 +99,12 @@ static BOOL GAIsBlankAreaClick(NSEvent *event) {
     return YES;
 }
 
-// Field editor callbacks and local event delivery run on the main thread.
-static id GAInputClickMonitorToken;
-
 static void GAInputFieldDidGainFocus(NSView *view, NSText *editor) {
     if (view.window.firstResponder != editor || GAInputClickMonitorToken) return;
     GAInputClickMonitorToken = [NSEvent addLocalMonitorForEventsMatchingMask:
         NSEventMaskLeftMouseDown
         handler:^NSEvent *(NSEvent *event) {
-            if (GAIsBlankAreaClick(event)) {
+            if (GAInputShouldEndEditingForBlankHit(GAInputHitViewForEvent(event))) {
                 [NSNotificationCenter.defaultCenter postNotificationName:GAInputBlankClickNotification
                                                                   object:event];
             }
