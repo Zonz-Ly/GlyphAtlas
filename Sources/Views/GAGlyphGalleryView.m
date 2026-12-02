@@ -2,7 +2,6 @@
 #import "GAScrollSupport.h"
 #import "Font/GAFontEngine.h"
 #import "GAPreviewColors.h"
-#import "GAAppKit.h"
 #import "GAInput.h"
 
 // The glyph em and outer insets are product choices; the 54 pt selection

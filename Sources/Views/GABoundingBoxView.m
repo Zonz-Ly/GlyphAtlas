@@ -1,6 +1,5 @@
 #import "GABoundingBoxView.h"
 #import "GAScrollSupport.h"
-#import "GAAppKit.h"
 
 @interface GABoundingBoxView ()
 @property (nonatomic) CGFloat magnificationStartPage;
