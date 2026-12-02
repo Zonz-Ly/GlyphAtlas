@@ -305,7 +305,7 @@
     self.allGlyphsView.hidden = self.viewMode != GAViewModeAllGlyphs;
     BOOL showsMulti = self.viewMode == GAViewModeMultiCharacter;
     self.multiScrollView.hidden = !showsMulti;
-    [self updateGalleryLayout];
+    [self updateGalleryLayoutAnimated:NO];
     if (showsMulti) [self updateMultiLayout];
     self.multiView.layoutActive = showsMulti;
     [self updateToolbarAppearance];
@@ -331,7 +331,7 @@
     GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)glyphGalleryView.documentView;
     gallery.previewColors = self.previewColors;
     [self updateGalleryScrollHandler];
-    [self updateGalleryLayout];
+    [self updateGalleryLayoutAnimated:NO];
 }
 
 - (void)setOnGalleryScroll:(BOOL (^)(NSEvent *))onGalleryScroll {
@@ -347,10 +347,6 @@
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated {
     _showsGlyphGallery = showsGlyphGallery;
     if (self.isViewLoaded) [self updateGalleryLayoutAnimated:animated];
-}
-
-- (void)updateGalleryLayout {
-    [self updateGalleryLayoutAnimated:NO];
 }
 
 - (CGFloat)glyphGalleryHeight {
