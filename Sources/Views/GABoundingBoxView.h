@@ -32,6 +32,7 @@ CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor);
 @property (nonatomic, strong, nullable) GAGlyphVariant *variant;
 @property (nonatomic) BOOL constrainsPageAtToolbar;
 @property (nonatomic) CGFloat bottomContentInset;
+@property (nonatomic, copy, nullable) void (^onBottomContentInsetChanged)(CGFloat inset);
 @property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
 /// Fraction of the view width/height used as page inset. Default: two
 /// zoom-outs from a full page.

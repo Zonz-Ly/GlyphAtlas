@@ -15,15 +15,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) GAViewMode viewMode;
 @property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;
 @property (nonatomic, readonly) BOOL showsGlyphGallery;
-- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated preservingElasticity:(BOOL)preservingElasticity;
-/// The native vertical viewport owns drawer motion, including elastic overscroll.
+- (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated;
+/// Drawer geometry in points; direct manipulation shares the animated inset.
 @property (nonatomic, readonly) CGFloat glyphGalleryHeight;
-@property (nonatomic, readonly) CGFloat glyphGalleryReveal;
-/// Transfer native ownership once when accepting a new vertical gesture.
-- (void)scrollGlyphGalleryWithEvent:(NSEvent *)event startingGesture:(BOOL)startingGesture;
+@property (nonatomic) CGFloat glyphGalleryReveal;
 @property (nonatomic, copy, nullable) BOOL (^onGalleryScroll)(NSEvent *event);
-/// Native live-scroll lifetime, including rebound, rather than finger phases.
-@property (nonatomic, copy, nullable) void (^onGalleryScrollStateChanged)(BOOL scrolling);
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
 - (BOOL)performPreviewScrollCommand:(SEL)command;
