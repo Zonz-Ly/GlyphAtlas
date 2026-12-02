@@ -199,10 +199,14 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 @end
 
+@interface GAGlyphGalleryView () <NSPopoverDelegate>
+@end
+
 @implementation GAGlyphGalleryView {
     NSTrackingArea *_nameTrackingArea;
     NSIndexPath *_hoveredIndexPath;
     NSPopover *_namePopover;
+    BOOL _namePopoverClosing;
     GAVariantCellView *_informationView;
     NSLayoutConstraint *_informationHeightConstraint;
     NSArray<id> *_nameObservers;
@@ -353,7 +357,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)showHoveredName {
-    if (!_hoveredIndexPath || self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
+    if (_namePopoverClosing || !_hoveredIndexPath || self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
     GAGlyphGalleryItem *item = (GAGlyphGalleryItem *)[self itemAtIndexPath:_hoveredIndexPath];
     GAGlyphVariant *variant = item.representedObject;
     if (!variant) return;
@@ -380,6 +384,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         ]];
         _namePopover = [NSPopover new];
         _namePopover.contentViewController = content;
+        _namePopover.delegate = self;
     }
     [_informationView configureWithVariant:variant];
     NSSize size = _informationView.fullyExpandedSize;
@@ -396,8 +401,21 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     if (!_hoveredIndexPath && !_namePopover.isShown) return;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
     _hoveredIndexPath = nil;
+    if (_namePopoverClosing || !_namePopover.isShown) return;
+    _namePopoverClosing = YES;
     _namePopover.animates = YES;
     [_namePopover close];
+}
+
+- (void)popoverDidClose:(NSNotification *)notification {
+    (void)notification;
+    _namePopoverClosing = NO;
+    // Only a new hover during closing can request another presentation.
+    // Recheck the live pointer after AppKit finishes, never queue a native show.
+    if (!_hoveredIndexPath) return;
+    [self updateHoveredName];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    [self showHoveredName];
 }
 
 - (void)reloadData {
