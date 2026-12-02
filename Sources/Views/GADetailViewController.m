@@ -506,12 +506,9 @@
 - (void)galleryPositionDidChange:(NSNotification *)notification {
     (void)notification;
     self.boundingBoxView.bottomContentInset = MAX(0, self.glyphGalleryReveal);
-    // Request a commit after this tick's synchronous drawing. It waits for the
-    // enclosing update group; native dragging and rebound use their normal schedule.
-    if (self.galleryDrawer.updatingReveal) {
-        [self.boundingBoxView displayIfNeeded];
-        [CATransaction flush];
-    }
+    // Request a commit at the enclosing update group's end; AppKit handles drawing.
+    // Native dragging and rebound use their normal schedule.
+    if (self.galleryDrawer.updatingReveal) [CATransaction flush];
 }
 
 - (void)galleryNativeScrollStateDidChange:(NSNotification *)notification {
