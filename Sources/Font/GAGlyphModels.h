@@ -1,7 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <CoreText/CoreText.h>
 #import <CoreGraphics/CoreGraphics.h>
-#import <AppKit/AppKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
 

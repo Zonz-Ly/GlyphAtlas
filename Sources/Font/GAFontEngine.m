@@ -909,28 +909,21 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
     CGFloat height;
     BOOL hasTypoMetrics = variant.fontBox.hasTypoMetrics;
     CGFloat typoDescender = fabs(variant.fontBox.typoDescender);
-    if (hasVertical) {
-        height = GAVerticalAdvance(font, glyphs, count) * shapeToUnits;
-    } else {
-        // The width-only page: advance width × typographic height. It must not
-        // read vmtx, so the grid and sidebar do not pay for vertical metrics.
-        // OS/2 typo metrics win when present; the descender magnitude is used
-        // because some fonts store it as a positive depth.
-        if (hasTypoMetrics) {
-            height = variant.fontBox.typoAscender + typoDescender;
-        } else {
-            height = (CTFontGetAscent(font) + CTFontGetDescent(font)) * shapeToUnits;
-        }
-    }
-    free(glyphs);
     CGFloat baseline;
     if (hasVertical) {
+        height = GAVerticalAdvance(font, glyphs, count) * shapeToUnits;
         baseline = height - originUnits;
     } else if (hasTypoMetrics) {
+        // The horizontal page ignores vmtx and prefers OS/2 typo metrics.
+        // Some fonts store the descender as a positive depth.
+        height = variant.fontBox.typoAscender + typoDescender;
         baseline = typoDescender;
     } else {
-        baseline = CTFontGetDescent(font) * shapeToUnits;
+        CGFloat descent = CTFontGetDescent(font);
+        height = (CTFontGetAscent(font) + descent) * shapeToUnits;
+        baseline = descent * shapeToUnits;
     }
+    free(glyphs);
 
     return (GAGlyphPage){CGSizeMake(width, height), baseline, ink};
 }
