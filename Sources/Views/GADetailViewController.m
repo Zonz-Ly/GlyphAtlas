@@ -57,7 +57,7 @@
 @property (nonatomic) BOOL programmaticOwnsPosition;
 @property (nonatomic) BOOL updatingReveal;
 - (void)setReveal:(CGFloat)reveal animated:(BOOL)animated completionHandler:(void (^ _Nullable)(void))completion;
-- (void)scrollGalleryWithEvent:(NSEvent *)event;
+- (void)scrollGalleryWithEvent:(NSEvent *)event startingGesture:(BOOL)startingGesture;
 @end
 
 @implementation GAGlyphGalleryDrawerView
@@ -102,8 +102,9 @@
     return hit == self || hit == self.contentView || hit == self.documentView ? nil : hit;
 }
 
-- (void)scrollGalleryWithEvent:(NSEvent *)event {
-    if (event.phase & NSEventPhaseBegan) {
+- (void)scrollGalleryWithEvent:(NSEvent *)event startingGesture:(BOOL)startingGesture {
+    // Main accepts new gestures, including those first received as Changed.
+    if (startingGesture) {
         CGFloat reveal = self.reveal;
         CGFloat height = NSHeight(self.documentView.frame) - NSHeight(self.contentView.bounds);
         // Replace a programmatic animation without clamping a live overscroll.
@@ -117,7 +118,7 @@
 
 - (void)scrollWheel:(NSEvent *)event {
     // Direct events and a horizontal child's phase completion share Main's
-    // axis routing. Only scrollGalleryWithEvent: enters native vertical scroll.
+    // axis routing; accepted vertical events use the separate native entry.
     if (!self.onScrollWheel || !self.onScrollWheel(event))
         [self.nextResponder scrollWheel:event];
 }
@@ -464,11 +465,11 @@
     return self.galleryDrawer.reveal;
 }
 
-- (void)scrollGlyphGalleryWithEvent:(NSEvent *)event {
+- (void)scrollGlyphGalleryWithEvent:(NSEvent *)event startingGesture:(BOOL)startingGesture {
     ++self.galleryTransition;
     if (event.momentumPhase == NSEventPhaseNone) self.glyphGalleryView.hidden = NO;
     [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
-    [self.galleryDrawer scrollGalleryWithEvent:event];
+    [self.galleryDrawer scrollGalleryWithEvent:event startingGesture:startingGesture];
 }
 
 - (void)galleryGeometryDidChange:(NSNotification *)notification {

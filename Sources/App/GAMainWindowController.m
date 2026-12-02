@@ -1423,7 +1423,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical ||
             (self.galleryGestureAxis == NSEventGestureAxisNone && fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX));
         if (vertical && self.galleryGestureElastic)
-            [self.detailViewController scrollGlyphGalleryWithEvent:event];
+            [self.detailViewController scrollGlyphGalleryWithEvent:event startingGesture:NO];
         return vertical;
     }
     BOOL unmodified = GAModifiersAre(event.modifierFlags, 0);
@@ -1447,11 +1447,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             self.galleryGestureElastic = NO;
         }
         if (!self.galleryGestureTracking) return NO;
+        BOOL startingGesture = NO;
         if (self.galleryGestureAxis == NSEventGestureAxisNone &&
             (event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0)) {
             self.galleryGestureAxis = fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)
                 ? NSEventGestureAxisVertical : NSEventGestureAxisHorizontal;
-            if (self.galleryGestureAxis == NSEventGestureAxisVertical) [self prepareGlyphGallery];
+            if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
+                [self prepareGlyphGallery];
+                startingGesture = YES;
+            }
         }
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical;
         BOOL ended = (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) != 0;
@@ -1466,10 +1470,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
             // Keep the real zero-delta Began until the axis is known, then
             // deliver the complete native gesture without fabricating events.
-            if (self.galleryGestureBeginEvent && self.galleryGestureBeginEvent != event)
-                [self.detailViewController scrollGlyphGalleryWithEvent:self.galleryGestureBeginEvent];
+            if (self.galleryGestureBeginEvent && self.galleryGestureBeginEvent != event) {
+                [self.detailViewController scrollGlyphGalleryWithEvent:self.galleryGestureBeginEvent startingGesture:startingGesture];
+                startingGesture = NO;
+            }
             self.galleryGestureBeginEvent = nil;
-            [self.detailViewController scrollGlyphGalleryWithEvent:event];
+            [self.detailViewController scrollGlyphGalleryWithEvent:event startingGesture:startingGesture];
             if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
             if (ended) {
                 CGFloat height = self.detailViewController.glyphGalleryHeight;

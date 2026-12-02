@@ -19,7 +19,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// The native vertical viewport owns drawer motion, including elastic overscroll.
 @property (nonatomic, readonly) CGFloat glyphGalleryHeight;
 @property (nonatomic, readonly) CGFloat glyphGalleryReveal;
-- (void)scrollGlyphGalleryWithEvent:(NSEvent *)event;
+/// Transfer native ownership once when accepting a new vertical gesture.
+- (void)scrollGlyphGalleryWithEvent:(NSEvent *)event startingGesture:(BOOL)startingGesture;
 @property (nonatomic, copy, nullable) BOOL (^onGalleryScroll)(NSEvent *event);
 /// Native live-scroll lifetime, including rebound, rather than finger phases.
 @property (nonatomic, copy, nullable) void (^onGalleryScrollStateChanged)(BOOL scrolling);
