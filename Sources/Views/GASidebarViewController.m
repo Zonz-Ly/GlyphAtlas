@@ -200,6 +200,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.scrollView.autohidesScrollers = YES;
     self.scrollView.documentView = self.tableView;
     self.scrollView.contentInsets = NSEdgeInsetsMake(4, 0, 14, 0);
+    self.scrollView.additionalSafeAreaInsets = NSEdgeInsetsMake(0, 0, GASidebarInputSpacing, 0);
     if (@available(macOS 26.0, *)) {
         self.scrollView.drawsBackground = NO;
         self.tableView.backgroundColor = NSColor.clearColor;
