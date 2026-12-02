@@ -12,6 +12,7 @@
 #import "Views/GAInput.h"
 #import "Font/GAFontFeatures.h"
 #import <CoreText/CoreText.h>
+#import <math.h>
 
 static NSString *const GAOpeningSettingsKey = @"GAOpeningSettings";
 static NSToolbarItemIdentifier const GAFontNameItem = @"GAFontName";
@@ -19,6 +20,15 @@ static NSToolbarItemIdentifier const GATextInputItem = @"GATextInput";
 static NSToolbarItemIdentifier const GAVariationItem = @"GAVariation";
 static NSToolbarItemIdentifier const GABackItem = @"GABack";
 static const CGFloat GAMacOS26SidebarInputTopOffset = -8;
+/// Initial motion outside either endpoint is one quarter of finger motion.
+static const CGFloat GAGlyphGalleryOverscrollFactor = 0.25;
+
+static CGFloat GAGlyphGalleryElasticPosition(CGFloat position, CGFloat height, BOOL undoResistance) {
+    CGFloat edge = MIN(height, MAX(0, position));
+    CGFloat offset = position - edge;
+    CGFloat scale = height * GAGlyphGalleryOverscrollFactor;
+    return edge + (undoResistance ? height * sinh(offset / scale) : scale * asinh(offset / height));
+}
 
 static BOOL GAResponderIsInView(NSResponder *responder, NSView *view) {
     return view && [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view];
@@ -320,6 +330,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) BOOL galleryGestureTracking;
 @property (nonatomic) BOOL galleryGestureStartOpen;
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
+@property (nonatomic) CGFloat galleryGesturePosition;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
 @property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
@@ -1449,13 +1460,20 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             (event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0)) {
             self.galleryGestureAxis = fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)
                 ? NSEventGestureAxisVertical : NSEventGestureAxisHorizontal;
-            if (self.galleryGestureAxis == NSEventGestureAxisVertical) [self prepareGlyphGallery];
+            if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
+                [self prepareGlyphGallery];
+                // Resume at the current animated position without a jump.
+                self.galleryGesturePosition = GAGlyphGalleryElasticPosition(
+                    self.detailViewController.glyphGalleryReveal, self.detailViewController.glyphGalleryHeight, YES);
+            }
         }
         BOOL vertical = self.galleryGestureAxis == NSEventGestureAxisVertical;
         if (vertical && !(event.phase & NSEventPhaseCancelled)) {
             BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
             // Unhide first so the shared reveal method targets the gallery.
-            self.detailViewController.glyphGalleryReveal += delta;
+            self.galleryGesturePosition += delta;
+            self.detailViewController.glyphGalleryReveal = GAGlyphGalleryElasticPosition(
+                self.galleryGesturePosition, self.detailViewController.glyphGalleryHeight, NO);
             if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
         }
         if (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) {

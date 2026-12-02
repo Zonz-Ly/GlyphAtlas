@@ -369,7 +369,7 @@
     [(GAGlyphGalleryView *)self.glyphGalleryView.documentView closeNamePopover];
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
         context.duration = 0;
-        self.boundingBoxView.bottomContentInset = MIN(height, MAX(0, reveal));
+        self.boundingBoxView.bottomContentInset = reveal;
     } completionHandler:nil];
 }
 

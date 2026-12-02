@@ -271,10 +271,11 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 
     NSRect pageLimit = contentRect;
     CGFloat topInset = self.constrainsPageAtToolbar ? self.safeAreaInsets.top : 0;
-    if (topInset > 0 || self.bottomContentInset > 0) {
+    CGFloat bottomInset = MAX(0, self.bottomContentInset);
+    if (topInset > 0 || bottomInset > 0) {
         NSRect unobscured = self.bounds;
-        unobscured.origin.y += self.bottomContentInset;
-        unobscured.size.height -= topInset + self.bottomContentInset;
+        unobscured.origin.y += bottomInset;
+        unobscured.size.height -= topInset + bottomInset;
         pageLimit = NSIntersectionRect(pageLimit, unobscured);
         glyphLimit = NSIntersectionRect(glyphLimit, unobscured);
         if (NSIsEmptyRect(pageLimit)) return;
