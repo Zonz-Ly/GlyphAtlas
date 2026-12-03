@@ -105,7 +105,6 @@ static GACharacterGroup *SelectionGroup(GAGlyphSelectionRun *run, GAFontDocument
         return nil;
     }
 
-    [base addFeatureSources:selection.featureSources];
     if (selection.ligature) {
         base.ligature = YES;
         base.sourceTextRange = run.range;
