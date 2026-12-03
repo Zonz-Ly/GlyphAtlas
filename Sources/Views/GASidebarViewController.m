@@ -222,8 +222,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.scrollView.bottomAnchor constraintEqualToAnchor:
-            tahoeLayout ? safeArea.bottomAnchor : self.view.bottomAnchor
-                                                    constant:tahoeLayout ? -8 : 0],
+            tahoeLayout ? safeArea.bottomAnchor : self.view.bottomAnchor],
     ]];
 }
 
