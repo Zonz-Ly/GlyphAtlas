@@ -2356,18 +2356,17 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         return;
     }
 
-    GAGlyphSelection *selection;
-    BOOL displayOnly = !insert && variant.isBase;
+    GAGlyphSelection *selection = nil;
     NSString *sourceText = [text substringWithRange:range];
-    NSString *payload;
-    if (displayOnly) {
-        selection = GAGlyphSelectionForVariant(variant, sourceText);
-        payload = sourceText;
-    } else payload = GAActivationPayloadForVariant(variant, sourceText, &selection);
+    NSString *payload = GAActivationPayloadForVariant(variant, sourceText, &selection);
     if (payload == nil) {
         NSBeep();
         return;
     }
+    // Supplement only ordinary roots whose existing activation leaves the source unchanged.
+    BOOL displayOnly = !insert && variant.isBase && !variant.isLigature &&
+        selection == nil && [payload isEqualToString:sourceText];
+    if (displayOnly) selection = GAGlyphSelectionForVariant(variant, sourceText);
     NSRange replacedRange = insert ? NSMakeRange(NSMaxRange(range), 0) : range;
     NSMutableAttributedString *attributedText = [currentText mutableCopy];
     if (insert) {
