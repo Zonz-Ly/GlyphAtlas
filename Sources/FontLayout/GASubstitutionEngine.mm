@@ -1216,7 +1216,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                     initWithSourceText:[query.text substringWithRange:query.sourceRange]
                     glyphIDs:glyphArray(state.glyphs) markComponents:componentArray(state.components)
                     markLigatures:ligatureArray(state.ligatures) ligatureStructures:structureArray(state.structures)
-                    featureSources:@[] ligature:NO];
+                    ligature:NO];
                 [seedRuns addObject:seed];
                 [seedRuns sortUsingComparator:^NSComparisonResult(GAGlyphSelectionRun *a,
                                                                    GAGlyphSelectionRun *b) {

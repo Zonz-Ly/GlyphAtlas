@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -156,12 +157,27 @@ class Coverage {
     bool contains(Glyph glyph) const {
         return index(glyph) >= 0;
     }
+    std::optional<Glyph> singleGlyph() const {
+        if (!data_ || data_.u16(2) != 1)
+            return {};
+        Glyph glyph = data_.u16(4);
+        if (data_.u16(0) == 2 && data_.u16(6) != glyph)
+            return {};
+        return glyph;
+    }
     std::vector<Glyph> glyphs() const {
         std::vector<Glyph> result;
         if (!data_)
             return result;
-        auto format = data_.u16(0);
-        for (unsigned i = 0, n = data_.u16(2); i < n; i++) {
+        auto format = data_.u16(0), count = data_.u16(2);
+        size_t size = count;
+        if (format == 2 && count) {
+            // Validated coverage indices are contiguous, so the last range gives the total.
+            size_t last = 4 + size_t(count - 1) * 6;
+            size = size_t(data_.u16(last + 4)) + data_.u16(last + 2) - data_.u16(last) + 1;
+        }
+        result.reserve(size);
+        for (unsigned i = 0; i < count; i++) {
             if (format == 1)
                 result.push_back(data_.u16(4 + i * 2));
             else {

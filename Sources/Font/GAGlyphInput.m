@@ -39,12 +39,12 @@ static NSRange GAFindUniqueSubstring(NSString *haystack, NSString *needle) {
     return found;
 }
 
-NSArray<GAGlyphSelectionRun *> *GASelectionRunsInAttributedText(NSMutableAttributedString *text,
-    NSRange inputSelection, NSArray<NSValue *> **changedRanges) {
+static NSArray<GAGlyphSelectionRun *> *GAValidatedSelectionRuns(NSMutableAttributedString *text,
+    NSRange inputSelection, NSAttributedStringKey key, NSArray<NSValue *> **changedRanges) {
     NSMutableArray<GAGlyphSelectionRun *> *runs = [NSMutableArray array];
     NSMutableArray<NSValue *> *rangesToClear = [NSMutableArray array];
     NSMutableArray<GAGlyphSelectionRun *> *trimmedRuns = [NSMutableArray array];
-    [text enumerateAttribute:GAGlyphSelectionAttributeName
+    [text enumerateAttribute:key
                      inRange:NSMakeRange(0, text.length)
                      options:0
                   usingBlock:^(id value, NSRange range, BOOL *stop) {
@@ -112,11 +112,11 @@ NSArray<GAGlyphSelectionRun *> *GASelectionRunsInAttributedText(NSMutableAttribu
     }];
 
     for (NSValue *value in rangesToClear) {
-        [text removeAttribute:GAGlyphSelectionAttributeName
+        [text removeAttribute:key
                         range:value.rangeValue];
     }
     for (GAGlyphSelectionRun *run in trimmedRuns) {
-        [text addAttribute:GAGlyphSelectionAttributeName
+        [text addAttribute:key
                      value:run.selection
                      range:run.range];
     }
@@ -124,21 +124,63 @@ NSArray<GAGlyphSelectionRun *> *GASelectionRunsInAttributedText(NSMutableAttribu
     return runs;
 }
 
-NSRange GAFullSelectionRangeCoveringRange(NSRange range, NSAttributedString *text) {
+static NSRange GAFullSelectionRange(NSRange range, NSAttributedString *text, NSAttributedStringKey key) {
     if (range.location == NSNotFound || range.length == 0 || text.length == 0) {
         return range;
     }
-    __block NSRange expanded = range;
-    [text enumerateAttribute:GAGlyphSelectionAttributeName
-                     inRange:NSMakeRange(0, text.length)
-                     options:0
-                  usingBlock:^(id value, NSRange candidate, BOOL *stop) {
-        (void)stop;
-        if (value != nil && NSIntersectionRange(candidate, expanded).length > 0) {
-            expanded = NSUnionRange(expanded, candidate);
-        }
-    }];
+    NSRange all = NSMakeRange(0, text.length);
+    NSRange overlap = NSIntersectionRange(range, all);
+    if (!overlap.length) return range;
+    NSRange expanded = range, boundary;
+    // Attribute runs are disjoint. Only runs touching the two endpoints can
+    // extend the replacement; interior runs already lie inside its range.
+    if ([text attribute:key atIndex:overlap.location longestEffectiveRange:&boundary inRange:all])
+        expanded = NSUnionRange(expanded, boundary);
+    if ([text attribute:key atIndex:NSMaxRange(overlap) - 1 longestEffectiveRange:&boundary inRange:all])
+        expanded = NSUnionRange(expanded, boundary);
     return expanded;
+}
+
+NSArray<GAGlyphSelectionRun *> *GASelectionRunsInAttributedText(NSMutableAttributedString *text,
+    NSRange inputSelection, NSArray<NSValue *> **changedRanges) {
+    return GAValidatedSelectionRuns(text, inputSelection, GAGlyphSelectionAttributeName, changedRanges);
+}
+
+NSArray<GAGlyphSelectionRun *> *GADisplaySelectionRunsInAttributedText(NSMutableAttributedString *text,
+    NSRange inputSelection, NSArray<NSValue *> **changedRanges) {
+    return GAValidatedSelectionRuns(text, inputSelection, GAGlyphDisplaySelectionAttributeName, changedRanges);
+}
+
+NSRange GAFullSelectionRangeCoveringRange(NSRange range, NSAttributedString *text) {
+    return GAFullSelectionRange(range, text, GAGlyphSelectionAttributeName);
+}
+
+NSRange GAFullDisplaySelectionRangeCoveringRange(NSRange range, NSAttributedString *text) {
+    return GAFullSelectionRange(range, text, GAGlyphDisplaySelectionAttributeName);
+}
+
+GAGlyphSelection *GAGlyphSelectionForVariant(GAGlyphVariant *variant, NSString *sourceText) {
+    return [[GAGlyphSelection alloc]
+        initWithSourceText:sourceText
+                  glyphIDs:variant.glyphIDs
+            markComponents:variant.markComponents markLigatures:variant.markLigatures
+            ligatureStructures:variant.ligatureStructures
+                  ligature:variant.isLigature || sourceText.length > 1];
+}
+
+GAGlyphSelection *GAReuseUnchangedGlyphSelection(GAGlyphSelection *selection,
+    NSAttributedString *text, NSAttributedStringKey key, NSRange range) {
+    NSRange existingRange;
+    GAGlyphSelection *existing = [text attribute:key atIndex:range.location
+        longestEffectiveRange:&existingRange inRange:NSMakeRange(0, text.length)];
+    if (NSEqualRanges(existingRange, range) &&
+        [existing isKindOfClass:GAGlyphSelection.class] &&
+        [existing.sourceText isEqualToString:selection.sourceText] &&
+        GAGlyphIdentityFieldsEqual(existing, selection) &&
+        existing.isLigature == selection.isLigature) {
+        return existing;
+    }
+    return selection;
 }
 
 /// Returns the text that activation puts at the source range. An encoded glyph
@@ -161,14 +203,7 @@ NSString *GAActivationPayloadForVariant(GAGlyphVariant *variant, NSString *sourc
         *outSelection = nil;
         return @""; // A multiple-substitution deletion removes its source.
     }
-    GAGlyphSelection *selection = [[GAGlyphSelection alloc]
-        initWithSourceText:sourceText
-                  glyphIDs:variant.glyphIDs
-            markComponents:variant.markComponents markLigatures:variant.markLigatures
-            ligatureStructures:variant.ligatureStructures
-            featureSources:variant.featureSources
-                  ligature:variant.isLigature || sourceText.length > 1];
-    *outSelection = selection;
+    *outSelection = GAGlyphSelectionForVariant(variant, sourceText);
     return sourceText;
 }
 

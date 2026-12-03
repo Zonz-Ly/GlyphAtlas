@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <memory>
 extern "C" {
 int32_t uscript_getScript(int32_t, int32_t *);
@@ -335,13 +336,17 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
             paragraphStart = true;
             continue;
         }
+        // Groups are consumed here; transfer their buffers and component storage.
         if (paragraphStart || runs.back().script != group.script ||
-            runs.back().level != group.level)
-            runs.push_back({{}, group.source, group.script, group.level});
+            runs.back().level != group.level) {
+            runs.push_back(std::move(group));
+        } else {
+            auto &run = runs.back();
+            run.source = unite(run.source, group.source);
+            run.glyphs.insert(run.glyphs.end(), std::make_move_iterator(group.glyphs.begin()),
+                             std::make_move_iterator(group.glyphs.end()));
+        }
         paragraphStart = false;
-        auto &run = runs.back();
-        run.source = unite(run.source, group.source);
-        run.glyphs.insert(run.glyphs.end(), group.glyphs.begin(), group.glyphs.end());
     }
     // Joining forms are feature masks on nominal glyphs, not substitutions made
     // with presentation-form Unicode characters. Transparent marks do not break joins.

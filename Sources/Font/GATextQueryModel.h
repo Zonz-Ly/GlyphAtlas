@@ -41,4 +41,9 @@ GABuildDisplayGroups(NSArray<GACharacterGroup *> *groups, NSString *text,
 FOUNDATION_EXPORT GAScanDisplaySnapshot * _Nullable GABuildScanDisplaySnapshot(NSString *text,
     NSArray<GACharacterGroup *> *groups, BOOL (^_Nullable cancelled)(void));
 
+/// Overlay explicit source glyphs on the native preview without changing sidebar groups.
+FOUNDATION_EXPORT NSArray<GACharacterGroup *> * _Nullable GAApplyDisplaySelections(
+    NSArray<GACharacterGroup *> *groups, NSArray<GAGlyphSelectionRun *> *selections,
+    GAFontDocument *document, BOOL (^_Nullable cancelled)(void));
+
 NS_ASSUME_NONNULL_END

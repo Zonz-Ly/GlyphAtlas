@@ -1,4 +1,5 @@
 #import "GAMultiGlyphView.h"
+#import "GAGlyphInteraction.h"
 #import "GAGlyphHitMapping.h"
 #import "GAScrollSupport.h"
 #import "GABoundingBoxView.h"
@@ -189,13 +190,14 @@ static NSTextLineFragment *GAFirstLineBaseline(NSTextLayoutManager *layout, CGFl
 /// Only these group fields affect the native display copy and source mapping.
 /// Copy their values so in-place changes cannot make an old snapshot appear equal.
 static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
-    NSMutableArray *identity = [NSMutableArray arrayWithCapacity:groups.count * 6];
+    NSMutableArray *identity = [NSMutableArray arrayWithCapacity:groups.count * 7];
     for (GACharacterGroup *group in groups) {
         NSRange range = group.textRange;
         [identity addObject:@(range.location)];
         [identity addObject:@(range.length)];
         [identity addObject:group.text.copy ?: @""];
         [identity addObject:@(group.seeded)];
+        [identity addObject:@(group.variants.firstObject.base)];
         [identity addObject:@(group.insertedLigature)];
         [identity addObject:group.variants.firstObject.glyphIDs.copy ?: @[]];
     }
@@ -331,6 +333,16 @@ static void GAReplaceSeedDisplayRange(NSMutableAttributedString *display,
     [sourceIndices replaceObjectsInRange:sourceRange withObjectsFromArray:indices];
 }
 
+static NSRange GADisplayRangeForSourceRange(NSArray<NSNumber *> *indices, NSRange source) {
+    NSUInteger first = NSNotFound, last = 0;
+    for (NSUInteger i = 0; i < indices.count; i++) {
+        if (!NSLocationInRange(indices[i].unsignedIntegerValue, source)) continue;
+        first = MIN(first, i);
+        last = i + 1;
+    }
+    return first == NSNotFound ? NSMakeRange(NSNotFound, 0) : NSMakeRange(first, last - first);
+}
+
 #pragma mark - Native TextKit readback
 
 /// Reads native GIDs, preserving composed characters and explicit selections.
@@ -430,7 +442,11 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 #pragma mark - View
 
-@interface GAMultiGlyphView ()
+@interface GAMultiGlyphView () <GAGlyphInteractionOwner>
+@property(nonatomic, strong) GAGlyphInteraction *interaction;
+- (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
+- (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
+- (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point;
 @property (nonatomic, strong) GAMultiTextView *textView;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSArray<NSNumber *> *displaySourceIndices;
@@ -445,6 +461,8 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 @property(nonatomic) BOOL hasNaturalFirstBaseline;
 @property(nonatomic) GAFirstBaselineMetrics naturalBaselineMetrics;
 @property(nonatomic, strong) NSFont *displayFont;
+@property(nonatomic, strong) NSFont *sourceGlyphFont;
+@property(nonatomic, strong) NSFont *sourceGlyphBaseFont;
 @property(nonatomic, strong) NSFont *baselineMetricsFont;
 @property(nonatomic, strong) NSColor *displayForegroundColor;
 @property(nonatomic) BOOL layoutPending;
@@ -473,6 +491,25 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         GAMultiTextView *textView = GACreateMultiTextView();
         self.textView = textView;
         [self addSubview:textView];
+        _interaction = [[GAGlyphInteraction alloc] initWithView:self];
+        _interaction.pressEnabled = NO;
+        __weak typeof(self) weakSelf = self;
+        _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
+        _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
+            GAMultiGlyphView *view = weakSelf;
+            GAGlyphLayoutRun *hit = [view glyphHitAtPoint:point];
+            if (view.onPrimaryClick) view.onPrimaryClick(view);
+            if (hit && view.onGlyphSelected)
+                view.onGlyphSelected(hit.glyphIDs, hit.range, hit.leadingGlyphIDs, hit.leadingRange, doubleClick);
+        };
+        _interaction.onPress = ^(NSPoint point) {
+            GAMultiGlyphView *view = weakSelf;
+            GAGlyphLayoutRun *hit = [view glyphHitAtPoint:point];
+            NSRect rect;
+            if (hit && view.onGlyphPressed && [view getRect:&rect forGlyphHit:hit atPoint:point])
+                view.onGlyphPressed(hit, rect, view);
+        };
+        _interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
 
         NSMagnificationGestureRecognizer *magnification =
             [[GAMultiMagnificationGestureRecognizer alloc] initWithTarget:self
@@ -503,6 +540,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     // when the applied display font's native baseline metrics change.
     if (_document.fontBox != document.fontBox) self.displayFont = nil;
     _document = document;
+    self.sourceGlyphFont = nil;
     [self rebuildLayout];
 }
 
@@ -806,6 +844,31 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     return nil;
 }
 
+/// A source glyph explicitly chosen by the user must not be substituted again.
+/// Preserve native shaping elsewhere, and leave literal/nonbase replacements
+/// on their existing path. Use the font's actual substitution tags rather than
+/// assuming a fixed collection of OpenType features.
+- (NSFont *)fontForExplicitSourceGlyph:(NSFont *)font {
+    if (self.sourceGlyphFont && self.sourceGlyphBaseFont == font) return self.sourceGlyphFont;
+    NSMutableArray *settings = [NSMutableArray arrayWithArray:@[
+        @{(__bridge NSString *)kCTFontFeatureTypeIdentifierKey:@(kAllTypographicFeaturesType),
+          (__bridge NSString *)kCTFontFeatureSelectorIdentifierKey:@(kAllTypeFeaturesOffSelector)},
+        @{(__bridge NSString *)kCTFontFeatureTypeIdentifierKey:@(kCursiveConnectionType),
+          (__bridge NSString *)kCTFontFeatureSelectorIdentifierKey:@(kUnconnectedSelector)},
+    ]];
+    for (NSString *tag in self.document.glyphFeatureTags) {
+        if (tag.length == 4) [settings addObject:@{
+            (__bridge NSString *)kCTFontOpenTypeFeatureTag:tag,
+            (__bridge NSString *)kCTFontOpenTypeFeatureValue:@0}];
+    }
+    CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)@{
+        (__bridge NSString *)kCTFontFeatureSettingsAttribute:settings});
+    self.sourceGlyphFont = CFBridgingRelease(CTFontCreateCopyWithAttributes((__bridge CTFontRef)font, 0, NULL, descriptor));
+    CFRelease(descriptor);
+    self.sourceGlyphBaseFont = font;
+    return self.sourceGlyphFont;
+}
+
 /// Builds fixed-GID display text without changing the user's source text.
 - (nullable NSAttributedString *)displayStringForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
                                      baseString:(NSString *)baseString font:(NSFont *)font
@@ -952,6 +1015,7 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
                                                                : NSOrderedSame;
         }];
     BOOL horizontal = !self.vertical;
+    NSDictionary *sourceGlyphAttributes = nil;
     for (GACharacterGroup *group in ordered) {
         BOOL fixed = GAGroupNeedsFixedGlyphDisplay(group, self.text);
         if (horizontal && !fixed) continue;
@@ -973,7 +1037,19 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
                 continue;
             glyphIDs = @[vertical];
         }
-        NSAttributedString *replacement = [self displayStringForGlyphIDs:glyphIDs baseString:base font:font attributes:attributes];
+        // Only display-only base selections retain the base flag in multiGroups.
+        NSDictionary *glyphAttributes = attributes;
+        if (fixed && variant.isBase) {
+            if (!sourceGlyphAttributes) {
+                NSMutableDictionary *sourceAttributes = [attributes mutableCopy];
+                sourceAttributes[NSFontAttributeName] = [self fontForExplicitSourceGlyph:font];
+                sourceGlyphAttributes = sourceAttributes;
+            }
+            glyphAttributes = sourceGlyphAttributes;
+        }
+        NSFont *glyphFont = glyphAttributes[NSFontAttributeName];
+        NSAttributedString *replacement = [self displayStringForGlyphIDs:glyphIDs baseString:base
+            font:glyphFont attributes:glyphAttributes];
         if (replacement)
             GAReplaceSeedDisplayRange(display, sourceIndices, group.textRange, replacement);
     }
@@ -1156,19 +1232,13 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         NSRange readRange = NSMakeRange(NSNotFound, 0);
         NSTextRange *layoutRange = layout.documentRange;
         if (partial) {
-            NSUInteger first = NSNotFound, last = 0;
-            for (NSUInteger i = 0; i < sourceIndices.count; i++) {
-                if (!NSLocationInRange(sourceIndices[i].unsignedIntegerValue, sourceRange)) continue;
-                first = MIN(first, i);
-                last = i + 1;
-            }
-            if (first == NSNotFound) return @[];
-            readRange = NSMakeRange(first, last - first);
+            readRange = GADisplayRangeForSourceRange(sourceIndices, sourceRange);
+            if (readRange.location == NSNotFound) return @[];
             NSTextContentManager *content = layout.textContentManager;
             id<NSTextLocation> start = content.documentRange.location;
             layoutRange = [[NSTextRange alloc]
-                initWithLocation:[content locationFromLocation:start withOffset:first]
-                endLocation:[content locationFromLocation:start withOffset:last]];
+                initWithLocation:[content locationFromLocation:start withOffset:readRange.location]
+                endLocation:[content locationFromLocation:start withOffset:NSMaxRange(readRange)]];
         }
         [layout ensureLayoutForRange:layoutRange];
         NSMutableIndexSet *foreign = [NSMutableIndexSet indexSet];
@@ -1240,6 +1310,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     self.layoutPending = YES;
     if (!self.layoutActive) return;
     self.layoutPending = NO;
+    if (self.onDismissGlyphPopover) self.onDismissGlyphPopover();
     self.glyphHits = @[];
     self.pageContentSize = NSZeroSize;
     self.textView.firstBaselineOffset = 0;
@@ -1359,15 +1430,16 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
 
 #pragma mark - Hit testing
 
-- (void)mouseDown:(NSEvent *)event {
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if (![self selectGroupAtPoint:point doubleClick:event.clickCount == 2])
-        [self.window performWindowDragWithEvent:event];
+- (void)mouseDown:(NSEvent *)event { [self.interaction mouseDown:event]; }
+
+- (void)setAllowsGlyphInspection:(BOOL)enabled {
+    _allowsGlyphInspection = enabled;
+    self.interaction.pressEnabled = enabled;
 }
 
-- (BOOL)selectGroupAtPoint:(NSPoint)point doubleClick:(BOOL)doubleClick {
+- (GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point {
     if (self.textView.hidden) {
-        return NO;
+        return nil;
     }
     NSPoint local = [self.textView convertPoint:point fromView:self];
     NSPoint containerOrigin = self.textView.textContainerOrigin;
@@ -1411,23 +1483,58 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         return YES;
     }];
     if (hitIndex == NSNotFound || hitIndex < 0 || hitIndex >= (NSInteger)self.displaySourceIndices.count) {
-        return NO;
+        return nil;
     }
     NSUInteger sourceIndex = self.displaySourceIndices[(NSUInteger)hitIndex].unsignedIntegerValue;
-    if (sourceIndex == NSNotFound) return NO;
-    return [self selectGlyphInTextRange:NSMakeRange(sourceIndex, 1) doubleClick:doubleClick];
+    if (sourceIndex == NSNotFound) return nil;
+    return [self glyphHitInTextRange:NSMakeRange(sourceIndex, 1)];
 }
 
-- (BOOL)selectGlyphInTextRange:(NSRange)range doubleClick:(BOOL)doubleClick {
-    if (self.textView.hidden || range.location == NSNotFound || !range.length) return NO;
+/// Native typographic segments preserve RTL, vertical transforms and advances.
+/// If a source spans several visual fragments, anchor to the one being pressed.
+- (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point {
+    NSRange displayRange = GADisplayRangeForSourceRange(self.displaySourceIndices, hit.range);
+    if (displayRange.location == NSNotFound) return NO;
+    NSTextLayoutManager *layout = self.textView.textLayoutManager;
+    NSTextContentManager *content = layout.textContentManager;
+    id<NSTextLocation> start = content.documentRange.location;
+    NSTextRange *range = [[NSTextRange alloc]
+        initWithLocation:[content locationFromLocation:start withOffset:displayRange.location]
+        endLocation:[content locationFromLocation:start withOffset:NSMaxRange(displayRange)]];
+    __block NSRect nearest = NSZeroRect;
+    __block CGFloat distance = CGFLOAT_MAX;
+    NSPoint origin = self.textView.textContainerOrigin;
+    [layout enumerateTextSegmentsInRange:range type:NSTextLayoutManagerSegmentTypeStandard
+        options:NSTextLayoutManagerSegmentOptionsRangeNotRequired
+        usingBlock:^BOOL(NSTextRange *segment, CGRect frame, CGFloat baseline, NSTextContainer *container) {
+            (void)segment; (void)baseline; (void)container;
+            NSRect candidate = [self convertRect:NSOffsetRect(frame, origin.x, origin.y) fromView:self.textView];
+            CGFloat dx = MAX(NSMinX(candidate) - point.x, MAX(0, point.x - NSMaxX(candidate)));
+            CGFloat dy = MAX(NSMinY(candidate) - point.y, MAX(0, point.y - NSMaxY(candidate)));
+            CGFloat squared = dx * dx + dy * dy;
+            if (squared < distance) { distance = squared; nearest = candidate; }
+            return distance != 0;
+        }];
+    if (distance == CGFLOAT_MAX) return NO;
+    *rect = nearest;
+    return YES;
+}
+
+- (GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range {
+    if (self.textView.hidden || range.location == NSNotFound || !range.length) return nil;
     GAGlyphLayoutRun *match = nil;
     for (GAGlyphLayoutRun *hit in self.glyphHits) {
         if (hit.range.location >= NSMaxRange(range)) break;
         if (NSIntersectionRange(range, hit.range).length) {
-            if (match) return NO;
+            if (match) return nil;
             match = hit;
         }
     }
+    return match;
+}
+
+- (BOOL)selectGlyphInTextRange:(NSRange)range doubleClick:(BOOL)doubleClick {
+    GAGlyphLayoutRun *match = [self glyphHitInTextRange:range];
     return match && self.onGlyphSelected
         ? self.onGlyphSelected(match.glyphIDs, match.range, match.leadingGlyphIDs, match.leadingRange, doubleClick) : NO;
 }

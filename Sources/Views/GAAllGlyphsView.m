@@ -1,4 +1,5 @@
 #import "GAAllGlyphsView.h"
+#import "GAGlyphInteraction.h"
 #import "GAScrollSupport.h"
 #import "GABoundingBoxView.h"
 #import "GAAppKit.h"
@@ -33,7 +34,11 @@ static const NSTimeInterval GAHighlightAppendOn = 0.2;
 static const NSTimeInterval GAHighlightAppendFade = 0.8;
 static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
-@interface GAAllGlyphsGrid : NSView
+@interface GAAllGlyphsGrid : NSView <GAGlyphInteractionOwner>
+@property(nonatomic, strong) GAGlyphInteraction *interaction;
+@property(nonatomic, copy) void (^onPrimaryClick)(NSView *);
+@property(nonatomic, copy) void (^onGlyphPressed)(GAAllGlyphEntry *, NSRect, NSView *);
+@property(nonatomic, copy) void (^onDismissGlyphPopover)(void);
 @property(nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, copy) NSArray<GAAllGlyphEntry *> *entries;
 @property (nonatomic, strong, nullable) GAFontBox *fontBox;
@@ -63,14 +68,20 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         _columns = 1;
         _topInset = GAAllGlyphsVerticalMargin;
         _highlightIndex = NSNotFound;
-        if (@available(macOS 27.0, *)) {
-            NSClickGestureRecognizer *doubleTap = [[NSClickGestureRecognizer alloc]
-                initWithTarget:self action:@selector(handleDoubleTap:)];
-            doubleTap.buttonMask = 0;
-            doubleTap.numberOfClicksRequired = 2;
-            doubleTap.cancellableByScrollGesture = YES;
-            [self addGestureRecognizer:doubleTap];
-        }
+        _interaction = [[GAGlyphInteraction alloc] initWithView:self];
+        __weak typeof(self) weakSelf = self;
+        _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf indexAtPoint:point] >= 0; };
+        _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
+            if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(weakSelf);
+            if (doubleClick) [weakSelf activateGlyphAtPoint:point];
+        };
+        _interaction.onPress = ^(NSPoint point) {
+            GAAllGlyphsGrid *grid = weakSelf;
+            NSInteger index = [grid indexAtPoint:point];
+            if (index >= 0 && grid.onGlyphPressed)
+                grid.onGlyphPressed(grid.entries[(NSUInteger)index], [grid rectForIndex:(NSUInteger)index], grid);
+        };
+        _interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
     }
     return self;
 }
@@ -321,15 +332,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     [self setNeedsDisplayInRect:rect];
 }
 
-- (void)mouseDown:(NSEvent *)event {
-    if (event.clickCount == 2)
-        [self activateGlyphAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
-    [self.window performWindowDragWithEvent:event];
-}
-
-- (void)handleDoubleTap:(NSClickGestureRecognizer *)recognizer {
-    [self activateGlyphAtPoint:[recognizer locationInView:self]];
-}
+- (void)mouseDown:(NSEvent *)event { [self.interaction mouseDown:event]; }
 
 - (void)activateGlyphAtPoint:(NSPoint)point {
     NSInteger index = [self indexAtPoint:point];
@@ -418,7 +421,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     self = [super initWithFrame:frameRect];
     if (self) {
         _cellScale = 1.0;
-        _scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+        _scrollView = [[GAGlyphPreviewScrollView alloc] initWithFrame:NSZeroRect];
         _scrollView.hasVerticalScroller = YES;
         _scrollView.autohidesScrollers = YES;
         _scrollView.backgroundColor = GABoundingBoxBackgroundColor();
@@ -436,6 +439,11 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         _grid.cellScale = _cellScale;
         _scrollView.documentView = _grid;
         __weak typeof(self) weakSelf = self;
+        _grid.onPrimaryClick = ^(NSView *view) { if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(view); };
+        _grid.onGlyphPressed = ^(GAAllGlyphEntry *entry, NSRect rect, NSView *view) {
+            if (weakSelf.onGlyphPressed) weakSelf.onGlyphPressed(entry, rect, view);
+        };
+        _grid.onDismissGlyphPopover = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
         _grid.onDoubleClick = ^(GAAllGlyphEntry *entry) {
             if (weakSelf.onGlyphDoubleClick != nil) {
                 weakSelf.onGlyphDoubleClick(entry);
@@ -578,6 +586,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 - (void)setCellScale:(CGFloat)cellScale {
     CGFloat clamped = GAAllGlyphsClampScale(cellScale);
     if (fabs(clamped - _cellScale) < 1e-9) return;
+    if (self.onDismissGlyphPopover) self.onDismissGlyphPopover();
     [self layoutSubtreeIfNeeded];
     GAPreserveScrollPosition(self.scrollView, ^{
         self->_cellScale = clamped;

@@ -1,4 +1,5 @@
 #import "GADetailViewController.h"
+#import "GAGlyphInteraction.h"
 #import "GAScrollSupport.h"
 #import "GABoundingBoxView.h"
 #import "GAAllGlyphsView.h"
@@ -77,7 +78,7 @@
     self.allGlyphsView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.allGlyphsView];
 
-    self.multiScrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    self.multiScrollView = [[GAGlyphPreviewScrollView alloc] initWithFrame:NSZeroRect];
     self.multiScrollView.translatesAutoresizingMaskIntoConstraints = NO;
     self.multiScrollView.hasVerticalScroller = YES;
     self.multiScrollView.hasHorizontalScroller = YES;
@@ -141,6 +142,18 @@
             [controller updateMultiLayout];
         });
     };
+    self.allGlyphsView.onPrimaryClick = self.multiView.onPrimaryClick = ^(NSView *view) {
+        if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(view);
+    };
+    self.allGlyphsView.onDismissGlyphPopover = self.multiView.onDismissGlyphPopover = ^{
+        if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover();
+    };
+    self.allGlyphsView.onGlyphPressed = ^(GAAllGlyphEntry *entry, NSRect rect, NSView *view) {
+        if (weakSelf.onAllGlyphPressed) weakSelf.onAllGlyphPressed(entry, rect, view);
+    };
+    self.multiView.onGlyphPressed = ^(GAGlyphLayoutRun *hit, NSRect rect, NSView *view) {
+        if (weakSelf.onMultiGlyphPressed) weakSelf.onMultiGlyphPressed(hit, rect, view);
+    };
     self.allGlyphsView.onGlyphDoubleClick = ^(GAAllGlyphEntry *entry) {
         if (weakSelf.onAllGlyphDoubleClick != nil) {
             weakSelf.onAllGlyphDoubleClick(entry);
@@ -193,7 +206,9 @@
     BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
     BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
     BOOL gridPage = self.viewMode == GAViewModeAllGlyphs && (left || right);
-    if (window.firstResponder != window && window.firstResponder != scrollView) return NO;
+    BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView ||
+        (self.viewMode == GAViewModeMultiCharacter && window.firstResponder == self.multiView);
+    if (!previewFocused) return NO;
     [scrollView layoutSubtreeIfNeeded];
     if (command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:))
         GAScrollToVerticalEdge(scrollView, NO);
@@ -249,6 +264,7 @@
 }
 
 - (void)setUsesToolbarSafeArea:(BOOL)enabled {
+    self.multiView.allowsGlyphInspection = enabled;
     self.boundingBoxView.constrainsPageAtToolbar = enabled;
     [self.allGlyphsView setScrollsUnderToolbar:enabled];
     GAPreserveScrollPosition(self.multiScrollView, ^{

@@ -5,7 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// One verified candidate from a text query. Source ranges and target group
 /// indices refer to that input; applying the result needs no substring offset.
-@interface GAScanCandidate : NSObject
+@interface GAScanCandidate : NSObject <GAGlyphIdentityFields>
 @property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 @property (nonatomic, copy) NSArray<NSNumber *> *markComponents;
 @property (nonatomic, copy) NSArray<NSNumber *> *markLigatures;
@@ -58,6 +58,9 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 
 /// All GIDs in the font, including glyphs without Unicode mappings.
 - (NSArray<GAAllGlyphEntry *> *)allGlyphEntries;
+/// Inventory metadata and feature-output membership, without candidate discovery.
+- (nullable GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID
+                                      cancelled:(BOOL (^_Nullable)(void))cancelled;
 /// Actual cmap aliases, sorted and deduplicated; does not add source-text hints.
 - (NSArray<NSNumber *> *)unicodeScalarsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs;
 /// First encoded replacement's first alias, in the normal candidate order.

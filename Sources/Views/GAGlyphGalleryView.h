@@ -1,4 +1,4 @@
-#import "GAGlyphViews.h"
+#import "GAGlyphList.h"
 
 @class GAPreviewColors;
 

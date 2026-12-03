@@ -105,7 +105,6 @@ static GACharacterGroup *SelectionGroup(GAGlyphSelectionRun *run, GAFontDocument
         return nil;
     }
 
-    [base addFeatureSources:selection.featureSources];
     if (selection.ligature) {
         base.ligature = YES;
         base.sourceTextRange = run.range;
@@ -153,18 +152,10 @@ static BOOL IntersectsSelection(NSRange range, NSArray<GAGlyphSelectionRun *> *r
     return NO;
 }
 
-// Keep each caller's GID comparison and share only the known provenance fields.
-static BOOL GAVariantsHaveSameProvenance(GAGlyphVariant *a, GAGlyphVariant *b) {
-    return [a.markComponents isEqualToArray:b.markComponents] &&
-           [a.markLigatures isEqualToArray:b.markLigatures] &&
-           [a.ligatureStructures isEqualToArray:b.ligatureStructures];
-}
-
 static BOOL GAMergeSelectionCandidate(GAGlyphVariant *candidate, NSMutableArray *variants,
                                        GAFontDocument *document, NSString *text, BOOL (^cancelled)(void)) {
     for (GAGlyphVariant *existing in variants)
-        if ([existing.glyphIDs isEqual:candidate.glyphIDs] &&
-            GAVariantsHaveSameProvenance(existing, candidate)) {
+        if (GAGlyphIdentityFieldsEqual(existing, candidate)) {
             [existing addFeatureSources:candidate.featureSources];
             return YES;
         }
@@ -264,8 +255,7 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
             NSMutableArray<GAGlyphVariant *> *bucket = glyphBuckets[key];
             BOOL duplicate = NO;
             for (GAGlyphVariant *existing in bucket) {
-                if ([existing.glyphIDs isEqualToArray:glyphIDs] &&
-                    GAVariantsHaveSameProvenance(existing, variant)) {
+                if (GAGlyphIdentityFieldsEqual(existing, variant)) {
                     duplicate = YES;
                     break;
                 }
@@ -422,10 +412,7 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
                     ? selectedRanges[[NSValue valueWithRange:variant.sourceTextRange]] : validSelections;
                 for (GAGlyphSelectionRun *run in matchingSelections)
                     if (NSEqualRanges(run.range, variant.sourceTextRange) &&
-                        [run.selection.glyphIDs isEqual:variant.glyphIDs] &&
-                        [run.selection.markComponents isEqualToArray:variant.markComponents] &&
-                        [run.selection.markLigatures isEqualToArray:variant.markLigatures] &&
-                        [run.selection.ligatureStructures isEqualToArray:variant.ligatureStructures]) {
+                        GAGlyphIdentityFieldsEqual(run.selection, variant)) {
                         sameAsInput = YES;
                         break;
                     }
@@ -501,4 +488,37 @@ GAScanDisplaySnapshot *GABuildScanDisplaySnapshot(NSString *text,
     snapshot.text = text;
     snapshot.multiGroups = multiGroups;
     return snapshot;
+}
+
+NSArray<GACharacterGroup *> *GAApplyDisplaySelections(NSArray<GACharacterGroup *> *groups,
+    NSArray<GAGlyphSelectionRun *> *selections, GAFontDocument *document, BOOL (^cancelled)(void)) {
+    if (!selections.count) return groups;
+    NSMutableIndexSet *selectedSources = [NSMutableIndexSet indexSet];
+    for (GAGlyphSelectionRun *run in selections) {
+        if (cancelled && cancelled()) return nil;
+        [selectedSources addIndexesInRange:run.range];
+    }
+    NSMutableArray<GACharacterGroup *> *display = [NSMutableArray array];
+    for (GACharacterGroup *group in groups) {
+        if (cancelled && cancelled()) return nil;
+        if (![selectedSources intersectsIndexesInRange:group.textRange]) [display addObject:group];
+    }
+    for (GAGlyphSelectionRun *run in selections) {
+        if (cancelled && cancelled()) return nil;
+        GAGlyphVariant *variant = [GAGlyphVariant new];
+        variant.fontBox = document.fontBox;
+        variant.glyphIDs = run.selection.glyphIDs;
+        variant.base = YES;
+        GACharacterGroup *group = [GACharacterGroup new];
+        group.text = run.selection.sourceText;
+        group.textRange = run.range;
+        group.seeded = YES;
+        group.variants = @[variant];
+        [display addObject:group];
+    }
+    [display sortUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
+        return a.textRange.location < b.textRange.location ? NSOrderedAscending :
+            a.textRange.location > b.textRange.location ? NSOrderedDescending : NSOrderedSame;
+    }];
+    return display;
 }

@@ -51,6 +51,17 @@ typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
 @end
 #endif
 
+/// YES when the shortcut modifiers in `modifiers` are exactly `expected`.
+/// Caps Lock, the function key, the numeric keypad, Help, and device-dependent
+/// bits do not count.
+NS_INLINE BOOL GAModifiersAre(NSEventModifierFlags modifiers,
+                             NSEventModifierFlags expected) {
+    NSEventModifierFlags mask =
+        NSEventModifierFlagCommand | NSEventModifierFlagShift |
+        NSEventModifierFlagOption | NSEventModifierFlagControl;
+    return (modifiers & mask) == expected;
+}
+
 typedef NS_ENUM(NSInteger, GAViewMode) {
     GAViewModeAllGlyphs = 0,
     GAViewModeMultiCharacter = 1,
