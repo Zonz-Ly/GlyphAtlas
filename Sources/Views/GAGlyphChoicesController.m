@@ -54,7 +54,10 @@
 }
 @end
 
-@implementation GAGlyphChoicesController
+@implementation GAGlyphChoicesController {
+    NSLayoutConstraint *_contentWidthConstraint;
+    NSLayoutConstraint *_contentHeightConstraint;
+}
 - (instancetype)initWithRows:(NSArray<GAGlyphListRow *> *)rows appliedRow:(NSInteger)appliedRow
                maximumHeight:(CGFloat)height
                   onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate
@@ -109,6 +112,10 @@
         [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)self.appliedRow] byExtendingSelection:NO];
     }
     self.view = scroll;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    _contentWidthConstraint = [scroll.widthAnchor constraintEqualToConstant:size.width];
+    _contentHeightConstraint = [scroll.heightAnchor constraintEqualToConstant:size.height];
+    [NSLayoutConstraint activateConstraints:@[_contentWidthConstraint, _contentHeightConstraint]];
     self.preferredContentSize = size;
 }
 - (void)popoverWillShow:(NSNotification *)notification {
@@ -118,17 +125,19 @@
     [table tile];
     NSSize size = self.preferredContentSize;
     size.height = MIN(self.maximumHeight, NSHeight(table.frame));
-    [scroll setFrameSize:size];
+    _contentHeightConstraint.constant = size.height;
+    [scroll.superview layoutSubtreeIfNeeded];
     [scroll tile];
     [table sizeLastColumnToFit];
     // The measured cell does not include Source List insets or a visible scroller.
     CGFloat horizontalInsets = NSWidth(scroll.bounds) - table.tableColumns.firstObject.width;
     size.width = MIN(GAGlyphPopoverMaximumWidth, ceil(self.columnContentWidth + horizontalInsets));
+    // Keep native popover sizing tied to the measured content during presentation.
+    _contentWidthConstraint.constant = size.width;
     self.preferredContentSize = size;
-    [scroll setFrameSize:size];
+    [scroll.superview layoutSubtreeIfNeeded];
     [table sizeLastColumnToFit];
     self.popover = notification.object;
-    self.popover.contentSize = size;
     table.window.initialFirstResponder = table;
     [table.window makeFirstResponder:table];
     if (self.appliedRow >= 0) [table scrollRowToVisible:self.appliedRow];
