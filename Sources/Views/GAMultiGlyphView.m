@@ -1015,6 +1015,7 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
                                                                : NSOrderedSame;
         }];
     BOOL horizontal = !self.vertical;
+    NSDictionary *sourceGlyphAttributes = nil;
     for (GACharacterGroup *group in ordered) {
         BOOL fixed = GAGroupNeedsFixedGlyphDisplay(group, self.text);
         if (horizontal && !fixed) continue;
@@ -1037,9 +1038,16 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
             glyphIDs = @[vertical];
         }
         // Only display-only base selections retain the base flag in multiGroups.
-        NSFont *glyphFont = fixed && variant.isBase ? [self fontForExplicitSourceGlyph:font] : font;
-        NSMutableDictionary *glyphAttributes = [attributes mutableCopy];
-        glyphAttributes[NSFontAttributeName] = glyphFont;
+        NSDictionary *glyphAttributes = attributes;
+        if (fixed && variant.isBase) {
+            if (!sourceGlyphAttributes) {
+                NSMutableDictionary *sourceAttributes = [attributes mutableCopy];
+                sourceAttributes[NSFontAttributeName] = [self fontForExplicitSourceGlyph:font];
+                sourceGlyphAttributes = sourceAttributes;
+            }
+            glyphAttributes = sourceGlyphAttributes;
+        }
+        NSFont *glyphFont = glyphAttributes[NSFontAttributeName];
         NSAttributedString *replacement = [self displayStringForGlyphIDs:glyphIDs baseString:base
             font:glyphFont attributes:glyphAttributes];
         if (replacement)

@@ -2,277 +2,9 @@
 #import "GAScrollSupport.h"
 #import "GAInput.h"
 #import "GAGlyphGalleryView.h"
+#import "GAGlyphChoicesController.h"
 #import "Font/GAUnicode.h"
 #import "GAAppKit.h"
-
-@interface GARowItem : NSObject
-@property (nonatomic, strong, nonnull) GACharacterGroup *group;
-@property (nonatomic, strong, nonnull) GAGlyphVariant *variant;
-@end
-
-@implementation GARowItem
-@end
-
-static NSTableRowView *GARowViewForTable(NSTableView *table) {
-    GAVariantRowView *view = [table makeViewWithIdentifier:@"VariantRow" owner:nil];
-    if (!view) {
-        view = [[GAVariantRowView alloc] initWithFrame:NSZeroRect];
-        view.identifier = @"VariantRow";
-    }
-    return view;
-}
-
-static NSView *GACellForVariant(NSTableView *table, GAGlyphVariant *variant) {
-    GAVariantCellView *cell = [table makeViewWithIdentifier:@"VariantCell" owner:nil];
-    if (!cell) {
-        cell = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
-        cell.identifier = @"VariantCell";
-    }
-    [cell configureWithVariant:variant];
-    return cell;
-}
-
-static GARowItem *GARowAtIndex(NSArray<GARowItem *> *rows, NSInteger index) {
-    return index >= 0 && index < (NSInteger)rows.count ? rows[(NSUInteger)index] : nil;
-}
-
-static NSInteger GAFindBaseRow(NSArray<GARowItem *> *rows, NSInteger first, NSInteger step,
-                               GACharacterGroup *skippedGroup) {
-    for (NSInteger index = first; index >= 0 && index < (NSInteger)rows.count; index += step) {
-        GARowItem *item = rows[(NSUInteger)index];
-        if (item.group != skippedGroup && item.variant.isBase) return index;
-    }
-    return NSNotFound;
-}
-
-static BOOL GAIsGlyphActivationKey(NSEvent *event) {
-    return (event.keyCode == 36 || event.keyCode == 76) &&
-        (GAModifiersAre(event.modifierFlags, 0) || GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift));
-}
-
-static BOOL GAIsGlyphDeletionKey(NSEvent *event) {
-    return event.keyCode == 51 && GAModifiersAre(event.modifierFlags, 0);
-}
-
-static void GACopyGlyphEncoding(GAGlyphVariant *variant) {
-    NSString *string = GAStringFromUnicodeScalars(variant.unicodeScalars);
-    if (!string.length) {
-        NSBeep();
-        return;
-    }
-    NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
-    [pasteboard clearContents];
-    [pasteboard setString:string forType:NSPasteboardTypeString];
-}
-
-static BOOL GAIsGlyphCopyKey(NSEvent *event) {
-    return GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand) &&
-        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"];
-}
-
-/// Shared navigation rules; each presentation scrolls its own row sequence.
-static BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GARowItem *> *rows, NSInteger selected,
-                                 BOOL horizontal, NSInteger *target, BOOL *edge) {
-    BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-    BOOL option = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
-    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
-    BOOL arrow = event.keyCode == 125 || event.keyCode == 126 || (horizontal && sideways && !command);
-    if (!arrow || !(command || option || GAModifiersAre(event.modifierFlags, 0))) return NO;
-    *target = NSNotFound;
-    *edge = command;
-    if (!rows.count) return YES;
-    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
-    if (option) {
-        GARowItem *item = GARowAtIndex(rows, selected);
-        NSInteger step = (forward || !item) ? 1 : -1;
-        GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
-        *target = GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
-    } else {
-        *target = command ? (forward ? (NSInteger)rows.count - 1 : 0)
-            : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
-    }
-    return YES;
-}
-
-@class GAGlyphChoicesTableView;
-@interface GAGlyphChoicesController : NSViewController <NSTableViewDataSource, NSTableViewDelegate,
-                                                       NSPopoverDelegate, NSUserInterfaceValidations>
-@property(nonatomic, copy) NSArray<GARowItem *> *rows;
-@property(nonatomic) CGFloat maximumHeight;
-@property(nonatomic) CGFloat columnContentWidth;
-@property(nonatomic) NSInteger appliedRow;
-@property(nonatomic, weak) GASidebarViewController *owner;
-@property(nonatomic, weak) NSPopover *popover;
-@property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *, BOOL);
-- (BOOL)handleKeyEvent:(NSEvent *)event;
-- (void)activateWithModifiers:(NSEventModifierFlags)modifiers;
-- (void)copy:(id)sender;
-@end
-
-@interface GAGlyphChoicesTableView : NSTableView
-@property(nonatomic, weak) GAGlyphChoicesController *commandTarget;
-@end
-@implementation GAGlyphChoicesTableView
-- (NSInteger)trackingRowForEvent:(NSEvent *)event {
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    return NSPointInRect(point, self.visibleRect) ? [self rowAtPoint:point] : -1;
-}
-- (void)selectTrackingRow:(NSInteger)row {
-    if (row < 0) row = self.commandTarget.appliedRow;
-    if (row >= 0) [self selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-    else [self deselectAll:nil];
-}
-- (void)mouseDown:(NSEvent *)event {
-    NSInteger row = [self trackingRowForEvent:event];
-    if (row < 0) return;
-    [self.window makeFirstResponder:self];
-    [self selectTrackingRow:row];
-    [self.window trackEventsMatchingMask:NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp
-        timeout:NSEventDurationForever mode:NSEventTrackingRunLoopMode handler:^(NSEvent *tracked, BOOL *stop) {
-            NSInteger hovered = [self trackingRowForEvent:tracked];
-            [self selectTrackingRow:hovered];
-            if (tracked.type == NSEventTypeLeftMouseUp) {
-                *stop = YES;
-                if (hovered >= 0) [self.commandTarget activateWithModifiers:tracked.modifierFlags];
-            }
-        }];
-}
-- (void)keyDown:(NSEvent *)event {
-    if (![self.commandTarget handleKeyEvent:event]) [super keyDown:event];
-}
-- (void)copy:(id)sender { [self.commandTarget copy:sender]; }
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    return [self.commandTarget validateUserInterfaceItem:item];
-}
-@end
-
-@implementation GAGlyphChoicesController
-- (void)loadView {
-    CGFloat height = 0, width = 0;
-    GAVariantCellView *measure = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
-    for (GARowItem *row in self.rows) {
-        height += [GAVariantCellView rowHeightForVariant:row.variant];
-        [measure configureWithVariant:row.variant];
-        width = MAX(width, measure.fullyExpandedSize.width);
-    }
-    self.columnContentWidth = ceil(width);
-    NSSize size = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, self.columnContentWidth), MIN(self.maximumHeight, height));
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, size}];
-    scroll.hasVerticalScroller = YES;
-    scroll.autohidesScrollers = YES;
-    scroll.drawsBackground = NO;
-    NSTableView *table = [[GAGlyphChoicesTableView alloc] initWithFrame:NSMakeRect(0, 0, size.width, height)];
-    table.headerView = nil;
-    table.style = NSTableViewStyleSourceList;
-    table.backgroundColor = NSColor.clearColor;
-    table.intercellSpacing = NSZeroSize;
-    table.focusRingType = NSFocusRingTypeNone;
-    table.autoresizingMask = NSViewWidthSizable;
-    table.dataSource = self;
-    table.delegate = self;
-    table.target = self;
-    table.action = @selector(activateRow:);
-    ((GAGlyphChoicesTableView *)table).commandTarget = self;
-    NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"main"];
-    column.resizingMask = NSTableColumnAutoresizingMask;
-    [table addTableColumn:column];
-    scroll.documentView = table;
-    [table reloadData];
-    [table sizeLastColumnToFit];
-    if (self.appliedRow >= 0) {
-        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)self.appliedRow] byExtendingSelection:NO];
-    }
-    self.view = scroll;
-    self.preferredContentSize = size;
-}
-- (void)popoverWillShow:(NSNotification *)notification {
-    // Source List padding is resolved only after attachment to a window.
-    NSScrollView *scroll = (NSScrollView *)self.view;
-    NSTableView *table = (NSTableView *)scroll.documentView;
-    [table tile];
-    NSSize size = self.preferredContentSize;
-    size.height = MIN(self.maximumHeight, NSHeight(table.frame));
-    [scroll setFrameSize:size];
-    [scroll tile];
-    [table sizeLastColumnToFit];
-    // The measured cell does not include Source List insets or a visible scroller.
-    CGFloat horizontalInsets = NSWidth(scroll.bounds) - table.tableColumns.firstObject.width;
-    size.width = MIN(GAGlyphPopoverMaximumWidth, ceil(self.columnContentWidth + horizontalInsets));
-    self.preferredContentSize = size;
-    [scroll setFrameSize:size];
-    [table sizeLastColumnToFit];
-    self.popover = notification.object;
-    self.popover.contentSize = size;
-    table.window.initialFirstResponder = table;
-    [table.window makeFirstResponder:table];
-    if (self.appliedRow >= 0) [table scrollRowToVisible:self.appliedRow];
-}
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { (void)table; return self.rows.count; }
-- (CGFloat)tableView:(NSTableView *)table heightOfRow:(NSInteger)row {
-    (void)table; return [GAVariantCellView rowHeightForVariant:self.rows[(NSUInteger)row].variant];
-}
-- (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
-    (void)row; return GARowViewForTable(table);
-}
-- (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    (void)column; return GACellForVariant(table, self.rows[(NSUInteger)row].variant);
-}
-- (void)activateRow:(NSTableView *)table {
-    (void)table;
-    [self activateWithModifiers:NSApp.currentEvent.modifierFlags];
-}
-- (void)activateWithModifiers:(NSEventModifierFlags)modifiers {
-    NSTableView *table = (NSTableView *)((NSScrollView *)self.view).documentView;
-    GARowItem *row = GARowAtIndex(self.rows, table.selectedRow);
-    if (row) self.activate(row.group, row.variant, GAModifiersAre(modifiers, NSEventModifierFlagShift));
-}
-- (BOOL)handleKeyEvent:(NSEvent *)event {
-    NSTableView *table = (NSTableView *)((NSScrollView *)self.view).documentView;
-    if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
-        [self cancelOperation:nil];
-        return YES;
-    }
-    if (GAIsGlyphDeletionKey(event)) {
-        GARowItem *row = GARowAtIndex(self.rows, table.selectedRow);
-        if (row) {
-            [self.owner selectGlyphIdentity:row.variant.glyphIdentity
-                textRange:GAExactGlyphSourceRange(row.variant, row.group)];
-            [self.owner performGlyphDeletionForEvent:event];
-        }
-        return YES;
-    }
-    if (GAIsGlyphActivationKey(event)) {
-        [self activateWithModifiers:event.modifierFlags];
-        return YES;
-    }
-    if (GAIsGlyphCopyKey(event)) {
-        [self copy:nil];
-        return YES;
-    }
-    NSInteger row;
-    BOOL edge;
-    if (!GAGlyphNavigationRow(event, self.rows, table.selectedRow, NO, &row, &edge)) return NO;
-    if (row != NSNotFound) {
-        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-        if (edge) GAScrollToVerticalEdge((NSScrollView *)self.view, event.keyCode == 125);
-        else [table scrollRowToVisible:row];
-    }
-    return YES;
-}
-- (void)copy:(id)sender {
-    (void)sender;
-    NSTableView *table = (NSTableView *)((NSScrollView *)self.view).documentView;
-    GACopyGlyphEncoding(GARowAtIndex(self.rows, table.selectedRow).variant);
-}
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    return item.action == @selector(copy:) &&
-        GARowAtIndex(self.rows, ((NSTableView *)((NSScrollView *)self.view).documentView).selectedRow).variant.unicodeScalars.count > 0;
-}
-- (void)cancelOperation:(id)sender {
-    [self.popover performClose:sender];
-}
-
-@end
 
 /// Repeated Delete waiting for the current text's nominal source boundaries.
 @interface GAPendingGlyphDeletions : NSObject
@@ -282,17 +14,17 @@ static BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GARowItem *> *rows, NSI
 @implementation GAPendingGlyphDeletions
 @end
 
-static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups,
+static NSArray<GAGlyphListRow *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups,
                                             GAGlyphResolution *temporary) {
-    NSMutableArray<GARowItem *> *rows = [NSMutableArray array];
+    NSMutableArray<GAGlyphListRow *> *rows = [NSMutableArray array];
     for (GACharacterGroup *group in groups) {
         for (GAGlyphVariant *variant in group.variants) {
-            GARowItem *variantRow = [[GARowItem alloc] init];
+            GAGlyphListRow *variantRow = [[GAGlyphListRow alloc] init];
             variantRow.group = group;
             variantRow.variant = variant;
             [rows addObject:variantRow];
             if (variant == temporary.parent) {
-                GARowItem *temporaryRow = [[GARowItem alloc] init];
+                GAGlyphListRow *temporaryRow = [[GAGlyphListRow alloc] init];
                 temporaryRow.group = group;
                 temporaryRow.variant = temporary.variant;
                 [rows addObject:temporaryRow];
@@ -340,7 +72,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 @property (nonatomic, strong) NSViewController *inputAccessory;
 // Published rows and source tracking
 @property (nonatomic, strong) NSArray<GACharacterGroup *> *groups;
-@property (nonatomic, strong) NSArray<GARowItem *> *rows;
+@property (nonatomic, strong) NSArray<GAGlyphListRow *> *rows;
 @property (nonatomic, strong, nullable) GAGlyphResolution *temporaryResolution;
 @property (nonatomic, copy, nullable) NSString *displayedText;
 @property (nonatomic, copy, nullable) NSString *trackedFieldText;
@@ -370,7 +102,7 @@ static NSArray<GARowItem *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups
 /// The horizontal glyph list still reveals the selection by its existing rules.
 /// Returns NO if the rows or selected source need to change.
 - (BOOL)updateGroupsWithSameRows:(NSArray<GACharacterGroup *> *)groups
-                           rows:(NSArray<GARowItem *> *)rows
+                           rows:(NSArray<GAGlyphListRow *> *)rows
                   selectedRange:(NSRange)selectedRange;
 - (void)clearTemporaryGlyph;
 - (BOOL)selectVariant:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group
@@ -877,7 +609,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         self.pendingGlyphDeletions.count++;
         return;
     }
-    GARowItem *row = [self selectedVariantRow];
+    GAGlyphListRow *row = [self selectedVariantRow];
     if (!row) return;
     NSRange displayedRange = GAExactGlyphSourceRange(row.variant, row.group);
     NSRange range = [self currentInputRangeForDisplayedRange:displayedRange];
@@ -956,7 +688,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (NSString *)selectedGlyphSourceText {
-    GARowItem *row = [self selectedVariantRow];
+    GAGlyphListRow *row = [self selectedVariantRow];
     NSRange range = GAExactGlyphSourceRange(row.variant, row.group);
     if (row.variant.isLigature && range.location != NSNotFound) {
         NSString *text = self.displayedText;
@@ -965,24 +697,24 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return row.group.text ?: @"";
 }
 
-- (GARowItem *)rowItemAtIndex:(NSInteger)row {
+- (GAGlyphListRow *)rowItemAtIndex:(NSInteger)row {
     return GARowAtIndex(self.rows, row);
 }
 
-- (GARowItem *)selectedVariantRow {
+- (GAGlyphListRow *)selectedVariantRow {
     return [self rowItemAtIndex:self.tableView.selectedRow];
 }
 
 /// Keep the selected variant and its source range as one state update.
 - (void)rememberSelectedRow:(NSInteger)row {
-    GARowItem *item = [self rowItemAtIndex:row];
+    GAGlyphListRow *item = [self rowItemAtIndex:row];
     self.selectedVariant = item.variant;
     self.selectedVariantTextRange = item ? item.group.textRange : NSMakeRange(NSNotFound, 0);
 }
 
 - (void)activateRowAtIndex:(NSInteger)row
                  modifiers:(NSEventModifierFlags)modifiers {
-    GARowItem *item = [self rowItemAtIndex:row];
+    GAGlyphListRow *item = [self rowItemAtIndex:row];
     if (item && self.onGlyphActivated) {
         self.onGlyphActivated(item.group, item.variant,
                               GAModifiersAre(modifiers, NSEventModifierFlagShift));
@@ -1031,7 +763,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (BOOL)selectedGlyphHasEncoding {
-    GARowItem *item = [self selectedVariantRow];
+    GAGlyphListRow *item = [self selectedVariantRow];
     return item.variant.unicodeScalars.count > 0;
 }
 
@@ -1271,7 +1003,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         return NSNotFound;
     }
     for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
-        GARowItem *item = self.rows[(NSUInteger)index];
+        GAGlyphListRow *item = self.rows[(NSUInteger)index];
         if (NSEqualRanges(item.group.textRange, textRange) &&
             [item.variant.glyphIDs isEqualToArray:glyphIDs]) {
             return index;
@@ -1283,7 +1015,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (NSInteger)rowForGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range {
     if (!range.length) return NSNotFound;
     for (NSUInteger i=0;i<self.rows.count;++i) {
-        GARowItem *row=self.rows[i];
+        GAGlyphListRow *row=self.rows[i];
         if (NSEqualRanges(row.group.textRange,range) && [row.variant.glyphIdentity isEqual:identity]) return i;
     }
     return NSNotFound;
@@ -1291,7 +1023,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (NSInteger)rowForGlyphIdentity:(GAGlyphIdentity *)identity inGroup:(GACharacterGroup *)group {
     for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
-        GARowItem *item = self.rows[index];
+        GAGlyphListRow *item = self.rows[index];
         if (item.group == group && [item.variant.glyphIdentity isEqual:identity]) {
             return index;
         }
@@ -1361,7 +1093,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     BOOL requestsExactGlyph = glyphIDs.count > 0;
     NSInteger baseRow = NSNotFound;
     for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
-        GARowItem *item = self.rows[(NSUInteger)index];
+        GAGlyphListRow *item = self.rows[(NSUInteger)index];
         if (item.group != group) continue;
         if (requestsExactGlyph && (self.pendingSelectionIdentity
             ? [item.variant.glyphIdentity isEqual:self.pendingSelectionIdentity]
@@ -1376,7 +1108,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (NSRange)rowRangeContainingRow:(NSInteger)row {
-    GARowItem *item = [self rowItemAtIndex:row];
+    GAGlyphListRow *item = [self rowItemAtIndex:row];
     if (!item) return NSMakeRange(NSNotFound, 0);
     NSInteger first = row, last = row;
     while (first > 0 && self.rows[(NSUInteger)first - 1].group == item.group) first--;
@@ -1395,7 +1127,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (NSDictionary<NSValue *, NSSet<NSArray<NSNumber *> *> *> *)glyphSequencesForTextRanges:(NSSet<NSValue *> *)ranges {
     NSMutableDictionary<NSValue *, NSMutableSet<NSArray<NSNumber *> *> *> *sequences =
         [NSMutableDictionary dictionary];
-    for (GARowItem *row in self.rows) {
+    for (GAGlyphListRow *row in self.rows) {
         NSRange range = row.group.textRange;
         if (!range.length) continue;
         NSValue *key = [NSValue valueWithRange:range];
@@ -1423,7 +1155,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (BOOL)selectRowAtIndex:(NSInteger)index {
     if (index == NSNotFound) return NO;
-    GARowItem *row = self.rows[(NSUInteger)index];
+    GAGlyphListRow *row = self.rows[(NSUInteger)index];
     return [self selectVariant:row.variant inGroup:row.group
         temporaryResolution:row.variant.isTemporary ? self.temporaryResolution : nil];
 }
@@ -1431,9 +1163,9 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (BOOL)selectVariant:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group
     temporaryResolution:(GAGlyphResolution *)temporary {
     BOOL replacesRows = self.temporaryResolution != temporary;
-    NSArray<GARowItem *> *rows = replacesRows ? GARowsForGroups(self.groups, temporary) : self.rows;
+    NSArray<GAGlyphListRow *> *rows = replacesRows ? GARowsForGroups(self.groups, temporary) : self.rows;
     for (NSUInteger index = 0; index < rows.count; index++) {
-        GARowItem *row = rows[index];
+        GAGlyphListRow *row = rows[index];
         if (row.group != group || row.variant != variant) continue;
         [self notifyWillNavigateToRow:row];
         NSDictionary *anchor = replacesRows ? [self captureScrollAnchor] : nil;
@@ -1478,7 +1210,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)showGlyphResolution:(GAGlyphResolution *)resolution {
-    for (GARowItem *parent in self.rows) {
+    for (GAGlyphListRow *parent in self.rows) {
         if (parent.variant != resolution.parent) continue;
         [self selectVariant:resolution.variant inGroup:parent.group temporaryResolution:resolution];
         return;
@@ -1493,7 +1225,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
                 group = candidate;
                 break;
             }
-    for (GARowItem *row in self.rows)
+    for (GAGlyphListRow *row in self.rows)
         if (row.variant.isBase && (!group || row.group == group)) {
             [self selectGlyphIDs:row.variant.glyphIDs textRange:row.group.textRange];
             return;
@@ -1522,7 +1254,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return YES;
 }
 
-- (void)notifyWillNavigateToRow:(GARowItem *)row {
+- (void)notifyWillNavigateToRow:(GAGlyphListRow *)row {
     self.pendingGlyphDeletions = nil;
     if ((!NSEqualRanges(self.selectedVariantTextRange, row.group.textRange) ||
          ![self.selectedVariant.glyphIdentity isEqual:row.variant.glyphIdentity]) && self.onWillNavigate)
@@ -1667,7 +1399,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [visible enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
         (void)stop;
         if (i >= self.rows.count) return;
-        GARowItem *row = self.rows[i];
+        GAGlyphListRow *row = self.rows[i];
         [rows addObject:@{
             @"identity" : row.variant.glyphIdentity,
             @"range" : [NSValue valueWithRange:row.group.textRange],
@@ -1728,23 +1460,25 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (NSViewController *)glyphChoicesForTextRange:(NSRange)range maximumHeight:(CGFloat)height
                                   onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate {
     NSRange extent = range;
-    for (GARowItem *row in self.rows)
-        if (row.group.insertedLigature && NSIntersectionRange(row.group.textRange, range).length)
-            extent = NSUnionRange(extent, row.group.textRange);
-    NSMutableArray<GARowItem *> *rows = [NSMutableArray array];
-    for (GARowItem *row in self.rows) {
+    for (GACharacterGroup *group in self.groups)
+        if (group.insertedLigature && NSIntersectionRange(group.textRange, range).length)
+            extent = NSUnionRange(extent, group.textRange);
+    NSMutableArray<GAGlyphListRow *> *rows = [NSMutableArray array];
+    for (GAGlyphListRow *row in self.rows) {
         NSRange source = row.group.textRange;
         if (source.location >= extent.location && NSMaxRange(source) <= NSMaxRange(extent))
             [rows addObject:row];
     }
     if (!rows.count) return nil;
-    GAGlyphChoicesController *controller = [GAGlyphChoicesController new];
-    controller.rows = rows;
-    controller.owner = self;
     NSUInteger selected = [rows indexOfObjectIdenticalTo:[self selectedVariantRow]];
-    controller.appliedRow = selected == NSNotFound ? -1 : (NSInteger)selected;
-    controller.maximumHeight = height;
-    controller.activate = activate;
+    __weak typeof(self) weakSelf = self;
+    GAGlyphChoicesController *controller = [[GAGlyphChoicesController alloc]
+        initWithRows:rows appliedRow:selected == NSNotFound ? -1 : (NSInteger)selected
+        maximumHeight:height onActivate:activate onDelete:^(GAGlyphListRow *row, NSEvent *event) {
+            [weakSelf selectGlyphIdentity:row.variant.glyphIdentity
+                textRange:GAExactGlyphSourceRange(row.variant, row.group)];
+            [weakSelf performGlyphDeletionForEvent:event];
+        }];
     [controller view];
     return controller;
 }
@@ -1764,7 +1498,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.temporaryResolution = [self rebindTemporaryForGroups:groups sourceRange:selectedRange document:document];
     self.trackedFieldText = self.currentFieldText;
     self.displayedSourceEdits = [NSMutableData data];
-    NSArray<GARowItem *> *rows = GARowsForGroups(groups, self.temporaryResolution);
+    NSArray<GAGlyphListRow *> *rows = GARowsForGroups(groups, self.temporaryResolution);
     if ([self updateGroupsWithSameRows:groups rows:rows selectedRange:selectedRange]) {
         self.displayedText = text;
     } else {
@@ -1801,7 +1535,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (!temporary || self.selectedVariant != temporary.variant ||
         self.pendingSelectionGlyphIDs || range.location == NSNotFound)
         return nil;
-    GARowItem *selected = [self selectedVariantRow];
+    GAGlyphListRow *selected = [self selectedVariantRow];
     if (selected.variant != temporary.variant) return nil;
     GACharacterGroup *oldGroup = selected.group;
     for (GACharacterGroup *group in groups) {
@@ -1827,7 +1561,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (BOOL)updateGroupsWithSameRows:(NSArray<GACharacterGroup *> *)groups
-                           rows:(NSArray<GARowItem *> *)rows
+                           rows:(NSArray<GAGlyphListRow *> *)rows
                   selectedRange:(NSRange)selectedRange {
     if (self.pendingSelectionGlyphIDs != nil) return NO;
     if (rows.count != self.rows.count) return NO;
@@ -1835,7 +1569,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (selected >= 0 && selected < (NSInteger)rows.count &&
         !NSEqualRanges(rows[(NSUInteger)selected].group.textRange, selectedRange)) return NO;
     for (NSUInteger i = 0; i < rows.count; i++) {
-        GARowItem *old = self.rows[i], *updated = rows[i];
+        GAGlyphListRow *old = self.rows[i], *updated = rows[i];
         BOOL oldGroupStarts = i == 0 || self.rows[i - 1].group != old.group;
         BOOL newGroupStarts = i == 0 || rows[i - 1].group != updated.group;
         // Absolute source locations move after edits. They are rebound below,
@@ -1879,7 +1613,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)setGroups:(NSArray<GACharacterGroup *> *)groups sourceText:(NSString *)text
-             rows:(NSArray<GARowItem *> *)rows selectedRange:(NSRange)selectedRange {
+             rows:(NSArray<GAGlyphListRow *> *)rows selectedRange:(NSRange)selectedRange {
     [NSAnimationContext beginGrouping];
     NSAnimationContext.currentContext.duration = 0;
     @try {
@@ -2030,7 +1764,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (CGFloat)tableView:(NSTableView *)tableView heightOfRow:(NSInteger)row {
-    GARowItem *item = [self rowItemAtIndex:row];
+    GAGlyphListRow *item = [self rowItemAtIndex:row];
     return item ? [GAVariantCellView rowHeightForVariant:item.variant] : 0;
 }
 
@@ -2041,7 +1775,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
     (void)tableColumn;
-    GARowItem *item = [self rowItemAtIndex:row];
+    GAGlyphListRow *item = [self rowItemAtIndex:row];
     return item ? GACellForVariant(tableView, item.variant) : nil;
 }
 
@@ -2050,7 +1784,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         return;
     }
     NSInteger row = self.tableView.selectedRow;
-    GARowItem *target = [self rowItemAtIndex:row];
+    GAGlyphListRow *target = [self rowItemAtIndex:row];
     if (!target) {
         self.pendingGlyphDeletions = nil;
         [self rememberSelectedRow:NSNotFound];

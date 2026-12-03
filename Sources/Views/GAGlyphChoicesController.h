@@ -1,0 +1,14 @@
+#import "GAGlyphList.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// A temporary native list with its own highlight, sizing and command routing.
+/// Source selection and edits stay with the caller through these callbacks.
+@interface GAGlyphChoicesController : NSViewController <NSPopoverDelegate>
+- (instancetype)initWithRows:(NSArray<GAGlyphListRow *> *)rows appliedRow:(NSInteger)appliedRow
+               maximumHeight:(CGFloat)height
+                  onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate
+                    onDelete:(void (^)(GAGlyphListRow *, NSEvent *))deleteRow;
+@end
+
+NS_ASSUME_NONNULL_END

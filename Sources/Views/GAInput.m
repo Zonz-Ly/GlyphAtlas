@@ -1,4 +1,5 @@
 #import "GAInput.h"
+#import "GAAppKit.h"
 #import "GAGlyphInteraction.h"
 
 NSString *const GASavedTextsKey = @"GASavedTexts";
@@ -176,19 +177,6 @@ static void GAInputEditingDidEnd(void) {
 @implementation GAInputTextField
 + (Class)cellClass { return GAInputTextFieldCell.class; }
 @end
-
-#pragma mark - Sidebar field editing
-
-/// YES when the shortcut modifiers in `modifiers` are exactly `expected`.
-/// Caps Lock, the function key, the numeric keypad, Help, and device-dependent
-/// bits do not count.
-BOOL GAModifiersAre(NSEventModifierFlags modifiers,
-                    NSEventModifierFlags expected) {
-  NSEventModifierFlags mask =
-      NSEventModifierFlagCommand | NSEventModifierFlagShift |
-      NSEventModifierFlagOption | NSEventModifierFlagControl;
-  return (modifiers & mask) == expected;
-}
 
 #pragma mark - Line-break marker
 

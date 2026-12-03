@@ -505,13 +505,15 @@ GAScanDisplaySnapshot *GABuildScanDisplaySnapshot(NSString *text,
 NSArray<GACharacterGroup *> *GAApplyDisplaySelections(NSArray<GACharacterGroup *> *groups,
     NSArray<GAGlyphSelectionRun *> *selections, GAFontDocument *document, BOOL (^cancelled)(void)) {
     if (!selections.count) return groups;
+    NSMutableIndexSet *selectedSources = [NSMutableIndexSet indexSet];
+    for (GAGlyphSelectionRun *run in selections) {
+        if (cancelled && cancelled()) return nil;
+        [selectedSources addIndexesInRange:run.range];
+    }
     NSMutableArray<GACharacterGroup *> *display = [NSMutableArray array];
     for (GACharacterGroup *group in groups) {
         if (cancelled && cancelled()) return nil;
-        BOOL covered = NO;
-        for (GAGlyphSelectionRun *run in selections)
-            if (NSIntersectionRange(group.textRange, run.range).length) { covered = YES; break; }
-        if (!covered) [display addObject:group];
+        if (![selectedSources intersectsIndexesInRange:group.textRange]) [display addObject:group];
     }
     for (GAGlyphSelectionRun *run in selections) {
         if (cancelled && cancelled()) return nil;

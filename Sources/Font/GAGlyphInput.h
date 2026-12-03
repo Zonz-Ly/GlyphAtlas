@@ -22,8 +22,8 @@ FOUNDATION_EXPORT NSRange GAFullDisplaySelectionRangeCoveringRange(
     NSRange range, NSAttributedString *text);
 /// Metadata shared by literal replacements and display-only base selections.
 FOUNDATION_EXPORT GAGlyphSelection *GAGlyphSelectionForVariant(GAGlyphVariant *variant, NSString *sourceText);
-/// Reuse an unchanged glyph choice, retaining its historical labels, only at
-/// its exact existing range. Adjacent independent choices keep distinct values.
+/// Reuse an unchanged glyph choice only at its exact existing range.
+/// Adjacent independent choices keep distinct values.
 FOUNDATION_EXPORT GAGlyphSelection *GAReuseUnchangedGlyphSelection(
     GAGlyphSelection *selection, NSAttributedString *text, NSAttributedStringKey key, NSRange range);
 /// Encoded glyphs insert a scalar; unencoded sequences retain source and metadata.

@@ -165,7 +165,6 @@ GAGlyphSelection *GAGlyphSelectionForVariant(GAGlyphVariant *variant, NSString *
                   glyphIDs:variant.glyphIDs
             markComponents:variant.markComponents markLigatures:variant.markLigatures
             ligatureStructures:variant.ligatureStructures
-            featureSources:variant.featureSources
                   ligature:variant.isLigature || sourceText.length > 1];
 }
 

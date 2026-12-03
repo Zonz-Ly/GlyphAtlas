@@ -8,17 +8,15 @@ NSString *const GAGlyphDisplaySelectionAttributeName = @"com.zonz.GlyphAtlas.gly
 
 - (instancetype)initWithSourceText:(NSString *)sourceText
                           glyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                    featureSources:(NSArray<NSString *> *)featureSources
                           ligature:(BOOL)ligature {
     return [self initWithSourceText:sourceText glyphIDs:glyphIDs markComponents:@[]
-        markLigatures:@[] ligatureStructures:@[] featureSources:featureSources ligature:ligature];
+        markLigatures:@[] ligatureStructures:@[] ligature:ligature];
 }
 - (instancetype)initWithSourceText:(NSString *)sourceText
                           glyphIDs:(NSArray<NSNumber *> *)glyphIDs
                     markComponents:(NSArray<NSNumber *> *)components
                      markLigatures:(NSArray<NSNumber *> *)ligatures
                 ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
-                    featureSources:(NSArray<NSString *> *)featureSources
                           ligature:(BOOL)ligature {
     self = [super init];
     if (self) {
@@ -27,7 +25,6 @@ NSString *const GAGlyphDisplaySelectionAttributeName = @"com.zonz.GlyphAtlas.gly
         _markComponents = [components copy];
         _markLigatures = [ligatures copy];
         _ligatureStructures = [structures copy];
-        _featureSources = [featureSources copy];
         _ligature = ligature;
     }
     return self;

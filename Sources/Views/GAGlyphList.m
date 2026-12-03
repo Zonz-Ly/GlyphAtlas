@@ -1,0 +1,87 @@
+#import "GAGlyphList.h"
+#import "GAAppKit.h"
+#import "Font/GAUnicode.h"
+
+@implementation GAGlyphListRow
+@end
+
+NSTableRowView *GARowViewForTable(NSTableView *table) {
+    GAVariantRowView *view = [table makeViewWithIdentifier:@"VariantRow" owner:nil];
+    if (!view) {
+        view = [[GAVariantRowView alloc] initWithFrame:NSZeroRect];
+        view.identifier = @"VariantRow";
+    }
+    return view;
+}
+
+NSView *GACellForVariant(NSTableView *table, GAGlyphVariant *variant) {
+    GAVariantCellView *cell = [table makeViewWithIdentifier:@"VariantCell" owner:nil];
+    if (!cell) {
+        cell = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
+        cell.identifier = @"VariantCell";
+    }
+    [cell configureWithVariant:variant];
+    return cell;
+}
+
+GAGlyphListRow *GARowAtIndex(NSArray<GAGlyphListRow *> *rows, NSInteger index) {
+    return index >= 0 && index < (NSInteger)rows.count ? rows[(NSUInteger)index] : nil;
+}
+
+NSInteger GAFindBaseRow(NSArray<GAGlyphListRow *> *rows, NSInteger first, NSInteger step,
+                               GACharacterGroup *skippedGroup) {
+    for (NSInteger index = first; index >= 0 && index < (NSInteger)rows.count; index += step) {
+        GAGlyphListRow *item = rows[(NSUInteger)index];
+        if (item.group != skippedGroup && item.variant.isBase) return index;
+    }
+    return NSNotFound;
+}
+
+BOOL GAIsGlyphActivationKey(NSEvent *event) {
+    return (event.keyCode == 36 || event.keyCode == 76) &&
+        (GAModifiersAre(event.modifierFlags, 0) || GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift));
+}
+
+BOOL GAIsGlyphDeletionKey(NSEvent *event) {
+    return event.keyCode == 51 && GAModifiersAre(event.modifierFlags, 0);
+}
+
+void GACopyGlyphEncoding(GAGlyphVariant *variant) {
+    NSString *string = GAStringFromUnicodeScalars(variant.unicodeScalars);
+    if (!string.length) {
+        NSBeep();
+        return;
+    }
+    NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+    [pasteboard clearContents];
+    [pasteboard setString:string forType:NSPasteboardTypeString];
+}
+
+BOOL GAIsGlyphCopyKey(NSEvent *event) {
+    return GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand) &&
+        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"];
+}
+
+/// Shared navigation rules; each presentation scrolls its own row sequence.
+BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInteger selected,
+                                 BOOL horizontal, NSInteger *target, BOOL *edge) {
+    BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
+    BOOL option = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
+    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
+    BOOL arrow = event.keyCode == 125 || event.keyCode == 126 || (horizontal && sideways && !command);
+    if (!arrow || !(command || option || GAModifiersAre(event.modifierFlags, 0))) return NO;
+    *target = NSNotFound;
+    *edge = command;
+    if (!rows.count) return YES;
+    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
+    if (option) {
+        GAGlyphListRow *item = GARowAtIndex(rows, selected);
+        NSInteger step = (forward || !item) ? 1 : -1;
+        GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
+        *target = GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
+    } else {
+        *target = command ? (forward ? (NSInteger)rows.count - 1 : 0)
+            : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
+    }
+    return YES;
+}

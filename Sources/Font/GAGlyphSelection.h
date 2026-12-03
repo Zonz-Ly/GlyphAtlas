@@ -18,19 +18,15 @@ FOUNDATION_EXPORT NSString *const GAGlyphDisplaySelectionAttributeName;
 /// Aligned [known component count, owner] pairs; empty means unknown structure.
 /// Restored components use the new run's atomic source, never old text offsets.
 @property(nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
-/// Historical labels captured with the choice, not a shaping recipe or new query result.
-@property(nonatomic, copy, readonly) NSArray<NSString *> *featureSources;
 @property(nonatomic, readonly, getter=isLigature) BOOL ligature;
 - (instancetype)initWithSourceText:(NSString *)sourceText
                           glyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                    featureSources:(NSArray<NSString *> *)featureSources
                           ligature:(BOOL)ligature;
 - (instancetype)initWithSourceText:(NSString *)sourceText
                           glyphIDs:(NSArray<NSNumber *> *)glyphIDs
                     markComponents:(NSArray<NSNumber *> *)components
                      markLigatures:(NSArray<NSNumber *> *)ligatures
                 ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
-                    featureSources:(NSArray<NSString *> *)featureSources
                           ligature:(BOOL)ligature NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 @end

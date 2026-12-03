@@ -1417,7 +1417,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (needsSelection) {
         selection = [[GAGlyphSelection alloc] initWithSourceText:string
                                                         glyphIDs:@[entry.glyphID]
-                                                  featureSources:@[]
                                                         ligature:NO];
     }
     NSUInteger generation = self.workerGeneration;
@@ -1474,8 +1473,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         click.onClick = nil;
         return YES;
     }
-    BOOL mouseCompatibleTap = [hit isKindOfClass:GAMultiGlyphView.class] ||
-        [hit isKindOfClass:GAFontTitleField.class];
+    BOOL mouseCompatibleTap = [hit isKindOfClass:GAFontTitleField.class];
     // Save the work that predates this touch. A child control may publish a
     // new request before this observer's action runs; that request must survive.
     GAPendingNavigation *pending = self.pendingNavigation;
