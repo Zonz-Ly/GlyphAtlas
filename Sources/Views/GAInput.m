@@ -5,7 +5,6 @@
 NSString *const GASavedTextsKey = @"GASavedTexts";
 #import "App/GAAppDelegate.h"
 #import "Font/GAGlyphSelection.h"
-#import "GABoundingBoxView.h"
 
 #pragma mark - Native input menus
 
@@ -109,7 +108,7 @@ static void GAInputFieldDidGainFocus(NSView *view, NSText *editor) {
         handler:^NSEvent *(NSEvent *event) {
             // Canvas click/drag routing owns its focus handoff.
             NSView *hit = GAInputHitViewForEvent(event);
-            if (![hit isKindOfClass:GABoundingBoxView.class] && !GAViewOwnsGlyphInteraction(hit) && GAInputShouldEndEditingForBlankHit(hit)) {
+            if (!GAViewOwnsGlyphInteraction(hit) && GAInputShouldEndEditingForBlankHit(hit)) {
                 [NSNotificationCenter.defaultCenter postNotificationName:GAInputBlankClickNotification
                                                                   object:event];
             }

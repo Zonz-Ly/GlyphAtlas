@@ -159,7 +159,7 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
         void (^handleClick)(NSView *) = self.onPrimaryClick;
         if (handleClick) {
             NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            if (hit && ![hit isKindOfClass:GABoundingBoxView.class] && !GAViewOwnsGlyphInteraction(hit)) handleClick(hit);
+            if (hit && !GAViewOwnsGlyphInteraction(hit)) handleClick(hit);
         }
     }
     [super sendEvent:event];
@@ -542,12 +542,24 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
         [weakSelf handlePrimaryClick:hit];
     };
-    self.detailViewController.onPrimaryClick = self.detailViewController.boundingBoxView.onPrimaryClick = ^(NSView *hit) {
+    BOOL (^beginCanvasClick)(NSView *) = ^BOOL(NSView *hit) {
         GAMainWindowController *controller = weakSelf;
         BOOL preservesInputFocus = [(GAGlyphGalleryView *)controller.detailViewController.glyphGalleryView.documentView
             showsTouchNamePopover];
         [controller handlePrimaryClick:hit];
-        [controller finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
+        [controller closeGalleryNamePopoverOutsideView:hit];
+        return preservesInputFocus;
+    };
+    self.detailViewController.onPrimaryClick = ^(NSView *hit) {
+        BOOL preservesInputFocus = beginCanvasClick(hit);
+        [weakSelf finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
+    };
+    __block BOOL singleClickPreservesInputFocus = NO;
+    self.detailViewController.boundingBoxView.onPrimaryMouseDown = ^(NSView *hit) {
+        singleClickPreservesInputFocus = beginCanvasClick(hit);
+    };
+    self.detailViewController.boundingBoxView.onPrimaryClick = ^(NSView *hit) {
+        [weakSelf finishPrimaryClickAtView:hit preservesInputFocus:singleClickPreservesInputFocus];
     };
     if (@available(macOS 27.0, *)) {
         GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
@@ -1468,7 +1480,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
     NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];
-    if ([hit isKindOfClass:GABoundingBoxView.class] || GAViewOwnsGlyphInteraction(hit)) {
+    if (GAViewOwnsGlyphInteraction(hit)) {
         // Keep observing the native drag without preparing a second click path.
         click.onClick = nil;
         return YES;
@@ -1492,6 +1504,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             controller.layoutLookup == lookup && controller.pendingHistoryNavigation == history &&
             controller.pendingNavigation.layoutSourceRange == source && controller.workerGeneration == generation)
             [controller handlePrimaryClick:hit];
+        [controller closeGalleryNamePopoverOutsideView:hit];
         [controller finishPrimaryClickAtView:hit preservesInputFocus:mouseCompatibleTap || preservesInputFocus];
     };
     return YES;
@@ -1615,10 +1628,13 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self handleInputBlankClickInWindow:window hitView:hit];
 }
 
-- (void)finishPrimaryClickAtView:(NSView *)hit preservesInputFocus:(BOOL)preservesInputFocus {
+- (void)closeGalleryNamePopoverOutsideView:(NSView *)hit {
     NSScrollView *gallery = self.detailViewController.glyphGalleryView;
     if (gallery && ![hit isDescendantOf:gallery])
         [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
+}
+
+- (void)finishPrimaryClickAtView:(NSView *)hit preservesInputFocus:(BOOL)preservesInputFocus {
     if (!preservesInputFocus && GAInputShouldEndEditingForBlankHit(hit))
         [self handleInputBlankClickInWindow:hit.window hitView:hit];
 }

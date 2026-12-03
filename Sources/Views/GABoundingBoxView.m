@@ -1,3 +1,4 @@
+#import "GAGlyphInteraction.h"
 #import "GABoundingBoxView.h"
 #import "GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
@@ -125,6 +126,9 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     [NSGraphicsContext restoreGraphicsState];
 }
 
+@interface GABoundingBoxView () <GAGlyphInteractionOwner>
+@end
+
 @implementation GABoundingBoxView {
     /// Page, baseline and ink in font units. They depend only on the variant's
     /// font instance and glyphs, so they are computed when the variant changes,
@@ -132,6 +136,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     GAGlyphPage _glyphPage;
     NSMagnificationGestureRecognizer *_magnificationGesture;
     BOOL _touchWindowDragPending;
+    GAGlyphInteraction *_interaction;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -145,6 +150,17 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         _previewColors = [GAPreviewColors new];
         _sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
         _showsMetrics = YES;
+        _interaction = [[GAGlyphInteraction alloc] initWithView:self pointerOnly:YES];
+        __weak typeof(self) weakSelf = self;
+        _interaction.onBegin = ^{
+            GABoundingBoxView *view = weakSelf;
+            if (view && !view->_touchWindowDragPending && view.onPrimaryMouseDown)
+                view.onPrimaryMouseDown(view);
+        };
+        _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
+            (void)point; (void)doubleClick;
+            if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(weakSelf);
+        };
         _magnificationGesture =
             [[NSMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
@@ -167,8 +183,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     // Consume the observer's handoff once instead of re-reading that state.
     BOOL touchDrag = _touchWindowDragPending;
     _touchWindowDragPending = NO;
-    if (!touchDrag && self.onPrimaryClick) self.onPrimaryClick(self);
-    [self.window performWindowDragWithEvent:event];
+    if (touchDrag) [_interaction performWindowDragWithEvent:event];
+    else [_interaction mouseDown:event];
 }
 
 - (void)prepareForTouchWindowDrag {
