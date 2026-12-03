@@ -491,7 +491,8 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         GAMultiTextView *textView = GACreateMultiTextView();
         self.textView = textView;
         [self addSubview:textView];
-        _interaction = [[GAGlyphInteraction alloc] initWithView:self];
+        _interaction = [[GAGlyphInteraction alloc] initWithView:self
+            options:GAGlyphInteractionPress | GAGlyphInteractionDirectTouch];
         _interaction.pressEnabled = NO;
         __weak typeof(self) weakSelf = self;
         _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };

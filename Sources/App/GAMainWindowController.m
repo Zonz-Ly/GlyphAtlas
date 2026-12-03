@@ -542,12 +542,19 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
         [weakSelf handlePrimaryClick:hit];
     };
-    self.detailViewController.onPrimaryClick = self.detailViewController.boundingBoxView.onPrimaryClick = ^(NSView *hit) {
+    self.detailViewController.boundingBoxView.onMouseDown = ^(NSView *hit) {
+        [weakSelf handlePrimaryClick:hit];
+    };
+    void (^finishPrimaryClick)(NSView *) = ^(NSView *hit) {
         GAMainWindowController *controller = weakSelf;
         BOOL preservesInputFocus = [(GAGlyphGalleryView *)controller.detailViewController.glyphGalleryView.documentView
             showsTouchNamePopover];
-        [controller handlePrimaryClick:hit];
         [controller finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
+    };
+    self.detailViewController.boundingBoxView.onPrimaryClick = finishPrimaryClick;
+    self.detailViewController.onPrimaryClick = ^(NSView *hit) {
+        [weakSelf handlePrimaryClick:hit];
+        finishPrimaryClick(hit);
     };
     if (@available(macOS 27.0, *)) {
         GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
@@ -1514,6 +1521,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
     if (gesture != self.galleryTouchPan ||
         (![other isKindOfClass:NSPressGestureRecognizer.class] && ![other isKindOfClass:NSPanGestureRecognizer.class])) return NO;
+    // Pointer-only clients do not compete for this direct-touch gesture.
+    if ([other.target isKindOfClass:GAGlyphInteraction.class] && other.allowedTouchTypes == 0) return NO;
     // Canvas window dragging waits for the drawer's initial direction. Keep
     // the gallery's own scrolling and information press independent.
     NSView *gallery = self.detailViewController.glyphGalleryView;

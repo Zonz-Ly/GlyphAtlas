@@ -68,7 +68,8 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         _columns = 1;
         _topInset = GAAllGlyphsVerticalMargin;
         _highlightIndex = NSNotFound;
-        _interaction = [[GAGlyphInteraction alloc] initWithView:self];
+        _interaction = [[GAGlyphInteraction alloc] initWithView:self
+            options:GAGlyphInteractionPress | GAGlyphInteractionDirectTouch];
         __weak typeof(self) weakSelf = self;
         _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf indexAtPoint:point] >= 0; };
         _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
