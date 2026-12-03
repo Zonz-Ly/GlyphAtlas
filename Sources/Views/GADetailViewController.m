@@ -206,7 +206,9 @@
     BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
     BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
     BOOL gridPage = self.viewMode == GAViewModeAllGlyphs && (left || right);
-    if (window.firstResponder != window && window.firstResponder != scrollView) return NO;
+    BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView ||
+        (self.viewMode == GAViewModeMultiCharacter && window.firstResponder == self.multiView);
+    if (!previewFocused) return NO;
     [scrollView layoutSubtreeIfNeeded];
     if (command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:))
         GAScrollToVerticalEdge(scrollView, NO);

@@ -867,7 +867,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)showGlyphChoicesForHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect inView:(NSView *)view {
     [self handlePrimaryClick:view];
-    if (!self.sidebarHidden || ![self canEditFromScanSnapshotForText:self.sidebarViewController.text]) return;
+    if (!self.sidebarHidden) return;
+    // AppKit restores this view when the temporary picker closes.
+    if (![self.window makeFirstResponder:view]) return;
+    if (![self canEditFromScanSnapshotForText:self.sidebarViewController.text]) return;
     NSUInteger request = self.glyphPopoverRequest;
     GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
     self.glyphPopoverScrollView = view.enclosingScrollView;
@@ -879,7 +882,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             ![context matchesContext:[controller currentGlyphResolutionContext]]) return;
         NSViewController *choices = [controller.sidebarViewController glyphChoicesForTextRange:hit.range
             maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
-            inWindow:controller.window onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
+            onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
                 GAMainWindowController *owner = weakSelf;
                 if (!owner || request != owner.glyphPopoverRequest ||
                     ![context matchesContext:[owner currentGlyphResolutionContext]]) return;
@@ -2236,11 +2239,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)popoverDidShow:(NSNotification *)notification {
-    if (notification.object == self.glyphPopover) {
-        id<NSPopoverDelegate> content = (id)self.glyphPopover.contentViewController;
-        if ([content respondsToSelector:@selector(popoverDidShow:)]) [content popoverDidShow:notification];
-        return;
-    }
     if (notification.object != self.variationPopover) return;
     NSView *content = self.variationPopover.contentViewController.view;
     self.attachedVariationWindowHeight = NSHeight(content.window.frame);
@@ -2261,8 +2259,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)popoverDidClose:(NSNotification *)notification {
     if (notification.object == self.glyphPopover) {
-        id<NSPopoverDelegate> content = (id)self.glyphPopover.contentViewController;
-        if ([content respondsToSelector:@selector(popoverDidClose:)]) [content popoverDidClose:notification];
         [self closeGlyphPopover];
         return;
     }
