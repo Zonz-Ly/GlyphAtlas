@@ -199,6 +199,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.scrollView.hasVerticalScroller = YES;
     self.scrollView.autohidesScrollers = YES;
     self.scrollView.documentView = self.tableView;
+    // Preserve AppKit's native Source List background setup before automatic inset adjustment.
+    self.scrollView.contentInsets = NSEdgeInsetsMake(4, 0, 14, 0);
     CGFloat selectionBottomInset = 10;
     if (@available(macOS 26.0, *)) {
         selectionBottomInset = 9;
