@@ -1,4 +1,4 @@
-#import <Foundation/Foundation.h>
+#import "GAGlyphModels.h"
 NS_ASSUME_NONNULL_BEGIN
 /// Attribute stored on a selected, unencoded replacement in the input text.
 /// The value is a GAGlyphSelection. A run may cover one character or, for a
@@ -10,7 +10,7 @@ FOUNDATION_EXPORT NSString *const GAGlyphDisplaySelectionAttributeName;
 /// The persistent metadata for one selected replacement run. It deliberately
 /// stores no text offsets: the attributed-string range is the position.
 /// Known ligature provenance accompanies the GIDs for positioning and later substitutions.
-@interface GAGlyphSelection : NSObject
+@interface GAGlyphSelection : NSObject <GAGlyphIdentityFields>
 @property(nonatomic, copy, readonly) NSString *sourceText;
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;

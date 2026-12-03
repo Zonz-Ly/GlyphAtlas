@@ -190,7 +190,7 @@ static NSTextLineFragment *GAFirstLineBaseline(NSTextLayoutManager *layout, CGFl
 /// Only these group fields affect the native display copy and source mapping.
 /// Copy their values so in-place changes cannot make an old snapshot appear equal.
 static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
-    NSMutableArray *identity = [NSMutableArray arrayWithCapacity:groups.count * 6];
+    NSMutableArray *identity = [NSMutableArray arrayWithCapacity:groups.count * 7];
     for (GACharacterGroup *group in groups) {
         NSRange range = group.textRange;
         [identity addObject:@(range.location)];

@@ -152,18 +152,10 @@ static BOOL IntersectsSelection(NSRange range, NSArray<GAGlyphSelectionRun *> *r
     return NO;
 }
 
-// Keep each caller's GID comparison and share only the known provenance fields.
-static BOOL GAVariantsHaveSameProvenance(GAGlyphVariant *a, GAGlyphVariant *b) {
-    return [a.markComponents isEqualToArray:b.markComponents] &&
-           [a.markLigatures isEqualToArray:b.markLigatures] &&
-           [a.ligatureStructures isEqualToArray:b.ligatureStructures];
-}
-
 static BOOL GAMergeSelectionCandidate(GAGlyphVariant *candidate, NSMutableArray *variants,
                                        GAFontDocument *document, NSString *text, BOOL (^cancelled)(void)) {
     for (GAGlyphVariant *existing in variants)
-        if ([existing.glyphIDs isEqual:candidate.glyphIDs] &&
-            GAVariantsHaveSameProvenance(existing, candidate)) {
+        if (GAGlyphIdentityFieldsEqual(existing, candidate)) {
             [existing addFeatureSources:candidate.featureSources];
             return YES;
         }
@@ -263,8 +255,7 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
             NSMutableArray<GAGlyphVariant *> *bucket = glyphBuckets[key];
             BOOL duplicate = NO;
             for (GAGlyphVariant *existing in bucket) {
-                if ([existing.glyphIDs isEqualToArray:glyphIDs] &&
-                    GAVariantsHaveSameProvenance(existing, variant)) {
+                if (GAGlyphIdentityFieldsEqual(existing, variant)) {
                     duplicate = YES;
                     break;
                 }
@@ -421,10 +412,7 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
                     ? selectedRanges[[NSValue valueWithRange:variant.sourceTextRange]] : validSelections;
                 for (GAGlyphSelectionRun *run in matchingSelections)
                     if (NSEqualRanges(run.range, variant.sourceTextRange) &&
-                        [run.selection.glyphIDs isEqual:variant.glyphIDs] &&
-                        [run.selection.markComponents isEqualToArray:variant.markComponents] &&
-                        [run.selection.markLigatures isEqualToArray:variant.markLigatures] &&
-                        [run.selection.ligatureStructures isEqualToArray:variant.ligatureStructures]) {
+                        GAGlyphIdentityFieldsEqual(run.selection, variant)) {
                         sameAsInput = YES;
                         break;
                     }

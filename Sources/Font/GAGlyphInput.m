@@ -128,16 +128,16 @@ static NSRange GAFullSelectionRange(NSRange range, NSAttributedString *text, NSA
     if (range.location == NSNotFound || range.length == 0 || text.length == 0) {
         return range;
     }
-    __block NSRange expanded = range;
-    [text enumerateAttribute:key
-                     inRange:NSMakeRange(0, text.length)
-                     options:0
-                  usingBlock:^(id value, NSRange candidate, BOOL *stop) {
-        (void)stop;
-        if (value != nil && NSIntersectionRange(candidate, expanded).length > 0) {
-            expanded = NSUnionRange(expanded, candidate);
-        }
-    }];
+    NSRange all = NSMakeRange(0, text.length);
+    NSRange overlap = NSIntersectionRange(range, all);
+    if (!overlap.length) return range;
+    NSRange expanded = range, boundary;
+    // Attribute runs are disjoint. Only runs touching the two endpoints can
+    // extend the replacement; interior runs already lie inside its range.
+    if ([text attribute:key atIndex:overlap.location longestEffectiveRange:&boundary inRange:all])
+        expanded = NSUnionRange(expanded, boundary);
+    if ([text attribute:key atIndex:NSMaxRange(overlap) - 1 longestEffectiveRange:&boundary inRange:all])
+        expanded = NSUnionRange(expanded, boundary);
     return expanded;
 }
 
@@ -176,10 +176,7 @@ GAGlyphSelection *GAReuseUnchangedGlyphSelection(GAGlyphSelection *selection,
     if (NSEqualRanges(existingRange, range) &&
         [existing isKindOfClass:GAGlyphSelection.class] &&
         [existing.sourceText isEqualToString:selection.sourceText] &&
-        [existing.glyphIDs isEqualToArray:selection.glyphIDs] &&
-        [existing.markComponents isEqualToArray:selection.markComponents] &&
-        [existing.markLigatures isEqualToArray:selection.markLigatures] &&
-        [existing.ligatureStructures isEqualToArray:selection.ligatureStructures] &&
+        GAGlyphIdentityFieldsEqual(existing, selection) &&
         existing.isLigature == selection.isLigature) {
         return existing;
     }

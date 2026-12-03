@@ -5,7 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// One verified candidate from a text query. Source ranges and target group
 /// indices refer to that input; applying the result needs no substring offset.
-@interface GAScanCandidate : NSObject
+@interface GAScanCandidate : NSObject <GAGlyphIdentityFields>
 @property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 @property (nonatomic, copy) NSArray<NSNumber *> *markComponents;
 @property (nonatomic, copy) NSArray<NSNumber *> *markLigatures;

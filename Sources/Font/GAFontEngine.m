@@ -4,118 +4,6 @@
 #import "FontLayout/GAGlyphLabels.h"
 #import <AppKit/AppKit.h>
 
-const CGFloat GAFontShapingSize = 200.0;
-
-#pragma mark - GAAllGlyphEntry
-
-@implementation GAAllGlyphEntry
-@end
-
-@implementation GAGlyphIdentity
-- (instancetype)initWithGlyphIDs:(NSArray<NSNumber *> *)glyphIDs markComponents:(NSArray<NSNumber *> *)components
-                  markLigatures:(NSArray<NSNumber *> *)ligatures
-             ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures {
-    if ((self = [super init])) {
-        _glyphIDs = [glyphIDs copy];
-        _markComponents = [components copy];
-        _markLigatures = [ligatures copy];
-        _ligatureStructures = [structures copy];
-    }
-    return self;
-}
-- (id)copyWithZone:(NSZone *)zone {
-    return self;
-}
-- (NSUInteger)hash {
-    NSUInteger hash = ((GAGlyphSequenceHash(self.glyphIDs) * 31) ^
-                       GAGlyphSequenceHash(self.markComponents)) * 31 ^
-                       GAGlyphSequenceHash(self.markLigatures);
-    for (NSArray<NSNumber *> *structure in self.ligatureStructures)
-        hash = (hash * 31) ^ GAGlyphSequenceHash(structure);
-    return hash;
-}
-- (BOOL)isEqual:(id)object {
-    return self == object || ([object isKindOfClass:GAGlyphIdentity.class] &&
-        [self.glyphIDs isEqual:((GAGlyphIdentity *)object).glyphIDs] &&
-        [self.markComponents isEqual:((GAGlyphIdentity *)object).markComponents] &&
-        [self.markLigatures isEqual:((GAGlyphIdentity *)object).markLigatures] &&
-        [self.ligatureStructures isEqual:((GAGlyphIdentity *)object).ligatureStructures]);
-}
-@end
-
-@implementation GAGlyphResolution
-@end
-
-#pragma mark - GAGlyphVariant
-
-static NSString *GAFeatureSourceTag(NSString *source) {
-    NSRange separator = [source rangeOfString:@" "];
-    return separator.location == NSNotFound ? source : [source substringToIndex:separator.location];
-}
-
-@implementation GAGlyphVariant
-- (GAGlyphIdentity *)glyphIdentity {
-    return [[GAGlyphIdentity alloc] initWithGlyphIDs:self.glyphIDs
-                                   markComponents:self.markComponents
-                                    markLigatures:self.markLigatures
-                               ligatureStructures:self.ligatureStructures];
-}
-
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        _glyphIDs = @[];
-        _markComponents = @[];
-        _markLigatures = @[];
-        _ligatureStructures = @[];
-        _positions = @[];
-        _featureSources = @[];
-        _unicodeScalars = @[];
-        _glyphName = @"";
-    }
-    return self;
-}
-
-- (void)addFeatureSources:(NSArray<NSString *> *)sources {
-    NSMutableArray<NSString *> *merged = nil;
-    for (NSString *source in sources) {
-        if (source.length == 0) continue;
-        NSString *tag = GAFeatureSourceTag(source);
-        BOOL duplicate = NO;
-        for (NSString *existing in merged ?: _featureSources) {
-            if ([GAFeatureSourceTag(existing) isEqualToString:tag]) {
-                duplicate = YES;
-                break;
-            }
-        }
-        if (duplicate) continue;
-        if (!merged) merged = [_featureSources mutableCopy];
-        [merged addObject:source];
-    }
-    if (merged) _featureSources = [merged copy];
-}
-
-- (id)copyWithZone:(NSZone *)zone {
-    GAGlyphVariant *copy = [[GAGlyphVariant allocWithZone:zone] init];
-    copy.fontBox = self.fontBox;
-    copy.glyphIDs = self.glyphIDs;
-    copy.markComponents = self.markComponents;
-    copy.markLigatures = self.markLigatures;
-    copy.ligatureStructures = self.ligatureStructures;
-    copy.positions = self.positions;
-    copy->_featureSources = _featureSources;
-    copy.base = self.base;
-    copy.unicodeScalars = self.unicodeScalars;
-    copy.glyphName = self.glyphName;
-    copy.ligature = self.ligature;
-    copy.temporary = self.temporary;
-    copy.fromGlyphSeed = self.fromGlyphSeed;
-    copy.sourceTextRange = self.sourceTextRange;
-    return copy;
-}
-
-@end
-
 static CGPoint GAGlyphPositionAtIndex(NSArray<NSValue *> *positions, NSUInteger index) {
     return index < positions.count ? positions[index].pointValue : CGPointZero;
 }
@@ -138,11 +26,6 @@ void GADrawGlyphVariant(GAGlyphVariant *variant, CGContextRef context) {
         free(positions);
     }
 }
-
-#pragma mark - GACharacterGroup
-
-@implementation GACharacterGroup
-@end
 
 #pragma mark - GAFontBox
 
@@ -621,13 +504,6 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
     return cancelled && cancelled() ? nil : result;
 }
 
-NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphs) {
-    NSUInteger hash = glyphs.count;
-    for (NSNumber *glyph in glyphs)
-        hash = (hash * 31) ^ glyph.hash;
-    return hash;
-}
-
 static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSRange range) {
     NSUInteger hash = GAGlyphSequenceHash(glyphs);
     hash = (hash * 31) ^ ligature;
@@ -688,10 +564,7 @@ static void GAPublishVariantBuilders(NSMapTable *builders) {
         GAGlyphVariant *existing;
         // A bucket narrows the search; full identity still decides equality.
         for (GAGlyphVariant *variant in indexed ? buckets[key] : variants) {
-            if (![variant.glyphIDs isEqualToArray:candidate.glyphIDs] ||
-                ![variant.markComponents isEqualToArray:candidate.markComponents] ||
-                ![variant.markLigatures isEqualToArray:candidate.markLigatures] ||
-                ![variant.ligatureStructures isEqualToArray:candidate.ligatureStructures] ||
+            if (!GAGlyphIdentityFieldsEqual(variant, candidate) ||
                 variant.isLigature != candidate.isLigature)
                 continue;
             if (candidate.isLigature && !NSEqualRanges(variant.sourceTextRange, candidate.sourceRange))

@@ -1,7 +1,5 @@
 #import "GAGlyphSelection.h"
 
-@class GAGlyphVariant;
-
 // Pure glyph-input payloads, selection-run validation and source-edit mapping.
 
 NS_ASSUME_NONNULL_BEGIN

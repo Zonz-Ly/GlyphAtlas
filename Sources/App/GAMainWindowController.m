@@ -2330,7 +2330,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         for (GAGlyphVariant *variant in group.variants) {
             if (variant.isLigature != edit.variant.isLigature ||
                 !NSEqualRanges(GAExactGlyphSourceRange(variant, group), mapped) ||
-                ![variant.glyphIdentity isEqual:edit.variant.glyphIdentity]) continue;
+                !GAGlyphIdentityFieldsEqual(variant, edit.variant)) continue;
             if (match) return nil;
             match = [[GAPendingGlyphEdit alloc] init];
             match.group = group;

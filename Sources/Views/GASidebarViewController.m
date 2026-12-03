@@ -1016,7 +1016,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (!range.length) return NSNotFound;
     for (NSUInteger i=0;i<self.rows.count;++i) {
         GAGlyphListRow *row=self.rows[i];
-        if (NSEqualRanges(row.group.textRange,range) && [row.variant.glyphIdentity isEqual:identity]) return i;
+        if (NSEqualRanges(row.group.textRange,range) && GAGlyphIdentityFieldsEqual(row.variant, identity)) return i;
     }
     return NSNotFound;
 }
@@ -1024,7 +1024,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (NSInteger)rowForGlyphIdentity:(GAGlyphIdentity *)identity inGroup:(GACharacterGroup *)group {
     for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
         GAGlyphListRow *item = self.rows[index];
-        if (item.group == group && [item.variant.glyphIdentity isEqual:identity]) {
+        if (item.group == group && GAGlyphIdentityFieldsEqual(item.variant, identity)) {
             return index;
         }
     }
@@ -1096,7 +1096,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         GAGlyphListRow *item = self.rows[(NSUInteger)index];
         if (item.group != group) continue;
         if (requestsExactGlyph && (self.pendingSelectionIdentity
-            ? [item.variant.glyphIdentity isEqual:self.pendingSelectionIdentity]
+            ? GAGlyphIdentityFieldsEqual(item.variant, self.pendingSelectionIdentity)
             : [item.variant.glyphIDs isEqualToArray:glyphIDs])) return index;
         if (item.variant.isBase && baseRow == NSNotFound) {
             if (!requestsExactGlyph) return index;
@@ -1257,7 +1257,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (void)notifyWillNavigateToRow:(GAGlyphListRow *)row {
     self.pendingGlyphDeletions = nil;
     if ((!NSEqualRanges(self.selectedVariantTextRange, row.group.textRange) ||
-         ![self.selectedVariant.glyphIdentity isEqual:row.variant.glyphIdentity]) && self.onWillNavigate)
+         !GAGlyphIdentityFieldsEqual(self.selectedVariant, row.variant)) && self.onWillNavigate)
         self.onWillNavigate();
 }
 
@@ -1547,8 +1547,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         GAGlyphVariant *parent;
         for (GAGlyphVariant *variant in group.variants) {
             // A newly persistent result takes over without a duplicate row.
-            if ([variant.glyphIdentity isEqual:temporary.variant.glyphIdentity]) return nil;
-            if ([variant.glyphIdentity isEqual:temporary.parent.glyphIdentity]) parent = variant;
+            if (GAGlyphIdentityFieldsEqual(variant, temporary.variant)) return nil;
+            if (GAGlyphIdentityFieldsEqual(variant, temporary.parent)) parent = variant;
         }
         if (!parent) return nil;
         GAGlyphResolution *rebound = [[GAGlyphResolution alloc] init];
@@ -1582,7 +1582,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
             old.variant.isBase != updated.variant.isBase ||
             old.variant.isLigature != updated.variant.isLigature ||
             old.variant.isTemporary != updated.variant.isTemporary ||
-            ![old.variant.glyphIdentity isEqual:updated.variant.glyphIdentity] ||
+            !GAGlyphIdentityFieldsEqual(old.variant, updated.variant) ||
             ![old.variant.featureSources isEqualToArray:updated.variant.featureSources] ||
             ![old.variant.unicodeScalars isEqualToArray:updated.variant.unicodeScalars] ||
             ![old.variant.glyphName isEqualToString:updated.variant.glyphName]) return NO;

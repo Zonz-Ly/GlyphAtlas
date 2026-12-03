@@ -4,6 +4,20 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Structural identity shared by query candidates, variants and stored choices.
+/// Labels, positions, text ranges and presentation flags are separate concerns.
+@protocol GAGlyphIdentityFields <NSObject>
+@property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
+@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
+@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markLigatures;
+@property(nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
+@end
+
+/// Compare existing data without allocating temporary identity objects.
+/// A missing operand never matches.
+FOUNDATION_EXPORT BOOL GAGlyphIdentityFieldsEqual(id<GAGlyphIdentityFields> _Nullable first,
+                                                 id<GAGlyphIdentityFields> _Nullable second);
+
 /// The point size at which variants are shaped.
 FOUNDATION_EXPORT const CGFloat GAFontShapingSize;
 
@@ -22,7 +36,7 @@ FOUNDATION_EXPORT NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphIDs);
 @end
 
 /// Immutable candidate identity; positions and mutable labels are not part of it.
-@interface GAGlyphIdentity : NSObject <NSCopying>
+@interface GAGlyphIdentity : NSObject <NSCopying, GAGlyphIdentityFields>
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
 /// Empty retains the single-owner component representation; otherwise aligned
@@ -34,7 +48,7 @@ FOUNDATION_EXPORT NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphIDs);
              ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures;
 @end
 
-@interface GAGlyphVariant : NSObject <NSCopying>
+@interface GAGlyphVariant : NSObject <NSCopying, GAGlyphIdentityFields>
 @property (nonatomic, strong) GAFontBox *fontBox;
 @property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 /// Known GSUB mark-to-ligature associations, aligned with glyphIDs; empty if unknown.
