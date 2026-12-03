@@ -42,6 +42,8 @@ BOOL GAViewOwnsGlyphInteraction(NSView *view) {
 
 @interface GAGlyphInteraction () <NSGestureRecognizerDelegate>
 @property(nonatomic, weak) NSView *view;
+@property(nonatomic, strong) GAGlyphClickRecognizer *click;
+@property(nonatomic, strong) NSClickGestureRecognizer *doubleTap;
 @property(nonatomic, strong) GAGlyphPressRecognizer *press;
 @property(nonatomic, strong) NSEvent *mouseDownEvent;
 @property(nonatomic, weak) NSEvent *preparedMouseDownEvent;
@@ -55,6 +57,7 @@ BOOL GAViewOwnsGlyphInteraction(NSView *view) {
     if (self) {
         _view = view;
         GAGlyphClickRecognizer *click = [[GAGlyphClickRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
+        _click = click;
         click.delaysPrimaryMouseButtonEvents = NO;
         _press = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(pressed:)];
         _press.delaysPrimaryMouseButtonEvents = NO;
@@ -70,6 +73,7 @@ BOOL GAViewOwnsGlyphInteraction(NSView *view) {
             click.cancellableByScrollGesture = YES;
             _press.cancellableByScrollGesture = YES;
             NSClickGestureRecognizer *doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapped:)];
+            _doubleTap = doubleTap;
             doubleTap.buttonMask = 0;
             doubleTap.numberOfClicksRequired = 2;
             doubleTap.cancellableByScrollGesture = YES;
@@ -111,8 +115,21 @@ BOOL GAViewOwnsGlyphInteraction(NSView *view) {
     if (gesture != self.press) return !self.pressed && !self.dragging;
     return !self.dragging && self.canPress && self.canPress([gesture locationInView:self.view]);
 }
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
+    shouldRequireFailureOfGestureRecognizer:(NSGestureRecognizer *)other {
+    // Give AppKit's view-owned click priority over our direct-touch clicks.
+    return (gesture == self.click || gesture == self.doubleTap) &&
+        [other isKindOfClass:NSClickGestureRecognizer.class] && other.target == self.view;
+}
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)other {
+    // Keep direct single/double taps immediate when no native click handles them.
+    return (gesture == self.click && other == self.doubleTap) ||
+        (gesture == self.doubleTap && other == self.click);
+}
 - (void)clicked:(GAGlyphClickRecognizer *)gesture {
-    if (!self.pressed && !self.dragging && self.onClick)
+    // The double-tap action owns the second tap's click callback.
+    if (!self.pressed && !self.dragging && self.doubleTap.state != NSGestureRecognizerStateRecognized && self.onClick)
         self.onClick([gesture locationInView:self.view], gesture.clickCount == 2);
     self.mouseDownEvent = nil;
 }
