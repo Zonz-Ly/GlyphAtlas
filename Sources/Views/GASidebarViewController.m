@@ -41,22 +41,27 @@ static NSView *GACellForVariant(NSTableView *table, GAGlyphVariant *variant) {
 }
 @end
 
+static const CGFloat GAGlyphChoicesMinimumWidth = 200;
+
 @interface GAGlyphChoicesController : NSViewController <NSTableViewDataSource, NSTableViewDelegate, NSPopoverDelegate>
 @property(nonatomic, copy) NSArray<GARowItem *> *rows;
 @property(nonatomic) CGFloat maximumHeight;
+@property(nonatomic) CGFloat columnContentWidth;
 @property(nonatomic) NSInteger selectedRow;
 @property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *);
 @end
 @implementation GAGlyphChoicesController
 - (void)loadView {
-    CGFloat height = 0, width = 200;
+    CGFloat height = 0, width = 0;
     GAVariantCellView *measure = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
     for (GARowItem *row in self.rows) {
         height += [GAVariantCellView rowHeightForVariant:row.variant];
         [measure configureWithVariant:row.variant];
         width = MAX(width, measure.fullyExpandedSize.width);
     }
-    NSSize size = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, ceil(width)), MIN(self.maximumHeight, height));
+    self.columnContentWidth = ceil(width);
+    NSSize size = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, MAX(GAGlyphChoicesMinimumWidth, self.columnContentWidth)),
+                             MIN(self.maximumHeight, height));
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, size}];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
@@ -91,8 +96,16 @@ static NSView *GACellForVariant(NSTableView *table, GAGlyphVariant *variant) {
     [table tile];
     NSSize size = self.preferredContentSize;
     size.height = MIN(self.maximumHeight, NSHeight(table.frame));
+    [scroll setFrameSize:size];
+    [scroll tile];
+    [table sizeLastColumnToFit];
+    // The measured cell does not include Source List insets or a visible scroller.
+    CGFloat horizontalInsets = NSWidth(scroll.bounds) - table.tableColumns.firstObject.width;
+    size.width = MIN(GAGlyphPopoverMaximumWidth,
+        MAX(GAGlyphChoicesMinimumWidth, ceil(self.columnContentWidth + horizontalInsets)));
     self.preferredContentSize = size;
     [scroll setFrameSize:size];
+    [table sizeLastColumnToFit];
     [(NSPopover *)notification.object setContentSize:size];
     if (self.selectedRow >= 0) [table scrollRowToVisible:self.selectedRow];
 }

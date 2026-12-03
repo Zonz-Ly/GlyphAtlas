@@ -9,6 +9,7 @@ static const CGFloat GAGlyphSide = 34.0;
 // 10 pt visible inset from the sidebar edge.
 static const CGFloat GAVariantHorizontalInset = 4.0;
 static const CGFloat GACodeLineHeight = 13.0;
+static const CGFloat GACodeColumnLeadingInset = 8.0;
 NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     if (variant.glyphName.length) return variant.glyphName;
     NSMutableArray<NSString *> *gids = [NSMutableArray arrayWithCapacity:variant.glyphIDs.count];
@@ -207,7 +208,7 @@ static NSFont *GABadgeFont(void) {
 
 @end
 
-/// A vertical column of Unicode code badges.
+/// A vertical column of Unicode code badges, including their leading separation.
 @interface GAUnicodeCodesView : NSView
 @property (nonatomic, getter=isRowSelected) BOOL rowSelected;
 @property (nonatomic, copy) NSArray<NSNumber *> *unicodeScalars;
@@ -256,7 +257,7 @@ static NSFont *GABadgeFont(void) {
         badge.label.rowSelected = self.isRowSelected;
         badge.translatesAutoresizingMaskIntoConstraints = NO;
         CGFloat width = badge.badgeWidth;
-        _columnWidth = MAX(_columnWidth, width);
+        _columnWidth = MAX(_columnWidth, width + GACodeColumnLeadingInset);
         GAUnicodeBadgeView *previous = self.labels.lastObject;
         [self addSubview:badge];
         [NSLayoutConstraint activateConstraints:@[
@@ -379,13 +380,11 @@ static NSFont *GABadgeFont(void) {
             [_glyphView.heightAnchor constraintEqualToConstant:GAGlyphSide],
 
             _nameLeadingConstraint,
-            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_codesView.leadingAnchor
-                                                                 constant:-8],
+            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_codesView.leadingAnchor],
             _nameTopConstraint,
 
             [_sourceLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_sourceLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_codesView.leadingAnchor
-                                                                   constant:-8],
+            [_sourceLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_codesView.leadingAnchor],
             _sourceTopConstraint,
             _sourceHeightConstraint,
 
@@ -448,7 +447,7 @@ static NSFont *GABadgeFont(void) {
 - (NSSize)fullyExpandedSize {
     CGFloat labelWidth = MAX(self.nameLabel.intrinsicContentSize.width,
         self.sourceLabel.hidden ? 0 : self.sourceLabel.intrinsicContentSize.width);
-    CGFloat width = self.nameLeadingConstraint.constant + GAVariantHorizontalInset + labelWidth + 8 +
+    CGFloat width = self.nameLeadingConstraint.constant + GAVariantHorizontalInset + labelWidth +
         self.codesWidthConstraint.constant;
     return NSMakeSize(ceil(width), [self.class rowHeightForVariant:self.glyphView.variant]);
 }

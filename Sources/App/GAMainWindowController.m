@@ -886,7 +886,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                 [owner closeGlyphPopover];
                 [owner editGlyphVariant:variant inGroup:group insert:NO];
             }];
-        if (choices) [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:NSRectEdgeMaxX];
+        NSRectEdge edge = view.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
+            ? NSRectEdgeMinX : NSRectEdgeMaxX;
+        if (choices) [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:edge];
     }];
     self.glyphPopoverLookup = self.layoutLookup;
 }
