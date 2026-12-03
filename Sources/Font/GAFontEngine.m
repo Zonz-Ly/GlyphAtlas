@@ -686,7 +686,8 @@ static void GAPublishVariantBuilders(NSMapTable *builders) {
 /// Raw ink bounds in shaping points. Zero-ink glyphs produce CGRectZero.
 static CGRect GAInkBounds(CTFontRef font, const CGGlyph *glyphs, NSUInteger count,
                           NSArray<NSValue *> *positions) {
-    CGRect *rects = calloc(count, sizeof(CGRect));
+    CGRect singleRect = CGRectZero;
+    CGRect *rects = count == 1 ? &singleRect : calloc(count, sizeof(CGRect));
     CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, glyphs,
                                     rects, (CFIndex)count);
 
@@ -701,7 +702,7 @@ static CGRect GAInkBounds(CTFontRef font, const CGGlyph *glyphs, NSUInteger coun
         rect.origin.y += position.y;
         unionRect = CGRectIsNull(unionRect) ? rect : CGRectUnion(unionRect, rect);
     }
-    free(rects);
+    if (count != 1) free(rects);
 
     if (CGRectIsNull(unionRect) || CGRectIsEmpty(unionRect)) {
         return CGRectZero;
@@ -715,7 +716,8 @@ static CGFloat GAAdvanceWidthInFontUnits(CTFontRef font, const CGGlyph *glyphs, 
     if (font == NULL) {
         return 0;
     }
-    int *advances = calloc(count, sizeof(int));
+    int singleAdvance = 0;
+    int *advances = count == 1 ? &singleAdvance : calloc(count, sizeof(int));
     CGFontRef cgFont = CTFontCopyGraphicsFont(font, NULL);
     if (cgFont != NULL) {
         CGFontGetGlyphAdvances(cgFont, glyphs, count, advances);
@@ -725,14 +727,14 @@ static CGFloat GAAdvanceWidthInFontUnits(CTFontRef font, const CGGlyph *glyphs, 
     for (NSUInteger index = 0; index < count; index++) {
         width += advances[index];
     }
-    free(advances);
+    if (count != 1) free(advances);
     return width;
 }
 
-static CGGlyph *GACopyVariantGlyphs(GAGlyphVariant *variant) {
-    NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
-    CGGlyph *glyphs = calloc(glyphIDs.count, sizeof(CGGlyph));
-    for (NSUInteger index = 0; index < glyphIDs.count; index++)
+/// The caller supplies a stack slot for one glyph; larger arrays need freeing.
+static CGGlyph *GAGlyphsForIDs(NSArray<NSNumber *> *glyphIDs, NSUInteger count, CGGlyph *singleGlyph) {
+    CGGlyph *glyphs = count == 1 ? singleGlyph : calloc(count, sizeof(CGGlyph));
+    for (NSUInteger index = 0; index < count; index++)
         glyphs[index] = glyphIDs[index].unsignedShortValue;
     return glyphs;
 }
@@ -745,22 +747,26 @@ static BOOL GAHasVerticalMetrics(CTFontRef font) {
 
 /// Sum of the vertical advances in shaping points. Requires vmtx/vhea.
 static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteger count) {
-    CGSize *advances = calloc(count, sizeof(CGSize));
+    CGSize singleAdvance = CGSizeZero;
+    CGSize *advances = count == 1 ? &singleAdvance : calloc(count, sizeof(CGSize));
     CTFontGetAdvancesForGlyphs(font, kCTFontOrientationVertical, glyphs, advances, (CFIndex)count);
     CGFloat height = 0;
     for (NSUInteger index = 0; index < count; index++) {
         // CoreText puts the vertical advance in CGSize.width.
         height += MAX(advances[index].width, advances[index].height);
     }
-    free(advances);
+    if (count != 1) free(advances);
     return height;
 }
 
 + (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant {
-    if (!variant.glyphIDs.count) return 0;
-    CGGlyph *glyphs = GACopyVariantGlyphs(variant);
-    CGFloat width = GAAdvanceWidthInFontUnits(variant.fontBox.font, glyphs, variant.glyphIDs.count);
-    free(glyphs);
+    NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
+    NSUInteger count = glyphIDs.count;
+    if (!count) return 0;
+    CGGlyph singleGlyph;
+    CGGlyph *glyphs = GAGlyphsForIDs(glyphIDs, count, &singleGlyph);
+    CGFloat width = GAAdvanceWidthInFontUnits(variant.fontBox.font, glyphs, count);
+    if (count != 1) free(glyphs);
     return width;
 }
 
@@ -771,7 +777,8 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
     if (count == 0) {
         return (GAGlyphPage){0};
     }
-    CGGlyph *glyphs = GACopyVariantGlyphs(variant);
+    CGGlyph singleGlyph;
+    CGGlyph *glyphs = GAGlyphsForIDs(glyphIDs, count, &singleGlyph);
     CTFontRef font = variant.fontBox.font;
     CGFloat unitsPerEm = CTFontGetUnitsPerEm(font);
     CGFloat shapeToUnits = unitsPerEm / GAFontShapingSize;
@@ -810,7 +817,7 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
         height = (CTFontGetAscent(font) + descent) * shapeToUnits;
         baseline = descent * shapeToUnits;
     }
-    free(glyphs);
+    if (count != 1) free(glyphs);
 
     return (GAGlyphPage){CGSizeMake(width, height), baseline, ink};
 }

@@ -6,13 +6,6 @@ static BOOL GAAppearanceIsDark(NSAppearance *appearance) {
     return [match isEqualToString:NSAppearanceNameDarkAqua];
 }
 
-static NSColor *GABoundingBoxShadowColor(void) {
-    return [NSColor colorWithName:@"GABoundingBoxShadow"
-                  dynamicProvider:^NSColor *(NSAppearance *appearance) {
-        return [NSColor.blackColor colorWithAlphaComponent:GAAppearanceIsDark(appearance) ? 0.58 : 0.18];
-    }];
-}
-
 static NSColor *GAAdaptiveGrayColor(NSString *name, CGFloat light, CGFloat dark) {
     return [NSColor colorWithName:name dynamicProvider:^NSColor *(NSAppearance *appearance) {
         CGFloat component = GAAppearanceIsDark(appearance) ? dark : light;
@@ -20,12 +13,24 @@ static NSColor *GAAdaptiveGrayColor(NSString *name, CGFloat light, CGFloat dark)
     }];
 }
 
-NSColor *GABoundingBoxBackgroundColor(void) {
-    return GAAdaptiveGrayColor(@"GABoundingBoxBackground", 253.0 / 255.0, 60.0 / 255.0);
+static NSColor *GADefaultPreviewColor(GAPreviewColorRole role) {
+    static NSColor *glyph, *background, *shadow;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Share the immutable providers, not an appearance's resolved colors.
+        glyph = GAAdaptiveGrayColor(@"GAGlyphForeground", 0x22 / 255.0, 0xEE / 255.0);
+        background = GAAdaptiveGrayColor(@"GABoundingBoxBackground", 253.0 / 255.0, 60.0 / 255.0);
+        shadow = [NSColor colorWithName:@"GABoundingBoxShadow"
+            dynamicProvider:^NSColor *(NSAppearance *appearance) {
+                return [NSColor.blackColor colorWithAlphaComponent:GAAppearanceIsDark(appearance) ? 0.58 : 0.18];
+            }];
+    });
+    if (role == GAPreviewColorGlyph) return glyph;
+    return role == GAPreviewColorBoundingBox ? shadow : background;
 }
 
-static NSColor *GAGlyphForegroundColor(void) {
-    return GAAdaptiveGrayColor(@"GAGlyphForeground", 0x22 / 255.0, 0xEE / 255.0);
+NSColor *GABoundingBoxBackgroundColor(void) {
+    return GADefaultPreviewColor(GAPreviewColorBackground);
 }
 
 @implementation GAPreviewColors {
@@ -69,10 +74,7 @@ static NSColor *GAGlyphForegroundColor(void) {
     return _overrides[@(role)] == nil;
 }
 - (NSColor *)colorForRole:(GAPreviewColorRole)role {
-    NSColor *color = _overrides[@(role)];
-    if (color) return color;
-    if (role == GAPreviewColorGlyph) return GAGlyphForegroundColor();
-    return role == GAPreviewColorBoundingBox ? GABoundingBoxShadowColor() : GABoundingBoxBackgroundColor();
+    return _overrides[@(role)] ?: GADefaultPreviewColor(role);
 }
 - (void)setColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
     _overrides[@(role)] = role == GAPreviewColorBoundingBox ? color : [color colorWithAlphaComponent:1.0];
