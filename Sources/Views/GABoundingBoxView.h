@@ -34,6 +34,12 @@ CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor);
 @property (nonatomic) CGFloat bottomContentInset;
 @property (nonatomic, copy, nullable) void (^onBottomContentInsetChanged)(CGFloat inset);
 @property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
+/// Primary clicks only; a native touch window drag does not end editing.
+@property (nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
+/// The touch observer calls this when AppKit's canvas pan takes over.
+- (void)prepareForTouchWindowDrag;
+/// An actual drawer or pinch action supersedes the native pan candidate.
+- (void)cancelTouchWindowDrag;
 /// Fraction of the view width/height used as page inset. Default: two
 /// zoom-outs from a full page.
 @property (nonatomic) CGFloat sideInsetFraction;

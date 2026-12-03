@@ -2,7 +2,7 @@
 #import "GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
-@interface GABoundingBoxView ()
+@interface GABoundingBoxView () <NSGestureRecognizerDelegate>
 @property (nonatomic) CGFloat magnificationStartPage;
 @end
 
@@ -130,6 +130,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     /// font instance and glyphs, so they are computed when the variant changes,
     /// not on every draw.
     GAGlyphPage _glyphPage;
+    NSMagnificationGestureRecognizer *_magnificationGesture;
+    BOOL _touchWindowDragPending;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -143,10 +145,11 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         _previewColors = [GAPreviewColors new];
         _sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
         _showsMetrics = YES;
-        NSMagnificationGestureRecognizer *magnification =
+        _magnificationGesture =
             [[NSMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
-        [self addGestureRecognizer:magnification];
+        if (@available(macOS 27.0, *)) _magnificationGesture.delegate = self;
+        else [self addGestureRecognizer:_magnificationGesture];
     }
     return self;
 }
@@ -160,7 +163,46 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    // AppKit can reset its pan before delivering the emulated mouse-down.
+    // Consume the observer's handoff once instead of re-reading that state.
+    BOOL touchDrag = _touchWindowDragPending;
+    _touchWindowDragPending = NO;
+    if (!touchDrag && self.onPrimaryClick) self.onPrimaryClick(self);
     [self.window performWindowDragWithEvent:event];
+}
+
+- (void)prepareForTouchWindowDrag {
+    _touchWindowDragPending = YES;
+}
+
+- (void)cancelTouchWindowDrag {
+    _touchWindowDragPending = NO;
+}
+
+- (void)viewDidMoveToSuperview {
+    [super viewDidMoveToSuperview];
+    if (@available(macOS 27.0, *)) {
+        // A direct-touch recognizer on this view suppresses AppKit's mouse
+        // emulation. Keep pinch on the parent so native window dragging survives.
+        [_magnificationGesture.view removeGestureRecognizer:_magnificationGesture];
+        [self.superview addGestureRecognizer:_magnificationGesture];
+    }
+}
+
+- (BOOL)magnificationHitsCanvasAtWindowPoint:(NSPoint)point {
+    NSView *parent = self.superview;
+    NSPoint local = [parent convertPoint:point fromView:nil];
+    return [parent hitTest:[parent convertPoint:local toView:parent.superview]] == self;
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
+    (void)gesture;
+    return [self magnificationHitsCanvasAtWindowPoint:[touch locationInView:nil]];
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
+    (void)gesture;
+    return [self magnificationHitsCanvasAtWindowPoint:event.locationInWindow];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -214,6 +256,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 }
 
 - (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
+    [self cancelTouchWindowDrag];
     if (recognizer.state == NSGestureRecognizerStateBegan) {
         self.magnificationStartPage = 1.0 - 2.0 * self.sideInsetFraction;
     } else if (recognizer.state == NSGestureRecognizerStateChanged) {
