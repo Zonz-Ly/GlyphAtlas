@@ -44,6 +44,7 @@ BOOL GAViewOwnsGlyphInteraction(NSView *view) {
 @property(nonatomic, weak) NSView *view;
 @property(nonatomic, strong) GAGlyphPressRecognizer *press;
 @property(nonatomic, strong) NSEvent *mouseDownEvent;
+@property(nonatomic, weak) NSEvent *preparedMouseDownEvent;
 @property(nonatomic) BOOL pressed;
 @property(nonatomic) BOOL dragging;
 @end
@@ -81,10 +82,19 @@ BOOL GAViewOwnsGlyphInteraction(NSView *view) {
 - (BOOL)pressEnabled { return self.press.enabled; }
 - (void)setPressEnabled:(BOOL)enabled { self.press.enabled = enabled; }
 - (void)mouseDown:(NSEvent *)event {
+    if (self.preparedMouseDownEvent == event) return;
+    self.preparedMouseDownEvent = event;
     if (self.onDismiss) self.onDismiss();
     self.mouseDownEvent = event;
     self.pressed = NO;
     self.dragging = NO;
+}
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
+    // Recognizers see the stream before the view, whose mouseDown may be queued.
+    // Reset hold/drag state here so the previous press cannot block a new pan.
+    if ([gesture isKindOfClass:NSPanGestureRecognizer.class] && event.type == NSEventTypeLeftMouseDown)
+        [self mouseDown:event];
+    return YES;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     (void)gesture;

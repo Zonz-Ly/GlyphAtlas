@@ -597,11 +597,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     };
     self.detailViewController.onDismissGlyphPopover = ^{ [weakSelf closeGlyphPopover]; };
     self.detailViewController.onAllGlyphPressed = ^(GAAllGlyphEntry *entry, NSRect rect, NSView *view) {
-        GAMainWindowController *controller = weakSelf;
-        [controller handlePrimaryClick:view];
-        GAGlyphInformationController *information = [GAGlyphInformationController new];
-        [information setVariant:[controller.fontDocument informationForGlyphID:entry.glyphID]];
-        [controller showGlyphPopover:information rect:rect inView:view];
+        [weakSelf showGlyphInformationForEntry:entry rect:rect inView:view];
     };
     self.detailViewController.onMultiGlyphPressed = ^(GAGlyphLayoutRun *hit, NSRect rect, NSView *view) {
         [weakSelf showGlyphChoicesForHit:hit rect:rect inView:view];
@@ -816,8 +812,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)closeGlyphPopover {
     self.glyphPopoverRequest += 1;
+    [self.glyphPopoverLookup cancel];
     if (self.glyphPopoverLookup == self.layoutLookup) {
-        [self.glyphPopoverLookup cancel];
         self.layoutLookup = nil;
     }
     self.glyphPopoverLookup = nil;
@@ -834,7 +830,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                    notification.object == scroll.documentView)) [self closeGlyphPopover];
 }
 
-- (void)showGlyphPopover:(NSViewController *)content rect:(NSRect)rect inView:(NSView *)view {
+- (void)showGlyphPopover:(NSViewController *)content rect:(NSRect)rect inView:(NSView *)view
+          preferredEdge:(NSRectEdge)edge {
     NSPopover *popover = [NSPopover new];
     popover.behavior = NSPopoverBehaviorTransient;
     popover.delegate = self;
@@ -842,7 +839,30 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     popover.contentSize = content.preferredContentSize;
     self.glyphPopover = popover;
     self.glyphPopoverScrollView = view.enclosingScrollView;
-    [popover showRelativeToRect:rect ofView:view preferredEdge:NSRectEdgeMaxY];
+    [popover showRelativeToRect:rect ofView:view preferredEdge:edge];
+}
+
+- (void)showGlyphInformationForEntry:(GAAllGlyphEntry *)entry rect:(NSRect)rect inView:(NSView *)view {
+    [self handlePrimaryClick:view];
+    GAFontDocument *document = self.fontDocument;
+    NSUInteger request = self.glyphPopoverRequest;
+    NSProgress *progress = [NSProgress discreteProgressWithTotalUnitCount:1];
+    self.glyphPopoverLookup = progress;
+    self.glyphPopoverScrollView = view.enclosingScrollView;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.glyphFilterQueue, ^{
+        GAGlyphVariant *variant = [document informationForGlyphID:entry.glyphID
+            cancelled:^BOOL { return progress.cancelled; }];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GAMainWindowController *controller = weakSelf;
+            if (!controller || !variant || progress.cancelled || request != controller.glyphPopoverRequest ||
+                controller.fontDocument != document || view.window != controller.window) return;
+            controller.glyphPopoverLookup = nil;
+            GAGlyphInformationController *information = [GAGlyphInformationController new];
+            [information setVariant:variant];
+            [controller showGlyphPopover:information rect:rect inView:view preferredEdge:NSRectEdgeMaxY];
+        });
+    });
 }
 
 - (void)showGlyphChoicesForHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect inView:(NSView *)view {
@@ -866,7 +886,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                 [owner closeGlyphPopover];
                 [owner editGlyphVariant:variant inGroup:group insert:NO];
             }];
-        if (choices) [controller showGlyphPopover:choices rect:rect inView:view];
+        if (choices) [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:NSRectEdgeMaxX];
     }];
     self.glyphPopoverLookup = self.layoutLookup;
 }

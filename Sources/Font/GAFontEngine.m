@@ -453,12 +453,18 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
     variant.glyphName = [glyphNames componentsJoinedByString:@"/"];
 }
 
-- (GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID {
+- (GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID cancelled:(BOOL (^)(void))cancelled {
+    if (cancelled && cancelled()) return nil;
     GAGlyphVariant *variant = [GAGlyphVariant new];
     variant.fontBox = self.fontBox;
     variant.glyphIDs = @[glyphID];
     [self decorateVariant:variant];
-    return variant;
+    for (NSString *tag in self.glyphFeatureTags) {
+        if (cancelled && cancelled()) return nil;
+        NSIndexSet *outputs = [self glyphOutputsForFeatureTag:tag cancelled:cancelled];
+        if ([outputs containsIndex:glyphID.unsignedIntegerValue]) [variant addFeatureSources:@[tag]];
+    }
+    return cancelled && cancelled() ? nil : variant;
 }
 
 #pragma mark - Font substitution discovery
