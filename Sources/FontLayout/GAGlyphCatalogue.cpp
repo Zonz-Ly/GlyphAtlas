@@ -43,21 +43,22 @@ class Catalogue {
         if (predicate.kind == Predicate::Kind::Exact)
             glyph = Glyph(predicate.value);
         else if (predicate.kind == Predicate::Kind::Coverage) {
-            auto glyphs = predicate.coverage.glyphs();
-            if (glyphs.size() != 1)
+            auto single = predicate.coverage.singleGlyph();
+            if (!single)
                 return;
-            glyph = glyphs.front();
+            glyph = *single;
         } else
             return;
         const auto &program = lookups_[lookup];
         if (!gdef_.included(glyph, program.flags, program.markSet))
             return;
         for (const auto &sub : program.subtables) {
-            if (!sub.coverage.contains(glyph))
+            int index = sub.coverage.index(glyph);
+            if (index < 0)
                 continue;
             if (sub.type != 2)
                 return;
-            size_t count = substitutionSequence(sub, unsigned(sub.coverage.index(glyph))).size() / 2;
+            size_t count = substitutionSequence(sub, unsigned(index)).size() / 2;
             budget_.growth(slots.size() - 1 + count);
             slots.erase(slots.begin() + at);
             slots.insert(slots.begin() + at, count, owner);
