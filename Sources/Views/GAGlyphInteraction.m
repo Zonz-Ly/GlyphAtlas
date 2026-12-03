@@ -116,8 +116,14 @@ BOOL GAViewOwnsGlyphInteraction(NSView *view) {
     return !self.dragging && self.canPress && self.canPress([gesture locationInView:self.view]);
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
+    shouldRequireFailureOfGestureRecognizer:(NSGestureRecognizer *)other {
+    // Give AppKit's view-owned click priority over our direct-touch clicks.
+    return (gesture == self.click || gesture == self.doubleTap) &&
+        [other isKindOfClass:NSClickGestureRecognizer.class] && other.target == self.view;
+}
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)other {
-    // Keep the first tap immediate without admitting AppKit's mouse emulation.
+    // Keep direct single/double taps immediate when no native click handles them.
     return (gesture == self.click && other == self.doubleTap) ||
         (gesture == self.doubleTap && other == self.click);
 }
