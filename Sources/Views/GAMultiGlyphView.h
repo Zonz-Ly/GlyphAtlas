@@ -2,6 +2,8 @@
 #import "Font/GAFontEngine.h"
 #import "GAPreviewColors.h"
 
+@class GAGlyphLayoutRun;
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// Multi-character view with a bounding box. The text is laid out by an
@@ -45,11 +47,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSSize documentSize;
 /// Called when the text layout changes the required document size.
 @property (nonatomic, copy, nullable) void (^onContentSizeChanged)(void);
-/// Return YES when the glyph action consumes the event instead of window dragging.
+/// Return YES when navigation consumes the selection; this is not a hit-test result.
 @property(nonatomic, copy, nullable) BOOL (^onGlyphSelected)
     (NSArray<NSNumber *> *glyphIDs, NSRange range, NSArray<NSNumber *> * _Nullable leadingGlyphIDs,
      NSRange leadingRange, BOOL doubleClick);
 
+@property(nonatomic) BOOL allowsGlyphInspection;
+@property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
+@property(nonatomic, copy, nullable) void (^onGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
+@property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)setText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
 - (void)zoomTextIn;
 - (void)zoomTextOut;

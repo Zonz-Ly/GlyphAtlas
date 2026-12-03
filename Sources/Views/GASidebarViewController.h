@@ -151,6 +151,11 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 - (void)revealGlyphListSelection;
 
+/// A native picker over the corresponding existing rows, including temporary glyphs.
+- (nullable NSViewController *)glyphChoicesForTextRange:(NSRange)range
+                                         maximumHeight:(CGFloat)height
+                                            onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *))activate;
+
 #pragma mark - Input and gallery presentation
 
 /// A second presentation of the same rows and selection, hosted in the detail pane.

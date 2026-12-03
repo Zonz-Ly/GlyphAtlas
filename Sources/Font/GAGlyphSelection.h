@@ -4,6 +4,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// The value is a GAGlyphSelection. A run may cover one character or, for a
 /// ligature, all of its source characters.
 FOUNDATION_EXPORT NSString *const GAGlyphSelectionAttributeName;
+/// Explicit display of an existing source glyph; never changes query input.
+FOUNDATION_EXPORT NSString *const GAGlyphDisplaySelectionAttributeName;
 
 /// The persistent metadata for one selected replacement run. It deliberately
 /// stores no text offsets: the attributed-string range is the position.

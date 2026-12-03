@@ -1,5 +1,6 @@
 #import "GAGlyphSelection.h"
 NSString *const GAGlyphSelectionAttributeName = @"com.zonz.GlyphAtlas.glyphSelection";
+NSString *const GAGlyphDisplaySelectionAttributeName = @"com.zonz.GlyphAtlas.glyphDisplaySelection";
 
 #pragma mark - GAGlyphSelection
 

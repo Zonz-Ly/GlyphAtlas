@@ -488,3 +488,36 @@ static NSFont *GABadgeFont(void) {
 }
 
 @end
+
+static const CGFloat GAInformationHorizontalInset = 10;
+static const CGFloat GAInformationVerticalInset = 4;
+const CGFloat GAGlyphPopoverMaximumWidth = 400;
+
+@implementation GAGlyphInformationController {
+    GAVariantCellView *_informationView;
+    NSLayoutConstraint *_heightConstraint;
+}
+- (void)loadView {
+    self.view = [[NSView alloc] initWithFrame:NSZeroRect];
+    _informationView = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
+    _informationView.showsGlyphThumbnail = NO;
+    _informationView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_informationView];
+    _heightConstraint = [self.view.heightAnchor constraintEqualToConstant:0];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.view.widthAnchor constraintLessThanOrEqualToConstant:GAGlyphPopoverMaximumWidth],
+        [_informationView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:GAInformationHorizontalInset],
+        [_informationView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-GAInformationHorizontalInset],
+        [_informationView.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:GAInformationVerticalInset],
+        [_informationView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-GAInformationVerticalInset],
+    ]];
+}
+- (void)setVariant:(GAGlyphVariant *)variant {
+    [self view];
+    [_informationView configureWithVariant:variant];
+    NSSize size = _informationView.fullyExpandedSize;
+    self.preferredContentSize = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, size.width + 2 * GAInformationHorizontalInset), size.height + 2 * GAInformationVerticalInset);
+    _heightConstraint.constant = self.preferredContentSize.height;
+    _heightConstraint.active = YES;
+}
+@end

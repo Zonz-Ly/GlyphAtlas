@@ -3,6 +3,8 @@
 #import "GAAppKit.h"
 #import "GAPreviewColors.h"
 
+@class GAGlyphLayoutRun;
+
 NS_ASSUME_NONNULL_BEGIN
 @class GABoundingBoxView;
 
@@ -30,6 +32,10 @@ NS_ASSUME_NONNULL_BEGIN
     (NSArray<NSNumber *> *glyphIDs, NSRange range, NSArray<NSNumber *> * _Nullable leadingGlyphIDs,
      NSRange leadingRange, BOOL doubleClick);
 
+@property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
+@property(nonatomic, copy, nullable) void (^onAllGlyphPressed)(GAAllGlyphEntry *entry, NSRect rect, NSView *view);
+@property(nonatomic, copy, nullable) void (^onMultiGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
+@property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)setVariant:(nullable GAGlyphVariant *)variant;
 - (void)setFontDocument:(nullable GAFontDocument *)document;
 - (void)setShowsMetrics:(BOOL)showsMetrics;

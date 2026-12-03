@@ -453,6 +453,14 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
     variant.glyphName = [glyphNames componentsJoinedByString:@"/"];
 }
 
+- (GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID {
+    GAGlyphVariant *variant = [GAGlyphVariant new];
+    variant.fontBox = self.fontBox;
+    variant.glyphIDs = @[glyphID];
+    [self decorateVariant:variant];
+    return variant;
+}
+
 #pragma mark - Font substitution discovery
 
 - (GAGlyphResolution *)resolveGlyphIDs:(NSArray<NSNumber *> *)glyphIDs

@@ -13,8 +13,15 @@ FOUNDATION_EXPORT NSNumber * _Nullable GAInputScalarForGlyph(NSArray<NSNumber *>
 FOUNDATION_EXPORT NSArray<GAGlyphSelectionRun *> *GASelectionRunsInAttributedText(
     NSMutableAttributedString *text, NSRange inputSelection,
     NSArray<NSValue *> * _Nonnull * _Nonnull changedRanges);
+FOUNDATION_EXPORT NSArray<GAGlyphSelectionRun *> *GADisplaySelectionRunsInAttributedText(
+    NSMutableAttributedString *text, NSRange inputSelection,
+    NSArray<NSValue *> * _Nonnull * _Nonnull changedRanges);
 FOUNDATION_EXPORT NSRange GAFullSelectionRangeCoveringRange(
     NSRange range, NSAttributedString *text);
+FOUNDATION_EXPORT NSRange GAFullDisplaySelectionRangeCoveringRange(
+    NSRange range, NSAttributedString *text);
+/// Metadata shared by literal replacements and display-only base selections.
+FOUNDATION_EXPORT GAGlyphSelection *GAGlyphSelectionForVariant(GAGlyphVariant *variant, NSString *sourceText);
 /// Encoded glyphs insert a scalar; unencoded sequences retain source and metadata.
 /// An empty GID sequence deletes the source. nil means no valid payload.
 FOUNDATION_EXPORT NSString * _Nullable GAActivationPayloadForVariant(

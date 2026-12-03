@@ -58,6 +58,8 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 
 /// All GIDs in the font, including glyphs without Unicode mappings.
 - (NSArray<GAAllGlyphEntry *> *)allGlyphEntries;
+/// Decorates one inventory glyph without discovering substitution candidates.
+- (GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID;
 /// Actual cmap aliases, sorted and deduplicated; does not add source-text hints.
 - (NSArray<NSNumber *> *)unicodeScalarsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs;
 /// First encoded replacement's first alias, in the normal candidate order.

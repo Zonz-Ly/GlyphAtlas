@@ -502,3 +502,34 @@ GAScanDisplaySnapshot *GABuildScanDisplaySnapshot(NSString *text,
     snapshot.multiGroups = multiGroups;
     return snapshot;
 }
+
+NSArray<GACharacterGroup *> *GAApplyDisplaySelections(NSArray<GACharacterGroup *> *groups,
+    NSArray<GAGlyphSelectionRun *> *selections, GAFontDocument *document, BOOL (^cancelled)(void)) {
+    if (!selections.count) return groups;
+    NSMutableArray<GACharacterGroup *> *display = [NSMutableArray array];
+    for (GACharacterGroup *group in groups) {
+        if (cancelled && cancelled()) return nil;
+        BOOL covered = NO;
+        for (GAGlyphSelectionRun *run in selections)
+            if (NSIntersectionRange(group.textRange, run.range).length) { covered = YES; break; }
+        if (!covered) [display addObject:group];
+    }
+    for (GAGlyphSelectionRun *run in selections) {
+        if (cancelled && cancelled()) return nil;
+        GAGlyphVariant *variant = [GAGlyphVariant new];
+        variant.fontBox = document.fontBox;
+        variant.glyphIDs = run.selection.glyphIDs;
+        variant.base = YES;
+        GACharacterGroup *group = [GACharacterGroup new];
+        group.text = run.selection.sourceText;
+        group.textRange = run.range;
+        group.seeded = YES;
+        group.variants = @[variant];
+        [display addObject:group];
+    }
+    [display sortUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
+        return a.textRange.location < b.textRange.location ? NSOrderedAscending :
+            a.textRange.location > b.textRange.location ? NSOrderedDescending : NSOrderedSame;
+    }];
+    return display;
+}

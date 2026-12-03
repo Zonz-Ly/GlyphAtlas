@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, nullable) GAFontDocument *document;
 - (void)setVisibleGlyphIDs:(nullable NSIndexSet *)glyphIDs;
 @property (nonatomic, copy, nullable) void (^onGlyphDoubleClick)(GAAllGlyphEntry *entry);
+@property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
+@property(nonatomic, copy, nullable) void (^onGlyphPressed)(GAAllGlyphEntry *entry, NSRect rect, NSView *view);
+@property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)resetZoom;

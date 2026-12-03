@@ -1,4 +1,5 @@
 #import "GAInput.h"
+#import "GAGlyphInteraction.h"
 
 NSString *const GASavedTextsKey = @"GASavedTexts";
 #import "App/GAAppDelegate.h"
@@ -107,7 +108,7 @@ static void GAInputFieldDidGainFocus(NSView *view, NSText *editor) {
         handler:^NSEvent *(NSEvent *event) {
             // Canvas click/drag routing owns its focus handoff.
             NSView *hit = GAInputHitViewForEvent(event);
-            if (![hit isKindOfClass:GABoundingBoxView.class] && GAInputShouldEndEditingForBlankHit(hit)) {
+            if (![hit isKindOfClass:GABoundingBoxView.class] && !GAViewOwnsGlyphInteraction(hit) && GAInputShouldEndEditingForBlankHit(hit)) {
                 [NSNotificationCenter.defaultCenter postNotificationName:GAInputBlankClickNotification
                                                                   object:event];
             }
@@ -316,22 +317,25 @@ NSAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText) {
   NSTextStorage *storage = self.textStorage;
   if (replacement && range.location != NSNotFound && NSMaxRange(range) <= storage.length) {
     __block BOOL touchesSelection = NO;
-    if (range.length) {
-      [storage enumerateAttribute:GAGlyphSelectionAttributeName inRange:range
-                          options:NSAttributedStringEnumerationLongestEffectiveRangeNotRequired
-          usingBlock:^(id value, NSRange span, BOOL *stop) {
-            (void)span;
-            if (value) {
-              touchesSelection = YES;
-              *stop = YES;
-            }
-          }];
-    } else if (range.location > 0 && range.location < storage.length) {
-      id selection = [storage attribute:GAGlyphSelectionAttributeName atIndex:range.location
-                                effectiveRange:NULL];
-      touchesSelection = selection &&
-          selection == [storage attribute:GAGlyphSelectionAttributeName atIndex:range.location - 1
-                             effectiveRange:NULL];
+    for (NSAttributedStringKey key in @[GAGlyphSelectionAttributeName, GAGlyphDisplaySelectionAttributeName]) {
+      if (range.length) {
+        [storage enumerateAttribute:key inRange:range
+                            options:NSAttributedStringEnumerationLongestEffectiveRangeNotRequired
+            usingBlock:^(id value, NSRange span, BOOL *stop) {
+              (void)span;
+              if (value) {
+                touchesSelection = YES;
+                *stop = YES;
+              }
+            }];
+      } else if (range.location > 0 && range.location < storage.length) {
+        id selection = [storage attribute:key atIndex:range.location
+                                  effectiveRange:NULL];
+        touchesSelection = selection &&
+            selection == [storage attribute:key atIndex:range.location - 1
+                               effectiveRange:NULL];
+      }
+      if (touchesSelection) break;
     }
     // The edit needs an open group for any glyph selection it invalidates.
     if (touchesSelection) [self breakUndoCoalescing];
@@ -599,17 +603,19 @@ NSAttributedString *GANormalizedSidebarInput(NSAttributedString *source,
     NSForegroundColorAttributeName : color,
   }
                    range:all];
-  [source enumerateAttribute:GAGlyphSelectionAttributeName
-                     inRange:NSMakeRange(0, source.length)
-                     options:0
-                  usingBlock:^(id value, NSRange range, BOOL *stop) {
-                    (void)stop;
-                    if ([value isKindOfClass:GAGlyphSelection.class]) {
-                      [storage addAttribute:GAGlyphSelectionAttributeName
-                                      value:value
-                                      range:range];
-                    }
-                  }];
+  for (NSAttributedStringKey key in @[GAGlyphSelectionAttributeName, GAGlyphDisplaySelectionAttributeName]) {
+    [source enumerateAttribute:key
+                       inRange:NSMakeRange(0, source.length)
+                       options:0
+                    usingBlock:^(id value, NSRange range, BOOL *stop) {
+                      (void)stop;
+                      if ([value isKindOfClass:GAGlyphSelection.class]) {
+                        [storage addAttribute:key
+                                        value:value
+                                        range:range];
+                      }
+                    }];
+  }
   GAEnumerateLineBreakMarkers(source, ^(NSRange range, unichar separator) {
     GASetLineBreakMarker(storage, range, separator);
   });

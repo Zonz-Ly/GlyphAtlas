@@ -32,4 +32,11 @@ FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 @property (nonatomic, readonly) NSSize fullyExpandedSize;
 @end
 
+FOUNDATION_EXPORT const CGFloat GAGlyphPopoverMaximumWidth;
+
+/// Shared content and sizing for gallery and grid information popovers.
+@interface GAGlyphInformationController : NSViewController
+- (void)setVariant:(GAGlyphVariant *)variant;
+@end
+
 NS_ASSUME_NONNULL_END
