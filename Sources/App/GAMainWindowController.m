@@ -27,7 +27,7 @@ static NSToolbarItemIdentifier const GABackItem = @"GABack";
 static const CGFloat GAMacOS26SidebarInputTopOffset = -8;
 /// Initial motion outside either endpoint, relative to finger motion.
 static const CGFloat GAGlyphGalleryOverscrollFactor = 0.10;
-static const CGFloat GAGlyphChoicesWindowHeightFraction = 0.75;
+static const CGFloat GAGlyphChoicesWindowHeightFraction = 0.80;
 
 static CGFloat GAGlyphGalleryElasticPosition(CGFloat position, CGFloat height, BOOL undoResistance) {
     CGFloat edge = MIN(height, MAX(0, position));
