@@ -1342,9 +1342,13 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
     NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];
-    BOOL canvasClick = [hit isKindOfClass:GABoundingBoxView.class];
+    if ([hit isKindOfClass:GABoundingBoxView.class]) {
+        // Keep observing the native drag without preparing a second click path.
+        click.onClick = nil;
+        return YES;
+    }
     BOOL mouseCompatibleTap = [hit isKindOfClass:GAMultiGlyphView.class] ||
-        [hit isKindOfClass:GAFontTitleField.class] || canvasClick;
+        [hit isKindOfClass:GAFontTitleField.class];
     // Save the work that predates this touch. A child control may publish a
     // new request before this observer's action runs; that request must survive.
     GAPendingNavigation *pending = self.pendingNavigation;
@@ -1363,8 +1367,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             controller.layoutLookup == lookup && controller.pendingHistoryNavigation == history &&
             controller.pendingNavigation.layoutSourceRange == source && controller.workerGeneration == generation)
             [controller handlePrimaryClick:hit];
-        if (!canvasClick)
-            [controller finishPrimaryClickAtView:hit preservesInputFocus:mouseCompatibleTap || preservesInputFocus];
+        [controller finishPrimaryClickAtView:hit preservesInputFocus:mouseCompatibleTap || preservesInputFocus];
     };
     return YES;
 }
@@ -1482,9 +1485,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSWindow *window = event.window;
     NSView *hit = window == self.window
         ? [(GADropWindow *)window viewAtWindowPoint:event.locationInWindow] : nil;
-    // The canvas distinguishes a completed touch click from native window
-    // dragging before running this same focus handoff.
-    if ([hit isKindOfClass:GABoundingBoxView.class]) return;
     [self handleInputBlankClickInWindow:window hitView:hit];
 }
 
