@@ -4,6 +4,7 @@
 #import "GAPreviewColors.h"
 
 NS_ASSUME_NONNULL_BEGIN
+@class GABoundingBoxView;
 
 @interface GADetailViewController : NSViewController
 @property(nonatomic, strong, readonly) GAPreviewColors *previewColors;
@@ -13,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
 @property (nonatomic) GAViewMode viewMode;
+@property (nonatomic, strong, readonly) GABoundingBoxView *boundingBoxView;
 @property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;
 @property (nonatomic, readonly) BOOL showsGlyphGallery;
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated;

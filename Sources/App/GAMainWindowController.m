@@ -12,6 +12,7 @@
 #import "Views/GAInput.h"
 #import "Views/GAMultiGlyphView.h"
 #import "Views/GAGlyphGalleryView.h"
+#import "Views/GABoundingBoxView.h"
 #import "Font/GAFontFeatures.h"
 #import <CoreText/CoreText.h>
 #import <math.h>
@@ -91,6 +92,10 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
     return NO;
 }
 - (BOOL)canBePreventedByGestureRecognizer:(NSGestureRecognizer *)other {
+    // The native pan's mouse-down is queued and may outlive its Began state.
+    if ([other isKindOfClass:NSPanGestureRecognizer.class] && other.state == NSGestureRecognizerStateBegan &&
+        [other.view isKindOfClass:GABoundingBoxView.class])
+        [(GABoundingBoxView *)other.view prepareForTouchWindowDrag];
     return [other isKindOfClass:NSPanGestureRecognizer.class] ||
         [other isKindOfClass:NSPressGestureRecognizer.class] ||
         [other isKindOfClass:NSMagnificationGestureRecognizer.class] ||
@@ -151,7 +156,7 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
         void (^handleClick)(NSView *) = self.onPrimaryClick;
         if (handleClick) {
             NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            if (hit) handleClick(hit);
+            if (hit && ![hit isKindOfClass:GABoundingBoxView.class]) handleClick(hit);
         }
     }
     [super sendEvent:event];
@@ -528,6 +533,13 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     };
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
         [weakSelf handlePrimaryClick:hit];
+    };
+    self.detailViewController.boundingBoxView.onPrimaryClick = ^(NSView *hit) {
+        GAMainWindowController *controller = weakSelf;
+        BOOL preservesInputFocus = [(GAGlyphGalleryView *)controller.detailViewController.glyphGalleryView.documentView
+            showsTouchNamePopover];
+        [controller handlePrimaryClick:hit];
+        [controller finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
     };
     if (@available(macOS 27.0, *)) {
         GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
@@ -1330,6 +1342,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
     NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];
+    if ([hit isKindOfClass:GABoundingBoxView.class]) {
+        // Keep observing the native drag without preparing a second click path.
+        click.onClick = nil;
+        return YES;
+    }
     BOOL mouseCompatibleTap = [hit isKindOfClass:GAMultiGlyphView.class] ||
         [hit isKindOfClass:GAFontTitleField.class];
     // Save the work that predates this touch. A child control may publish a
@@ -1350,11 +1367,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             controller.layoutLookup == lookup && controller.pendingHistoryNavigation == history &&
             controller.pendingNavigation.layoutSourceRange == source && controller.workerGeneration == generation)
             [controller handlePrimaryClick:hit];
-        NSScrollView *gallery = controller.detailViewController.glyphGalleryView;
-        if (gallery && ![hit isDescendantOf:gallery])
-            [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
-        if (!mouseCompatibleTap && !preservesInputFocus && GAInputShouldEndEditingForBlankHit(hit))
-            [controller handleInputBlankClickInWindow:hit.window hitView:hit];
+        [controller finishPrimaryClickAtView:hit preservesInputFocus:mouseCompatibleTap || preservesInputFocus];
     };
     return YES;
 }
@@ -1366,15 +1379,18 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
     if (gesture != self.galleryTouchPan) return YES;
     NSPoint movement = [self.galleryTouchPan translationInView:self.detailViewController.view];
+    if (self.detailViewController.view.flipped) movement.y = -movement.y;
     return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
-        GAModifiersAre(gesture.modifierFlags, 0) && fabs(movement.y) > fabs(movement.x);
+        GAModifiersAre(gesture.modifierFlags, 0) && fabs(movement.y) > fabs(movement.x) &&
+        (self.glyphGalleryOpen ? movement.y < 0 : movement.y > 0);
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
-    if (gesture != self.galleryTouchPan || ![other isKindOfClass:NSPressGestureRecognizer.class]) return NO;
-    // Only the canvas's emulated window drag waits for this pan. The gallery's
-    // own press must remain free to begin its information-browsing interaction.
+    if (gesture != self.galleryTouchPan ||
+        (![other isKindOfClass:NSPressGestureRecognizer.class] && ![other isKindOfClass:NSPanGestureRecognizer.class])) return NO;
+    // Canvas window dragging waits for the drawer's initial direction. Keep
+    // the gallery's own scrolling and information press independent.
     NSView *gallery = self.detailViewController.glyphGalleryView;
     return !gallery || ![other.view isDescendantOf:gallery];
 }
@@ -1470,6 +1486,14 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSView *hit = window == self.window
         ? [(GADropWindow *)window viewAtWindowPoint:event.locationInWindow] : nil;
     [self handleInputBlankClickInWindow:window hitView:hit];
+}
+
+- (void)finishPrimaryClickAtView:(NSView *)hit preservesInputFocus:(BOOL)preservesInputFocus {
+    NSScrollView *gallery = self.detailViewController.glyphGalleryView;
+    if (gallery && ![hit isDescendantOf:gallery])
+        [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
+    if (!preservesInputFocus && GAInputShouldEndEditingForBlankHit(hit))
+        [self handleInputBlankClickInWindow:hit.window hitView:hit];
 }
 
 - (void)handleInputBlankClickInWindow:(NSWindow *)window hitView:(NSView *)hit {
@@ -1569,6 +1593,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)handleGlyphGalleryTouchPan:(NSPanGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
+    [self.detailViewController.boundingBoxView cancelTouchWindowDrag];
     if (gesture.state == NSGestureRecognizerStateBegan) {
         [self beginGlyphGalleryGesture];
         [self beginGlyphGalleryVerticalGesture];
