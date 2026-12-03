@@ -2367,6 +2367,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     BOOL displayOnly = !insert && variant.isBase && !variant.isLigature &&
         selection == nil && [payload isEqualToString:sourceText];
     if (displayOnly) selection = GAGlyphSelectionForVariant(variant, sourceText);
+    if (!insert && selection) {
+        NSAttributedStringKey key = displayOnly
+            ? GAGlyphDisplaySelectionAttributeName : GAGlyphSelectionAttributeName;
+        selection = GAReuseUnchangedGlyphSelection(selection, currentText, key, range);
+    }
     NSRange replacedRange = insert ? NSMakeRange(NSMaxRange(range), 0) : range;
     NSMutableAttributedString *attributedText = [currentText mutableCopy];
     if (insert) {

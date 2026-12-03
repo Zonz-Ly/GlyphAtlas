@@ -169,6 +169,24 @@ GAGlyphSelection *GAGlyphSelectionForVariant(GAGlyphVariant *variant, NSString *
                   ligature:variant.isLigature || sourceText.length > 1];
 }
 
+GAGlyphSelection *GAReuseUnchangedGlyphSelection(GAGlyphSelection *selection,
+    NSAttributedString *text, NSAttributedStringKey key, NSRange range) {
+    NSRange existingRange;
+    GAGlyphSelection *existing = [text attribute:key atIndex:range.location
+        longestEffectiveRange:&existingRange inRange:NSMakeRange(0, text.length)];
+    if (NSEqualRanges(existingRange, range) &&
+        [existing isKindOfClass:GAGlyphSelection.class] &&
+        [existing.sourceText isEqualToString:selection.sourceText] &&
+        [existing.glyphIDs isEqualToArray:selection.glyphIDs] &&
+        [existing.markComponents isEqualToArray:selection.markComponents] &&
+        [existing.markLigatures isEqualToArray:selection.markLigatures] &&
+        [existing.ligatureStructures isEqualToArray:selection.ligatureStructures] &&
+        existing.isLigature == selection.isLigature) {
+        return existing;
+    }
+    return selection;
+}
+
 /// Returns the text that activation puts at the source range. An encoded glyph
 /// contributes its preferred input scalar; an unencoded glyph contributes the
 /// existing source text and a run through `outSelection`.
