@@ -1,0 +1,50 @@
+#import "GAScrollSupport.h"
+
+// Ask the clip view for its actual limits, including any content insets.
+// The views use custom content sizing rather than NSScrollView magnification.
+NSRect GAScrollPositionLimits(NSScrollView *scrollView) {
+    NSClipView *clip = scrollView.contentView;
+    NSRect document = scrollView.documentView.frame;
+    NSRect proposed = clip.bounds;
+    proposed.origin = NSMakePoint(NSMinX(document) - NSWidth(proposed),
+                                  NSMinY(document) - NSHeight(proposed));
+    NSPoint minimum = [clip constrainBoundsRect:proposed].origin;
+    proposed.origin = NSMakePoint(NSMaxX(document), NSMaxY(document));
+    NSPoint maximum = [clip constrainBoundsRect:proposed].origin;
+    return NSMakeRect(minimum.x, minimum.y, MAX(0, maximum.x - minimum.x),
+                       MAX(0, maximum.y - minimum.y));
+}
+
+void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom) {
+    NSClipView *clip = scrollView.contentView;
+    NSRect limits = GAScrollPositionLimits(scrollView);
+    NSRect bounds = clip.bounds;
+    bounds.origin.y = clip.isFlipped != bottom ? NSMinY(limits) : NSMaxY(limits);
+    GAScrollToProposedBounds(scrollView, bounds);
+}
+
+static NSPoint GACaptureScrollPosition(NSScrollView *scrollView) {
+    NSRect bounds = scrollView.contentView.bounds;
+    if (scrollView.documentView == nil || NSWidth(bounds) <= 0 || NSHeight(bounds) <= 0)
+        return NSMakePoint(0.5, 0.5);
+    NSRect limits = GAScrollPositionLimits(scrollView);
+    return NSMakePoint(NSWidth(limits) > 0.5
+                           ? MIN(1, MAX(0, (NSMinX(bounds) - NSMinX(limits)) / NSWidth(limits))) : 0.5,
+                       NSHeight(limits) > 0.5
+                           ? MIN(1, MAX(0, (NSMinY(bounds) - NSMinY(limits)) / NSHeight(limits))) : 0.5);
+}
+
+void GAPreserveScrollPosition(NSScrollView *scrollView, void (^changes)(void)) {
+    NSPoint position = GACaptureScrollPosition(scrollView);
+    changes();
+    if (scrollView.documentView == nil) return;
+    [scrollView layoutSubtreeIfNeeded];
+    NSClipView *clip = scrollView.contentView;
+    if (NSWidth(clip.bounds) <= 0 || NSHeight(clip.bounds) <= 0) return;
+    NSRect limits = GAScrollPositionLimits(scrollView);
+    NSRect proposed = clip.bounds;
+    proposed.origin = NSMakePoint(NSMinX(limits) + position.x * NSWidth(limits),
+                                  NSMinY(limits) + position.y * NSHeight(limits));
+    GAScrollToProposedBounds(scrollView, proposed);
+}
+

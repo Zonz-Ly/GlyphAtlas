@@ -1,0 +1,89 @@
+#import <AppKit/AppKit.h>
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
+static const NSControlSize NSControlSizeExtraLarge API_AVAILABLE(macos(26.0)) = 4;
+
+@interface NSGestureRecognizer (GAMacOS26SDKDeclarations)
+@property (readonly) NSEventModifierFlags modifierFlags API_AVAILABLE(macos(26.0));
+@end
+
+/// Public Tahoe API, declared here for builds using an earlier SDK.
+API_AVAILABLE(macos(26.0))
+@interface NSSplitViewItemAccessoryViewController : NSViewController
+@property (nonatomic) BOOL automaticallyAppliesContentInsets;
+@end
+
+@interface NSSplitViewItem (GAMacOS26SDKDeclarations)
+@property (nonatomic) BOOL automaticallyAdjustsSafeAreaInsets API_AVAILABLE(macos(26.0));
+- (void)addTopAlignedAccessoryViewController:(NSSplitViewItemAccessoryViewController *)controller
+    API_AVAILABLE(macos(26.0));
+@end
+#endif
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 260100
+API_AVAILABLE(macos(26.1))
+@interface NSScrollEdgeEffectStyle : NSObject
+@property (class, strong, readonly) NSScrollEdgeEffectStyle *softStyle;
+@end
+
+@interface NSSplitViewItemAccessoryViewController (GAMacOS26_1SDKDeclarations)
+@property (strong) NSScrollEdgeEffectStyle *preferredScrollEdgeEffectStyle API_AVAILABLE(macos(26.1));
+@end
+#endif
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 270000
+@interface NSGestureRecognizer (GAMacOS27SDKDeclarations)
+@property (getter=isCancellableByScrollGesture) BOOL cancellableByScrollGesture API_AVAILABLE(macos(27.0));
+@end
+
+@interface NSPanGestureRecognizer (GAMacOS27SDKDeclarations)
+@property NSInteger maximumNumberOfTouches API_AVAILABLE(macos(27.0));
+@end
+
+typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
+    NSMenuItemImageVisibilityAutomatic = 0,
+    NSMenuItemImageVisibilityVisible = 1,
+    NSMenuItemImageVisibilityHidden = 2,
+} API_AVAILABLE(macos(27.0));
+
+@interface NSMenuItem (GAMacOS27SDKDeclarations)
+@property NSMenuItemImageVisibility preferredImageVisibility API_AVAILABLE(macos(27.0));
+@end
+#endif
+
+typedef NS_ENUM(NSInteger, GAViewMode) {
+    GAViewModeAllGlyphs = 0,
+    GAViewModeMultiCharacter = 1,
+    GAViewModeSingleGlyph = 2
+};
+
+/// TextKit-only controls are unavailable in the two glyph views.
+NS_INLINE BOOL GAViewModeSupportsTextLayout(GAViewMode mode) {
+    return mode == GAViewModeMultiCharacter;
+}
+NS_INLINE BOOL GAViewModeSupportsMetrics(GAViewMode mode) {
+    return mode != GAViewModeAllGlyphs;
+}
+
+NS_INLINE CGFloat GATopOffsetInView(NSView *view, NSRect rect) {
+    NSRect bounds = view.bounds;
+    return view.flipped ? NSMinY(rect) - NSMinY(bounds) : NSMaxY(bounds) - NSMaxY(rect);
+}
+
+NS_INLINE NSString *GAViewModeTitle(GAViewMode mode) {
+    if (mode == GAViewModeAllGlyphs) return NSLocalizedString(@"Glyph Grid", @"Glyph Grid view");
+    if (mode == GAViewModeMultiCharacter) return NSLocalizedString(@"Characters", @"Characters view");
+    return NSLocalizedString(@"Single Glyph", @"Single Glyph view");
+}
+
+NS_INLINE void GASetViewModeMenuItemImage(NSMenuItem *item, GAViewMode mode) {
+    NSString *symbol = mode == GAViewModeAllGlyphs ? @"square.grid.3x3"
+        : mode == GAViewModeMultiCharacter ? @"rectangle.grid.1x2" : @"square";
+    item.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:GAViewModeTitle(mode)];
+    if (@available(macOS 27.0, *)) item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
+}
+
+/// Tahoe layout adjustments must not change the UI on earlier or later systems.
+NS_INLINE BOOL GAUsesMacOS26Layout(void) {
+    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26;
+}

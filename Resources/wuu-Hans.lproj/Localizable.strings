@@ -1,0 +1,152 @@
+/* 上海言话（简体）。用上海市区话个用词搭句式。 */
+
+/* Application and window commands. */
+"About Glyph Atlas" = "关于 Glyph Atlas";
+"Hide Glyph Atlas" = "拿 Glyph Atlas 囥起来";
+"Hide Others" = "别个 App 囥起来";
+"Show All" = "侪显示出来";
+"Quit Glyph Atlas" = "收场 Glyph Atlas";
+"Services" = "服务";
+"Window" = "窗口";
+"Minimize" = "缩进程序坞";
+"Zoom" = "拉大拉小";
+"Bring All to Front" = "窗口侪摆到前头";
+"Enter Full Screen" = "换到全屏";
+"Help" = "哪能用";
+"Glyph Atlas Help" = "Glyph Atlas 哪能用";
+"Cancel" = "算脱";
+"OK" = "好";
+
+/* File and font operations. */
+"File" = "文件";
+"Open" = "开";
+"Open…" = "开…";
+"Current User" = "自家个账户";
+"All Users" = "大家侪好用";
+"System Fonts" = "系统自带";
+"Open Recent" = "最近开过个字体";
+"No Recent Fonts" = "最近呒没开过字体";
+"Clear Menu" = "删脱记录";
+"Close" = "关脱";
+"Copy to Font Book" = "拷贝到字体册";
+"Copy to All Users" = "拷贝到大家用个字体文件夹";
+"Font Name" = "字体名";
+"Font File" = "字体文件";
+"Untitled Font" = "呒没名字个字体";
+"Choose Font Style" = "拣个字体样式";
+"Cannot Open Font" = "字体开勿开";
+"This file does not contain a font that CoreText can read." = "搿个文件里向呒没 CoreText 读得出个字体。";
+"Cannot Read Font" = "字体读勿出";
+"CoreText could not create this font." = "CoreText 做勿出搿只字体。";
+"An item named “%@” already exists in Font Book." = "字体册里向已经有一只叫「%@」个物事了。";
+"“%@” is already in Font Book." = "「%@」已经辣字体册里向了。";
+"Keep Both" = "两个侪留牢";
+"Stop" = "覅拷贝";
+"Replace" = "换脱旧个";
+
+/* Editing and saved text. */
+"Edit" = "编辑";
+"Undo" = "退回一步";
+"Redo" = "重做";
+"Cut" = "剪脱";
+"Copy" = "拷贝";
+"Paste" = "贴上去";
+"Delete" = "删脱";
+"Select All" = "侪拣上";
+"Enter text" = "辣搿搭打字";
+"Saved Text" = "常用文字";
+"Save Current Text" = "存好搿歇个文字";
+"No Saved Text" = "呒没存下来个文字";
+"Delete Saved Text" = "删脱常用文字";
+"Clear All Saved Text" = "存过个文字侪删脱";
+
+/* Views and glyphs. */
+"View" = "显示";
+"Show Sidebar" = "侧边栏显示出来";
+"Hide Sidebar" = "侧边栏囥起来";
+"Navigation" = "导览";
+"Back" = "转去";
+"Forward" = "往前头";
+"Single Glyph" = "单字形";
+"Characters" = "多字";
+"Glyph Grid" = "字形表";
+"All Glyphs" = "全部字形";
+"Add Glyph" = "加字形";
+"Replace Glyph" = "换字形";
+"Text and alternate glyph list" = "文字搭替换字形个清单";
+"Filter by Feature" = "照特性筛选";
+"No Features to Filter" = "呒没特性好筛选";
+"No Feature" = "呒没特性";
+
+/* Text layout and typography. */
+"Make Text Bigger" = "放大文字";
+"Make Text Smaller" = "缩小文字";
+"Increase Leading" = "调大行距";
+"Decrease Leading" = "调小行距";
+"Default Size" = "转到默认大小";
+"Text Alignment" = "文字对齐";
+"Left" = "靠左";
+"Center" = "摆辣当中";
+"Right" = "靠右";
+"Justified" = "两头对齐";
+"Top" = "靠上";
+"Bottom" = "靠下";
+"Vertical Layout" = "竖排";
+"Writing Direction" = "写字方向";
+"Left to Right" = "从左到右";
+"Right to Left" = "从右到左";
+"Text Decorations" = "文字装饰";
+"Underline" = "划底线";
+"Strikethrough" = "删除线";
+"Outline" = "空心字";
+"Typography" = "字体排印";
+"No Typographic Features" = "呒没字体排印特性";
+"Typesetting Language" = "排版语言";
+"No Selectable Languages" = "呒没语言好拣";
+"Other" = "别个";
+
+/* Bounding box and colors. */
+"Bounding Box" = "边界框";
+"Show Bounding Box" = "边界框显示出来";
+"Hide Bounding Box" = "边界框囥起来";
+"Expand Bounding Box" = "放大边界框";
+"Shrink Bounding Box" = "缩小边界框";
+"Colors" = "颜色";
+"Glyph…" = "字形…";
+"Background…" = "背景…";
+"Bounding Box…" = "边界框…";
+"Follow System" = "跟牢系统";
+"Save Current Palette" = "存好搿歇个配色";
+"Delete Palettes" = "删脱配色";
+"Clear All Saved Palettes" = "存过个配色侪删脱";
+"No Saved Palettes" = "呒没存下来个配色";
+
+/* Variable fonts and defaults. */
+"Variable" = "可变";
+"Named Instance" = "具名实例";
+"Default" = "默认";
+"Custom" = "自家定";
+"Use as Defaults" = "拿搿套当默认";
+"Restore Default" = "转到本生个设置";
+
+/* Format strings. */
+"%@: %@" = "%@：%@";
+"%@ (%.0f%%)" = "%@（%.0f%%）";
+
+/* Help. */
+"Help.01" = "辣菜单栏拣「开…」或者揿 ⌘O，就好到字体文件夹里向直接开字体。拿字体拖到 App 图标浪，或者拖到已经开好字体个窗口浪，侪好开。要常用 Glyph Atlas 开字体文件，就设成默认 App。前头开过个字体，也好辣「最近开过个字体」里向寻着。";
+"Help.02" = "辣菜单栏拣「拷贝到字体册」，搿个窗口开辣海个字体就会拷贝到自家个字体文件夹里向。揿牢 ⌥，好改拣「拷贝到大家用个字体文件夹」。";
+"Help.03" = "开可变字体个辰光，调参数个面板会辣红绿灯边头出来。要一直开辣海，就拿面板拖出来。拣好数值，揿 ↑／↓ 搭 ⇧↑／⇧↓ 就好调。";
+"Help.04" = "辣侧边栏里向打一个字或者几个字，搭搿眼字有关系个字形侪会出来。揿 ⌥⏎ 好换行。点右键拣「常用文字」，好存好搿歇打好个文字，也好快点调出前头存过个文字。要删脱存过个文字，辣菜单栏揿牢 ⌥ 就好。也好用 ⇥ 搭 ⇧⇥ 快点换前头存过个文字。";
+"Help.04a" = "侧边栏囥起来以后，辣单字形朝上滚或者揿空格键，就好看到搿个字形所有相关个字形；换字形个快捷键搭侧边栏一样。";
+"Help.05" = "辣字形浪点两记，或者拣好再揿 ⏎，就好换脱默认字形，搿个字形个替换字形也会一道显示出来。要加进搿个字形，点两记或者揿 ⏎ 个辰光，一道揿牢 ⇧。辣已经打好个文字里向，揿 ⌫ 就好删脱搿个字。";
+"Help.06" = "揿 ↑／↓ 好上下拣字形，揿 ⌥↑／⌥↓ 好跳到上一个或者下一个基本字形。揿 ⌘↑／⌘↓ 就到清单头一个或者末脚一个字形。";
+"Help.07" = "鼠标指针停辣 Unicode 徽章浪向，就看得到 Unicode 标准里向搿个字符个名字。揿 ⌘C，就好拿拣好个字形对应个 Unicode 字符侪拷贝下来。";
+"Help.08" = "点右键好换看法，也好揿 ⌘1 看单字形，揿 ⌘2 看多字，揿 ⌘3 看字形表。揿 ⌃⌘S 好拿侧边栏显示出来或者囥起来。";
+"Help.09" = "揿 ⌃⌘G 好开关导览。导览开好，辣多字搭字形表里向点两记字形，就会转到单字形，显示搿个字形。用 ⌘]／⌘[ 好往前头搭转去，也好点转去按钮。辣转去按钮浪点右键或者揿牢，就会显示历史记录。";
+"Help.10" = "辣多字里向，点一下字形就看得到伊个替换字形。点右键或者揿 ⌘5，横排搭竖排就好换来换去。文字对齐搭字体排印也辣搿搭。菜单栏个「显示」里向还有别个选项。";
+"Help.11" = "辣字形表里向，对准字形点两记，就好拿伊加到原先个文字里向。辣侧边栏点一下字形，伊会辣字形表里向闪一闪。点右键好寻着「照特性筛选」。";
+"Help.12" = "用 ⌘+／⌘−，或者辣触控板浪向用两根指头分开、拢拢来，好放大搭缩小文字。辣多字里向，用 ⌥⌘+／⌥⌘− 或者横过来做搿个手势，好调宽调窄边距。用 ⌃⌘+／⌃⌘− 或者竖起来做搿个手势，好调大调小行距。揿 ⌘0 就转到默认大小。";
+"Help.13" = "阴影标个是边界框。字形有几阔几高，排版个行高搭行距，侪看得出。揿 ⌘4，边界框就好显示出来或者囥起来。";
+"Help.14" = "有深色模式。点着实心个字形要当心，闪得来眼睛要瞎脱个。辣菜单栏个「颜色」里向好调字形、边界框阴影搭背景个颜色。调好点「存好搿歇个配色」就好存下来。揿牢 ⌥ 会看见「删脱配色」。";
+"Help.15" = "要记牢搿歇个视图、颜色、大小搭别个预览设置，辣菜单栏拣「拿搿套当默认」就好，连窗口大小也一道记牢。以后再开字体文件，就照搿套设置来。揿牢 ⌥，好改拣「转到本生个设置」。";

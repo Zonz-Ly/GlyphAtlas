@@ -1,0 +1,152 @@
+/* Standard commands follow macOS terminology. App-specific text and Help are translated here. */
+
+/* Application and window commands. */
+"About Glyph Atlas" = "Über Glyph Atlas";
+"Hide Glyph Atlas" = "Glyph Atlas ausblenden";
+"Hide Others" = "Andere ausblenden";
+"Show All" = "Alle einblenden";
+"Quit Glyph Atlas" = "Glyph Atlas beenden";
+"Services" = "Dienste";
+"Window" = "Fenster";
+"Minimize" = "Minimieren";
+"Zoom" = "Zoomen";
+"Bring All to Front" = "Alle nach vorne bringen";
+"Enter Full Screen" = "Vollbildmodus";
+"Help" = "Hilfe";
+"Glyph Atlas Help" = "Glyph Atlas-Hilfe";
+"Cancel" = "Abbrechen";
+"OK" = "OK";
+
+/* File and font operations. */
+"File" = "Ablage";
+"Open" = "Öffnen";
+"Open…" = "Öffnen …";
+"Current User" = "Aktuelle:r Benutzer:in";
+"All Users" = "Alle Benutzer:innen";
+"System Fonts" = "Integriert";
+"Open Recent" = "Benutzte Dokumente";
+"No Recent Fonts" = "Keine zuletzt benutzten Schriften";
+"Clear Menu" = "Einträge löschen";
+"Close" = "Schließen";
+"Copy to Font Book" = "In die Schriftsammlung kopieren";
+"Copy to All Users" = "Für alle Benutzer:innen kopieren";
+"Font Name" = "Schriftname";
+"Font File" = "Schriftdatei";
+"Untitled Font" = "Unbenannte Schrift";
+"Choose Font Style" = "Schriftschnitt auswählen";
+"Cannot Open Font" = "Schrift kann nicht geöffnet werden";
+"This file does not contain a font that CoreText can read." = "Diese Datei enthält keine Schrift, die CoreText lesen kann.";
+"Cannot Read Font" = "Schrift kann nicht gelesen werden";
+"CoreText could not create this font." = "CoreText konnte diese Schrift nicht erstellen.";
+"An item named “%@” already exists in Font Book." = "In der Schriftsammlung existiert bereits ein Objekt mit dem Namen „%@“.";
+"“%@” is already in Font Book." = "„%@“ befindet sich bereits in der Schriftsammlung.";
+"Keep Both" = "Beide behalten";
+"Stop" = "Stoppen";
+"Replace" = "Ersetzen";
+
+/* Editing and saved text. */
+"Edit" = "Bearbeiten";
+"Undo" = "Widerrufen";
+"Redo" = "Wiederholen";
+"Cut" = "Ausschneiden";
+"Copy" = "Kopieren";
+"Paste" = "Einsetzen";
+"Delete" = "Löschen";
+"Select All" = "Alles auswählen";
+"Enter text" = "Text eingeben";
+"Saved Text" = "Gesicherte Texte";
+"Save Current Text" = "Aktuellen Text sichern";
+"No Saved Text" = "Keine gesicherten Texte";
+"Delete Saved Text" = "Gesicherte Texte löschen";
+"Clear All Saved Text" = "Alle gesicherten Texte löschen";
+
+/* Views and glyphs. */
+"View" = "Darstellung";
+"Show Sidebar" = "Seitenleiste einblenden";
+"Hide Sidebar" = "Seitenleiste ausblenden";
+"Navigation" = "Navigation";
+"Back" = "Zurück";
+"Forward" = "Vorwärts";
+"Single Glyph" = "Einzelne Glyphe";
+"Characters" = "Zeichen";
+"Glyph Grid" = "Glyphenraster";
+"All Glyphs" = "Alle Glyphen";
+"Add Glyph" = "Glyphe hinzufügen";
+"Replace Glyph" = "Glyphe ersetzen";
+"Text and alternate glyph list" = "Liste der Zeichen und alternativen Glyphen";
+"Filter by Feature" = "Nach Funktion filtern";
+"No Features to Filter" = "Keine Funktionen zum Filtern";
+"No Feature" = "Ohne Funktion";
+
+/* Text layout and typography. */
+"Make Text Bigger" = "Schrift größer";
+"Make Text Smaller" = "Schrift kleiner";
+"Increase Leading" = "Zeilenabstand vergrößern";
+"Decrease Leading" = "Zeilenabstand verkleinern";
+"Default Size" = "Standardgröße";
+"Text Alignment" = "Textausrichtung";
+"Left" = "Linksbündig";
+"Center" = "Zentriert";
+"Right" = "Rechtsbündig";
+"Justified" = "Blocksatz";
+"Top" = "Oben ausrichten";
+"Bottom" = "Unten ausrichten";
+"Vertical Layout" = "Vertikales Layout";
+"Writing Direction" = "Schreibrichtung";
+"Left to Right" = "Von links nach rechts";
+"Right to Left" = "Von rechts nach links";
+"Text Decorations" = "Textdekoration";
+"Underline" = "Unterstrichen";
+"Strikethrough" = "Durchstreichen";
+"Outline" = "Konturschrift";
+"Typography" = "Typografie";
+"No Typographic Features" = "Keine Typografiefunktionen";
+"Typesetting Language" = "Sprache für den Schriftsatz";
+"No Selectable Languages" = "Keine Sprachen zur Auswahl";
+"Other" = "Sonstige";
+
+/* Bounding box and colors. */
+"Bounding Box" = "Begrenzungsrahmen";
+"Show Bounding Box" = "Begrenzungsrahmen einblenden";
+"Hide Bounding Box" = "Begrenzungsrahmen ausblenden";
+"Expand Bounding Box" = "Begrenzungsrahmen vergrößern";
+"Shrink Bounding Box" = "Begrenzungsrahmen verkleinern";
+"Colors" = "Farben";
+"Glyph…" = "Glyphe …";
+"Background…" = "Hintergrund …";
+"Bounding Box…" = "Begrenzungsrahmen …";
+"Follow System" = "Systemeinstellung verwenden";
+"Save Current Palette" = "Aktuelle Farbpalette sichern";
+"Delete Palettes" = "Farbpaletten löschen";
+"Clear All Saved Palettes" = "Alle gesicherten Farbpaletten löschen";
+"No Saved Palettes" = "Keine gesicherten Farbpaletten";
+
+/* Variable fonts and defaults. */
+"Variable" = "Variabel";
+"Named Instance" = "Benannte Instanz";
+"Default" = "Standard";
+"Custom" = "Eigene";
+"Use as Defaults" = "Als Standard verwenden";
+"Restore Default" = "Standard wiederherstellen";
+
+/* Format strings. */
+"%@: %@" = "%@: %@";
+"%@ (%.0f%%)" = "%@ (%.0f%%)";
+
+/* Help. */
+"Help.01" = "Wähle in der Menüleiste „Öffnen …“ oder drücke ⌘O, um eine Schrift direkt aus einem Schriftordner zu öffnen. Du kannst die Schrift auch auf das App-Symbol oder in ein Fenster mit einer geöffneten Schrift ziehen oder Glyph Atlas als Standard-App für Schriftdateien festlegen. Zuletzt geöffnete Dateien sind ebenfalls verfügbar.";
+"Help.02" = "Über die Menüleiste kannst du die im aktuellen Fenster geöffnete Schrift mit einem Klick in deinen Benutzerordner für Schriften kopieren. Halte im Menü ⌥ gedrückt und wähle stattdessen „Für alle Benutzer:innen kopieren“.";
+"Help.03" = "Beim Öffnen einer variablen Schrift erscheint neben den Fenstersteuerungen ein Variationsfenster. Ziehe es heraus, damit es geöffnet bleibt. Wähle einen Zahlenwert aus und passe ihn mit ↑/↓ oder ⇧↑/⇧↓ an.";
+"Help.04" = "Gib ein oder mehrere Zeichen in der Seitenleiste ein, um alle zugehörigen Glyphen zu sehen. Mit ⌥⏎ fügst du einen Zeilenumbruch ein. Per Rechtsklick findest du auch „Gesicherte Texte“, um den aktuellen Text zu sichern oder zuvor gesicherte Texte schnell einzufügen. Halte in der Menüleiste ⌥ gedrückt, um gesicherte Texte schnell zu löschen. Mit ⇥ und ⇧⇥ wechselst du schnell zwischen zuvor gesicherten Texten.";
+"Help.04a" = "Wenn die Seitenleiste ausgeblendet ist, scrolle in „Einzelne Glyphe“ nach oben oder drücke die Leertaste, um alle zur aktuellen Glyphe gehörenden Glyphen anzuzeigen. Zum Wechseln zwischen den Glyphen gelten dieselben Tastenkombinationen wie in der Seitenleiste.";
+"Help.05" = "Doppelklicke auf eine Glyphe oder wähle sie aus und drücke ⏎, um die Standardglyphe zu ersetzen und die Alternativen dieser Glyphe anzuzeigen. Halte dabei ⇧ gedrückt, um die Glyphe hinzuzufügen. Drücke ⌫, um dieses Zeichen aus dem eingegebenen Text zu löschen.";
+"Help.06" = "Mit ↑/↓ wechselst du zwischen Glyphen, mit ⌥↑/⌥↓ zwischen Basisglyphen. Mit ⌘↑/⌘↓ springst du zur ersten oder letzten Glyphe der Liste.";
+"Help.07" = "Bewege den Zeiger über eine Unicode-Kennzeichnung, um den im Unicode-Standard definierten Zeichennamen zu sehen. Mit ⌘C kopierst du alle Unicode-Zeichen, die der ausgewählten Glyphe zugeordnet sind.";
+"Help.08" = "Wechsle die Ansicht per Rechtsklick oder verwende ⌘1 für die Ansicht Einzelne Glyphe, ⌘2 für die Ansicht Zeichen und ⌘3 für die Ansicht Glyphenraster. Mit ⌃⌘S blendest du die Seitenleiste ein oder aus.";
+"Help.09" = "Mit ⌃⌘G schaltest du die Navigation ein oder aus. Ist sie eingeschaltet, öffnet ein Doppelklick auf eine Glyphe in der Zeichenansicht oder im Glyphenraster deren Einzelansicht. Mit ⌘] und ⌘[ navigierst du vor und zurück; du kannst auch die Zurück-Taste verwenden. Ein Rechtsklick oder langes Drücken auf diese Taste zeigt den Verlauf.";
+"Help.10" = "In der Ansicht Zeichen zeigt ein Klick auf eine Glyphe deren Alternativen. Vertikaler Satz wird unterstützt; schalte ihn per Rechtsklick oder mit ⌘5 um. Dort findest du auch Textausrichtung und Typografie. Weitere Optionen stehen im Menü „Darstellung“.";
+"Help.11" = "Doppelklicke in der Ansicht Glyphenraster auf eine Glyphe, um sie an den vorhandenen Text anzuhängen. Ein Klick auf eine Glyphe in der Seitenleiste lässt sie auch im Glyphenraster blinken. Per Rechtsklick findest du „Nach Funktion filtern“.";
+"Help.12" = "Mit ⌘+/⌘− oder einer Pinch-Geste auf dem Trackpad vergrößerst oder verkleinerst du den Text. In der Ansicht Zeichen ändern ⌥⌘+/⌥⌘− oder horizontales Zusammenziehen und Spreizen die Ränder; ⌃⌘+/⌃⌘− oder eine vertikale Pinch-Geste ändern den Zeilenabstand. Mit ⌘0 stellst du die Standardgröße wieder her.";
+"Help.13" = "Der Schatten zeigt den Begrenzungsrahmen mit Breite und Höhe der Glyphe sowie Zeilenhöhe und Zeilenabstand des Satzes. Mit ⌘4 blendest du ihn aus.";
+"Help.14" = "Der Dunkelmodus wird unterstützt. Aber Vorsicht: Ein Klick auf eine vollständig ausgefüllte Glyphe kann blenden. Unter „Farben“ in der Menüleiste kannst du die Farben der Glyphe, des Begrenzungsrahmenschattens und des Hintergrunds ändern. Mit „Aktuelle Farbpalette sichern“ kannst du deine Farben sichern. Halte ⌥ gedrückt, um „Farbpaletten löschen“ zu sehen.";
+"Help.15" = "Mit „Als Standard verwenden“ in der Menüleiste speicherst du die aktuelle Ansicht, Farben, Größen und weitere Vorschaueinstellungen zusammen mit der Fenstergröße. Später geöffnete Schriftdateien verwenden diese Einstellungen. Halte ⌥ gedrückt, um stattdessen „Standard wiederherstellen“ zu wählen.";

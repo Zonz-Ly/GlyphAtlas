@@ -1,0 +1,389 @@
+#import "GATextPreparation.h"
+#import "Font/GAGlyphSelection.h"
+#import "Font/GAUnicode.h"
+#include "GACmap.h"
+#include <cctype>
+#include <cstring>
+#include <deque>
+#include <memory>
+extern "C" {
+int32_t uscript_getScript(int32_t, int32_t *);
+const char *uscript_getShortName(int32_t);
+int32_t u_getPropertyEnum(const char *);
+int32_t u_getPropertyValueEnum(int32_t, const char *);
+int32_t u_getIntPropertyValue(int32_t, int32_t);
+void *ubidi_openSized(int32_t, int32_t, int32_t *);
+void ubidi_setPara(void *, const uint16_t *, int32_t, uint8_t, const uint8_t *, int32_t *);
+uint8_t ubidi_getLevelAt(const void *, int32_t);
+void ubidi_close(void *);
+}
+namespace ga::layout {
+static Tag scriptTag(const char *name) {
+    if (std::strlen(name) != 4) return tag('D', 'F', 'L', 'T');
+    Tag value = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        value = (value << 8) | uint8_t(std::tolower(uint8_t(name[i])));
+    switch (value) {
+        case tag('h','i','r','a'): return tag('k','a','n','a');
+        case tag('l','a','o','o'): return tag('l','a','o',' ');
+        case tag('y','i','i','i'): return tag('y','i',' ',' ');
+        case tag('n','k','o','o'): return tag('n','k','o',' ');
+        case tag('v','a','i','i'): return tag('v','a','i',' ');
+        case tag('z','y','y','y'): case tag('z','i','n','h'):
+        case tag('z','z','z','z'): case tag('d','f','l','t'):
+            return tag('D','F','L','T');
+        default: return value;
+    }
+}
+static std::vector<uint32_t> scalars(NSString *text) {
+    std::vector<uint32_t> result;
+    for (NSUInteger i = 0; i < text.length;) {
+        uint32_t scalar;
+        NSRange range = GAUnicodeScalarRangeAtIndex(text, i, &scalar);
+        result.push_back(scalar);
+        i = NSMaxRange(range);
+    }
+    return result;
+}
+// Canonical normalization may compose several original scalars into one
+// nominal glyph, or decompose one scalar into several. Match their canonical
+// decompositions to retain the actual UTF-16 source of each prepared scalar.
+// Overlapping sources remain atomic (for example, an unencoded precomposed
+// character decomposed for this font); they must never be split for activation.
+static std::vector<Span> scalarSources(NSString *source, NSRange range,
+                                       const std::vector<uint32_t> &values) {
+    if (values.size() == 1)
+        return {{uint32_t(range.location), uint32_t(NSMaxRange(range))}};
+    std::map<uint32_t, std::deque<Span>> origins;
+    for (NSUInteger i = 0; i < source.length;) {
+        uint32_t scalar;
+        NSRange scalarRange = GAUnicodeScalarRangeAtIndex(source, i, &scalar);
+        NSUInteger length = scalarRange.length;
+        NSString *part = [source substringWithRange:NSMakeRange(i, length)];
+        Span span{uint32_t(range.location + i), uint32_t(range.location + i + length)};
+        for (uint32_t scalar : scalars(part.decomposedStringWithCanonicalMapping))
+            origins[scalar].push_back(span);
+        i += length;
+    }
+    std::vector<Span> result;
+    for (uint32_t value : values) {
+        unichar units[2];
+        NSUInteger length = CFStringGetSurrogatePairForLongCharacter(value, units) ? 2 : 1;
+        NSString *part = [NSString stringWithCharacters:units length:length];
+        Span span{uint32_t(NSMaxRange(range)), uint32_t(range.location)};
+        for (uint32_t scalar : scalars(part.decomposedStringWithCanonicalMapping)) {
+            auto &queue = origins[scalar];
+            if (queue.empty()) throw InvalidTable("canonical source mapping failed");
+            span = unite(span, queue.front());
+            queue.pop_front();
+        }
+        result.push_back(span);
+    }
+    return result;
+}
+static bool variationSelector(uint32_t scalar) {
+    return (scalar >= 0xfe00 && scalar <= 0xfe0f) || (scalar >= 0xe0100 && scalar <= 0xe01ef);
+}
+static bool paragraphBreak(uint32_t scalar) {
+    return (scalar >= '\n' && scalar <= '\r') || scalar == 0x0085 ||
+           scalar == 0x2028 || scalar == 0x2029;
+}
+static bool isControlOrLineBreak(uint32_t scalar) {
+    static const int32_t category = u_getPropertyEnum("General_Category");
+    static const int32_t control = u_getPropertyValueEnum(category, "Cc");
+    static const int32_t format = u_getPropertyValueEnum(category, "Cf");
+    int32_t value = u_getIntPropertyValue(scalar, category);
+    return value == control || value == format || paragraphBreak(scalar);
+}
+static Tag scalarScript(uint32_t scalar) {
+    int32_t error = 0;
+    int32_t script = uscript_getScript(scalar, &error);
+    const char *shortName = error > 0 ? nullptr : uscript_getShortName(script);
+    return shortName ? scriptTag(shortName) : tag('D', 'F', 'L', 'T');
+}
+void restoreLigatureStructures(Buffer &buffer, NSArray<NSNumber *> *components,
+    NSArray<NSNumber *> *owners, NSArray<NSArray<NSNumber *> *> *structures, uint64_t &identity,
+    const Cancellation *cancellation) {
+    std::map<uint64_t, uint64_t> remapped;
+    Budget polling(buffer.size(), cancellation);
+    for (size_t i = 0; i < buffer.size(); ++i) {
+        polling.poll();
+        auto &item = buffer[i];
+        if (components.count) item.component = components[i].intValue;
+        uint64_t owner = item.component >= 0 ? (owners.count ? owners[i].unsignedLongLongValue : 1) : 0;
+        if (structures.count && structures[i][0].unsignedIntegerValue) {
+            item.components.assign(structures[i][0].unsignedIntegerValue, item.source);
+            owner = structures[i][1].unsignedLongLongValue;
+        }
+        if (owner) {
+            auto entry = remapped.try_emplace(owner, identity);
+            if (entry.second) ++identity;
+            item.ligatureIdentity = entry.first->second;
+        }
+    }
+}
+std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
+                                 NSArray<GAGlyphSelectionRun *> *selections, int baseDirection,
+                                 std::vector<Span> *unpairedSelectors) {
+    std::vector<TextRun> groups;
+    if (!text.length)
+        return {};
+    int32_t status = 0;
+    if (text.length > INT32_MAX)
+        throw InvalidTable("text exceeds Unicode index range");
+    std::vector<NSUInteger> seedBoundaries;
+    NSUInteger previousEnd = 0;
+    for (GAGlyphSelectionRun *selection : selections) {
+        NSRange range = selection.range;
+        if (!range.length || range.location < previousEnd || range.location > text.length ||
+            range.length > text.length - range.location)
+            throw InvalidTable("invalid glyph selection range");
+        for (NSUInteger boundary : {range.location, NSMaxRange(range)}) {
+            if (boundary > 0 && boundary < text.length &&
+                CFStringIsSurrogateHighCharacter([text characterAtIndex:boundary - 1]) &&
+                CFStringIsSurrogateLowCharacter([text characterAtIndex:boundary]))
+                throw InvalidTable("glyph selection splits a surrogate pair");
+            seedBoundaries.push_back(boundary);
+        }
+        previousEnd = NSMaxRange(range);
+    }
+    std::vector<uint16_t> units(text.length);
+    [text getCharacters:units.data() range:NSMakeRange(0, text.length)];
+    std::unique_ptr<void, decltype(&ubidi_close)> bidi(
+        ubidi_openSized(int32_t(text.length), 0, &status), ubidi_close);
+    if (!bidi)
+        throw InvalidTable("Unicode bidi allocation failed");
+    ubidi_setPara(bidi.get(), units.data(), int32_t(units.size()),
+        baseDirection < 0 ? 0xfe : uint8_t(baseDirection), nullptr, &status);
+    if (status > 0) {
+        throw InvalidTable("Unicode bidi analysis failed");
+    }
+    const int32_t ignorableProperty = u_getPropertyEnum("Default_Ignorable_Code_Point");
+    uint64_t identity = 1;
+    for (NSUInteger start = 0; start < text.length;) {
+        NSUInteger end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:start]);
+        // Foundation can group a line break with the marks that follow it.
+        // Keep the break in its own group so only it is skipped during shaping.
+        if (end - start > 1) {
+            auto firstBreak = std::find_if(units.begin() + start, units.begin() + end, paragraphBreak);
+            end = std::max(start + 1, NSUInteger(firstBreak - units.begin()));
+        }
+        NSRange range = NSMakeRange(start, end - start);
+        start = end;
+        TextRun group;
+        group.source = {uint32_t(range.location), uint32_t(NSMaxRange(range))};
+        group.level = ubidi_getLevelAt(bidi.get(), int32_t(range.location));
+        auto appendItem = [&](uint32_t scalar, Glyph glyph, Span source) {
+            Item item;
+            item.scalar = scalar;
+            item.source = source;
+            item.glyph = glyph;
+            item.identity = identity++;
+            item.ignorable = u_getIntPropertyValue(scalar, ignorableProperty) != 0;
+            Tag script = scalarScript(scalar);
+            if (group.script == 0 && script != tag('D', 'F', 'L', 'T'))
+                group.script = script;
+            group.glyphs.push_back(std::move(item));
+        };
+        // Normalize on either side of a literal selection independently, so
+        // a newly typed accent cannot compose away its selected base glyph.
+        auto boundary = std::upper_bound(seedBoundaries.begin(), seedBoundaries.end(), range.location);
+        for (NSUInteger partStart = range.location; partStart < NSMaxRange(range);) {
+            NSUInteger partEnd = boundary != seedBoundaries.end() && *boundary < NSMaxRange(range)
+                                   ? *boundary : NSMaxRange(range);
+            NSRange partRange = NSMakeRange(partStart, partEnd - partStart);
+            partStart = partEnd;
+            while (boundary != seedBoundaries.end() && *boundary <= partStart) ++boundary;
+            // A single encoded scalar already keeps its original form and source span.
+            if (partRange.length == 1) {
+                uint32_t scalar = units[partRange.location];
+                if ((scalar < 0xD800 || scalar > 0xDFFF) && !variationSelector(scalar)) {
+                    if (Glyph glyph = cmap.nominal(scalar)) {
+                        appendItem(scalar, glyph, {uint32_t(partRange.location), uint32_t(partEnd)});
+                        continue;
+                    }
+                }
+            }
+            NSString *source = [text substringWithRange:partRange];
+            NSString *composed = source.precomposedStringWithCanonicalMapping;
+            auto original = scalars(source);
+            // Preserve encoded compatibility characters and UVS bases. Canonical
+            // composition is useful for combining sequences, but must not erase an
+            // explicitly selected glyph that the font can represent.
+            if (!original.empty() && cmap.nominal(original.front()) &&
+                (original.size() == 1 || variationSelector(original[1])))
+                composed = source;
+            auto values = scalars(composed);
+            bool supported = true;
+            for (uint32_t scalar : values)
+                if (!variationSelector(scalar) && !u_getIntPropertyValue(scalar, ignorableProperty) &&
+                    !cmap.nominal(scalar)) {
+                    supported = false;
+                    break;
+                }
+            if (!supported)
+                values = scalars(source.decomposedStringWithCanonicalMapping);
+            auto sources = scalarSources(source, partRange, values);
+            for (size_t i = 0; i < values.size(); i++) {
+                uint32_t scalar = values[i];
+                if (variationSelector(scalar)) {
+                    if (unpairedSelectors) unpairedSelectors->push_back(sources[i]);
+                    continue;
+                }
+                Span source = sources[i];
+                Glyph glyph = cmap.nominal(scalar);
+                if (i + 1 < values.size() && variationSelector(values[i + 1]) &&
+                    !isControlOrLineBreak(scalar)) {
+                    if (auto variant = cmap.variation(scalar, values[i + 1]))
+                        glyph = *variant;
+                    source = unite(source, sources[++i]);
+                }
+                appendItem(scalar, glyph, source);
+            }
+        }
+        groups.push_back(std::move(group));
+    }
+    bidi.reset();
+    if (selections.count) {
+        // Walk the original groups once. A selection may leave a suffix of
+        // its final grapheme for the next selection; keep only that remainder
+        // instead of repeatedly inserting into and shifting the whole vector.
+        std::vector<TextRun> selected;
+        selected.reserve(groups.size());
+        size_t next = 0;
+        std::optional<TextRun> tail;
+        auto available = [&] { return tail || next < groups.size(); };
+        auto current = [&]() -> TextRun & { return tail ? *tail : groups[next]; };
+        auto advance = [&] { if (tail) tail.reset(); else ++next; };
+        for (GAGlyphSelectionRun *selection : selections) {
+            NSRange range = selection.range;
+            Span span{uint32_t(range.location), uint32_t(NSMaxRange(range))};
+            while (available() && current().source.end <= span.start) {
+                selected.push_back(std::move(current()));
+                advance();
+            }
+            if (!available() || current().source.start >= span.end)
+                throw InvalidTable("glyph selection has no source");
+            TextRun prefix{{}, {current().source.start, span.start},
+                           current().script, current().level};
+            TextRun suffix;
+            Span covered{span.end, span.start};
+            while (available() && current().source.start < span.end) {
+                const auto &group = current();
+                suffix.source = {span.end, group.source.end};
+                suffix.script = group.script;
+                suffix.level = group.level;
+                for (const auto &item : group.glyphs) {
+                    if (item.source.end <= span.start)
+                        prefix.glyphs.push_back(item);
+                    else if (item.source.start >= span.end)
+                        suffix.glyphs.push_back(item);
+                    else {
+                        if (item.source.start < span.start || item.source.end > span.end)
+                            throw InvalidTable("glyph selection splits a nominal component");
+                        covered = unite(covered, item.source);
+                    }
+                }
+                advance();
+            }
+            if (!(covered == span))
+                throw InvalidTable("glyph selection does not cover nominal components");
+            TextRun replacement{{}, span, prefix.script, prefix.level};
+            for (NSNumber *identifier in selection.selection.glyphIDs) {
+                Item item;
+                item.glyph = identifier.unsignedShortValue;
+                item.source = span;
+                item.identity = identity++;
+                replacement.glyphs.push_back(item);
+            }
+            restoreLigatureStructures(replacement.glyphs, selection.selection.markComponents,
+                selection.selection.markLigatures, selection.selection.ligatureStructures, identity);
+            if (!prefix.glyphs.empty()) selected.push_back(std::move(prefix));
+            selected.push_back(std::move(replacement));
+            if (!suffix.glyphs.empty()) tail = std::move(suffix);
+        }
+        while (available()) {
+            selected.push_back(std::move(current()));
+            advance();
+        }
+        groups = std::move(selected);
+    }
+    // Resolve common/inherited groups at grapheme boundaries, so splitting a run
+    // can never leave a surrogate pair or combining sequence half processed.
+    Tag previous = 0;
+    for (size_t i = 0; i < groups.size(); i++) {
+        if (!groups[i].script) {
+            groups[i].script = previous;
+            if (!groups[i].script)
+                for (size_t j = i + 1; j < groups.size(); j++)
+                    if (groups[j].script) {
+                        groups[i].script = groups[j].script;
+                        break;
+                    }
+        }
+        if (!groups[i].script)
+            groups[i].script = tag('D', 'F', 'L', 'T');
+        previous = groups[i].script;
+    }
+    std::vector<TextRun> runs;
+    bool paragraphStart = true;
+    for (auto &group : groups) {
+        bool newline = false;
+        for (const auto &item : group.glyphs)
+            newline |= paragraphBreak(item.scalar);
+        if (newline) {
+            paragraphStart = true;
+            continue;
+        }
+        if (paragraphStart || runs.back().script != group.script ||
+            runs.back().level != group.level)
+            runs.push_back({{}, group.source, group.script, group.level});
+        paragraphStart = false;
+        auto &run = runs.back();
+        run.source = unite(run.source, group.source);
+        run.glyphs.insert(run.glyphs.end(), group.glyphs.begin(), group.glyphs.end());
+    }
+    // Joining forms are feature masks on nominal glyphs, not substitutions made
+    // with presentation-form Unicode characters. Transparent marks do not break joins.
+    int32_t joining = u_getPropertyEnum("Joining_Type"),
+            dual = u_getPropertyValueEnum(joining, "D"),
+            right = u_getPropertyValueEnum(joining, "R"),
+            left = u_getPropertyValueEnum(joining, "L"),
+            causing = u_getPropertyValueEnum(joining, "C"),
+            transparent = u_getPropertyValueEnum(joining, "T");
+    for (auto &run : runs) {
+        auto &items = run.glyphs;
+        for (size_t i = 0; i < items.size(); i++) {
+            int value = u_getIntPropertyValue(items[i].scalar, joining);
+            if (value == transparent)
+                continue;
+            auto connectsBefore = [&](int type) {
+                return type == dual || type == right || type == causing;
+            };
+            auto connectsAfter = [&](int type) {
+                return type == dual || type == left || type == causing;
+            };
+            bool before = false, after = false;
+            for (size_t p = i; p > 0;) {
+                int jt = u_getIntPropertyValue(items[--p].scalar, joining);
+                if (jt == transparent)
+                    continue;
+                before = connectsBefore(value) && connectsAfter(jt);
+                break;
+            }
+            for (size_t p = i + 1; p < items.size(); p++) {
+                int jt = u_getIntPropertyValue(items[p].scalar, joining);
+                if (jt == transparent)
+                    continue;
+                after = connectsAfter(value) && connectsBefore(jt);
+                break;
+            }
+            if (connectsBefore(value) || connectsAfter(value))
+                items[i].form = before
+                                    ? (after ? tag('m', 'e', 'd', 'i') : tag('f', 'i', 'n', 'a'))
+                                    : (after ? tag('i', 'n', 'i', 't') : tag('i', 's', 'o', 'l'));
+        }
+    }
+    return runs;
+}
+} // namespace ga::layout

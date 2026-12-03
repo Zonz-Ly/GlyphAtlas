@@ -1,0 +1,152 @@
+/* Latina */
+
+/* Application and window commands. */
+"About Glyph Atlas" = "De Glyph Atlas";
+"Hide Glyph Atlas" = "Glyph Atlas celare";
+"Hide Others" = "Alia celare";
+"Show All" = "Omnia ostendere";
+"Quit Glyph Atlas" = "Glyph Atlas claudere";
+"Services" = "Ministeria";
+"Window" = "Fenestra";
+"Minimize" = "Fenestram minimam facere";
+"Zoom" = "Magnitudinem fenestrae aptare";
+"Bring All to Front" = "Omnes fenestras anteponere";
+"Enter Full Screen" = "Toto scrinio uti";
+"Help" = "Auxilium";
+"Glyph Atlas Help" = "Auxilium Glyph Atlas";
+"Cancel" = "Rescindere";
+"OK" = "Bene";
+
+/* File and font operations. */
+"File" = "Fasciculus";
+"Open" = "Aperire";
+"Open…" = "Aperire…";
+"Current User" = "Utens praesens";
+"All Users" = "Omnes utentes";
+"System Fonts" = "Insiti";
+"Open Recent" = "Recentia aperire";
+"No Recent Fonts" = "Nullus typus nuper apertus";
+"Clear Menu" = "Indicem vacuare";
+"Close" = "Claudere";
+"Copy to Font Book" = "Copiare in Librum Typorum";
+"Copy to All Users" = "Omnibus utentibus copiare";
+"Font Name" = "Nomen typi";
+"Font File" = "Fasciculus typi";
+"Untitled Font" = "Typus sine nomine";
+"Choose Font Style" = "Speciem typi seligere";
+"Cannot Open Font" = "Typus aperiri non potest";
+"This file does not contain a font that CoreText can read." = "Hic fasciculus nullum typum continet quem CoreText legere possit.";
+"Cannot Read Font" = "Typus legi non potest";
+"CoreText could not create this font." = "CoreText hunc typum creare non potuit.";
+"An item named “%@” already exists in Font Book." = "Res nomine «%@» iam in Libro Typorum exstat.";
+"“%@” is already in Font Book." = "«%@» iam in Libro Typorum est.";
+"Keep Both" = "Utrumque servare";
+"Stop" = "Sistere";
+"Replace" = "Substituere";
+
+/* Editing and saved text. */
+"Edit" = "Recensere";
+"Undo" = "Revocare";
+"Redo" = "Iterare";
+"Cut" = "Excidere";
+"Copy" = "Copiare";
+"Paste" = "Inserere";
+"Delete" = "Delere";
+"Select All" = "Omnia seligere";
+"Enter text" = "Textum insere";
+"Saved Text" = "Textus servatus";
+"Save Current Text" = "Textum praesentem servare";
+"No Saved Text" = "Nullus textus servatus";
+"Delete Saved Text" = "Textum servatum delere";
+"Clear All Saved Text" = "Omnes textus servatos delere";
+
+/* Views and glyphs. */
+"View" = "Prospectus";
+"Show Sidebar" = "Tabulam lateralem ostendere";
+"Hide Sidebar" = "Tabulam lateralem celare";
+"Navigation" = "Navigatio";
+"Back" = "Retro";
+"Forward" = "Prorsum";
+"Single Glyph" = "Forma singula";
+"Characters" = "Signa";
+"Glyph Grid" = "Craticula formarum";
+"All Glyphs" = "Omnes formae";
+"Add Glyph" = "Formam addere";
+"Replace Glyph" = "Formam substituere";
+"Text and alternate glyph list" = "Index textus et formarum alternativarum";
+"Filter by Feature" = "Secundum proprietatem seligere";
+"No Features to Filter" = "Nulla proprietas ad seligendum";
+"No Feature" = "Sine proprietate";
+
+/* Text layout and typography. */
+"Make Text Bigger" = "Textum amplificare";
+"Make Text Smaller" = "Textum minuere";
+"Increase Leading" = "Intervallum linearum augere";
+"Decrease Leading" = "Intervallum linearum minuere";
+"Default Size" = "Magnitudo praefinita";
+"Text Alignment" = "Aptatio textus";
+"Left" = "Ad sinistram";
+"Center" = "In medio";
+"Right" = "Ad dextram";
+"Justified" = "Ad utramque marginem";
+"Top" = "Ad summum";
+"Bottom" = "Ad imum";
+"Vertical Layout" = "Dispositio verticalis";
+"Writing Direction" = "Directio scripturae";
+"Left to Right" = "A sinistra ad dextram";
+"Right to Left" = "A dextra ad sinistram";
+"Text Decorations" = "Ornamenta textus";
+"Underline" = "Sublineare";
+"Strikethrough" = "Translineare";
+"Outline" = "Linea ambiens";
+"Typography" = "Typographia";
+"No Typographic Features" = "Nulla proprietas typographica";
+"Typesetting Language" = "Lingua compositionis";
+"No Selectable Languages" = "Nulla lingua seligi potest";
+"Other" = "Alia";
+
+/* Bounding box and colors. */
+"Bounding Box" = "Rectangulum circumiacens";
+"Show Bounding Box" = "Rectangulum circumiacens ostendere";
+"Hide Bounding Box" = "Rectangulum circumiacens celare";
+"Expand Bounding Box" = "Rectangulum circumiacens amplificare";
+"Shrink Bounding Box" = "Rectangulum circumiacens minuere";
+"Colors" = "Colores";
+"Glyph…" = "Forma…";
+"Background…" = "Fundus…";
+"Bounding Box…" = "Rectangulum circumiacens…";
+"Follow System" = "Optionem systematis sequi";
+"Save Current Palette" = "Tabulam colorum praesentem servare";
+"Delete Palettes" = "Tabulas colorum delere";
+"Clear All Saved Palettes" = "Omnes tabulas colorum servatas delere";
+"No Saved Palettes" = "Nulla tabula colorum servata";
+
+/* Variable fonts and defaults. */
+"Variable" = "Variabilis";
+"Named Instance" = "Exemplar nominatum";
+"Default" = "Praefinitum";
+"Custom" = "Proprium";
+"Use as Defaults" = "Pro praefinitis adhibere";
+"Restore Default" = "Praefinita restituere";
+
+/* Format strings. */
+"%@: %@" = "%@: %@";
+"%@ (%.0f%%)" = "%@ (%.0f%%)";
+
+/* Help. */
+"Help.01" = "In serie indicum elige «Aperire…» vel ⌘O preme ut typum e directorio typorum directe aperias. Potes etiam fasciculum ad iconem programmatis vel in fenestram trahere in qua typus iam apertus est. Glyph Atlas designare potes ut programma praefinitum ad fasciculos typorum aperiendos. Fasciculi nuper aperti iterum aperiri possunt.";
+"Help.02" = "Ex serie indicum uno ictu typum in fenestra praesenti apertum in directorium typorum tuum copia. In indice clavem ⌥ tene ut «Omnibus utentibus copiare» eligas.";
+"Help.03" = "Cum typum variabilem aperis, tabula parametrorum iuxta globulos fenestrae apparet. Tabulam extra trahe ut aperta maneat. Valorem numericum elige eumque clavibus ↑/↓ vel ⇧↑/⇧↓ compone.";
+"Help.04" = "Unum vel plura signa in tabula laterali insere ut omnes formas pertinentes videas. Clavibus ⌥⏎ lineam novam incipe. Dextro muris globulo preme et «Textus servatus» elige ut textum praesentem serves aut textum antea servatum celeriter inseras. Dum index apertus est, ⌥ tene ut textum servatum celeriter deleas. Clavibus ⇥ et ⇧⇥ textus antea servatos celeriter permuta.";
+"Help.04a" = "Tabula laterali celata, in prospectu «Forma singula» sursum volve vel clavem spatii preme, ut omnes formas ad praesentem formam pertinentes videas. Ut inter formas transeas, iisdem compendiis clavium atque in tabula laterali utere.";
+"Help.05" = "Formam bis preme vel eam elige ac ⏎ preme ut formam praefinitam substituas et formas alternativas videas. Dum hoc agis, ⇧ tene ut formam addas. ⌫ preme ut hoc signum ex textu inserto deleas.";
+"Help.06" = "Clavibus ↑/↓ inter formas, ⌥↑/⌥↓ inter formas principales moveare. Clavibus ⌘↑/⌘↓ ad primam vel ultimam indicis formam sali.";
+"Help.07" = "Indicem muris super notam Unicode siste ut nomen signi a norma Unicode definitum videas. Claves ⌘C preme ut omnia signa Unicode formae selectae respondentia copies.";
+"Help.08" = "Dextro muris globulo prospectum muta aut ⌘1 pro prospectu formae singulae, ⌘2 pro prospectu signorum vel ⌘3 pro craticula formarum preme. Claves ⌃⌘S preme ut tabulam lateralem ostendas vel celes.";
+"Help.09" = "Clavibus ⌃⌘G navigationem activa vel desine. Ea activa, in Signis vel Craticula formarum bis formam preme ut eius prospectus singularis aperiatur. Clavibus ⌘] et ⌘[ prorsum et retro naviga, vel globulo Retro utere. Globulum Retro dextro muris globulo preme vel retine ut historia appareat.";
+"Help.10" = "In prospectu signorum formam preme ut formas alternativas videas. Dextro muris globulo aut ⌘5 preme ut inter scripturam horizontalem et verticalem alternes. Ibi etiam Aptatio textus et Typographia adsunt. In indice «Prospectus» plura eligere potes.";
+"Help.11" = "In prospectu craticulae formarum formam bis preme ut eam textui iam inscripto addas. Formam in tabula laterali preme ut in prospectu craticulae formarum micet. Dextro muris globulo preme ut «Secundum proprietatem seligere» invenias.";
+"Help.12" = "Clavibus ⌘+/⌘− vel duobus digitis in tabula tactili contractis aut diductis textum amplifica vel minue. In prospectu signorum clavibus ⌥⌘+/⌥⌘− vel gestu horizontali margines muta. Clavibus ⌃⌘+/⌃⌘− vel gestu verticali intervallum linearum muta. Claves ⌘0 preme ut ad magnitudinem praefinitam redeas.";
+"Help.13" = "Umbra rectangulum circumiacens indicat, quod latitudinem altitudinemque formae ac linearum altitudinem et intervallum complectitur. Claves ⌘4 preme ut illud celes.";
+"Help.14" = "Modus obscurus adhiberi potest. Cave ne forma pigmento impleta te perstringat cum eam premis. In serie indicum sub «Colores» colorem formae, umbrae rectanguli circumiacentis et fundi mutare potes. Elige «Tabulam colorum praesentem servare» ut colores serves. Clavem ⌥ tene ut «Tabulas colorum delere» appareat.";
+"Help.15" = "In serie indicum elige «Pro praefinitis adhibere» ut prospectum praesentem, colores, magnitudinem, alias optiones praevisionis et magnitudinem fenestrae serves. Fasciculi typorum postea aperti his optionibus utentur. Clavem ⌥ tene ut «Praefinita restituere» eligas.";
