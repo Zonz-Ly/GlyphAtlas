@@ -199,12 +199,13 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.scrollView.hasVerticalScroller = YES;
     self.scrollView.autohidesScrollers = YES;
     self.scrollView.documentView = self.tableView;
-    self.scrollView.contentInsets = NSEdgeInsetsMake(4, 0, 14, 0);
-    self.scrollView.additionalSafeAreaInsets = NSEdgeInsetsMake(0, 0, GASidebarInputSpacing, 0);
+    CGFloat selectionBottomInset = 10;
     if (@available(macOS 26.0, *)) {
+        selectionBottomInset = 9;
         self.scrollView.drawsBackground = NO;
         self.tableView.backgroundColor = NSColor.clearColor;
     }
+    self.scrollView.contentView.additionalSafeAreaInsets = NSEdgeInsetsMake(0, 0, selectionBottomInset, 0);
     self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
 
     [self.view addSubview:self.inputField];
