@@ -32,25 +32,113 @@ static NSView *GACellForVariant(NSTableView *table, GAGlyphVariant *variant) {
     return cell;
 }
 
-@interface GAGlyphChoicesTableView : NSTableView
-@end
-@implementation GAGlyphChoicesTableView
-- (void)keyDown:(NSEvent *)event {
-    if (event.keyCode == 36 || event.keyCode == 76) [self sendAction:self.action to:self.target];
-    else [super keyDown:event];
+static GARowItem *GARowAtIndex(NSArray<GARowItem *> *rows, NSInteger index) {
+    return index >= 0 && index < (NSInteger)rows.count ? rows[(NSUInteger)index] : nil;
 }
-@end
 
-static const CGFloat GAGlyphChoicesMinimumWidth = 200;
+static NSInteger GAFindBaseRow(NSArray<GARowItem *> *rows, NSInteger first, NSInteger step,
+                               GACharacterGroup *skippedGroup) {
+    for (NSInteger index = first; index >= 0 && index < (NSInteger)rows.count; index += step) {
+        GARowItem *item = rows[(NSUInteger)index];
+        if (item.group != skippedGroup && item.variant.isBase) return index;
+    }
+    return NSNotFound;
+}
 
-@interface GAGlyphChoicesController : NSViewController <NSTableViewDataSource, NSTableViewDelegate, NSPopoverDelegate>
+static BOOL GAIsGlyphActivationKey(NSEvent *event) {
+    return (event.keyCode == 36 || event.keyCode == 76) &&
+        (GAModifiersAre(event.modifierFlags, 0) || GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift));
+}
+
+static BOOL GAIsGlyphDeletionKey(NSEvent *event) {
+    return event.keyCode == 51 && GAModifiersAre(event.modifierFlags, 0);
+}
+
+static void GACopyGlyphEncoding(GAGlyphVariant *variant) {
+    NSString *string = GAStringFromUnicodeScalars(variant.unicodeScalars);
+    if (!string.length) {
+        NSBeep();
+        return;
+    }
+    NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+    [pasteboard clearContents];
+    [pasteboard setString:string forType:NSPasteboardTypeString];
+}
+
+static BOOL GAIsGlyphCopyKey(NSEvent *event) {
+    return GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand) &&
+        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"];
+}
+
+/// Shared navigation rules; each presentation scrolls its own row sequence.
+static BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GARowItem *> *rows, NSInteger selected,
+                                 BOOL horizontal, NSInteger *target, BOOL *edge) {
+    BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
+    BOOL option = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
+    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
+    BOOL arrow = event.keyCode == 125 || event.keyCode == 126 || (horizontal && sideways && !command);
+    if (!arrow || !(command || option || GAModifiersAre(event.modifierFlags, 0))) return NO;
+    *target = NSNotFound;
+    *edge = command;
+    if (!rows.count) return YES;
+    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
+    if (option) {
+        GARowItem *item = GARowAtIndex(rows, selected);
+        NSInteger step = (forward || !item) ? 1 : -1;
+        GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
+        *target = GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
+    } else {
+        *target = command ? (forward ? (NSInteger)rows.count - 1 : 0)
+            : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
+    }
+    return YES;
+}
+
+@class GAGlyphChoicesTableView;
+@interface GAGlyphChoicesController : NSViewController <NSTableViewDataSource, NSTableViewDelegate,
+                                                       NSPopoverDelegate, NSUserInterfaceValidations>
 @property(nonatomic, copy) NSArray<GARowItem *> *rows;
 @property(nonatomic) CGFloat maximumHeight;
 @property(nonatomic) CGFloat columnContentWidth;
 @property(nonatomic) NSInteger selectedRow;
-@property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *);
+@property(nonatomic, weak) GASidebarViewController *owner;
+@property(nonatomic, weak) NSPopover *popover;
+@property(nonatomic, weak) NSWindow *previewWindow;
+@property(nonatomic) BOOL cancelledByKeyboard;
+@property(nonatomic, strong) id escapeMonitor;
+@property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *, BOOL);
+- (BOOL)handleKeyEvent:(NSEvent *)event;
+- (void)copy:(id)sender;
 @end
+
+@interface GAGlyphChoicesTableView : NSTableView
+@property(nonatomic, weak) GAGlyphChoicesController *commandTarget;
+@property(nonatomic) NSInteger pressedRow;
+@end
+@implementation GAGlyphChoicesTableView
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) _pressedRow = -1;
+    return self;
+}
+- (void)mouseDown:(NSEvent *)event {
+    self.pressedRow = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    [super mouseDown:event];
+    self.pressedRow = -1;
+}
+- (void)keyDown:(NSEvent *)event {
+    if (![self.commandTarget handleKeyEvent:event]) [super keyDown:event];
+}
+- (void)copy:(id)sender { [self.commandTarget copy:sender]; }
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return [self.commandTarget validateUserInterfaceItem:item];
+}
+@end
+
 @implementation GAGlyphChoicesController
+- (void)dealloc {
+    if (_escapeMonitor) [NSEvent removeMonitor:_escapeMonitor];
+}
 - (void)loadView {
     CGFloat height = 0, width = 0;
     GAVariantCellView *measure = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
@@ -60,8 +148,7 @@ static const CGFloat GAGlyphChoicesMinimumWidth = 200;
         width = MAX(width, measure.fullyExpandedSize.width);
     }
     self.columnContentWidth = ceil(width);
-    NSSize size = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, MAX(GAGlyphChoicesMinimumWidth, self.columnContentWidth)),
-                             MIN(self.maximumHeight, height));
+    NSSize size = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, self.columnContentWidth), MIN(self.maximumHeight, height));
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, size}];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
@@ -77,6 +164,7 @@ static const CGFloat GAGlyphChoicesMinimumWidth = 200;
     table.delegate = self;
     table.target = self;
     table.action = @selector(activateRow:);
+    ((GAGlyphChoicesTableView *)table).commandTarget = self;
     NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"main"];
     column.resizingMask = NSTableColumnAutoresizingMask;
     [table addTableColumn:column];
@@ -101,13 +189,29 @@ static const CGFloat GAGlyphChoicesMinimumWidth = 200;
     [table sizeLastColumnToFit];
     // The measured cell does not include Source List insets or a visible scroller.
     CGFloat horizontalInsets = NSWidth(scroll.bounds) - table.tableColumns.firstObject.width;
-    size.width = MIN(GAGlyphPopoverMaximumWidth,
-        MAX(GAGlyphChoicesMinimumWidth, ceil(self.columnContentWidth + horizontalInsets)));
+    size.width = MIN(GAGlyphPopoverMaximumWidth, ceil(self.columnContentWidth + horizontalInsets));
     self.preferredContentSize = size;
     [scroll setFrameSize:size];
     [table sizeLastColumnToFit];
-    [(NSPopover *)notification.object setContentSize:size];
+    self.popover = notification.object;
+    self.popover.contentSize = size;
+    table.window.initialFirstResponder = table;
+    [table.window makeFirstResponder:table];
     if (self.selectedRow >= 0) [table scrollRowToVisible:self.selectedRow];
+}
+- (void)popoverDidShow:(NSNotification *)notification {
+    (void)notification;
+    // NSPopover consumes Escape before the table's keyDown:.
+    __weak GAGlyphChoicesController *weakSelf = self;
+    self.escapeMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        GAGlyphChoicesController *controller = weakSelf;
+        NSTableView *table = (NSTableView *)((NSScrollView *)controller.view).documentView;
+        if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0) && event.window.firstResponder == table) {
+            [controller cancelOperation:nil];
+            return nil;
+        }
+        return event;
+    }];
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table { (void)table; return self.rows.count; }
 - (CGFloat)tableView:(NSTableView *)table heightOfRow:(NSInteger)row {
@@ -119,12 +223,69 @@ static const CGFloat GAGlyphChoicesMinimumWidth = 200;
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     (void)column; return GACellForVariant(table, self.rows[(NSUInteger)row].variant);
 }
-- (void)activateRow:(NSTableView *)table {
-    NSInteger index = table.selectedRow;
-    if (index < 0 || index >= (NSInteger)self.rows.count) return;
-    GARowItem *row = self.rows[(NSUInteger)index];
-    self.activate(row.group, row.variant);
+- (void)activateRow:(GAGlyphChoicesTableView *)table {
+    NSEvent *event = NSApp.currentEvent;
+    if (event.type == NSEventTypeLeftMouseUp) {
+        NSPoint point = [table convertPoint:event.locationInWindow fromView:nil];
+        if (table.pressedRow < 0 || !NSPointInRect(point, table.visibleRect) ||
+            [table rowAtPoint:point] != table.pressedRow) return;
+    }
+    GARowItem *row = GARowAtIndex(self.rows, table.selectedRow);
+    if (row) self.activate(row.group, row.variant, GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift));
 }
+- (BOOL)handleKeyEvent:(NSEvent *)event {
+    NSTableView *table = (NSTableView *)((NSScrollView *)self.view).documentView;
+    if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
+        [self cancelOperation:nil];
+        return YES;
+    }
+    if (GAIsGlyphDeletionKey(event)) {
+        GARowItem *row = GARowAtIndex(self.rows, table.selectedRow);
+        if (row) {
+            [self.owner selectGlyphIdentity:row.variant.glyphIdentity
+                textRange:GAExactGlyphSourceRange(row.variant, row.group)];
+            [self.owner performGlyphDeletionForEvent:event];
+        }
+        return YES;
+    }
+    if (GAIsGlyphActivationKey(event)) {
+        [self activateRow:(GAGlyphChoicesTableView *)table];
+        return YES;
+    }
+    if (GAIsGlyphCopyKey(event)) {
+        [self copy:nil];
+        return YES;
+    }
+    NSInteger row;
+    BOOL edge;
+    if (!GAGlyphNavigationRow(event, self.rows, table.selectedRow, NO, &row, &edge)) return NO;
+    if (row != NSNotFound) {
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+        if (edge) GAScrollToVerticalEdge((NSScrollView *)self.view, event.keyCode == 125);
+        else [table scrollRowToVisible:row];
+    }
+    return YES;
+}
+- (void)copy:(id)sender {
+    (void)sender;
+    NSTableView *table = (NSTableView *)((NSScrollView *)self.view).documentView;
+    GACopyGlyphEncoding(GARowAtIndex(self.rows, table.selectedRow).variant);
+}
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return item.action == @selector(copy:) &&
+        GARowAtIndex(self.rows, ((NSTableView *)((NSScrollView *)self.view).documentView).selectedRow).variant.unicodeScalars.count > 0;
+}
+- (void)cancelOperation:(id)sender {
+    self.cancelledByKeyboard = YES;
+    [self.popover performClose:sender];
+}
+- (void)popoverDidClose:(NSNotification *)notification {
+    (void)notification;
+    if (self.escapeMonitor) [NSEvent removeMonitor:self.escapeMonitor];
+    self.escapeMonitor = nil;
+    if (self.cancelledByKeyboard) [self.previewWindow makeFirstResponder:nil];
+}
+
 @end
 
 /// Repeated Delete waiting for the current text's nominal source boundaries.
@@ -719,7 +880,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
-    if (event.keyCode != 51 || !GAModifiersAre(event.modifierFlags, 0) ||
+    if (!GAIsGlyphDeletionKey(event) ||
         [self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
     [self deleteSelectedGlyphSource];
     return YES;
@@ -819,8 +980,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (GARowItem *)rowItemAtIndex:(NSInteger)row {
-    if (row < 0 || row >= (NSInteger)self.rows.count) return nil;
-    return self.rows[(NSUInteger)row];
+    return GARowAtIndex(self.rows, row);
 }
 
 - (GARowItem *)selectedVariantRow {
@@ -844,20 +1004,15 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (BOOL)performGlyphActivationForEvent:(NSEvent *)event {
-    if ((event.keyCode != 36 && event.keyCode != 76) ||
-        !(GAModifiersAre(event.modifierFlags, 0) ||
-          GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))) return NO;
+    if (!GAIsGlyphActivationKey(event)) return NO;
     [self activateSelectedVariantWithModifiers:event.modifierFlags];
     return YES;
 }
 
 - (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal {
     if ([self performGlyphDeletionForEvent:event] || [self performGlyphActivationForEvent:event]) return YES;
-    BOOL commandOnly = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-    if (commandOnly &&
-        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"] &&
-        ![self selectedGlyphHasEncoding]) {
-        NSBeep();
+    if (GAIsGlyphCopyKey(event)) {
+        [self copySelectedGlyphEncoding];
         return YES;
     }
     return [self performGlyphNavigationForEvent:event horizontal:horizontal];
@@ -865,25 +1020,13 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (BOOL)performGlyphNavigationForEvent:(NSEvent *)event horizontal:(BOOL)horizontal {
     if ([self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
-    BOOL commandOnly = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
-    BOOL arrow = event.keyCode == 125 || event.keyCode == 126 ||
-        (horizontal && sideways && !commandOnly);
-    BOOL optionOnly = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
-    if (!arrow || !(commandOnly || optionOnly || GAModifiersAre(event.modifierFlags, 0))) return NO;
+    NSInteger row;
+    BOOL edge;
+    if (!GAGlyphNavigationRow(event, self.rows, self.tableView.selectedRow, horizontal, &row, &edge)) return NO;
     [self.galleryCollectionView closeNamePopover];
-    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
-    if (optionOnly) {
-        [self selectAdjacentBaseForward:forward];
-        return YES;
-    }
-    NSInteger count = (NSInteger)self.rows.count;
-    if (!count) return YES;
-    NSInteger selected = self.tableView.selectedRow;
-    NSInteger row = commandOnly ? (forward ? count - 1 : 0)
-        : (selected < 0 ? 0 : MIN(count - 1, MAX(0, selected + (forward ? 1 : -1))));
+    if (row == NSNotFound) return YES;
     [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-    if (commandOnly && !self.glyphListIsHorizontal) GAScrollToVerticalEdge(self.scrollView, forward);
+    if (edge && !self.glyphListIsHorizontal) GAScrollToVerticalEdge(self.scrollView, event.keyCode == 125);
     else [self revealGlyphListSelection];
     return YES;
 }
@@ -907,19 +1050,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)copySelectedGlyphEncoding {
-    GARowItem *item = [self selectedVariantRow];
-    if (item.variant.unicodeScalars.count == 0) {
-        NSBeep();
-        return;
-    }
-    NSString *string = GAStringFromUnicodeScalars(item.variant.unicodeScalars);
-    if (string.length == 0) {
-        NSBeep();
-        return;
-    }
-    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
-    [pasteboard clearContents];
-    [pasteboard setString:string forType:NSPasteboardTypeString];
+    GACopyGlyphEncoding([self selectedVariantRow].variant);
 }
 
 - (void)tableDoubleClicked:(id)sender {
@@ -1144,28 +1275,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         return YES;
     }
     return NO;
-}
-
-- (NSInteger)baseRowStartingAtIndex:(NSInteger)row step:(NSInteger)step
-                       skippingGroup:(GACharacterGroup *)group {
-    for (NSInteger index = row; index >= 0 && index < (NSInteger)self.rows.count; index += step) {
-        GARowItem *item = self.rows[(NSUInteger)index];
-        if (item.group != group && item.variant.isBase) return index;
-    }
-    return NSNotFound;
-}
-
-- (void)selectAdjacentBaseForward:(BOOL)forward {
-    NSInteger row = self.tableView.selectedRow;
-    GARowItem *item = [self rowItemAtIndex:row];
-    NSInteger step = (forward || !item) ? 1 : -1;
-    GACharacterGroup *skippedGroup = (forward || item.variant.isBase) ? item.group : nil;
-    NSInteger base = [self baseRowStartingAtIndex:item ? row + step : 0
-                                           step:step skippingGroup:skippedGroup];
-    if (base == NSNotFound) return;
-    [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)base]
-                byExtendingSelection:NO];
-    [self revealGlyphListSelection];
 }
 
 #pragma mark - Row lookup
@@ -1631,7 +1740,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (NSViewController *)glyphChoicesForTextRange:(NSRange)range maximumHeight:(CGFloat)height
-                                  onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *))activate {
+                                    inWindow:(NSWindow *)window
+                                  onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate {
     NSRange extent = range;
     for (GARowItem *row in self.rows)
         if (row.group.insertedLigature && NSIntersectionRange(row.group.textRange, range).length)
@@ -1645,6 +1755,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (!rows.count) return nil;
     GAGlyphChoicesController *controller = [GAGlyphChoicesController new];
     controller.rows = rows;
+    controller.owner = self;
+    controller.previewWindow = window;
     NSUInteger selected = [rows indexOfObjectIdenticalTo:[self selectedVariantRow]];
     controller.selectedRow = selected == NSNotFound ? -1 : (NSInteger)selected;
     controller.maximumHeight = height;
@@ -1805,7 +1917,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         }
         // The selected text may have been deleted; fall back to the first base row.
         if (rowToSelect == NSNotFound) {
-            rowToSelect = [self baseRowStartingAtIndex:0 step:1 skippingGroup:nil];
+            rowToSelect = GAFindBaseRow(self.rows, 0, 1, nil);
         }
 
         if (rowToSelect != NSNotFound) {

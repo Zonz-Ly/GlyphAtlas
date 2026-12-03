@@ -879,12 +879,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             ![context matchesContext:[controller currentGlyphResolutionContext]]) return;
         NSViewController *choices = [controller.sidebarViewController glyphChoicesForTextRange:hit.range
             maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
-            onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant) {
+            inWindow:controller.window onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
                 GAMainWindowController *owner = weakSelf;
                 if (!owner || request != owner.glyphPopoverRequest ||
                     ![context matchesContext:[owner currentGlyphResolutionContext]]) return;
                 [owner closeGlyphPopover];
-                [owner editGlyphVariant:variant inGroup:group insert:NO];
+                [owner editGlyphVariant:variant inGroup:group insert:insert];
             }];
         NSRectEdge edge = view.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
             ? NSRectEdgeMinX : NSRectEdgeMaxX;
@@ -2236,6 +2236,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)popoverDidShow:(NSNotification *)notification {
+    if (notification.object == self.glyphPopover) {
+        id<NSPopoverDelegate> content = (id)self.glyphPopover.contentViewController;
+        if ([content respondsToSelector:@selector(popoverDidShow:)]) [content popoverDidShow:notification];
+        return;
+    }
     if (notification.object != self.variationPopover) return;
     NSView *content = self.variationPopover.contentViewController.view;
     self.attachedVariationWindowHeight = NSHeight(content.window.frame);
@@ -2256,6 +2261,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)popoverDidClose:(NSNotification *)notification {
     if (notification.object == self.glyphPopover) {
+        id<NSPopoverDelegate> content = (id)self.glyphPopover.contentViewController;
+        if ([content respondsToSelector:@selector(popoverDidClose:)]) [content popoverDidClose:notification];
         [self closeGlyphPopover];
         return;
     }

@@ -154,7 +154,8 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// A native picker over the corresponding existing rows, including temporary glyphs.
 - (nullable NSViewController *)glyphChoicesForTextRange:(NSRange)range
                                          maximumHeight:(CGFloat)height
-                                            onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *))activate;
+                                              inWindow:(NSWindow *)window
+                                            onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate;
 
 #pragma mark - Input and gallery presentation
 
