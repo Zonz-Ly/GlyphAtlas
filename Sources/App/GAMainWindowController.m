@@ -9,6 +9,7 @@
 #import "Font/GAFontResource.h"
 #import "Views/GAVariationViewController.h"
 #import "Views/GABackToolbarHostView.h"
+#import "Views/GAAppKit.h"
 #import "Views/GAInput.h"
 #import "Views/GAMultiGlyphView.h"
 #import "Views/GAGlyphHitMapping.h"
@@ -28,6 +29,11 @@ static const CGFloat GAMacOS26SidebarInputTopOffset = -8;
 /// Initial motion outside either endpoint, relative to finger motion.
 static const CGFloat GAGlyphGalleryOverscrollFactor = 0.10;
 static const CGFloat GAGlyphChoicesWindowHeightFraction = 0.80;
+
+static NSEventModifierFlags GAGestureModifierFlags(NSGestureRecognizer *gesture) {
+    if (@available(macOS 26.0, *)) return gesture.modifierFlags;
+    return NSEvent.modifierFlags;
+}
 
 static CGFloat GAGlyphGalleryElasticPosition(CGFloat position, CGFloat height, BOOL undoResistance) {
     CGFloat edge = MIN(height, MAX(0, position));
@@ -159,7 +165,7 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
         void (^handleClick)(NSView *) = self.onPrimaryClick;
         if (handleClick) {
             NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            if (hit && ![hit isKindOfClass:GABoundingBoxView.class] && !GAViewOwnsGlyphInteraction(hit)) handleClick(hit);
+            if (hit && !GAViewOwnsPrimaryClick(hit)) handleClick(hit);
         }
     }
     [super sendEvent:event];
@@ -542,31 +548,25 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
         [weakSelf handlePrimaryClick:hit];
     };
-    self.detailViewController.boundingBoxView.onMouseDown = ^(NSView *hit) {
-        [weakSelf handlePrimaryClick:hit];
-    };
-    void (^finishPrimaryClick)(NSView *) = ^(NSView *hit) {
+    self.detailViewController.onPrimaryClick = self.detailViewController.boundingBoxView.onPrimaryClick = ^(NSView *hit) {
         GAMainWindowController *controller = weakSelf;
         BOOL preservesInputFocus = [(GAGlyphGalleryView *)controller.detailViewController.glyphGalleryView.documentView
             showsTouchNamePopover];
-        [controller finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
+        [controller handlePrimaryClick:hit];
+        [weakSelf finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
     };
-    self.detailViewController.boundingBoxView.onPrimaryClick = finishPrimaryClick;
-    self.detailViewController.onPrimaryClick = ^(NSView *hit) {
-        [weakSelf handlePrimaryClick:hit];
-        finishPrimaryClick(hit);
-    };
-    if (@available(macOS 27.0, *)) {
-        GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
-        click.buttonMask = 0;
-        click.delegate = self;
-        [window.contentView.superview addGestureRecognizer:click];
-        self.galleryTouchPan = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleGlyphGalleryTouchPan:)];
-        self.galleryTouchPan.buttonMask = 0;
+    GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
+    click.buttonMask = 0;
+    click.allowedTouchTypes = NSTouchTypeMaskDirect;
+    click.delegate = self;
+    [window.contentView.superview addGestureRecognizer:click];
+    self.galleryTouchPan = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleGlyphGalleryTouchPan:)];
+    self.galleryTouchPan.buttonMask = 0;
+    self.galleryTouchPan.allowedTouchTypes = NSTouchTypeMaskDirect;
+    if (@available(macOS 27.0, *))
         self.galleryTouchPan.maximumNumberOfTouches = 0;
-        self.galleryTouchPan.delegate = self;
-        [self.detailViewController.view addGestureRecognizer:self.galleryTouchPan];
-    }
+    self.galleryTouchPan.delegate = self;
+    [self.detailViewController.view addGestureRecognizer:self.galleryTouchPan];
     ((GADropWindow *)window).glyphDoubleClickHitTest = ^BOOL(NSPoint point) {
         return [weakSelf.detailViewController containsAllGlyphAtWindowPoint:point];
     };
@@ -818,6 +818,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 #pragma mark - Glyph popovers
 
 - (void)closeGlyphPopover {
+    if (!self.glyphPopover && !self.glyphPopoverLookup && !self.glyphPopoverScrollView) return;
     self.glyphPopoverRequest += 1;
     [self.glyphPopoverLookup cancel];
     if (self.glyphPopoverLookup == self.layoutLookup) {
@@ -1475,7 +1476,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
     NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];
-    if ([hit isKindOfClass:GABoundingBoxView.class] || GAViewOwnsGlyphInteraction(hit)) {
+    if (GAViewOwnsPrimaryClick(hit)) {
         // Keep observing the native drag without preparing a second click path.
         click.onClick = nil;
         return YES;
@@ -1508,12 +1509,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (gesture.onClick) gesture.onClick();
 }
 
-- (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
+- (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
     if (gesture != self.galleryTouchPan) return YES;
     NSPoint movement = [self.galleryTouchPan translationInView:self.detailViewController.view];
     if (self.detailViewController.view.flipped) movement.y = -movement.y;
     return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
-        GAModifiersAre(gesture.modifierFlags, 0) && fabs(movement.y) > fabs(movement.x) &&
+        GAModifiersAre(GAGestureModifierFlags(gesture), 0) && fabs(movement.y) > fabs(movement.x) &&
         (self.glyphGalleryOpen ? movement.y < 0 : movement.y > 0);
 }
 
@@ -1521,8 +1522,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
     if (gesture != self.galleryTouchPan ||
         (![other isKindOfClass:NSPressGestureRecognizer.class] && ![other isKindOfClass:NSPanGestureRecognizer.class])) return NO;
-    // Pointer-only clients do not compete for this direct-touch gesture.
-    if ([other.target isKindOfClass:GAGlyphInteraction.class] && other.allowedTouchTypes == 0) return NO;
     // Canvas window dragging waits for the drawer's initial direction. Keep
     // the gallery's own scrolling and information press independent.
     NSView *gallery = self.detailViewController.glyphGalleryView;
@@ -1628,6 +1627,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSScrollView *gallery = self.detailViewController.glyphGalleryView;
     if (gallery && ![hit isDescendantOf:gallery])
         [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
+    // Mouse focus belongs to the shared mouse-down monitor; keep direct-touch
+    // completion here without retrying a mouse focus handoff on release.
+    NSEventType type = NSApp.currentEvent.type;
+    if (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp) return;
     if (!preservesInputFocus && GAInputShouldEndEditingForBlankHit(hit))
         [self handleInputBlankClickInWindow:hit.window hitView:hit];
 }
@@ -1728,7 +1731,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     self.galleryGestureTracking = NO;
 }
 
-- (void)handleGlyphGalleryTouchPan:(NSPanGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
+- (void)handleGlyphGalleryTouchPan:(NSPanGestureRecognizer *)gesture {
     [self.detailViewController.boundingBoxView cancelTouchWindowDrag];
     if (gesture.state == NSGestureRecognizerStateBegan) {
         [self beginGlyphGalleryGesture];
@@ -1737,7 +1740,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     if (!self.galleryGestureTracking) return;
     BOOL cancelled = gesture.state == NSGestureRecognizerStateCancelled ||
-        !GAModifiersAre(gesture.modifierFlags, 0);
+        !GAModifiersAre(GAGestureModifierFlags(gesture), 0);
     if (!cancelled) {
         CGFloat translation = [gesture translationInView:self.detailViewController.view].y;
         if (self.detailViewController.view.flipped) translation = -translation;

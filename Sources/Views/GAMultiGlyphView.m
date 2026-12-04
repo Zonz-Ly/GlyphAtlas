@@ -1,4 +1,5 @@
 #import "GAMultiGlyphView.h"
+#import "GAAppKit.h"
 #import "GAGlyphInteraction.h"
 #import "GAGlyphHitMapping.h"
 #import "GAScrollSupport.h"
@@ -442,7 +443,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 #pragma mark - View
 
-@interface GAMultiGlyphView () <GAGlyphInteractionOwner>
+@interface GAMultiGlyphView () <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 - (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
 - (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
@@ -491,11 +492,10 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         GAMultiTextView *textView = GACreateMultiTextView();
         self.textView = textView;
         [self addSubview:textView];
-        _interaction = [[GAGlyphInteraction alloc] initWithView:self
-            options:GAGlyphInteractionPress | GAGlyphInteractionDirectTouch];
+        _interaction = [[GAGlyphInteraction alloc] initWithView:self];
         _interaction.pressEnabled = NO;
         __weak typeof(self) weakSelf = self;
-        _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
+        _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
         _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
             GAMultiGlyphView *view = weakSelf;
             GAGlyphLayoutRun *hit = [view glyphHitAtPoint:point];

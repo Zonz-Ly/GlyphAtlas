@@ -1,9 +1,9 @@
 #import "GABoundingBoxView.h"
+#import "GAAppKit.h"
 #import "GAScrollSupport.h"
-#import "GAGlyphInteraction.h"
 #import <QuartzCore/QuartzCore.h>
 
-@interface GABoundingBoxView () <NSGestureRecognizerDelegate>
+@interface GABoundingBoxView () <NSGestureRecognizerDelegate, GAPrimaryClickOwner>
 @property (nonatomic) CGFloat magnificationStartPage;
 @end
 
@@ -132,7 +132,6 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     /// not on every draw.
     GAGlyphPage _glyphPage;
     NSMagnificationGestureRecognizer *_magnificationGesture;
-    GAGlyphInteraction *_interaction;
     BOOL _touchWindowDragPending;
 }
 
@@ -150,8 +149,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         _magnificationGesture =
             [[NSMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
-        if (@available(macOS 27.0, *)) _magnificationGesture.delegate = self;
-        else [self addGestureRecognizer:_magnificationGesture];
+        _magnificationGesture.allowedTouchTypes = NSTouchTypeMaskDirect;
+        _magnificationGesture.delegate = self;
     }
     return self;
 }
@@ -169,12 +168,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     // Consume the observer's handoff once instead of re-reading that state.
     BOOL touchDrag = _touchWindowDragPending;
     _touchWindowDragPending = NO;
-    if (touchDrag) {
-        [self.window performWindowDragWithEvent:event];
-    } else {
-        if (self.onMouseDown) self.onMouseDown(self);
-        [_interaction mouseDown:event];
-    }
+    if (!touchDrag && self.onPrimaryClick) self.onPrimaryClick(self);
+    [self.window performWindowDragWithEvent:event];
 }
 
 - (void)prepareForTouchWindowDrag {
@@ -187,26 +182,9 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 
 - (void)viewDidMoveToSuperview {
     [super viewDidMoveToSuperview];
-    if (self.superview && !_interaction) {
-        // Hosting pointer recognizers on the parent preserves native touch dragging.
-        _interaction = [[GAGlyphInteraction alloc] initWithView:self.superview options:0];
-        __weak typeof(self) weakSelf = self;
-        _interaction.canBeginAtPoint = ^BOOL(NSPoint point) {
-            GABoundingBoxView *view = weakSelf;
-            return [view magnificationHitsCanvasAtWindowPoint:[view.superview convertPoint:point toView:nil]];
-        };
-        _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
-            (void)point; (void)doubleClick;
-            GABoundingBoxView *view = weakSelf;
-            if (view.onPrimaryClick) view.onPrimaryClick(view);
-        };
-    }
-    if (@available(macOS 27.0, *)) {
-        // A direct-touch recognizer on this view suppresses AppKit's mouse
-        // emulation. Keep pinch on the parent so native window dragging survives.
-        [_magnificationGesture.view removeGestureRecognizer:_magnificationGesture];
-        [self.superview addGestureRecognizer:_magnificationGesture];
-    }
+    // Keep pinch on the parent so direct touch preserves native window dragging.
+    [_magnificationGesture.view removeGestureRecognizer:_magnificationGesture];
+    [self.superview addGestureRecognizer:_magnificationGesture];
 }
 
 - (BOOL)magnificationHitsCanvasAtWindowPoint:(NSPoint)point {

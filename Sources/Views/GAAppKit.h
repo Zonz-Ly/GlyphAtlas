@@ -1,5 +1,13 @@
 #import <AppKit/AppKit.h>
 
+/// Views that handle primary activation and its navigation cleanup themselves.
+@protocol GAPrimaryClickOwner <NSObject>
+@end
+
+NS_INLINE BOOL GAViewOwnsPrimaryClick(NSView *view) {
+    return [view conformsToProtocol:@protocol(GAPrimaryClickOwner)];
+}
+
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
 static const NSControlSize NSControlSizeExtraLarge API_AVAILABLE(macos(26.0)) = 4;
 

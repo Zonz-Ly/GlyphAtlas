@@ -34,7 +34,7 @@ static const NSTimeInterval GAHighlightAppendOn = 0.2;
 static const NSTimeInterval GAHighlightAppendFade = 0.8;
 static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
-@interface GAAllGlyphsGrid : NSView <GAGlyphInteractionOwner>
+@interface GAAllGlyphsGrid : NSView <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 @property(nonatomic, copy) void (^onPrimaryClick)(NSView *);
 @property(nonatomic, copy) void (^onGlyphPressed)(GAAllGlyphEntry *, NSRect, NSView *);
@@ -68,10 +68,9 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         _columns = 1;
         _topInset = GAAllGlyphsVerticalMargin;
         _highlightIndex = NSNotFound;
-        _interaction = [[GAGlyphInteraction alloc] initWithView:self
-            options:GAGlyphInteractionPress | GAGlyphInteractionDirectTouch];
+        _interaction = [[GAGlyphInteraction alloc] initWithView:self];
         __weak typeof(self) weakSelf = self;
-        _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf indexAtPoint:point] >= 0; };
+        _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf indexAtPoint:point] >= 0; };
         _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
             if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(weakSelf);
             if (doubleClick) [weakSelf activateGlyphAtPoint:point];
