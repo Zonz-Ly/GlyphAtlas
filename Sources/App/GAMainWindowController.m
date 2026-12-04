@@ -2245,7 +2245,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if ([popover.contentViewController isKindOfClass:GAGlyphChoicesController.class] &&
         GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view)) {
         // Release the picker before AppKit tries to restore an input key view.
-        [self.window makeFirstResponder:nil];
+        [self.sidebarViewController focusGlyphList];
     }
 }
 
