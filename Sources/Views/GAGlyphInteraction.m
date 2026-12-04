@@ -25,7 +25,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     GAGlyphInteractionReady,
     GAGlyphInteractionPressed,
-    GAGlyphInteractionDragging,
     GAGlyphInteractionDoubleClick,
 };
 
@@ -34,7 +33,6 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 @property(nonatomic, strong) NSClickGestureRecognizer *click;
 @property(nonatomic, strong) NSClickGestureRecognizer *doubleTap;
 @property(nonatomic, strong) GAGlyphPressRecognizer *press;
-@property(nonatomic, strong) NSEvent *mouseDownEvent;
 @property(nonatomic, weak) NSEvent *preparedMouseDownEvent;
 @property(nonatomic) GAGlyphInteractionPhase phase;
 @end
@@ -52,10 +50,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
         _press.delaysPrimaryMouseButtonEvents = NO;
         _press.allowedTouchTypes = NSTouchTypeMaskDirect;
         _press.pressureConfiguration = [[NSPressureConfiguration alloc] initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
-        NSPanGestureRecognizer *pan = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragged:)];
-        pan.allowedTouchTypes = 0;
-        pan.delaysPrimaryMouseButtonEvents = NO;
-        for (NSGestureRecognizer *gesture in @[click, _press, pan]) {
+        for (NSGestureRecognizer *gesture in @[click, _press]) {
             gesture.delegate = self;
             [view addGestureRecognizer:gesture];
         }
@@ -76,26 +71,30 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (BOOL)pressEnabled { return self.press.enabled; }
 - (void)setPressEnabled:(BOOL)enabled { self.press.enabled = enabled; }
-- (void)mouseDown:(NSEvent *)event {
+- (void)prepareMouseDown:(NSEvent *)event {
     if (self.preparedMouseDownEvent == event) return;
     self.preparedMouseDownEvent = event;
     if (self.onDismiss) self.onDismiss();
-    self.mouseDownEvent = event;
     self.phase = GAGlyphInteractionReady;
     if (event.clickCount != 2 || !self.onClick || !self.hasGlyphAtPoint) return;
     NSPoint point = [self.view convertPoint:event.locationInWindow fromView:nil];
     if (!self.hasGlyphAtPoint(point)) return;
     // Commit before the callback, which may navigate away from this view.
     self.phase = GAGlyphInteractionDoubleClick;
-    self.mouseDownEvent = nil;
     self.onClick(point, YES);
+}
+- (void)mouseDown:(NSEvent *)event {
+    [self prepareMouseDown:event];
+    // Hand off from the view, after AppKit has gathered the recognizers.
+    if (self.phase == GAGlyphInteractionReady)
+        [self.view.window performWindowDragWithEvent:event];
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
     // Recognizers see the stream before the view, whose mouseDown may be queued.
     // Prepare once before any recognizer can act on this mouse-down.
     (void)gesture;
     if (event.type == NSEventTypeLeftMouseDown) {
-        [self mouseDown:event];
+        [self prepareMouseDown:event];
         return self.phase != GAGlyphInteractionDoubleClick;
     }
     return YES;
@@ -103,10 +102,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     (void)gesture;
     if (touch.type != NSTouchTypeDirect) return NO;
-    if (touch.phase == NSTouchPhaseBegan) {
-        self.mouseDownEvent = nil;
-        self.phase = GAGlyphInteractionReady;
-    }
+    if (touch.phase == NSTouchPhaseBegan) self.phase = GAGlyphInteractionReady;
     return YES;
 }
 - (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
@@ -127,7 +123,6 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
         (gesture == self.doubleTap && other == self.click);
 }
 - (void)clicked:(NSClickGestureRecognizer *)gesture {
-    self.mouseDownEvent = nil;
     // The double-tap action owns the second tap's click callback.
     if (self.phase == GAGlyphInteractionReady &&
         self.doubleTap.state != NSGestureRecognizerStateRecognized && self.onClick)
@@ -144,15 +139,6 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     }
     if (gesture.state != NSGestureRecognizerStateBegan || self.phase != GAGlyphInteractionReady) return;
     self.phase = GAGlyphInteractionPressed;
-    self.mouseDownEvent = nil;
     if (self.onPress) self.onPress([gesture locationInView:self.view]);
-}
-- (void)dragged:(NSPanGestureRecognizer *)gesture {
-    NSEvent *event = self.mouseDownEvent;
-    if (gesture.state != NSGestureRecognizerStateBegan || !event) return;
-    self.phase = GAGlyphInteractionDragging;
-    self.mouseDownEvent = nil;
-    if (self.onDismiss) self.onDismiss();
-    [self.view.window performWindowDragWithEvent:event];
 }
 @end
