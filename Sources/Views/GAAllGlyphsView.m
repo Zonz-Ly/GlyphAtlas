@@ -573,7 +573,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 - (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
     if (recognizer.state != NSGestureRecognizerStateBegan &&
         recognizer.state != NSGestureRecognizerStateChanged) return;
-    self.cellScale *= GAConsumeMagnificationScale(recognizer);
+    self.cellScale *= GAConsumeMagnificationScale(recognizer, 0.6);
 }
 
 - (CGFloat)rowStride {

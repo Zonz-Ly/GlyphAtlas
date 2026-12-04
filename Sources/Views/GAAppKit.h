@@ -71,8 +71,9 @@ NS_INLINE BOOL GAModifiersAre(NSEventModifierFlags modifiers,
 }
 
 /// Consume the accumulated change so the next update is relative to the current size.
-NS_INLINE CGFloat GAConsumeMagnificationScale(NSMagnificationGestureRecognizer *gesture) {
-    CGFloat scale = 1.0 + gesture.magnification;
+NS_INLINE CGFloat GAConsumeMagnificationScale(NSMagnificationGestureRecognizer *gesture,
+                                              CGFloat sensitivity) {
+    CGFloat scale = 1.0 + sensitivity * gesture.magnification;
     gesture.magnification = 0;
     return scale;
 }

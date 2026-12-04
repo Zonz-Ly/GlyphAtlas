@@ -257,7 +257,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     if (recognizer.state != NSGestureRecognizerStateBegan &&
         recognizer.state != NSGestureRecognizerStateChanged) return;
     CGFloat page = GABoundingBoxPageFractionForScale(
-        1.0 - 2.0 * self.sideInsetFraction, GAConsumeMagnificationScale(recognizer));
+        1.0 - 2.0 * self.sideInsetFraction, GAConsumeMagnificationScale(recognizer, 0.8));
     self.sideInsetFraction = (1.0 - page) * 0.5;
 }
 

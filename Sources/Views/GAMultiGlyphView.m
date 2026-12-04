@@ -779,7 +779,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     }
     if (recognizer.state == NSGestureRecognizerStateBegan ||
         recognizer.state == NSGestureRecognizerStateChanged) {
-        CGFloat scale = GAConsumeMagnificationScale(recognizer);
+        CGFloat scale = GAConsumeMagnificationScale(recognizer, 0.8);
         switch (self.magnificationControl) {
             case GAMagnificationBoundingBox:
                 self.sideInsetFraction = 0.5 * (1.0 - GABoundingBoxPageFractionForScale(
