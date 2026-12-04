@@ -403,6 +403,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                                                                      NSWindowStyleMaskFullSizeContentView)
                                                             backing:NSBackingStoreBuffered
                                                               defer:NO];
+    window.autorecalculatesKeyViewLoop = YES;
     window.restorable = NO;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     window.titleVisibility = NSWindowTitleHidden;
@@ -468,7 +469,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self.sidebarViewController prepareInputLayout];
     [window.contentView.superview layoutSubtreeIfNeeded];
     [self.splitViewController.splitView setPosition:width ofDividerAtIndex:0];
-    [window recalculateKeyViewLoop];
 }
 
 - (void)configureInterfaceWithWindow:(NSWindow *)window {
@@ -502,6 +502,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [split addSplitViewItem:detailItem];
 
     window.contentViewController = split;
+
+    self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
+    self.detailViewController.glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
+        name:NSViewFrameDidChangeNotification object:self.detailViewController.glyphGalleryView.contentView];
 
     self.titleFontNameField = [GAFontTitleField labelWithString:@""];
     self.titleFontNameField.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -1680,15 +1685,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         self.viewMode == GAViewModeSingleGlyph && self.lastSelectedVariant != nil;
 }
 
-- (void)prepareGlyphGallery {
-    if (!self.detailViewController.glyphGalleryView) {
-        self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
-        self.detailViewController.glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
-        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
-            name:NSViewFrameDidChangeNotification object:self.detailViewController.glyphGalleryView.contentView];
-    }
-}
-
 - (void)glyphGalleryGeometryDidChange:(NSNotification *)notification {
     (void)notification;
     CGFloat height = self.detailViewController.glyphGalleryHeight;
@@ -1708,7 +1704,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)beginGlyphGalleryVerticalGesture {
     self.galleryGestureAxis = NSEventGestureAxisVertical;
-    [self prepareGlyphGallery];
     // Both input paths resume at the current animated position without a jump.
     self.galleryGesturePosition = GAGlyphGalleryElasticPosition(
         self.detailViewController.glyphGalleryReveal, self.detailViewController.glyphGalleryHeight, YES);
@@ -1799,7 +1794,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSView *gallery = self.detailViewController.glyphGalleryView;
     BOOL hadFocus = GAResponderIsInView(self.window.firstResponder, gallery);
     BOOL changed = self.detailViewController.showsGlyphGallery != shows;
-    if (shows) [self prepareGlyphGallery];
     [self.detailViewController setShowsGlyphGallery:shows animated:animated];
     if (shows && changed) {
         [self.sidebarViewController revealGlyphListSelection];

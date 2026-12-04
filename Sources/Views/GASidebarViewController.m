@@ -358,12 +358,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.inputField.selectable = NO;
     self.inputField = input;
     input.editable = YES;
-    [self updateGalleryInputKeyView];
     [self syncDetachedInput];
-}
-
-- (void)updateGalleryInputKeyView {
-    self.galleryCollectionView.nextKeyView = self.inputField;
 }
 
 - (void)setToolbarInputPlaceholder:(NSString *)placeholder {
@@ -1688,7 +1683,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         collection.dataSource = self;
         collection.delegate = self;
         self.galleryCollectionView = collection;
-        [self updateGalleryInputKeyView];
         _glyphGalleryView = [[GAGlyphGalleryScrollView alloc] initWithFrame:NSZeroRect];
         _glyphGalleryView.hasHorizontalScroller = YES;
         _glyphGalleryView.autohidesScrollers = YES;
