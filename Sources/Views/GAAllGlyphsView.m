@@ -70,7 +70,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         _highlightIndex = NSNotFound;
         _interaction = [[GAGlyphInteraction alloc] initWithView:self];
         __weak typeof(self) weakSelf = self;
-        _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf indexAtPoint:point] >= 0; };
+        _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf indexAtPoint:point] >= 0; };
         _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
             if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(weakSelf);
             if (doubleClick) [weakSelf activateGlyphAtPoint:point];

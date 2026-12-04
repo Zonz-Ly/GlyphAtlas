@@ -494,7 +494,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         _interaction = [[GAGlyphInteraction alloc] initWithView:self];
         _interaction.pressEnabled = NO;
         __weak typeof(self) weakSelf = self;
-        _interaction.canPress = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
+        _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
         _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
             GAMultiGlyphView *view = weakSelf;
             GAGlyphLayoutRun *hit = [view glyphHitAtPoint:point];
