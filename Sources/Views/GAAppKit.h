@@ -70,6 +70,13 @@ NS_INLINE BOOL GAModifiersAre(NSEventModifierFlags modifiers,
     return (modifiers & mask) == expected;
 }
 
+/// Consume the accumulated change so the next update is relative to the current size.
+NS_INLINE CGFloat GAConsumeMagnificationScale(NSMagnificationGestureRecognizer *gesture) {
+    CGFloat scale = 1.0 + gesture.magnification;
+    gesture.magnification = 0;
+    return scale;
+}
+
 /// Mouse-down events that open a contextual menu.
 NS_INLINE BOOL GAEventIsContextClick(NSEvent *event) {
     return event.type == NSEventTypeRightMouseDown ||

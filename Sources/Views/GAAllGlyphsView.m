@@ -411,7 +411,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 @property(nonatomic, copy) NSIndexSet *appliedGlyphIDs;
 @property(nonatomic, copy) NSIndexSet *pendingGlyphIDs;
 @property(nonatomic) BOOL hasPendingGlyphIDs;
-@property (nonatomic) CGFloat magnificationStartScale;
 @property (nonatomic) BOOL scrollsUnderToolbar;
 @end
 
@@ -572,11 +571,9 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
-    if (recognizer.state == NSGestureRecognizerStateBegan) {
-        self.magnificationStartScale = self.cellScale;
-    } else if (recognizer.state == NSGestureRecognizerStateChanged) {
-        self.cellScale = self.magnificationStartScale * (1.0 + recognizer.magnification);
-    }
+    if (recognizer.state != NSGestureRecognizerStateBegan &&
+        recognizer.state != NSGestureRecognizerStateChanged) return;
+    self.cellScale *= GAConsumeMagnificationScale(recognizer);
 }
 
 - (CGFloat)rowStride {

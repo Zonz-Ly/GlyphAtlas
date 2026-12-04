@@ -4,7 +4,6 @@
 #import <QuartzCore/QuartzCore.h>
 
 @interface GABoundingBoxView () <NSGestureRecognizerDelegate, GAPrimaryClickOwner>
-@property (nonatomic) CGFloat magnificationStartPage;
 @end
 
 // Ten steps either side of 1: r^10 / r^-10 = 10, so r = 10^(1/20), rounded to 1.122.
@@ -255,14 +254,11 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 
 - (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
     [self cancelTouchWindowDrag];
-    if (recognizer.state == NSGestureRecognizerStateBegan) {
-        self.magnificationStartPage = 1.0 - 2.0 * self.sideInsetFraction;
-    } else if (recognizer.state == NSGestureRecognizerStateChanged) {
-        // 1:1 with the gesture, like system zooming views.
-        CGFloat page = GABoundingBoxPageFractionForScale(
-            self.magnificationStartPage, 1.0 + recognizer.magnification);
-        self.sideInsetFraction = (1.0 - page) * 0.5;
-    }
+    if (recognizer.state != NSGestureRecognizerStateBegan &&
+        recognizer.state != NSGestureRecognizerStateChanged) return;
+    CGFloat page = GABoundingBoxPageFractionForScale(
+        1.0 - 2.0 * self.sideInsetFraction, GAConsumeMagnificationScale(recognizer));
+    self.sideInsetFraction = (1.0 - page) * 0.5;
 }
 
 - (void)setFrameSize:(NSSize)newSize {

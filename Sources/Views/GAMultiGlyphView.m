@@ -473,9 +473,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 @property (nonatomic, copy, readonly) NSArray<GACharacterGroup *> *groups;
 @property(nonatomic, copy) NSArray<GAGlyphLayoutRun *> *glyphHits;
 @property (nonatomic) NSSize pageContentSize;
-@property (nonatomic) CGFloat magnificationStartTextScale;
-@property(nonatomic) CGFloat magnificationStartPage;
-@property(nonatomic) CGFloat magnificationStartLineHeight;
 @property(nonatomic) CGFloat naturalFirstBaseline;
 @property(nonatomic) BOOL hasNaturalFirstBaseline;
 @property(nonatomic) GAFirstBaselineMetrics naturalBaselineMetrics;
@@ -779,20 +776,20 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         if (self.vertical && self.magnificationControl != GAMagnificationText)
             self.magnificationControl = self.magnificationControl == GAMagnificationBoundingBox
                 ? GAMagnificationLineHeight : GAMagnificationBoundingBox;
-        self.magnificationStartTextScale = self.textScale;
-        self.magnificationStartPage = 1.0 - 2.0 * self.sideInsetFraction;
-        self.magnificationStartLineHeight = self.lineHeightMultiple;
-    } else if (recognizer.state == NSGestureRecognizerStateChanged) {
+    }
+    if (recognizer.state == NSGestureRecognizerStateBegan ||
+        recognizer.state == NSGestureRecognizerStateChanged) {
+        CGFloat scale = GAConsumeMagnificationScale(recognizer);
         switch (self.magnificationControl) {
             case GAMagnificationBoundingBox:
                 self.sideInsetFraction = 0.5 * (1.0 - GABoundingBoxPageFractionForScale(
-                    self.magnificationStartPage, 1.0 + recognizer.magnification));
+                    1.0 - 2.0 * self.sideInsetFraction, scale));
                 break;
             case GAMagnificationLineHeight:
-                self.lineHeightMultiple = self.magnificationStartLineHeight * (1.0 + recognizer.magnification);
+                self.lineHeightMultiple *= scale;
                 break;
             case GAMagnificationText:
-                self.textScale = self.magnificationStartTextScale * (1.0 + recognizer.magnification);
+                self.textScale *= scale;
                 break;
         }
     }
