@@ -70,6 +70,12 @@ NS_INLINE BOOL GAModifiersAre(NSEventModifierFlags modifiers,
     return (modifiers & mask) == expected;
 }
 
+/// Mouse-down events that open a contextual menu.
+NS_INLINE BOOL GAEventIsContextClick(NSEvent *event) {
+    return event.type == NSEventTypeRightMouseDown ||
+        (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl));
+}
+
 typedef NS_ENUM(NSInteger, GAViewMode) {
     GAViewModeAllGlyphs = 0,
     GAViewModeMultiCharacter = 1,

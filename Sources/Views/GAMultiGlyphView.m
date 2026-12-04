@@ -461,7 +461,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 #pragma mark - View
 
-@interface GAMultiGlyphView () <GAPrimaryClickOwner>
+@interface GAMultiGlyphView () <GAPrimaryClickOwner, NSGestureRecognizerDelegate>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 - (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
 - (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
@@ -533,6 +533,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         NSMagnificationGestureRecognizer *magnification =
             [[GAMultiMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
+        magnification.delegate = self;
         [self addGestureRecognizer:magnification];
     }
     return self;
@@ -740,6 +741,12 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 - (void)zoomTextOut {
     self.textScale /= GAGlyphZoomStep;
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
+    (void)gesture;
+    // Context menus must not leave magnification waiting on their mouse sequence.
+    return !GAEventIsContextClick(event);
 }
 
 - (void)readPinchTouches:(NSEvent *)event {

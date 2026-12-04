@@ -144,9 +144,7 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
 }
 
 - (void)sendEvent:(NSEvent *)event {
-    BOOL contextClick = event.type == NSEventTypeRightMouseDown ||
-        (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl));
-    if (contextClick) {
+    if (GAEventIsContextClick(event)) {
         NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
         for (NSView *view = hit; view; view = view.superview) {
             if ([view isKindOfClass:GABackToolbarHostView.class]) {
