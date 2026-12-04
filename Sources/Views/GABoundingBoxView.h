@@ -34,9 +34,7 @@ CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor);
 @property (nonatomic) CGFloat bottomContentInset;
 @property (nonatomic, copy, nullable) void (^onBottomContentInsetChanged)(CGFloat inset);
 @property (nonatomic, copy, nullable) BOOL (^onScrollWheel)(NSEvent *event);
-/// Cleanup on primary mouse-down, before click-versus-drag resolution.
-@property (nonatomic, copy, nullable) void (^onPrimaryMouseDown)(NSView *view);
-/// Completed primary clicks only; dragging does not complete a click.
+/// Primary mouse-down cleanup, excluding a native touch window-drag handoff.
 @property (nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
 /// The touch observer calls this when AppKit's canvas pan takes over.
 - (void)prepareForTouchWindowDrag;
