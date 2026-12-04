@@ -9,6 +9,7 @@
 #import "Font/GAFontResource.h"
 #import "Views/GAVariationViewController.h"
 #import "Views/GABackToolbarHostView.h"
+#import "Views/GAAppKit.h"
 #import "Views/GAInput.h"
 #import "Views/GAMultiGlyphView.h"
 #import "Views/GAGlyphHitMapping.h"
@@ -164,7 +165,7 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
         void (^handleClick)(NSView *) = self.onPrimaryClick;
         if (handleClick) {
             NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            if (hit && ![hit isKindOfClass:GABoundingBoxView.class] && !GAViewOwnsGlyphInteraction(hit)) handleClick(hit);
+            if (hit && !GAViewOwnsPrimaryClick(hit)) handleClick(hit);
         }
     }
     [super sendEvent:event];
@@ -552,7 +553,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         BOOL preservesInputFocus = [(GAGlyphGalleryView *)controller.detailViewController.glyphGalleryView.documentView
             showsTouchNamePopover];
         [controller handlePrimaryClick:hit];
-        [controller closeGalleryNamePopoverOutsideView:hit];
         [weakSelf finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
     };
     GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
@@ -818,6 +818,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 #pragma mark - Glyph popovers
 
 - (void)closeGlyphPopover {
+    if (!self.glyphPopover && !self.glyphPopoverLookup && !self.glyphPopoverScrollView) return;
     self.glyphPopoverRequest += 1;
     [self.glyphPopoverLookup cancel];
     if (self.glyphPopoverLookup == self.layoutLookup) {
@@ -1475,7 +1476,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
     NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];
-    if ([hit isKindOfClass:GABoundingBoxView.class] || GAViewOwnsGlyphInteraction(hit)) {
+    if (GAViewOwnsPrimaryClick(hit)) {
         // Keep observing the native drag without preparing a second click path.
         click.onClick = nil;
         return YES;
@@ -1499,7 +1500,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             controller.layoutLookup == lookup && controller.pendingHistoryNavigation == history &&
             controller.pendingNavigation.layoutSourceRange == source && controller.workerGeneration == generation)
             [controller handlePrimaryClick:hit];
-        [controller closeGalleryNamePopoverOutsideView:hit];
         [controller finishPrimaryClickAtView:hit preservesInputFocus:mouseCompatibleTap || preservesInputFocus];
     };
     return YES;
@@ -1623,13 +1623,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self handleInputBlankClickInWindow:window hitView:hit];
 }
 
-- (void)closeGalleryNamePopoverOutsideView:(NSView *)hit {
+- (void)finishPrimaryClickAtView:(NSView *)hit preservesInputFocus:(BOOL)preservesInputFocus {
     NSScrollView *gallery = self.detailViewController.glyphGalleryView;
     if (gallery && ![hit isDescendantOf:gallery])
         [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
-}
-
-- (void)finishPrimaryClickAtView:(NSView *)hit preservesInputFocus:(BOOL)preservesInputFocus {
     // Mouse focus belongs to the shared mouse-down monitor; keep direct-touch
     // completion here without retrying a mouse focus handoff on release.
     NSEventType type = NSApp.currentEvent.type;

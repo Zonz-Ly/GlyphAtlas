@@ -34,7 +34,7 @@ static const NSTimeInterval GAHighlightAppendOn = 0.2;
 static const NSTimeInterval GAHighlightAppendFade = 0.8;
 static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
-@interface GAAllGlyphsGrid : NSView <GAGlyphInteractionOwner>
+@interface GAAllGlyphsGrid : NSView <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 @property(nonatomic, copy) void (^onPrimaryClick)(NSView *);
 @property(nonatomic, copy) void (^onGlyphPressed)(GAAllGlyphEntry *, NSRect, NSView *);

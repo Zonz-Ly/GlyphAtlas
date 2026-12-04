@@ -1,8 +1,9 @@
 #import "GABoundingBoxView.h"
+#import "GAAppKit.h"
 #import "GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
-@interface GABoundingBoxView () <NSGestureRecognizerDelegate>
+@interface GABoundingBoxView () <NSGestureRecognizerDelegate, GAPrimaryClickOwner>
 @property (nonatomic) CGFloat magnificationStartPage;
 @end
 

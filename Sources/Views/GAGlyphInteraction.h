@@ -2,11 +2,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// These views own primary activation and its navigation cleanup.
-@protocol GAGlyphInteractionOwner <NSObject>
-@end
-
-FOUNDATION_EXPORT BOOL GAViewOwnsGlyphInteraction(NSView * _Nullable view);
 FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 
 @interface GAGlyphPreviewScrollView : NSScrollView

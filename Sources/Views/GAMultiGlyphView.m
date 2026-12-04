@@ -1,4 +1,5 @@
 #import "GAMultiGlyphView.h"
+#import "GAAppKit.h"
 #import "GAGlyphInteraction.h"
 #import "GAGlyphHitMapping.h"
 #import "GAScrollSupport.h"
@@ -442,7 +443,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 #pragma mark - View
 
-@interface GAMultiGlyphView () <GAGlyphInteractionOwner>
+@interface GAMultiGlyphView () <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 - (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
 - (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
