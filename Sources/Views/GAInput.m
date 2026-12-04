@@ -1,6 +1,5 @@
 #import "GAInput.h"
 #import "GAAppKit.h"
-#import "GAGlyphInteraction.h"
 
 NSString *const GASavedTextsKey = @"GASavedTexts";
 #import "App/GAAppDelegate.h"
@@ -106,9 +105,7 @@ static void GAInputFieldDidGainFocus(NSView *view, NSText *editor) {
     GAInputClickMonitorToken = [NSEvent addLocalMonitorForEventsMatchingMask:
         NSEventMaskLeftMouseDown
         handler:^NSEvent *(NSEvent *event) {
-            // Canvas click/drag routing owns its focus handoff.
-            NSView *hit = GAInputHitViewForEvent(event);
-            if (!GAViewOwnsGlyphInteraction(hit) && GAInputShouldEndEditingForBlankHit(hit)) {
+            if (GAInputShouldEndEditingForBlankHit(GAInputHitViewForEvent(event))) {
                 [NSNotificationCenter.defaultCenter postNotificationName:GAInputBlankClickNotification
                                                                   object:event];
             }

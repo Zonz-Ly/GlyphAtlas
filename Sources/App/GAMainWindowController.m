@@ -1635,6 +1635,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)finishPrimaryClickAtView:(NSView *)hit preservesInputFocus:(BOOL)preservesInputFocus {
+    // Mouse focus belongs to the shared mouse-down monitor; keep direct-touch
+    // completion here without retrying a mouse focus handoff on release.
+    NSEventType type = NSApp.currentEvent.type;
+    if (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp) return;
     if (!preservesInputFocus && GAInputShouldEndEditingForBlankHit(hit))
         [self handleInputBlankClickInWindow:hit.window hitView:hit];
 }
