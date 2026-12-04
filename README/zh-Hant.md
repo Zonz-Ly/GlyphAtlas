@@ -5,7 +5,7 @@
 
 一個原生 macOS 字體和替換字形查看工具。輸入文字，查看字體為該文字提供的所有替換字形、上下文替換和連字，以及排版效果和所有字形。
 
-<img width="1424" height="1024" alt="截圖" src="https://github.com/user-attachments/assets/92dfec7a-404c-4197-a8cb-559dbda713ed" />
+<img width="1424" height="1024" alt="截圖" src="https://github.com/user-attachments/assets/eafc77aa-71b9-4cb3-855f-33569191f86e" />
 
 ## 需要
 
