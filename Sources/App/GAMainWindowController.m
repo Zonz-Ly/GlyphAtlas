@@ -15,6 +15,7 @@
 #import "Views/GAGlyphHitMapping.h"
 #import "Views/GAGlyphInteraction.h"
 #import "Views/GAGlyphGalleryView.h"
+#import "Views/GAGlyphChoicesController.h"
 #import "Views/GABoundingBoxView.h"
 #import "Font/GAFontFeatures.h"
 #import <CoreText/CoreText.h>
@@ -879,8 +880,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)showGlyphChoicesForHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect inView:(NSView *)view {
     [self handlePrimaryClick:view];
     if (!self.sidebarHidden) return;
-    // AppKit restores this view when the temporary picker closes.
-    if (![self.window makeFirstResponder:view]) return;
+    if (![self.window makeFirstResponder:nil]) return;
     if (![self canEditFromScanSnapshotForText:self.sidebarViewController.text]) return;
     NSUInteger request = self.glyphPopoverRequest;
     GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
@@ -2238,6 +2238,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (notification.object != self.glyphPopover) return;
     id<NSPopoverDelegate> content = (id)self.glyphPopover.contentViewController;
     if ([content respondsToSelector:@selector(popoverWillShow:)]) [content popoverWillShow:notification];
+}
+
+- (void)popoverWillClose:(NSNotification *)notification {
+    NSPopover *popover = notification.object;
+    if ([popover.contentViewController isKindOfClass:GAGlyphChoicesController.class] &&
+        GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view)) {
+        // Release the picker before AppKit tries to restore an input key view.
+        [self.window makeFirstResponder:nil];
+    }
 }
 
 - (void)popoverDidShow:(NSNotification *)notification {
