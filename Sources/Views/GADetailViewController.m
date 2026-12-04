@@ -298,8 +298,7 @@
         return;
     }
     self.updatingMultiLayout = YES;
-    self.multiView.toolbarTopInset = insets.top;
-    self.multiView.viewportSize = viewport;
+    [self.multiView setViewportSize:viewport toolbarTopInset:insets.top];
     NSSize size = self.multiView.documentSize;
     if (fabs(NSWidth(self.multiView.frame) - size.width) > 0.5 ||
         fabs(NSHeight(self.multiView.frame) - size.height) > 0.5) {

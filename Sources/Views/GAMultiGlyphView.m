@@ -705,14 +705,14 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     [self rebuildLayout];
 }
 
-- (void)setViewportSize:(NSSize)viewportSize {
-    if (NSEqualSizes(_viewportSize, viewportSize)) {
-        return;
-    }
-    BOOL wrappingChanged = self.vertical
-        ? _viewportSize.height != viewportSize.height
-        : _viewportSize.width != viewportSize.width;
+- (void)setViewportSize:(NSSize)viewportSize toolbarTopInset:(CGFloat)toolbarTopInset {
+    if (NSEqualSizes(_viewportSize, viewportSize) && _toolbarTopInset == toolbarTopInset) return;
+    NSSize previousPage = self.pageArea.size;
     _viewportSize = viewportSize;
+    _toolbarTopInset = toolbarTopInset;
+    NSSize page = self.pageArea.size;
+    BOOL wrappingChanged = self.vertical ? previousPage.height != page.height
+                                         : previousPage.width != page.width;
     if (wrappingChanged || !self.layoutActive || self.layoutPending || self.textView.hidden ||
         viewportSize.width < 1 || viewportSize.height < 1) {
         [self rebuildLayout];
@@ -721,17 +721,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         self.needsDisplay = YES;
         if (self.onContentSizeChanged) self.onContentSizeChanged();
         [self positionTextView];
-    }
-}
-
-- (void)setToolbarTopInset:(CGFloat)toolbarTopInset {
-    if (_toolbarTopInset == toolbarTopInset) return;
-    _toolbarTopInset = toolbarTopInset;
-    if (self.vertical) {
-        [self rebuildLayout];
-    } else {
-        [self positionTextView];
-        self.needsDisplay = YES;
     }
 }
 
@@ -1411,12 +1400,15 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     NSPoint inset = [self pageArea].origin;
     NSSize page = self.pageContentSize;
     CGFloat width = self.vertical ? MAX(viewport.width, page.width + 2 * inset.x) : viewport.width;
-    CGFloat height = self.vertical ? MAX(0, viewport.height - self.toolbarTopInset)
-        : MAX(viewport.height, page.height + 2 * inset.y);
-    if (!self.vertical && self.toolbarTopInset > 0) {
+    CGFloat height;
+    if (self.vertical) {
+        height = MAX(0, viewport.height - self.toolbarTopInset);
+    } else if (self.toolbarTopInset > 0) {
         CGFloat margin = [self pageVerticalMargin];
         height = MAX(viewport.height - self.toolbarTopInset,
                      page.height + margin + MAX(0, margin - self.toolbarTopInset));
+    } else {
+        height = MAX(viewport.height, page.height + 2 * inset.y);
     }
     return NSMakeSize(width, height);
 }
