@@ -1801,8 +1801,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)updateGlyphGalleryAnimated:(BOOL)animated {
     self.galleryGestureTracking = NO;
     BOOL shows = self.glyphGalleryOpen && self.glyphGalleryAvailable;
-    NSView *gallery = self.detailViewController.glyphGalleryView;
-    BOOL hadFocus = GAResponderIsInView(self.window.firstResponder, gallery);
     BOOL changed = self.detailViewController.showsGlyphGallery != shows;
     [self.detailViewController setShowsGlyphGallery:shows animated:animated];
     if (shows && changed) {
@@ -1810,7 +1808,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         if (!self.sidebarTransitionInProgress && !self.sidebarViewController.inputFocused)
             [self.sidebarViewController focusGlyphList];
     }
-    if (!shows && hadFocus) [self.window makeFirstResponder:nil];
 }
 
 - (void)toggleSidebar {
