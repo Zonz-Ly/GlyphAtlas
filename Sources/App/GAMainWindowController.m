@@ -1552,6 +1552,18 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         [self.sidebarViewController performGlyphNavigationForEvent:event horizontal:YES];
 }
 
+- (void)copy:(id)sender {
+    [self.sidebarViewController copy:sender];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(copy:)) {
+        return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph &&
+            [self.sidebarViewController validateUserInterfaceItem:item];
+    }
+    return YES;
+}
+
 - (void)keyDown:(NSEvent *)event {
     if ([self.sidebarViewController performGlyphDeletionForEvent:event]) return;
     if (self.sidebarHidden) {

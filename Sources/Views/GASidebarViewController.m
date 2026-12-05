@@ -802,9 +802,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)focusGlyphList {
-    BOOL inputInSidebar = self.inputField == self.sidebarInputField;
-    NSView *list = self.glyphListIsHorizontal
-        ? self.galleryCollectionView : (inputInSidebar ? self.tableView : nil);
+    NSView *list = self.inputField == self.sidebarInputField ? self.tableView : nil;
     [self.inputField.window makeFirstResponder:list];
 }
 

@@ -241,14 +241,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     return self;
 }
 
-- (void)copy:(id)sender {
-    [self.commandTarget copy:sender];
-}
-
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    return [self.commandTarget validateUserInterfaceItem:item];
-}
-
 - (void)keyDown:(NSEvent *)event {
     [self closeNamePopover];
     if (![self.commandTarget performGlyphListKeyEvent:event horizontal:YES])

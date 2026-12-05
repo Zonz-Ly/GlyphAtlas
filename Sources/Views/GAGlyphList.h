@@ -4,8 +4,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// The sidebar and gallery send commands to the same selection owner.
-@protocol GAGlyphListActions <NSObject, NSUserInterfaceValidations>
-- (void)copy:(nullable id)sender;
+@protocol GAGlyphListActions <NSObject>
 - (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
 - (void)selectGlyphGalleryItemAtIndex:(NSUInteger)index;

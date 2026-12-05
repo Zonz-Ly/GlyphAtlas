@@ -9,7 +9,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollSelectedToTopIfNeeded,
 };
 
-@interface GASidebarViewController : NSViewController
+@interface GASidebarViewController : NSViewController <NSUserInterfaceValidations>
 
 #pragma mark - Callbacks
 
@@ -126,6 +126,9 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 #pragma mark - Keyboard commands
 
+/// Copy the selected glyph's encoding through the shared selection owner.
+- (void)copy:(nullable id)sender;
+
 /// Handles unmodified Backspace outside text editing, deleting the selected
 /// row's surviving source through the retained editor without taking focus.
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
@@ -146,7 +149,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 - (void)restoreInputSelection:(NSRange)selection;
 
-/// Return focus to the glyph list or to the window when the sidebar is hidden.
+/// Return focus to the sidebar list, or to the window when the sidebar is hidden.
 - (void)focusGlyphList;
 
 - (void)revealGlyphListSelection;
