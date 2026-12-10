@@ -90,6 +90,11 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     [_highlightTimer invalidate];
 }
 
+- (void)viewDidMoveToSuperview {
+    [super viewDidMoveToSuperview];
+    [self.interaction viewDidMoveToSuperview];
+}
+
 - (void)setEntries:(NSArray<GAAllGlyphEntry *> *)entries {
     [self.highlightTimer invalidate];
     self.highlightTimer = nil;
@@ -416,6 +421,26 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
 @implementation GAAllGlyphsView
 
+- (GAAllGlyphEntry *)neighborOfEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+                               rect:(NSRect *)rect inView:(NSView **)view {
+    GAAllGlyphsGrid *grid = self.grid;
+    NSUInteger index = [grid.entries indexOfObjectIdenticalTo:entry];
+    if (index == NSNotFound) return nil;
+    NSInteger target = (NSInteger)index;
+    switch (keyCode) {
+        case 123: if (index % grid.columns == 0) return nil; target--; break;
+        case 124: if (index % grid.columns == grid.columns - 1) return nil; target++; break;
+        case 126: target -= (NSInteger)grid.columns; break;
+        case 125: target += (NSInteger)grid.columns; break;
+        default: return nil;
+    }
+    if (target < 0 || target >= (NSInteger)grid.entries.count) return nil;
+    *rect = [grid rectForIndex:(NSUInteger)target];
+    *view = grid;
+    return grid.entries[(NSUInteger)target];
+}
+
+
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
@@ -448,10 +473,10 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
                 weakSelf.onGlyphDoubleClick(entry);
             }
         };
-        NSMagnificationGestureRecognizer *magnification =
-            [[NSMagnificationGestureRecognizer alloc] initWithTarget:self
+        GAMagnificationGestureRecognizer *magnification =
+            [[GAMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
-        [_grid addGestureRecognizer:magnification];
+        _grid.interaction.magnificationGesture = magnification;
     }
     return self;
 }
@@ -570,10 +595,10 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
            [self.grid indexAtPoint:point] >= 0;
 }
 
-- (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
+- (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {
     if (recognizer.state != NSGestureRecognizerStateBegan &&
         recognizer.state != NSGestureRecognizerStateChanged) return;
-    self.cellScale *= GAConsumeMagnificationScale(recognizer, 0.6);
+    self.cellScale *= [recognizer consumeScaleWithTrackpadSensitivity:0.6];
 }
 
 - (CGFloat)rowStride {

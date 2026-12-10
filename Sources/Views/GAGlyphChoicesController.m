@@ -63,19 +63,14 @@
                   onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate
                     onDelete:(void (^)(GAGlyphListRow *, NSEvent *))deleteRow {
     self = [super initWithNibName:nil bundle:nil];
-    if (self) {
-        _rows = [rows copy];
-        _appliedRow = appliedRow;
-        _maximumHeight = height;
-        _activate = [activate copy];
-        _deleteRow = [deleteRow copy];
-    }
+    if (self) [self updateRows:rows appliedRow:appliedRow maximumHeight:height
+                   onActivate:activate onDelete:deleteRow];
     return self;
 }
 - (NSTableView *)tableView {
     return (NSTableView *)((NSScrollView *)self.view).documentView;
 }
-- (void)loadView {
+- (NSSize)measureRows {
     CGFloat height = 0, width = 0;
     GAVariantCellView *measure = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
     for (GAGlyphListRow *row in self.rows) {
@@ -85,12 +80,41 @@
         width = MAX(width, size.width);
     }
     self.columnContentWidth = ceil(width);
-    NSSize size = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, self.columnContentWidth), MIN(self.maximumHeight, height));
+    return NSMakeSize(self.columnContentWidth, height);
+}
+- (NSSize)contentSizeForMeasuredRows:(NSSize)rows {
+    return NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, rows.width), MIN(self.maximumHeight, rows.height));
+}
+- (void)updateRows:(NSArray<GAGlyphListRow *> *)rows appliedRow:(NSInteger)appliedRow
+     maximumHeight:(CGFloat)height
+        onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate
+          onDelete:(void (^)(GAGlyphListRow *, NSEvent *))deleteRow {
+    _rows = [rows copy];
+    _appliedRow = appliedRow;
+    _maximumHeight = height;
+    self.activate = activate;
+    self.deleteRow = deleteRow;
+    if (!self.isViewLoaded) return;
+    NSSize size = [self contentSizeForMeasuredRows:[self measureRows]];
+    _contentWidthConstraint.constant = size.width;
+    _contentHeightConstraint.constant = size.height;
+    self.preferredContentSize = size;
+    NSTableView *table = self.tableView;
+    [table reloadData];
+    if (appliedRow >= 0) [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)appliedRow]
+                         byExtendingSelection:NO];
+    else [table deselectAll:nil];
+    [self fitContentToTable];
+    if (appliedRow >= 0) [table scrollRowToVisible:appliedRow];
+}
+- (void)loadView {
+    NSSize measured = [self measureRows];
+    NSSize size = [self contentSizeForMeasuredRows:measured];
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:(NSRect){NSZeroPoint, size}];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = NO;
-    NSTableView *table = [[GAGlyphChoicesTableView alloc] initWithFrame:NSMakeRect(0, 0, size.width, height)];
+    NSTableView *table = [[GAGlyphChoicesTableView alloc] initWithFrame:NSMakeRect(0, 0, size.width, measured.height)];
     table.headerView = nil;
     table.style = NSTableViewStyleSourceList;
     table.backgroundColor = NSColor.clearColor;
@@ -118,10 +142,11 @@
     [NSLayoutConstraint activateConstraints:@[_contentWidthConstraint, _contentHeightConstraint]];
     self.preferredContentSize = size;
 }
-- (void)popoverWillShow:(NSNotification *)notification {
+- (void)fitContentToTable {
     // Source List padding is resolved only after attachment to a window.
     NSScrollView *scroll = (NSScrollView *)self.view;
     NSTableView *table = self.tableView;
+    [scroll.superview layoutSubtreeIfNeeded];
     [table tile];
     NSSize size = self.preferredContentSize;
     size.height = MIN(self.maximumHeight, NSHeight(table.frame));
@@ -137,7 +162,11 @@
     self.preferredContentSize = size;
     [scroll.superview layoutSubtreeIfNeeded];
     [table sizeLastColumnToFit];
+}
+- (void)popoverWillShow:(NSNotification *)notification {
     self.popover = notification.object;
+    [self fitContentToTable];
+    NSTableView *table = self.tableView;
     table.window.initialFirstResponder = table;
     [table.window makeFirstResponder:table];
     if (self.appliedRow >= 0) [table scrollRowToVisible:self.appliedRow];
@@ -162,6 +191,7 @@
     if (row) self.activate(row.group, row.variant, GAModifiersAre(modifiers, NSEventModifierFlagShift));
 }
 - (BOOL)handleKeyEvent:(NSEvent *)event {
+    if (self.onNavigationKey && self.onNavigationKey(event)) return YES;
     NSTableView *table = self.tableView;
     if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
         [self cancelOperation:nil];
@@ -182,7 +212,11 @@
     }
     NSInteger row;
     BOOL edge;
-    if (!GAGlyphNavigationRow(event, self.rows, table.selectedRow, NO, &row, &edge)) return NO;
+    if ((event.keyCode == 125 || event.keyCode == 126) &&
+        GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption)) {
+        row = GAGlyphNavigationTarget(self.rows, table.selectedRow, event.keyCode == 125, YES, NO);
+        edge = NO;
+    } else if (!GAGlyphNavigationRow(event, self.rows, table.selectedRow, NO, &row, &edge)) return NO;
     if (row != NSNotFound) {
         [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
         if (edge) GAScrollToVerticalEdge((NSScrollView *)self.view, event.keyCode == 125);

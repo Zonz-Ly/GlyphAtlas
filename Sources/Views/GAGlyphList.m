@@ -62,26 +62,28 @@ BOOL GAIsGlyphCopyKey(NSEvent *event) {
         [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"];
 }
 
-/// Shared navigation rules; each presentation scrolls its own row sequence.
-BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInteger selected,
-                                 BOOL horizontal, NSInteger *target, BOOL *edge) {
-    BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-    BOOL option = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
-    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
-    BOOL arrow = event.keyCode == 125 || event.keyCode == 126 || (horizontal && sideways && !command);
-    if (!arrow || !(command || option || GAModifiersAre(event.modifierFlags, 0))) return NO;
-    *target = NSNotFound;
-    *edge = command;
-    if (!rows.count) return YES;
-    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
-    if (option) {
+NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *rows, NSInteger selected,
+                                 BOOL forward, BOOL group, BOOL edge) {
+    if (!rows.count) return NSNotFound;
+    if (group) {
         GAGlyphListRow *item = GARowAtIndex(rows, selected);
         NSInteger step = (forward || !item) ? 1 : -1;
         GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
-        *target = GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
-    } else {
-        *target = command ? (forward ? (NSInteger)rows.count - 1 : 0)
-            : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
+        return GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
     }
+    return edge ? (forward ? (NSInteger)rows.count - 1 : 0)
+        : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
+}
+
+/// Plain/Command row keys; each presentation owns its group shortcut.
+BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInteger selected,
+                                 BOOL horizontal, NSInteger *target, BOOL *edge) {
+    BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
+    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
+    BOOL arrow = event.keyCode == 125 || event.keyCode == 126 || (horizontal && sideways && !command);
+    if (!arrow || !(command || GAModifiersAre(event.modifierFlags, 0))) return NO;
+    *edge = command;
+    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
+    *target = GAGlyphNavigationTarget(rows, selected, forward, NO, command);
     return YES;
 }

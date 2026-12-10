@@ -1,6 +1,7 @@
 #import "GABoundingBoxView.h"
 #import "GAAppKit.h"
 #import "GAScrollSupport.h"
+#import "GAGlyphInteraction.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface GABoundingBoxView () <NSGestureRecognizerDelegate, GAPrimaryClickOwner>
@@ -130,7 +131,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     /// font instance and glyphs, so they are computed when the variant changes,
     /// not on every draw.
     GAGlyphPage _glyphPage;
-    NSMagnificationGestureRecognizer *_magnificationGesture;
+    GAMagnificationGestureRecognizer *_magnificationGesture;
     BOOL _touchWindowDragPending;
 }
 
@@ -146,7 +147,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         _sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
         _showsMetrics = YES;
         _magnificationGesture =
-            [[NSMagnificationGestureRecognizer alloc] initWithTarget:self
+            [[GAMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
         _magnificationGesture.allowedTouchTypes = NSTouchTypeMaskDirect;
         _magnificationGesture.delegate = self;
@@ -252,12 +253,12 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     self.needsDisplay = YES;
 }
 
-- (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
+- (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {
     [self cancelTouchWindowDrag];
     if (recognizer.state != NSGestureRecognizerStateBegan &&
         recognizer.state != NSGestureRecognizerStateChanged) return;
     CGFloat page = GABoundingBoxPageFractionForScale(
-        1.0 - 2.0 * self.sideInsetFraction, GAConsumeMagnificationScale(recognizer, 0.8));
+        1.0 - 2.0 * self.sideInsetFraction, [recognizer consumeScaleWithTrackpadSensitivity:0.8]);
     self.sideInsetFraction = (1.0 - page) * 0.5;
 }
 

@@ -4,13 +4,24 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 
+/// Native pinch recognition with source-specific scale consumption.
+@interface GAMagnificationGestureRecognizer : NSMagnificationGestureRecognizer
+/// Direct touch follows the native distance ratio; trackpad sensitivity is unchanged.
+- (CGFloat)consumeScaleWithTrackpadSensitivity:(CGFloat)sensitivity;
+@end
+
 @interface GAGlyphPreviewScrollView : NSScrollView
+/// Content scrolls on this axis; direct-touch window dragging uses the other.
+@property(nonatomic) BOOL scrollsHorizontally;
 @end
 
 /// Native click, hold and Force Click handling with direct window-drag handoff.
 @interface GAGlyphInteraction : NSObject
 - (instancetype)initWithView:(NSView *)view;
 @property(nonatomic) BOOL pressEnabled;
+/// Host recognizers above the canvas so AppKit retains its native touch drag.
+@property(nonatomic, strong, nullable) NSMagnificationGestureRecognizer *magnificationGesture;
+- (void)viewDidMoveToSuperview;
 /// Shared hit test for double-click activation and glyph inspection.
 @property(nonatomic, copy, nullable) BOOL (^hasGlyphAtPoint)(NSPoint point);
 @property(nonatomic, copy, nullable) void (^onClick)(NSPoint point, BOOL doubleClick);

@@ -198,6 +198,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 @end
 
 @interface GAGlyphGalleryView () <NSPopoverDelegate, NSGestureRecognizerDelegate>
+@property (nonatomic, readonly) BOOL showsTouchNamePopover;
 @end
 
 @implementation GAGlyphGalleryView {
@@ -213,6 +214,9 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     NSPressGestureRecognizer *_touchPress;
     BOOL _touchInput;
     BOOL _touchNamePopover;
+    BOOL _keyboardInformation;
+    BOOL _changingKeyboardSelection;
+    NSPoint _keyboardMouseLocation;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -242,12 +246,17 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)keyDown:(NSEvent *)event {
-    [self closeNamePopover];
+    BOOL arrow = event.keyCode >= 123 && event.keyCode <= 126;
+    BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
+    if (!((arrow && GAModifiersAre(event.modifierFlags, 0)) ||
+          (vertical && GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand))))
+        [self closeNamePopover];
     if (![self.commandTarget performGlyphListKeyEvent:event horizontal:YES])
         [super keyDown:event];
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    _keyboardInformation = NO;
     _touchInput = _touchNamePopover = NO;
     [self.window makeFirstResponder:self];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
@@ -258,6 +267,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)mouseDragged:(NSEvent *)event {
+    _keyboardInformation = NO;
     [self autoscroll:event];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     [self selectGlyphAtPoint:point];
@@ -274,6 +284,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     (void)gesture;
     if (touch.type != NSTouchTypeDirect) return NO;
+    _keyboardInformation = NO;
     _touchInput = YES;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
     return YES;
@@ -394,18 +405,29 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)mouseEntered:(NSEvent *)event {
     (void)event;
+    [self resumeHoverIfPointerMoved];
     if (!_touchInput) [self updateHoveredName];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
     (void)event;
+    _keyboardInformation = NO;
     _touchInput = _touchNamePopover = NO;
     [self updateHoveredName];
 }
 
 - (void)mouseExited:(NSEvent *)event {
     (void)event;
-    if (!_touchInput) [self closeNamePopover];
+    [self resumeHoverIfPointerMoved];
+    if (!_touchInput && !_keyboardInformation) [self closeNamePopover];
+}
+
+- (void)resumeHoverIfPointerMoved {
+    // Reflow can emit tracking entry/exit without moving the pointer.
+    if (_keyboardInformation && !NSEqualPoints(NSEvent.mouseLocation, _keyboardMouseLocation)) {
+        _keyboardInformation = NO;
+        _touchInput = _touchNamePopover = NO;
+    }
 }
 
 - (void)updateHoveredName {
@@ -414,6 +436,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)updateHoveredNameAtPoint:(NSPoint)point {
+    if (_keyboardInformation) return;
     if (self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
     if (!NSPointInRect(point, self.visibleRect)) { [self closeNamePopover]; return; }
     NSIndexPath *path = [self indexPathForItemAtPoint:point];
@@ -428,12 +451,48 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)showHoveredName {
     if (_namePopoverClosing || !_hoveredIndexPath || self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
-    GAGlyphGalleryItem *item = (GAGlyphGalleryItem *)[self itemAtIndexPath:_hoveredIndexPath];
+    [self showInformationAtIndexPath:_hoveredIndexPath];
+}
+
+- (void)showInformationAtIndexPath:(NSIndexPath *)path {
+    GAGlyphGalleryItem *item = (GAGlyphGalleryItem *)[self itemAtIndexPath:path];
     GAGlyphVariant *variant = item.representedObject;
     if (!variant) return;
     NSPopover *popover = [self informationPopoverForVariant:variant];
-    popover.animates = _touchNamePopover;
-    [popover showRelativeToRect:item.view.bounds ofView:item.view preferredEdge:NSRectEdgeMaxY];
+    popover.animates = _touchNamePopover && !_keyboardInformation;
+    // Keep the item's original MaxY side across the collection's flipped Y axis.
+    NSRectEdge edge = self.flipped == item.view.flipped ? NSRectEdgeMaxY : NSRectEdgeMinY;
+    [popover showRelativeToRect:[self convertRect:item.view.bounds fromView:item.view]
+                        ofView:self preferredEdge:edge];
+}
+
+- (BOOL)informationPopoverShown {
+    return _namePopover.isShown && !_namePopoverClosing;
+}
+
+- (void)prepareKeyboardSelection {
+    if (self.hiddenOrHasHiddenAncestor) return;
+    if (!self.informationPopoverShown) _hoveredIndexPath = nil;
+    _keyboardInformation = YES;
+    _keyboardMouseLocation = NSEvent.mouseLocation;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+}
+
+- (void)performSelectionChange:(void (^)(void))changes {
+    BOOL update = _keyboardInformation && self.informationPopoverShown;
+    // A selection callback may reload the collection's current source group.
+    _changingKeyboardSelection = _keyboardInformation;
+    changes();
+    _changingKeyboardSelection = NO;
+    if (!update) return;
+    _hoveredIndexPath = self.selectionIndexPaths.anyObject;
+    if (!_hoveredIndexPath || self.hiddenOrHasHiddenAncestor) {
+        [self closeNamePopover];
+        return;
+    }
+    [self layoutSubtreeIfNeeded];
+    _namePopover.animates = NO;
+    [self showInformationAtIndexPath:_hoveredIndexPath];
 }
 
 - (NSPopover *)informationPopoverForVariant:(GAGlyphVariant *)variant {
@@ -453,6 +512,8 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)closeNamePopover {
+    if (_changingKeyboardSelection) return;
+    _keyboardInformation = NO;
     _touchNamePopover = NO;
     if (!_hoveredIndexPath && !_namePopover.isShown) return;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];

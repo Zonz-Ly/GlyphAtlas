@@ -1,4 +1,5 @@
 #import "GAMainWindowController.h"
+#import "Views/GAScrollSupport.h"
 #import "GAGlyphNavigation.h"
 #import "Views/GADetailViewController.h"
 #import "Views/GASidebarViewController.h"
@@ -238,18 +239,48 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) BOOL opensSingleGlyph;
 @property (nonatomic, strong, nullable) GAGlyphNavigationStep *previousStep;
 @property (nonatomic, strong, nullable) GAGlyphNavigationStep *selectionBeforeInput;
-/// Original-text coordinates in the still-displayed snapshot.
-@property (nonatomic, strong, nullable) NSValue *layoutSourceRange;
 @end
 @implementation GAPendingNavigation
 @end
 
-@interface GAPendingGlyphEdit : NSObject
-@property (nonatomic, strong) GACharacterGroup *group;
+typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
+    GAGlyphOperationSelect,
+    GAGlyphOperationNavigate,
+    GAGlyphOperationDelete,
+    GAGlyphOperationActivateSelected,
+    GAGlyphOperationActivate,
+    GAGlyphOperationAppend,
+    GAGlyphOperationHistory,
+};
+
+/// User intent owns source anchors; published rows are only its current presentation.
+@interface GAGlyphOperation : NSObject
+@property (nonatomic) GAGlyphOperationKind kind;
+@property (nonatomic, strong) GAInputSourceAnchor *source;
+@property (nonatomic, strong) GAInputSourceAnchor *groupSource;
+@property (nonatomic, strong) GAInputSourceAnchor *leadingSource;
+@property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic, copy) NSArray<NSNumber *> *leadingGlyphIDs;
+@property (nonatomic, strong) GAGlyphIdentity *identity;
 @property (nonatomic, strong) GAGlyphVariant *variant;
+@property (nonatomic, strong) GAAllGlyphEntry *entry;
 @property (nonatomic) BOOL insert;
+@property (nonatomic) BOOL forward;
+@property (nonatomic) BOOL group;
+@property (nonatomic) BOOL edge;
+@property (nonatomic) BOOL doubleClick;
+@property (nonatomic) BOOL applied;
+@property (nonatomic) BOOL layoutSelection;
+@property (nonatomic) BOOL automaticSelection;
+@property (nonatomic) NSUInteger layoutGeneration;
+@property (nonatomic, copy) void (^completion)(void);
+@property (nonatomic, copy) dispatch_block_t historyNavigation;
+@property (nonatomic, strong) NSProgress *lookup;
+@property (nonatomic, strong) GAInputSourceAnchor *resultSource;
+@property (nonatomic, copy) NSArray<NSNumber *> *resultGlyphIDs;
+@property (nonatomic, strong) GAGlyphIdentity *resultIdentity;
 @end
-@implementation GAPendingGlyphEdit
+@implementation GAGlyphOperation
 @end
 
 /// Immutable inputs shared by preview-hit and history resolution.
@@ -351,13 +382,21 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 // Main-thread snapshot publication
 @property (nonatomic, strong, nullable) GAScanDisplaySnapshot *scanSnapshot;
 @property (nonatomic) NSUInteger scanSnapshotGeneration;
-@property (nonatomic, strong, nullable) GAPendingGlyphEdit *pendingGlyphEdit;
+@property (nonatomic, strong) NSMutableArray<GAGlyphOperation *> *glyphOperations;
+@property (nonatomic) BOOL applyingGlyphOperation;
+@property (nonatomic) BOOL publishingGlyphSnapshot;
+@property (nonatomic) BOOL glyphOperationTargetInvalid;
 // Resolution and text settings
 @property (nonatomic, strong, nullable) NSProgress *layoutLookup;
 @property(nonatomic, strong, nullable) NSPopover *glyphPopover;
 @property(nonatomic, weak, nullable) NSScrollView *glyphPopoverScrollView;
 @property(nonatomic, strong, nullable) NSProgress *glyphPopoverLookup;
 @property(nonatomic) NSUInteger glyphPopoverRequest;
+@property(nonatomic, strong) GAGlyphLayoutRun *glyphPopoverHit;
+@property(nonatomic, strong) GAAllGlyphEntry *glyphPopoverEntry;
+@property(nonatomic, weak) NSView *glyphPopoverAnchorView;
+@property(nonatomic) NSRect glyphPopoverAnchorRect;
+@property(nonatomic) BOOL updatingGlyphPopover;
 @property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) BOOL verticalWriting;
 @property(nonatomic, strong) GAFontFeatures *fontFeatures;
@@ -377,7 +416,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong) NSPanGestureRecognizer *galleryTouchPan;
 @property (nonatomic) CGFloat galleryTouchTranslation;
 @property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
-@property (nonatomic, copy, nullable) dispatch_block_t pendingHistoryNavigation;
 @property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
 @property (nonatomic, strong) NSMutableDictionary<NSArray *, GAHistoryGlyphResolution *> *historyResolutions;
 /// A fresh filter action awaiting its navigation record, not a restored history item.
@@ -549,16 +587,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
         return [weakSelf handleGlyphKeyEvent:event];
     };
-    ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
+    void (^primaryClick)(NSView *) = ^(NSView *hit) {
         [weakSelf handlePrimaryClick:hit];
+        [weakSelf closeGalleryNamePopoverOutsideView:hit];
     };
-    self.detailViewController.onPrimaryClick = self.detailViewController.boundingBoxView.onPrimaryClick = ^(NSView *hit) {
-        GAMainWindowController *controller = weakSelf;
-        BOOL preservesInputFocus = [(GAGlyphGalleryView *)controller.detailViewController.glyphGalleryView.documentView
-            showsTouchNamePopover];
-        [controller handlePrimaryClick:hit];
-        [weakSelf finishPrimaryClickAtView:hit preservesInputFocus:preservesInputFocus];
-    };
+    ((GADropWindow *)window).onPrimaryClick = primaryClick;
+    self.detailViewController.onPrimaryClick = self.detailViewController.boundingBoxView.onPrimaryClick = primaryClick;
     GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
     click.buttonMask = 0;
     click.allowedTouchTypes = NSTouchTypeMaskDirect;
@@ -580,12 +614,37 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         return [weakSelf handleGlyphGalleryScroll:event];
     };
     self.sidebarViewController.onTextChanged = ^{
+        if (!weakSelf.glyphOperations.count) weakSelf.glyphOperationTargetInvalid = NO;
         [weakSelf scheduleAnalysisForReason:GAAnalysisInput];
     };
     self.sidebarViewController.onInputUndoRedo = ^{
         GAMainWindowController *controller = weakSelf;
-        controller.pendingGlyphEdit = nil;
+        [controller cancelGlyphOperations];
         [controller scheduleAnalysisForReason:GAAnalysisUndoRedo];
+    };
+    self.sidebarViewController.onSelectionRequested = ^BOOL(GACharacterGroup *group, GAGlyphVariant *variant) {
+        GAMainWindowController *controller = weakSelf;
+        if (!controller || controller.applyingGlyphOperation || controller.publishingGlyphSnapshot ||
+            controller.suppressNavigationRecording) return NO;
+        GAGlyphOperation *operation = [controller selectionOperationForGlyphIDs:variant.glyphIDs
+            range:group.textRange];
+        operation.identity = variant.glyphIdentity;
+        [controller enqueueGlyphOperation:operation];
+        return operation != nil;
+    };
+    self.sidebarViewController.onDeleteRequested = ^{
+        GAGlyphOperation *operation = [GAGlyphOperation new];
+        operation.kind = GAGlyphOperationDelete;
+        [weakSelf enqueueGlyphOperation:operation];
+    };
+    self.sidebarViewController.onSelectedGlyphActivationRequested = ^BOOL(BOOL insert) {
+        GAMainWindowController *controller = weakSelf;
+        if (!controller || controller.applyingGlyphOperation) return NO;
+        GAGlyphOperation *operation = [GAGlyphOperation new];
+        operation.kind = GAGlyphOperationActivateSelected;
+        operation.insert = insert;
+        [controller enqueueGlyphOperation:operation];
+        return YES;
     };
     self.sidebarViewController.onWillNavigate = ^{
         [weakSelf recordNavigation];
@@ -691,10 +750,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)cancelGlyphFilterRequest {
+    BOOL navigation = self.pendingFilterNavigationStep != nil;
     [self.glyphFilterRequest cancel];
     self.glyphFilterRequest = nil;
     self.pendingGlyphFilterTag = nil;
     self.pendingFilterNavigationStep = nil;
+    if (navigation) [self scheduleGlyphOperations];
 }
 
 - (void)loadGlyphFilter:(NSString *)tag completion:(void (^)(NSString *, NSIndexSet *))completion {
@@ -715,6 +776,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || request.cancelled || self.glyphFilterRequest != request ||
                 self.fontDocument != document) return;
+            if (!outputs && self.pendingFilterNavigationStep &&
+                self.glyphOperations.firstObject.kind == GAGlyphOperationHistory)
+                self.glyphOperations.firstObject.historyNavigation = nil;
             [self cancelGlyphFilterRequest];
             // Retain the current grid if this font's query cannot provide a result.
             if (!outputs && (!self.allGlyphFeatureTag || self.appliedGlyphFilterDocument == document))
@@ -770,48 +834,273 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)selectLayoutGlyphIDs:(NSArray<NSNumber *> *)glyphIDs multiRange:(NSRange)range
              leadingGlyphIDs:(NSArray<NSNumber *> *)leadingGlyphIDs leadingRange:(NSRange)leadingRange
                   doubleClick:(BOOL)doubleClick completion:(void (^)(void))completion {
-    BOOL current = [self canEditFromScanSnapshotForText:self.sidebarViewController.text];
-    if (!current && (!doubleClick || !self.glyphNavigationEnabled || self.viewMode != GAViewModeMultiCharacter)) return;
-    GAScanDisplaySnapshot *snapshot = self.scanSnapshot;
-    GAFontDocument *document = self.fontDocument;
-    if (!snapshot || !document) return;
-    [self cancelLayoutNavigation];
-    // Preview hits already use original-text coordinates, including .notdef.
-    NSRange source = range;
-    if (source.location == NSNotFound || !source.length || NSMaxRange(source) > snapshot.text.length) return;
-    NSRange leadingSource = leadingGlyphIDs.count && leadingRange.length < range.length
-        ? leadingRange : NSMakeRange(NSNotFound, 0);
-    if (!current) {
-        if (!self.pendingNavigation) self.pendingNavigation = [GAPendingNavigation new];
-        self.pendingNavigation.layoutSourceRange = [NSValue valueWithRange:source];
+    GAGlyphOperation *operation = [self selectionOperationForGlyphIDs:glyphIDs range:range];
+    if (!operation) return;
+    if (leadingGlyphIDs.count && leadingRange.length < range.length) {
+        NSRange leading = [self.sidebarViewController currentInputRangeForDisplayedRange:leadingRange];
+        operation.leadingSource = [self.sidebarViewController trackInputSourceRange:leading];
+        operation.leadingGlyphIDs = leadingGlyphIDs;
+    }
+    operation.doubleClick = doubleClick;
+    operation.layoutSelection = YES;
+    operation.layoutGeneration = self.scanSnapshotGeneration;
+    operation.completion = completion;
+    [self enqueueGlyphOperation:operation];
+}
+
+- (GAGlyphOperation *)selectionOperationForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs range:(NSRange)range {
+    if (!self.scanSnapshot || range.location == NSNotFound || !range.length ||
+        NSMaxRange(range) > self.scanSnapshot.text.length) return nil;
+    NSRange current = [self.sidebarViewController currentInputRangeForDisplayedRange:range];
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationSelect;
+    operation.source = [self.sidebarViewController trackInputSourceRange:current];
+    operation.glyphIDs = glyphIDs;
+    return operation;
+}
+
+- (void)enqueueGlyphOperation:(GAGlyphOperation *)operation {
+    if (!operation) return;
+    if (operation.kind == GAGlyphOperationSelect || operation.kind == GAGlyphOperationNavigate)
+        [self cancelLayoutNavigationPreservingGlyphEdits:YES];
+    if (!self.glyphOperations) self.glyphOperations = [NSMutableArray array];
+    if (!self.glyphOperations.count && !self.glyphOperationTargetInvalid && (operation.kind == GAGlyphOperationDelete ||
+        operation.kind == GAGlyphOperationActivateSelected)) {
+        NSRange automatic = self.sidebarViewController.pendingAutomaticGlyphSelectionRange;
+        GAGlyphOperation *target;
+        if (![self canEditFromScanSnapshotForText:self.sidebarViewController.text] &&
+            automatic.location != NSNotFound && automatic.length) {
+            target = [GAGlyphOperation new];
+            target.kind = GAGlyphOperationSelect;
+            target.automaticSelection = YES;
+            target.source = [self.sidebarViewController trackInputSourceRange:automatic];
+        } else {
+            target = [self selectionOperationForGlyphIDs:self.lastSelectedVariant.glyphIDs
+                range:self.sidebarViewController.selectedGlyphTextRange];
+            target.identity = self.lastSelectedVariant.glyphIdentity;
+        }
+        if (target) {
+            [self.glyphOperations addObject:target];
+        }
+    }
+    // Only selections can replace each other. An accepted edit is an ordering barrier.
+    if (operation.kind == GAGlyphOperationSelect &&
+        self.glyphOperations.lastObject.kind == GAGlyphOperationSelect && self.glyphOperations.count) {
+        [self.glyphOperations.lastObject.lookup cancel];
+        [self.glyphOperations removeLastObject];
+    }
+    [self.glyphOperations addObject:operation];
+    // Explicit table selections finish updating their native highlight first.
+    [self scheduleGlyphOperations];
+}
+
+- (void)scheduleGlyphOperations {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf drainGlyphOperations]; });
+}
+
+- (GAGlyphOperation *)glyphNavigationForEvent:(NSEvent *)event byGroup:(BOOL)group toEdge:(BOOL)edge {
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationNavigate;
+    operation.forward = event.keyCode == 124 || event.keyCode == 125;
+    operation.group = group;
+    operation.edge = edge;
+    [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView prepareKeyboardSelection];
+    return operation;
+}
+
+- (void)discardPendingGlyphSelection {
+    while (self.glyphOperations.count) {
+        GAGlyphOperation *operation = self.glyphOperations.lastObject;
+        if (operation.applied ||
+            (operation.kind != GAGlyphOperationSelect && operation.kind != GAGlyphOperationNavigate)) break;
+        [operation.lookup cancel];
+        [self.glyphOperations removeLastObject];
+    }
+}
+
+- (void)cancelGlyphOperations {
+    for (GAGlyphOperation *operation in self.glyphOperations) [operation.lookup cancel];
+    [self.glyphOperations removeAllObjects];
+    self.glyphOperationTargetInvalid = NO;
+}
+
+- (void)finishGlyphOperation:(GAGlyphOperation *)operation {
+    if (self.glyphOperations.firstObject != operation) return;
+    if (operation.kind == GAGlyphOperationHistory && !operation.historyNavigation && self.glyphOperations.count > 1) {
+        GAGlyphOperationKind next = self.glyphOperations[1].kind;
+        if (next == GAGlyphOperationDelete || next == GAGlyphOperationActivateSelected)
+            self.glyphOperationTargetInvalid = YES;
+    }
+    if (self.glyphOperationTargetInvalid) {
+        self.applyingGlyphOperation = YES;
+        [self.sidebarViewController clearGlyphSelection];
+        self.applyingGlyphOperation = NO;
+    }
+    [self.glyphOperations removeObjectAtIndex:0];
+    if (operation.kind == GAGlyphOperationSelect && !self.glyphOperationTargetInvalid) {
+        self.applyingGlyphOperation = YES;
+        [self finishLayoutNavigationForDoubleClick:operation.doubleClick];
+        if (operation.completion) operation.completion();
+        self.applyingGlyphOperation = NO;
+    }
+    [self drainGlyphOperations];
+}
+
+- (void)drainGlyphOperations {
+    GAGlyphOperation *operation = self.glyphOperations.firstObject;
+    if (!operation || self.applyingGlyphOperation || self.publishingGlyphSnapshot || operation.lookup) return;
+    if (self.sidebarViewController.text.length &&
+        ![self canEditFromScanSnapshotForText:self.sidebarViewController.text]) return;
+    if (operation.applied) {
+        if (operation.kind == GAGlyphOperationHistory && operation.historyNavigation &&
+            (self.layoutLookup || self.pendingFilterNavigationStep)) return;
+        if (operation.resultSource) {
+            NSRange source = operation.resultSource.range;
+            if (source.location == NSNotFound) self.glyphOperationTargetInvalid = YES;
+            else {
+                self.applyingGlyphOperation = YES;
+                NSRange selected = self.sidebarViewController.selectedGlyphSourceRange;
+                BOOL same = selected.location != NSNotFound && source.location >= selected.location &&
+                    NSMaxRange(source) <= NSMaxRange(selected) &&
+                    (operation.resultIdentity ? [operation.resultIdentity isEqual:self.lastSelectedVariant.glyphIdentity]
+                        : operation.resultGlyphIDs.count ? [operation.resultGlyphIDs isEqual:self.lastSelectedVariant.glyphIDs]
+                        : self.lastSelectedVariant.isBase);
+                self.glyphOperationTargetInvalid = !same && ![self.sidebarViewController
+                    selectGlyphOperationResult:operation.resultGlyphIDs identity:operation.resultIdentity range:source];
+                self.applyingGlyphOperation = NO;
+            }
+        }
+        [self finishGlyphOperation:operation];
         return;
     }
-    if ([self.sidebarViewController selectGlyphIDs:glyphIDs textRange:source]) {
-        [self finishLayoutNavigationForDoubleClick:doubleClick];
-        if (completion) completion();
-        return;
-    }
-    GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
-    NSProgress *progress = [NSProgress discreteProgressWithTotalUnitCount:1];
-    self.layoutLookup = progress;
-    dispatch_async(self.analysisQueue, ^{
-        if (progress.cancelled) return;
-        GAGlyphResolution *resolution = [context resolveGlyphIDs:glyphIDs identity:nil range:source
-            cancelled:^BOOL { return progress.cancelled; }];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (progress.cancelled || ![context matchesContext:[self currentGlyphResolutionContext]] ||
-                ![self canEditFromScanSnapshotForText:self.sidebarViewController.text] ||
-                self.viewMode != GAViewModeMultiCharacter) return;
-            if (resolution)
-                [self.sidebarViewController showGlyphResolution:resolution];
-            else if (leadingSource.location == NSNotFound ||
-                     ![self.sidebarViewController selectGlyphIDs:leadingGlyphIDs textRange:leadingSource])
-                [self.sidebarViewController selectBaseForTextRange:source];
-            if (self.layoutLookup == progress) self.layoutLookup = nil;
-            [self finishLayoutNavigationForDoubleClick:doubleClick];
-            if (completion) completion();
+    if (operation.kind == GAGlyphOperationSelect) {
+        NSRange source = operation.source.range;
+        if (!self.scanSnapshot || source.location == NSNotFound || !source.length) {
+            self.glyphOperationTargetInvalid = YES;
+            [self finishGlyphOperation:operation];
+            return;
+        }
+        if (operation.automaticSelection) {
+            self.applyingGlyphOperation = YES;
+            self.glyphOperationTargetInvalid = ![self.sidebarViewController selectGlyphOperationResult:@[]
+                identity:nil range:source];
+            self.applyingGlyphOperation = NO;
+            [self finishGlyphOperation:operation];
+            return;
+        }
+        if (operation.layoutSelection && self.viewMode == GAViewModeMultiCharacter &&
+            operation.layoutGeneration != self.scanSnapshotGeneration) {
+            GAGlyphLayoutRun *hit = [self.detailViewController multiGlyphHitInTextRange:source];
+            if (!hit) {
+                self.glyphOperationTargetInvalid = YES;
+                [self finishGlyphOperation:operation];
+                return;
+            }
+            source = hit.range;
+            operation.source = [self.sidebarViewController trackInputSourceRange:source];
+            operation.glyphIDs = hit.glyphIDs;
+            operation.leadingGlyphIDs = hit.leadingGlyphIDs;
+            operation.leadingSource = hit.leadingGlyphIDs.count && hit.leadingRange.length < hit.range.length
+                ? [self.sidebarViewController trackInputSourceRange:hit.leadingRange] : nil;
+            operation.layoutGeneration = self.scanSnapshotGeneration;
+        }
+        self.applyingGlyphOperation = YES;
+        BOOL selected = operation.identity &&
+            NSEqualRanges(self.sidebarViewController.selectedGlyphTextRange, source) &&
+            [operation.identity isEqual:self.lastSelectedVariant.glyphIdentity];
+        if (!selected) selected = operation.identity
+            ? [self.sidebarViewController selectGlyphIdentity:operation.identity textRange:source]
+            : [self.sidebarViewController selectGlyphIDs:operation.glyphIDs textRange:source];
+        self.applyingGlyphOperation = NO;
+        if (selected) {
+            self.glyphOperationTargetInvalid = NO;
+            [self finishGlyphOperation:operation];
+            return;
+        }
+        GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
+        NSProgress *lookup = [NSProgress discreteProgressWithTotalUnitCount:1];
+        operation.lookup = lookup;
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(self.analysisQueue, ^{
+            GAGlyphResolution *resolution = [context resolveGlyphIDs:operation.glyphIDs
+                identity:operation.identity range:source cancelled:^BOOL { return lookup.cancelled; }];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                GAMainWindowController *controller = weakSelf;
+                if (!controller || lookup.cancelled || controller.glyphOperations.firstObject != operation ||
+                    operation.lookup != lookup) return;
+                operation.lookup = nil;
+                if (![context matchesContext:[controller currentGlyphResolutionContext]] ||
+                    ![controller canEditFromScanSnapshotForText:controller.sidebarViewController.text]) {
+                    [controller drainGlyphOperations];
+                    return;
+                }
+                controller.applyingGlyphOperation = YES;
+                BOOL selected = resolution != nil;
+                if (resolution) [controller.sidebarViewController showGlyphResolution:resolution];
+                else if (!operation.identity) {
+                    selected = operation.leadingSource && operation.leadingSource.range.location != NSNotFound &&
+                        [controller.sidebarViewController selectGlyphIDs:operation.leadingGlyphIDs
+                            textRange:operation.leadingSource.range];
+                    if (!selected) {
+                        [controller.sidebarViewController selectBaseForTextRange:source];
+                        selected = NSIntersectionRange(controller.sidebarViewController.selectedGlyphTextRange, source).length > 0;
+                    }
+                }
+                controller.glyphOperationTargetInvalid = !selected;
+                controller.applyingGlyphOperation = NO;
+                [controller finishGlyphOperation:operation];
+            });
         });
-    });
+        return;
+    }
+    operation.applied = YES;
+    NSUInteger generation = self.workerGeneration;
+    self.applyingGlyphOperation = YES;
+    switch (operation.kind) {
+        case GAGlyphOperationNavigate:
+            self.glyphOperationTargetInvalid = NO;
+            [self.sidebarViewController navigateGlyphForward:operation.forward byGroup:operation.group toEdge:operation.edge];
+            break;
+        case GAGlyphOperationDelete:
+            if (!self.glyphOperationTargetInvalid) [self.sidebarViewController deleteSelectedGlyphSource];
+            break;
+        case GAGlyphOperationActivateSelected:
+            if (!self.glyphOperationTargetInvalid) {
+                operation.resultIdentity = self.lastSelectedVariant.glyphIdentity;
+                [self.sidebarViewController activateSelectedVariantWithModifiers:
+                    operation.insert ? NSEventModifierFlagShift : 0];
+            }
+            break;
+        case GAGlyphOperationActivate:
+            operation.resultIdentity = operation.insert
+                ? self.lastSelectedVariant.glyphIdentity : operation.variant.glyphIdentity;
+            if (operation.source.range.location != NSNotFound &&
+                operation.groupSource.range.location != NSNotFound &&
+                [self.sidebarViewController containsGlyphIdentity:operation.variant.glyphIdentity
+                    textRange:operation.groupSource.range])
+                [self applyGlyphVariant:operation.variant sourceRange:operation.source.range insert:operation.insert];
+            else self.glyphOperationTargetInvalid = YES;
+            break;
+        case GAGlyphOperationAppend:
+            operation.resultGlyphIDs = @[operation.entry.glyphID];
+            [self applyAllGlyphEntry:operation.entry];
+            self.glyphOperationTargetInvalid = self.workerGeneration == generation;
+            break;
+        case GAGlyphOperationHistory:
+            if (operation.historyNavigation) operation.historyNavigation();
+            break;
+        case GAGlyphOperationSelect: break;
+    }
+    if (self.workerGeneration != generation && self.sidebarViewController.text.length) {
+        operation.resultSource = [self.sidebarViewController trackInputSourceRange:
+            self.sidebarViewController.glyphOperationResultRange];
+        if (!operation.resultGlyphIDs) operation.resultGlyphIDs = operation.resultIdentity.glyphIDs ?: @[];
+    }
+    self.applyingGlyphOperation = NO;
+    if (operation.kind == GAGlyphOperationHistory) [self drainGlyphOperations];
+    else if (self.workerGeneration == generation || !self.sidebarViewController.text.length)
+        [self finishGlyphOperation:operation];
 }
 
 - (void)finishLayoutNavigationForDoubleClick:(BOOL)doubleClick {
@@ -821,14 +1110,23 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 #pragma mark - Glyph popovers
 
-- (void)closeGlyphPopover {
-    if (!self.glyphPopover && !self.glyphPopoverLookup && !self.glyphPopoverScrollView) return;
+- (void)cancelGlyphPopoverLookup {
     self.glyphPopoverRequest += 1;
     [self.glyphPopoverLookup cancel];
-    if (self.glyphPopoverLookup == self.layoutLookup) {
-        self.layoutLookup = nil;
-    }
     self.glyphPopoverLookup = nil;
+}
+
+- (void)prepareGlyphPopoverInView:(NSView *)view {
+    if (self.updatingGlyphPopover && self.glyphPopover) [self cancelGlyphPopoverLookup];
+    else [self handlePrimaryClick:view];
+}
+
+- (void)closeGlyphPopover {
+    if (!self.glyphPopover && !self.glyphPopoverLookup && !self.glyphPopoverScrollView) return;
+    self.glyphPopoverHit = nil;
+    self.glyphPopoverEntry = nil;
+    self.glyphPopoverAnchorView = nil;
+    [self cancelGlyphPopoverLookup];
     self.glyphPopoverScrollView = nil;
     NSPopover *popover = self.glyphPopover;
     self.glyphPopover = nil;
@@ -837,25 +1135,71 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)glyphPreviewGeometryChanged:(NSNotification *)notification {
     NSScrollView *scroll = self.glyphPopoverScrollView;
-    if (scroll && ([notification.name isEqualToString:NSMenuDidBeginTrackingNotification] ||
-                   notification.object == scroll || notification.object == scroll.contentView ||
-                   notification.object == scroll.documentView)) [self closeGlyphPopover];
+    BOOL menu = [notification.name isEqualToString:NSMenuDidBeginTrackingNotification];
+    if (scroll && (menu || (!self.updatingGlyphPopover &&
+        (notification.object == scroll || notification.object == scroll.contentView ||
+         notification.object == scroll.documentView)))) [self closeGlyphPopover];
 }
 
 - (void)showGlyphPopover:(NSViewController *)content rect:(NSRect)rect inView:(NSView *)view
           preferredEdge:(NSRectEdge)edge {
-    NSPopover *popover = [NSPopover new];
-    popover.behavior = NSPopoverBehaviorTransient;
-    popover.delegate = self;
-    popover.contentViewController = content;
+    NSPopover *popover = self.glyphPopover;
+    BOOL updating = popover != nil;
+    if (updating) popover.animates = NO;
+    else {
+        popover = [NSPopover new];
+        popover.behavior = NSPopoverBehaviorTransient;
+        popover.delegate = self;
+    }
+    if (updating) {
+        self.updatingGlyphPopover = YES;
+        // Finish revealing the target before updating its popover. scrollRectToVisible:
+        // can animate after this transaction and dismiss the popover on later bounds changes.
+        NSScrollView *scroll = view.enclosingScrollView;
+        NSClipView *clip = scroll.contentView;
+        NSRect target = [clip convertRect:rect fromView:view];
+        NSRect visible = scroll.automaticallyAdjustsContentInsets ? clip.safeAreaRect : clip.bounds;
+        NSRect bounds = clip.bounds;
+        bounds.origin.x += MIN(MAX(NSMinX(visible), NSMaxX(target) - NSWidth(visible)), NSMinX(target)) - NSMinX(visible);
+        bounds.origin.y += MIN(MAX(NSMinY(visible), NSMaxY(target) - NSHeight(visible)), NSMinY(target)) - NSMinY(visible);
+        GAScrollToProposedBounds(scroll, bounds);
+        self.updatingGlyphPopover = NO;
+    }
+    if (popover.contentViewController != content) {
+        __weak typeof(self) weakSelf = self;
+        ((id<GAGlyphPopoverNavigation>)content).onNavigationKey = ^BOOL(NSEvent *event) {
+            return [weakSelf navigateGlyphPopoverForEvent:event];
+        };
+        popover.contentViewController = content;
+    }
     popover.contentSize = content.preferredContentSize;
     self.glyphPopover = popover;
     self.glyphPopoverScrollView = view.enclosingScrollView;
-    [popover showRelativeToRect:rect ofView:view preferredEdge:edge];
+    NSRect positioningRect = rect;
+    if (NSIsEmptyRect(positioningRect)) {
+        // Empty rectangles mean the whole view to NSPopover. Preserve the native
+        // edge while giving only the popover a device-pixel positioning area.
+        CGFloat pixel = 1.0 / view.window.backingScaleFactor;
+        if (NSWidth(positioningRect) == 0) {
+            positioningRect.size.width = pixel;
+            positioningRect.origin.x -= edge == NSRectEdgeMaxX ? pixel :
+                (edge == NSRectEdgeMinX ? 0 : pixel * 0.5);
+        }
+        if (NSHeight(positioningRect) == 0) {
+            positioningRect.size.height = pixel;
+            positioningRect.origin.y -= edge == NSRectEdgeMaxY ? pixel :
+                (edge == NSRectEdgeMinY ? 0 : pixel * 0.5);
+        }
+    }
+    [popover showRelativeToRect:positioningRect ofView:view preferredEdge:edge];
+    if (updating) popover.animates = YES;
 }
 
 - (void)showGlyphInformationForEntry:(GAAllGlyphEntry *)entry rect:(NSRect)rect inView:(NSView *)view {
-    [self handlePrimaryClick:view];
+    [self prepareGlyphPopoverInView:view];
+    self.glyphPopoverEntry = entry;
+    self.glyphPopoverAnchorRect = rect;
+    self.glyphPopoverAnchorView = view;
     GAFontDocument *document = self.fontDocument;
     NSUInteger request = self.glyphPopoverRequest;
     NSProgress *progress = [NSProgress discreteProgressWithTotalUnitCount:1];
@@ -870,7 +1214,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             if (!controller || !variant || progress.cancelled || request != controller.glyphPopoverRequest ||
                 controller.fontDocument != document || view.window != controller.window) return;
             controller.glyphPopoverLookup = nil;
-            GAGlyphInformationController *information = [GAGlyphInformationController new];
+            GAGlyphInformationController *information =
+                (GAGlyphInformationController *)controller.glyphPopover.contentViewController;
+            controller.glyphPopover.animates = NO;
+            if (!information) information = [GAGlyphInformationController new];
             [information setVariant:variant];
             [controller showGlyphPopover:information rect:rect inView:view preferredEdge:NSRectEdgeMaxY];
         });
@@ -878,33 +1225,73 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)showGlyphChoicesForHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect inView:(NSView *)view {
-    [self handlePrimaryClick:view];
+    [self prepareGlyphPopoverInView:view];
     if (!self.sidebarHidden) return;
-    if (![self.window makeFirstResponder:nil]) return;
-    if (![self canEditFromScanSnapshotForText:self.sidebarViewController.text]) return;
+    if (!self.glyphPopover && ![self.window makeFirstResponder:nil]) return;
+    self.glyphPopoverHit = hit;
+    self.glyphPopoverAnchorRect = rect;
+    self.glyphPopoverAnchorView = view;
     NSUInteger request = self.glyphPopoverRequest;
-    GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
     self.glyphPopoverScrollView = view.enclosingScrollView;
     __weak typeof(self) weakSelf = self;
     [self selectLayoutGlyphIDs:hit.glyphIDs multiRange:hit.range leadingGlyphIDs:hit.leadingGlyphIDs
                  leadingRange:hit.leadingRange doubleClick:NO completion:^{
         GAMainWindowController *controller = weakSelf;
-        if (!controller || request != controller.glyphPopoverRequest || !controller.sidebarHidden ||
-            ![context matchesContext:[controller currentGlyphResolutionContext]]) return;
-        NSViewController *choices = [controller.sidebarViewController glyphChoicesForTextRange:hit.range
+        if (!controller || request != controller.glyphPopoverRequest || !controller.sidebarHidden) return;
+        NSRange range = controller.sidebarViewController.selectedGlyphTextRange;
+        GAGlyphResolutionContext *context = [controller currentGlyphResolutionContext];
+        __block __weak GAGlyphChoicesController *presentedChoices;
+        controller.glyphPopover.animates = NO;
+        GAGlyphChoicesController *choices = [controller.sidebarViewController glyphChoicesForTextRange:range
             maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
+            updatingController:(GAGlyphChoicesController *)controller.glyphPopover.contentViewController
             onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
                 GAMainWindowController *owner = weakSelf;
-                if (!owner || request != owner.glyphPopoverRequest ||
+                if (!owner || owner.glyphPopover.contentViewController != presentedChoices ||
                     ![context matchesContext:[owner currentGlyphResolutionContext]]) return;
                 [owner closeGlyphPopover];
                 [owner editGlyphVariant:variant inGroup:group insert:insert];
             }];
+        presentedChoices = choices;
         NSRectEdge edge = view.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
             ? NSRectEdgeMinX : NSRectEdgeMaxX;
         if (choices) [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:edge];
     }];
-    self.glyphPopoverLookup = self.layoutLookup;
+}
+
+- (BOOL)navigateGlyphPopoverForEvent:(NSEvent *)event {
+    if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
+        if (self.glyphPopoverHit || self.glyphPopoverEntry) {
+            [self closeGlyphPopover];
+            return YES;
+        }
+        GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+        if (gallery.informationPopoverShown) {
+            [gallery closeNamePopover];
+            return YES;
+        }
+    }
+    if (!self.glyphPopoverHit && !self.glyphPopoverEntry) return NO;
+    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
+    BOOL arrow = sideways || event.keyCode == 125 || event.keyCode == 126;
+    if (!arrow) return NO;
+    if (!GAModifiersAre(event.modifierFlags, 0) || (self.glyphPopoverHit && !sideways)) return NO;
+    NSView *view = self.glyphPopoverAnchorView;
+    NSRect rect;
+    GAAllGlyphEntry *entry;
+    GAGlyphLayoutRun *hit;
+    if (self.glyphPopoverEntry)
+        entry = [self.detailViewController neighborOfAllGlyphEntry:self.glyphPopoverEntry
+            keyCode:event.keyCode rect:&rect inView:&view];
+    else
+        hit = [self.detailViewController neighborOfMultiGlyphHit:self.glyphPopoverHit
+            rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
+    if (!entry && !hit) return YES;
+    self.updatingGlyphPopover = YES;
+    if (entry) [self showGlyphInformationForEntry:entry rect:rect inView:view];
+    else [self showGlyphChoicesForHit:hit rect:rect inView:view];
+    self.updatingGlyphPopover = NO;
+    return YES;
 }
 
 #pragma mark - Glyph navigation
@@ -1032,7 +1419,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     (void)sender;
     if (!self.canNavigateBack) return;
     __weak typeof(self) weakSelf = self;
-    [self performHistoryNavigation:^{
+    [self enqueueHistoryNavigation:^{
         [weakSelf navigateToStep:[weakSelf nextNavigationStepForward:NO]];
     }];
 }
@@ -1040,7 +1427,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)navigateForward:(id)sender {
     (void)sender;
     __weak typeof(self) weakSelf = self;
-    [self performHistoryNavigation:^{
+    [self enqueueHistoryNavigation:^{
         [weakSelf navigateToStep:[weakSelf nextNavigationStepForward:YES]];
     }];
 }
@@ -1048,12 +1435,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)navigateToStep:(GAGlyphNavigationStep *)step {
     GANavigationAvailability availability = [self navigationAvailabilityForStep:step];
     if (availability == GANavigationUnavailable) {
+        if (self.glyphOperations.firstObject.kind == GAGlyphOperationHistory)
+            self.glyphOperations.firstObject.historyNavigation = nil;
         [self cancelLayoutNavigation];
-        return;
-    }
-    if ([self navigationAnalysisPending]) {
-        __weak typeof(self) weakSelf = self;
-        [self performHistoryNavigation:^{ [weakSelf navigateToStep:step]; }];
         return;
     }
     if (availability == GANavigationPending) {
@@ -1075,14 +1459,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     [self restoreNavigationToStep:step filterOutputs:nil];
 }
 
-- (void)performHistoryNavigation:(dispatch_block_t)navigation {
-    [self cancelPendingGlyphJump];
-    self.pendingHistoryNavigation = navigation;
-    if (![self navigationAnalysisPending]) navigation();
+- (void)enqueueHistoryNavigation:(dispatch_block_t)navigation {
+    [self cancelPendingGlyphJumpPreservingGlyphEdits:YES];
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationHistory;
+    operation.historyNavigation = navigation;
+    [self enqueueGlyphOperation:operation];
 }
 
 - (void)resolveHistoryStep:(GAGlyphNavigationStep *)step {
-    dispatch_block_t retry = self.pendingHistoryNavigation;
     [self cancelPendingNavigation];
     [self cancelGlyphFilterRequest];
     GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
@@ -1108,7 +1493,9 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             if (resolution) {
                 [controller restoreNavigationToStep:step filterOutputs:nil];
             } else {
-                if (retry) [controller performHistoryNavigation:retry];
+                GAGlyphOperation *operation = controller.glyphOperations.firstObject;
+                operation.applied = NO;
+                [controller drainGlyphOperations];
                 [controller updateNavigationButton];
             }
         });
@@ -1123,13 +1510,17 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (step.mode == GAViewModeAllGlyphs && ![self glyphFilterMatchesTag:step.filterTag])
         [self applyGlyphFilter:step.filterTag outputs:outputs];
     if ([self navigationSelectionMatchesCurrentText:step]) {
-        if (step.glyphIdentity) {
-            if (![self.sidebarViewController selectGlyphIdentity:step.glyphIdentity textRange:step.range]) {
-                GAGlyphResolution *resolution = [self historyResolutionForStep:step].resolution;
-                if (resolution) [self.sidebarViewController showGlyphResolution:resolution];
+        BOOL selected = step.glyphIdentity
+            ? [self.sidebarViewController selectGlyphIdentity:step.glyphIdentity textRange:step.range]
+            : [self.sidebarViewController selectGlyphIDs:step.glyphIDs textRange:step.range];
+        if (!selected && step.glyphIdentity) {
+            GAGlyphResolution *resolution = [self historyResolutionForStep:step].resolution;
+            if (resolution) {
+                [self.sidebarViewController showGlyphResolution:resolution];
+                selected = YES;
             }
         }
-        else [self.sidebarViewController selectGlyphIDs:step.glyphIDs textRange:step.range];
+        if (selected) self.glyphOperationTargetInvalid = NO;
     }
     [self setViewMode:step.mode];
     self.navigationFilterChange = NO;
@@ -1139,7 +1530,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)chooseNavigationStep:(NSMenuItem *)item {
     __weak typeof(self) weakSelf = self;
     GAGlyphNavigationStep *step = item.representedObject;
-    [self performHistoryNavigation:^{ [weakSelf navigateToStep:step]; }];
+    [self enqueueHistoryNavigation:^{ [weakSelf navigateToStep:step]; }];
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
@@ -1257,24 +1648,45 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)cancelLayoutNavigation {
-    self.pendingHistoryNavigation = nil;
-    self.pendingNavigation.layoutSourceRange = nil;
+    [self cancelLayoutNavigationPreservingGlyphEdits:NO];
+}
+
+- (void)cancelLayoutNavigationPreservingGlyphEdits:(BOOL)preserve {
+    GAGlyphOperation *active = self.glyphOperations.firstObject;
+    if (!self.applyingGlyphOperation && !self.publishingGlyphSnapshot && !self.suppressNavigationRecording) {
+        BOOL dependentEdit = NO;
+        for (GAGlyphOperation *operation in self.glyphOperations.reverseObjectEnumerator) {
+            if (operation.kind == GAGlyphOperationHistory) {
+                if (!preserve || !dependentEdit) operation.historyNavigation = nil;
+            } else if (operation.kind != GAGlyphOperationSelect && operation.kind != GAGlyphOperationNavigate)
+                dependentEdit = YES;
+        }
+        if (preserve && active.kind == GAGlyphOperationHistory && active.historyNavigation) return;
+    }
     [self.layoutLookup cancel];
     self.layoutLookup = nil;
+    if (self.pendingFilterNavigationStep) [self cancelGlyphFilterRequest];
+    if (active.kind == GAGlyphOperationHistory && active.applied) [self scheduleGlyphOperations];
 }
 
 /// Cancel an old jump while preserving the ordinary input that still needs publication.
 - (void)cancelPendingGlyphJump {
+    [self cancelPendingGlyphJumpPreservingGlyphEdits:NO];
+}
+
+- (void)cancelPendingGlyphJumpPreservingGlyphEdits:(BOOL)preserve {
     if (self.pendingNavigation.opensSingleGlyph) {
         self.pendingNavigation.opensSingleGlyph = NO;
         self.pendingNavigation.previousStep = [self currentNavigationStep];
         self.pendingNavigation.selectionBeforeInput = [self sidebarNavigationStep];
     }
-    [self cancelLayoutNavigation];
+    [self cancelLayoutNavigationPreservingGlyphEdits:preserve];
 }
 
 - (void)cancelPendingNavigation {
-    if (self.pendingFilterNavigationStep) [self cancelGlyphFilterRequest];
+    // Explicit input, view and loading changes supersede older double-click jumps.
+    if (!self.applyingGlyphOperation && !self.publishingGlyphSnapshot && !self.suppressNavigationRecording)
+        for (GAGlyphOperation *operation in self.glyphOperations) operation.doubleClick = NO;
     self.pendingNavigation = nil;
     [self cancelLayoutNavigation];
 }
@@ -1413,6 +1825,13 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)appendAllGlyphEntry:(GAAllGlyphEntry *)entry {
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationAppend;
+    operation.entry = entry;
+    [self enqueueGlyphOperation:operation];
+}
+
+- (void)applyAllGlyphEntry:(GAAllGlyphEntry *)entry {
     NSNumber *scalar = GAInputScalarForGlyph(entry.unicodeScalars);
     BOOL needsSelection = scalar == nil;
     if (scalar == nil) {
@@ -1454,12 +1873,11 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if ([hit isDescendantOf:self.backToolbarItem.view]) return;
     BOOL preview = [hit isDescendantOf:self.detailViewController.view];
     BOOL sidebar = [hit isDescendantOf:self.sidebarViewController.view];
-    BOOL layoutJump = self.pendingNavigation.layoutSourceRange != nil;
-    if (!preview && !sidebar && !layoutJump) return;
+    if (!preview && !sidebar) return;
+    [self discardPendingGlyphSelection];
     if (self.pendingNavigation.opensSingleGlyph || self.pendingFilterNavigationStep)
-        [self cancelPendingNavigation];
-    else
-        [self cancelLayoutNavigation];
+        self.pendingNavigation = nil;
+    [self cancelLayoutNavigationPreservingGlyphEdits:YES];
     BOOL glyphList = (sidebar && [hit.enclosingScrollView.documentView isKindOfClass:NSTableView.class]) ||
         (self.detailViewController.glyphGalleryView &&
          [hit isDescendantOf:self.detailViewController.glyphGalleryView]);
@@ -1474,8 +1892,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         NSView *canvas = self.detailViewController.view;
         NSPoint point = [touch locationInView:canvas];
         return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
-            NSPointInRect(point, canvas.bounds) &&
-            (canvas.flipped ? point.y >= NSMidY(canvas.bounds) : point.y <= NSMidY(canvas.bounds));
+            NSPointInRect(point, canvas.bounds);
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
     NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];
@@ -1490,20 +1907,17 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     GAPendingNavigation *pending = self.pendingNavigation;
     GAGlyphNavigationStep *filter = self.pendingFilterNavigationStep;
     NSProgress *lookup = self.layoutLookup;
-    dispatch_block_t history = self.pendingHistoryNavigation;
-    NSValue *source = pending.layoutSourceRange;
+    GAGlyphOperation *operation = self.glyphOperations.lastObject;
     NSUInteger generation = self.workerGeneration;
-    BOOL preservesInputFocus = [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView
-        showsTouchNamePopover];
     __weak typeof(self) weakSelf = self;
     click.onClick = ^{
         GAMainWindowController *controller = weakSelf;
         if (!controller) return;
         if (!mouseCompatibleTap && controller.pendingNavigation == pending && controller.pendingFilterNavigationStep == filter &&
-            controller.layoutLookup == lookup && controller.pendingHistoryNavigation == history &&
-            controller.pendingNavigation.layoutSourceRange == source && controller.workerGeneration == generation)
+            controller.layoutLookup == lookup &&
+            controller.glyphOperations.lastObject == operation && controller.workerGeneration == generation)
             [controller handlePrimaryClick:hit];
-        [controller finishPrimaryClickAtView:hit preservesInputFocus:mouseCompatibleTap || preservesInputFocus];
+        [controller closeGalleryNamePopoverOutsideView:hit];
     };
     return YES;
 }
@@ -1533,23 +1947,41 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (BOOL)handleGlyphKeyEvent:(NSEvent *)event {
     if ([self.window.firstResponder isKindOfClass:NSText.class]) return NO;
+    if ([self navigateGlyphPopoverForEvent:event]) return YES;
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
-    if (self.viewMode != GAViewModeSingleGlyph) return NO;
-    if ([self.sidebarViewController performGlyphActivationForEvent:event]) return YES;
-    if (event.keyCode == 49 && self.sidebarHidden && GAModifiersAre(event.modifierFlags, 0)) {
-        self.glyphGalleryOpen = !self.glyphGalleryOpen;
-        [self updateGlyphGalleryAnimated:YES];
-        return YES;
-    }
-    if (sideways && GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)) {
-        // Keep history keys out of NSCollectionView's own arrow handling,
-        // including when the corresponding history command is unavailable.
+    BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
+    BOOL plain = GAModifiersAre(event.modifierFlags, 0);
+    BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
+    if (sideways && command) {
         if (event.keyCode == 123 && self.canNavigateBack) [self navigateBack:nil];
         if (event.keyCode == 124 && self.canNavigateForward) [self navigateForward:nil];
         return YES;
     }
-    return self.sidebarHidden &&
-        [self.sidebarViewController performGlyphNavigationForEvent:event horizontal:YES];
+    if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    if (GAIsGlyphDeletionKey(event)) operation.kind = GAGlyphOperationDelete;
+    else if (GAIsGlyphActivationKey(event) &&
+             (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph)) {
+        operation.kind = GAGlyphOperationActivateSelected;
+        operation.insert = GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
+    } else if ((sideways || vertical) && (plain || (vertical && command))) {
+        BOOL verticalPage = self.sidebarHidden && self.viewMode == GAViewModeMultiCharacter && self.verticalWriting;
+        BOOL gallery = self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph && self.glyphGalleryOpen;
+        if (plain && ((verticalPage && sideways) ||
+            (vertical && self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph && !verticalPage))) return NO;
+        if (command && self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph) return NO;
+        operation = [self glyphNavigationForEvent:event
+            byGroup:plain && ((gallery || verticalPage) ? vertical : sideways) toEdge:command];
+    } else {
+        if (event.keyCode == 49 && plain && self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph) {
+            self.glyphGalleryOpen = !self.glyphGalleryOpen;
+            [self updateGlyphGalleryAnimated:YES];
+            return YES;
+        }
+        return NO;
+    }
+    [self enqueueGlyphOperation:operation];
+    return YES;
 }
 
 - (void)copy:(id)sender {
@@ -1586,7 +2018,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             self.fontLoadGeneration += 1;
         }
         [self invalidateWorkerQueries];
-        self.pendingGlyphEdit = nil;
+        [self cancelGlyphOperations];
         [self.variationPopover close];
     }
 }
@@ -1635,22 +2067,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSWindow *window = event.window;
     NSView *hit = window == self.window
         ? [(GADropWindow *)window viewAtWindowPoint:event.locationInWindow] : nil;
-    [self handleInputBlankClickInWindow:window hitView:hit];
-}
-
-- (void)finishPrimaryClickAtView:(NSView *)hit preservesInputFocus:(BOOL)preservesInputFocus {
-    NSScrollView *gallery = self.detailViewController.glyphGalleryView;
-    if (gallery && ![hit isDescendantOf:gallery])
-        [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
-    // Mouse focus belongs to the shared mouse-down monitor; keep direct-touch
-    // completion here without retrying a mouse focus handoff on release.
-    NSEventType type = NSApp.currentEvent.type;
-    if (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp) return;
-    if (!preservesInputFocus && GAInputShouldEndEditingForBlankHit(hit))
-        [self handleInputBlankClickInWindow:hit.window hitView:hit];
-}
-
-- (void)handleInputBlankClickInWindow:(NSWindow *)window hitView:(NSView *)hit {
     if (window == nil) return;
     BOOL mainClick = window == self.window;
     if (mainClick && [hit isDescendantOf:self.backToolbarItem.view]) return;
@@ -1661,6 +2077,12 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     } else {
         [(GAVariationViewController *)self.variationPopover.contentViewController focusWindow];
     }
+}
+
+- (void)closeGalleryNamePopoverOutsideView:(NSView *)hit {
+    NSScrollView *gallery = self.detailViewController.glyphGalleryView;
+    if (gallery && ![hit isDescendantOf:gallery])
+        [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
 }
 
 #pragma mark - Toolbar
@@ -2132,7 +2554,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
             }
             GAGlyphVariant *selected = preserve ? self.lastSelectedVariant : nil;
             [self cancelLayoutNavigation];
-            self.pendingGlyphEdit = nil;
+            [self cancelGlyphOperations];
             self.fontDocument = document;
             if (!document.hasRightToLeftLanguages)
                 [self setBaseWritingDirection:NSWritingDirectionNatural];
@@ -2254,9 +2676,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 - (void)popoverWillClose:(NSNotification *)notification {
     NSPopover *popover = notification.object;
-    if ([popover.contentViewController isKindOfClass:GAGlyphChoicesController.class] &&
+    id content = popover.contentViewController;
+    if ([content conformsToProtocol:@protocol(GAGlyphPopoverNavigation)] &&
+        ((id<GAGlyphPopoverNavigation>)content).onNavigationKey &&
         GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view)) {
-        // Release the picker before AppKit tries to restore an input key view.
         [self.sidebarViewController focusGlyphList];
     }
 }
@@ -2294,91 +2717,32 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 #pragma mark - Selection runs and activation
 
-- (NSRange)sourceRangeForVariant:(GAGlyphVariant *)variant
-                         inGroup:(GACharacterGroup *)group
-                            text:(NSString *)text {
-    NSRange range = GAExactGlyphSourceRange(variant, group);
-    if (range.location == NSNotFound || range.length == 0 ||
-        NSMaxRange(range) > text.length) {
-        range = group.textRange;
-    }
-    if (range.location == NSNotFound || range.length == 0 ||
-        NSMaxRange(range) > text.length) {
-        if (group.text.length > 0) {
-            range = [text rangeOfString:group.text];
-        }
-    }
-    return range;
-}
-
 - (BOOL)canEditFromScanSnapshotForText:(NSString *)text {
     return self.scanSnapshotGeneration == self.workerGeneration &&
         [self.scanSnapshot.text isEqualToString:text];
 }
 
-- (void)deferGlyphEditForVariant:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group
-                         insert:(BOOL)insert {
-    GAPendingGlyphEdit *edit = [[GAPendingGlyphEdit alloc] init];
-    edit.group = group;
-    edit.variant = variant;
-    edit.insert = insert;
-    self.pendingGlyphEdit = edit;
-}
-
-/// Map a surviving source before publication resets the sidebar's edit baseline.
-- (NSRange)mappedSourceRange:(NSRange)source inText:(NSString *)text {
-    if (source.location == NSNotFound || !source.length ||
-        NSMaxRange(source) > self.scanSnapshot.text.length) {
-        return NSMakeRange(NSNotFound, 0);
-    }
-    NSRange mapped = [self.sidebarViewController currentInputRangeForDisplayedRange:source];
-    if (mapped.location == NSNotFound || NSMaxRange(mapped) > text.length ||
-        ![[self.scanSnapshot.text substringWithRange:source]
-            isEqualToString:[text substringWithRange:mapped]]) {
-        return NSMakeRange(NSNotFound, 0);
-    }
-    return mapped;
-}
-
-- (GAPendingGlyphEdit *)resolvedGlyphEditInSnapshot:(GAScanDisplaySnapshot *)snapshot {
-    GAPendingGlyphEdit *edit = self.pendingGlyphEdit;
-    self.pendingGlyphEdit = nil;
-    if (!edit) return nil;
-    NSRange mapped = [self mappedSourceRange:GAExactGlyphSourceRange(edit.variant, edit.group) inText:snapshot.text];
-    if (mapped.location == NSNotFound) return nil;
-
-    GAPendingGlyphEdit *match;
-    for (GACharacterGroup *group in snapshot.display) {
-        if (!NSIntersectionRange(group.textRange, mapped).length ||
-            group.seeded != edit.group.seeded ||
-            group.insertedLigature != edit.group.insertedLigature) continue;
-        for (GAGlyphVariant *variant in group.variants) {
-            if (variant.isLigature != edit.variant.isLigature ||
-                !NSEqualRanges(GAExactGlyphSourceRange(variant, group), mapped) ||
-                !GAGlyphIdentityFieldsEqual(variant, edit.variant)) continue;
-            if (match) return nil;
-            match = [[GAPendingGlyphEdit alloc] init];
-            match.group = group;
-            match.variant = variant;
-            match.insert = edit.insert;
-        }
-    }
-    return match;
-}
-
 - (void)editGlyphVariant:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group insert:(BOOL)insert {
+    NSRange range = GAExactGlyphSourceRange(variant, group);
+    if (self.applyingGlyphOperation) {
+        [self applyGlyphVariant:variant sourceRange:range insert:insert];
+        return;
+    }
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationActivate;
+    operation.source = [self.sidebarViewController trackInputSourceRange:
+        [self.sidebarViewController currentInputRangeForDisplayedRange:range]];
+    operation.groupSource = [self.sidebarViewController trackInputSourceRange:
+        [self.sidebarViewController currentInputRangeForDisplayedRange:group.textRange]];
+    operation.variant = variant;
+    operation.insert = insert;
+    [self enqueueGlyphOperation:operation];
+}
+
+- (void)applyGlyphVariant:(GAGlyphVariant *)variant sourceRange:(NSRange)range insert:(BOOL)insert {
     NSAttributedString *currentText = self.sidebarViewController.attributedText;
     NSString *text = currentText.string;
-    if (![self canEditFromScanSnapshotForText:text]) {
-        [self deferGlyphEditForVariant:variant inGroup:group insert:insert];
-        return;
-    }
-    NSRange range = [self sourceRangeForVariant:variant inGroup:group text:text];
-    if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) {
-        NSBeep();
-        return;
-    }
-
+    if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return;
     GAGlyphSelection *selection = nil;
     NSString *sourceText = [text substringWithRange:range];
     NSString *payload = GAActivationPayloadForVariant(variant, sourceText, &selection);
@@ -2453,6 +2817,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 }
 
 - (void)scheduleAnalysisForReason:(GAAnalysisReason)reason {
+    for (GAGlyphOperation *operation in self.glyphOperations) {
+        [operation.lookup cancel];
+        operation.lookup = nil;
+    }
     [self closeGlyphPopover];
     GAPendingNavigation *previous = self.pendingNavigation.opensSingleGlyph ? nil : self.pendingNavigation;
     [self cancelPendingNavigation];
@@ -2503,7 +2871,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)clearScanDisplay {
     [self updateNavigationSourcesForText:@"" publishing:YES];
     [self cancelLayoutNavigation];
-    self.pendingGlyphEdit = nil;
     self.scanSnapshot = nil;
     self.historyResolutionContext = nil;
     self.historyResolutions = nil;
@@ -2622,12 +2989,10 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         ![snapshot.text isEqualToString:self.sidebarViewController.text]) {
         return;
     }
-    dispatch_block_t historyNavigation = self.pendingHistoryNavigation;
-    NSValue *layoutSource = self.pendingNavigation.layoutSourceRange;
-    NSRange layoutTarget = layoutSource
-        ? [self mappedSourceRange:layoutSource.rangeValue inText:snapshot.text] : NSMakeRange(NSNotFound, 0);
+    GAGlyphOperation *operation = self.glyphOperations.firstObject;
+    if (operation.kind == GAGlyphOperationHistory && operation.historyNavigation) operation.applied = NO;
+    self.publishingGlyphSnapshot = YES;
     [self cancelLayoutNavigation];
-    GAPendingGlyphEdit *edit = [self resolvedGlyphEditInSnapshot:snapshot];
     [self updateNavigationSourcesForText:snapshot.text publishing:YES];
     self.navigationInputReplay = NO;
     self.scanSnapshot = snapshot;
@@ -2657,13 +3022,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         }
     }
     [self updateNavigationButton];
-    if (edit) {
-        [self editGlyphVariant:edit.variant inGroup:edit.group insert:edit.insert];
-    } else if (layoutTarget.location != NSNotFound && self.glyphNavigationEnabled &&
-               self.viewMode == GAViewModeMultiCharacter) {
-        [self.detailViewController activateMultiGlyphInTextRange:layoutTarget];
-    }
-    if (historyNavigation) [self performHistoryNavigation:historyNavigation];
+    self.publishingGlyphSnapshot = NO;
+    [self drainGlyphOperations];
 }
 
 #pragma mark - Errors

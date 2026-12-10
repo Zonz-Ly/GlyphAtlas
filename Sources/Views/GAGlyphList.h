@@ -25,6 +25,8 @@ FOUNDATION_EXPORT BOOL GAIsGlyphActivationKey(NSEvent *event);
 FOUNDATION_EXPORT BOOL GAIsGlyphDeletionKey(NSEvent *event);
 FOUNDATION_EXPORT BOOL GAIsGlyphCopyKey(NSEvent *event);
 FOUNDATION_EXPORT void GACopyGlyphEncoding(GAGlyphVariant * _Nullable variant);
+FOUNDATION_EXPORT NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *rows, NSInteger selected,
+                                                   BOOL forward, BOOL group, BOOL edge);
 /// Shared navigation rules; each presentation scrolls its own row sequence.
 FOUNDATION_EXPORT BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInteger selected,
                                            BOOL horizontal, NSInteger *target, BOOL *edge);

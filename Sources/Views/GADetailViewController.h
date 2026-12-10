@@ -50,7 +50,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
 /// Actual single native glyphs for source spans, including while preview is hidden.
 - (NSDictionary<NSValue *, NSNumber *> *)singleMultiGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges;
-- (void)activateMultiGlyphInTextRange:(NSRange)range;
+- (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range;
+- (nullable GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
+                                             forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;
+- (nullable GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+                                               rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;
 - (void)setTextAlignment:(NSTextAlignment)alignment;
 - (void)setBaseWritingDirection:(NSWritingDirection)direction;
 - (void)setTypesettingLanguage:(NSString *)language;

@@ -230,7 +230,11 @@
         } else if (gridPage) {
             CGFloat page = NSHeight(scrollView.contentView.safeAreaRect);
             bounds.origin.y += page * (scrollView.contentView.flipped == right ? 1 : -1);
-        } else if (left || right) bounds.origin.x += scrollView.horizontalLineScroll * (right ? 1 : -1);
+        } else if (left || right) {
+            CGFloat line = self.multiView.vertical ? self.multiView.lineStride : scrollView.horizontalLineScroll;
+            if (line <= 0) line = scrollView.horizontalLineScroll;
+            bounds.origin.x += line * (right ? 1 : -1);
+        }
         else return NO;
         GAScrollToProposedBounds(scrollView, bounds);
     }
@@ -441,8 +445,18 @@
     [self.allGlyphsView setVisibleGlyphIDs:glyphIDs];
 }
 
-- (void)activateMultiGlyphInTextRange:(NSRange)range {
-    [self.multiView selectGlyphInTextRange:range doubleClick:YES];
+- (GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
+                                     forward:(BOOL)forward neighborRect:(NSRect *)neighborRect {
+    return [self.multiView neighborOfGlyphHit:hit rect:rect forward:forward neighborRect:neighborRect];
+}
+
+- (GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+                                       rect:(NSRect *)rect inView:(NSView **)view {
+    return [self.allGlyphsView neighborOfEntry:entry keyCode:keyCode rect:rect inView:view];
+}
+
+- (GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range {
+    return [self.multiView glyphHitInTextRange:range];
 }
 
 - (void)setShowsMetrics:(BOOL)showsMetrics {
@@ -545,6 +559,7 @@
 }
 
 - (void)setWritingDirectionVertical:(BOOL)vertical {
+    ((GAGlyphPreviewScrollView *)self.multiScrollView).scrollsHorizontally = vertical;
     self.multiView.vertical = vertical;
     [self updateMultiLayout];
 }

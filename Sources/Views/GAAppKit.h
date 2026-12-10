@@ -48,6 +48,10 @@ API_AVAILABLE(macos(26.1))
 @property NSInteger maximumNumberOfTouches API_AVAILABLE(macos(27.0));
 @end
 
+@interface NSScrollView (GAMacOS27SDKDeclarations)
+@property(readonly) NSGestureRecognizer *scrollGestureForRelationships API_AVAILABLE(macos(27.0));
+@end
+
 typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
     NSMenuItemImageVisibilityAutomatic = 0,
     NSMenuItemImageVisibilityVisible = 1,
@@ -68,14 +72,6 @@ NS_INLINE BOOL GAModifiersAre(NSEventModifierFlags modifiers,
         NSEventModifierFlagCommand | NSEventModifierFlagShift |
         NSEventModifierFlagOption | NSEventModifierFlagControl;
     return (modifiers & mask) == expected;
-}
-
-/// Consume the accumulated change so the next update is relative to the current size.
-NS_INLINE CGFloat GAConsumeMagnificationScale(NSMagnificationGestureRecognizer *gesture,
-                                              CGFloat sensitivity) {
-    CGFloat scale = 1.0 + sensitivity * gesture.magnification;
-    gesture.magnification = 0;
-    return scale;
 }
 
 /// Mouse-down events that open a contextual menu.

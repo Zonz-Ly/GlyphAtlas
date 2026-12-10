@@ -20,6 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)zoomOut;
 - (void)resetZoom;
 - (BOOL)containsGlyphAtWindowPoint:(NSPoint)point;
+- (nullable GAAllGlyphEntry *)neighborOfEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+                                        rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;
 /// Scrolls the grid so the given glyph ID is visible. `quick` uses the short
 /// append flash (0.2 s highlight + 0.8 s fade) instead of the locate animation.
 - (void)revealGlyphID:(NSNumber *)glyphID quick:(BOOL)quick;

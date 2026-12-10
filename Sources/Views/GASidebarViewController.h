@@ -4,6 +4,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAGlyphChoicesController;
+
 typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollGroup = 0,
     GAPendingSelectionScrollSelectedToTopIfNeeded,
@@ -29,6 +31,12 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Called before an explicit list/layout selection changes, never for query publication.
 @property (nonatomic, copy, nullable) void (^onWillNavigate)(void);
 
+/// Explicit selection intent, before a potentially stale list changes its highlight.
+/// Return YES when the window accepts it for deferred execution.
+@property (nonatomic, copy, nullable) BOOL (^onSelectionRequested)(GACharacterGroup *, GAGlyphVariant *);
+@property (nonatomic, copy, nullable) void (^onDeleteRequested)(void);
+@property (nonatomic, copy, nullable) BOOL (^onSelectedGlyphActivationRequested)(BOOL insert);
+
 #pragma mark - Input state
 
 @property (nonatomic, readonly) NSString *text;
@@ -45,6 +53,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 #pragma mark - Immediate glyph selection
 
 @property (nonatomic, readonly) NSRange selectedGlyphTextRange;
+@property (nonatomic, readonly) NSRange selectedGlyphSourceRange;
 
 @property (nonatomic, readonly) NSString *selectedGlyphSourceText;
 
@@ -61,6 +70,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (BOOL)selectGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range;
 
 - (void)selectBaseForTextRange:(NSRange)range;
+- (void)clearGlyphSelection;
 
 /// Replaces the previous temporary row and selects the result in one update.
 /// The new row sits immediately below its existing parent.
@@ -133,11 +143,16 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// row's surviving source through the retained editor without taking focus.
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
 
-/// Return / Shift-Return share activation with the single-glyph window.
-- (BOOL)performGlyphActivationForEvent:(NSEvent *)event;
+- (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
 
-/// One selection implementation for sidebar keys and the hidden-sidebar canvas.
-- (BOOL)performGlyphNavigationForEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
+/// Called by the window's ordered operation owner after current analysis publishes.
+- (void)navigateGlyphForward:(BOOL)forward byGroup:(BOOL)group toEdge:(BOOL)edge;
+- (void)deleteSelectedGlyphSource;
+/// Source coordinates of the just-completed edit's requested selection.
+@property (nonatomic, readonly) NSRange glyphOperationResultRange;
+@property (nonatomic, readonly) NSRange pendingAutomaticGlyphSelectionRange;
+- (BOOL)selectGlyphOperationResult:(NSArray<NSNumber *> *)glyphIDs
+                          identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range;
 
 #pragma mark - Focus and field editor
 
@@ -155,8 +170,9 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (void)revealGlyphListSelection;
 
 /// A native picker over the corresponding existing rows, including temporary glyphs.
-- (nullable NSViewController *)glyphChoicesForTextRange:(NSRange)range
+- (nullable GAGlyphChoicesController *)glyphChoicesForTextRange:(NSRange)range
                                          maximumHeight:(CGFloat)height
+                                    updatingController:(nullable GAGlyphChoicesController *)controller
                                             onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate;
 
 #pragma mark - Input and gallery presentation

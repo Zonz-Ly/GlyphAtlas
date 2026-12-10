@@ -22,10 +22,13 @@ FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 @interface GAGlyphGalleryView : NSCollectionView
 @property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
-/// Blank taps dismiss touch information without ending field editing.
-@property (nonatomic, readonly) BOOL showsTouchNamePopover;
 - (void)refreshAppearance;
 - (void)closeNamePopover;
+@property (nonatomic, readonly) BOOL informationPopoverShown;
+/// Record keyboard intent before selection may wait for analysis.
+- (void)prepareKeyboardSelection;
+/// Preserve the current information owner while committing a selection.
+- (void)performSelectionChange:(void (^)(void))changes;
 @end
 
 /// Receives wheel events across the entire strip, including its empty edges.

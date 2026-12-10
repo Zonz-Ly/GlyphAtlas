@@ -61,8 +61,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
 - (void)zoomTextIn;
 - (void)zoomTextOut;
-/// Reuses the current native glyph hit for a uniquely identified text span.
-- (BOOL)selectGlyphInTextRange:(NSRange)range doubleClick:(BOOL)doubleClick;
+/// Returns the unique current native hit intersecting this source span.
+- (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
+/// Native typographic neighbor: spatial left/right horizontally, previous/next in vertical text flow.
+- (nullable GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit
+                                           rect:(NSRect)rect forward:(BOOL)forward
+                                   neighborRect:(NSRect *)neighborRect;
 /// Actual single nonmissing glyphs owning the requested source spans. Hidden
 /// previews request only their native fragments, retaining full text context.
 - (NSDictionary<NSValue *, NSNumber *> *)singleGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges;

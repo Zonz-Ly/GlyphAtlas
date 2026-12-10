@@ -53,23 +53,24 @@ typedef NS_ENUM(NSUInteger, GAMagnificationControl) {
 
 // Direct touches arrive at recognizers, not through NSView's responder methods.
 // Read the pair before the native recognizer can begin and lock the operation.
-@interface GAMultiMagnificationGestureRecognizer : NSMagnificationGestureRecognizer
+@interface GAMultiMagnificationGestureRecognizer : GAMagnificationGestureRecognizer
+@property(nonatomic, weak) GAMultiGlyphView *glyphView;
 @end
 @implementation GAMultiMagnificationGestureRecognizer
 - (void)touchesBeganWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesBeganWithEvent:event];
 }
 - (void)touchesMovedWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesMovedWithEvent:event];
 }
 - (void)touchesEndedWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesEndedWithEvent:event];
 }
 - (void)touchesCancelledWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesCancelledWithEvent:event];
 }
 @end
@@ -461,10 +462,9 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 #pragma mark - View
 
-@interface GAMultiGlyphView () <GAPrimaryClickOwner, NSGestureRecognizerDelegate>
+@interface GAMultiGlyphView () <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 - (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
-- (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
 - (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point;
 @property (nonatomic, strong) GAMultiTextView *textView;
 @property (nonatomic, copy) NSString *text;
@@ -527,11 +527,11 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         };
         _interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
 
-        NSMagnificationGestureRecognizer *magnification =
+        GAMultiMagnificationGestureRecognizer *magnification =
             [[GAMultiMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
-        magnification.delegate = self;
-        [self addGestureRecognizer:magnification];
+        magnification.glyphView = self;
+        _interaction.magnificationGesture = magnification;
     }
     return self;
 }
@@ -729,10 +729,9 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     self.textScale /= GAGlyphZoomStep;
 }
 
-- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
-    (void)gesture;
-    // Context menus must not leave magnification waiting on their mouse sequence.
-    return !GAEventIsContextClick(event);
+- (void)viewDidMoveToSuperview {
+    [super viewDidMoveToSuperview];
+    [self.interaction viewDidMoveToSuperview];
 }
 
 - (void)readPinchTouches:(NSEvent *)event {
@@ -769,7 +768,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     self.pinchHasPair = NO;
 }
 
-- (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
+- (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {
     if (recognizer.state == NSGestureRecognizerStateBegan) {
         self.magnificationControl = self.pinchHasPair ? self.pinchCandidate : GAMagnificationText;
         // Keep the physical angle bands; exchange only the vertical-writing actions.
@@ -779,7 +778,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     }
     if (recognizer.state == NSGestureRecognizerStateBegan ||
         recognizer.state == NSGestureRecognizerStateChanged) {
-        CGFloat scale = GAConsumeMagnificationScale(recognizer, 0.8);
+        CGFloat scale = [recognizer consumeScaleWithTrackpadSensitivity:0.8];
         switch (self.magnificationControl) {
             case GAMagnificationBoundingBox:
                 self.sideInsetFraction = 0.5 * (1.0 - GABoundingBoxPageFractionForScale(
@@ -1556,6 +1555,46 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     return YES;
 }
 
+- (GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
+                               forward:(BOOL)forward neighborRect:(NSRect *)neighborRect {
+    NSPoint origin = NSMakePoint(NSMidX(rect), NSMidY(rect));
+    if (self.vertical) {
+        NSUInteger current = [self.glyphHits indexOfObjectPassingTest:^BOOL(GAGlyphLayoutRun *candidate,
+                                                                         NSUInteger index, BOOL *stop) {
+            (void)index; (void)stop;
+            return NSEqualRanges(candidate.range, hit.range);
+        }];
+        if (current == NSNotFound) return nil;
+        NSInteger step = forward ? 1 : -1;
+        for (NSInteger index = (NSInteger)current + step;
+             index >= 0 && index < (NSInteger)self.glyphHits.count; index += step) {
+            GAGlyphLayoutRun *candidate = self.glyphHits[(NSUInteger)index];
+            if ([self getRect:neighborRect forGlyphHit:candidate atPoint:origin]) return candidate;
+        }
+        return nil;
+    }
+    GAGlyphLayoutRun *nearest = nil;
+    NSRect nearestRect = NSZeroRect;
+    CGFloat bestCross = CGFLOAT_MAX, bestAlong = CGFLOAT_MAX, bestCenter = CGFLOAT_MAX;
+    for (GAGlyphLayoutRun *candidate in self.glyphHits) {
+        if (NSEqualRanges(candidate.range, hit.range)) continue;
+        NSRect frame;
+        if (![self getRect:&frame forGlyphHit:candidate atPoint:origin]) continue;
+        CGFloat along = (NSMidX(frame) - origin.x) * (forward ? 1 : -1);
+        if (along <= 0) continue;
+        CGFloat cross = MAX(0, MAX(NSMinY(frame) - NSMaxY(rect), NSMinY(rect) - NSMaxY(frame)));
+        CGFloat center = fabs(NSMidY(frame) - origin.y);
+        if (cross < bestCross || (cross == bestCross &&
+            (center < bestCenter || (center == bestCenter && along < bestAlong)))) {
+            nearest = candidate;
+            nearestRect = frame;
+            bestCross = cross; bestAlong = along; bestCenter = center;
+        }
+    }
+    if (nearest) *neighborRect = nearestRect;
+    return nearest;
+}
+
 - (GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range {
     if (self.textView.hidden || range.location == NSNotFound || !range.length) return nil;
     GAGlyphLayoutRun *match = nil;
@@ -1567,12 +1606,6 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         }
     }
     return match;
-}
-
-- (BOOL)selectGlyphInTextRange:(NSRange)range doubleClick:(BOOL)doubleClick {
-    GAGlyphLayoutRun *match = [self glyphHitInTextRange:range];
-    return match && self.onGlyphSelected
-        ? self.onGlyphSelected(match.glyphIDs, match.range, match.leadingGlyphIDs, match.leadingRange, doubleClick) : NO;
 }
 
 - (NSDictionary<NSValue *, NSNumber *> *)singleGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges {
