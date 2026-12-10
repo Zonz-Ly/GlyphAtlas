@@ -855,6 +855,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 - (void)enqueueGlyphOperation:(GAGlyphOperation *)operation {
     if (!operation) return;
+    if (operation.kind == GAGlyphOperationSelect || operation.kind == GAGlyphOperationNavigate)
+        [self cancelLayoutNavigation];
     if (!self.glyphOperations) self.glyphOperations = [NSMutableArray array];
     if (!self.glyphOperations.count && !self.glyphOperationTargetInvalid && (operation.kind == GAGlyphOperationDelete ||
         operation.kind == GAGlyphOperationActivateSelected)) {
@@ -922,10 +924,14 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     }
     [self.glyphOperations removeObjectAtIndex:0];
     if (operation.kind == GAGlyphOperationSelect && !self.glyphOperationTargetInvalid) {
+        self.applyingGlyphOperation = YES;
         [self finishLayoutNavigationForDoubleClick:operation.doubleClick];
         if (operation.completion) operation.completion();
+        self.applyingGlyphOperation = NO;
     }
     [self drainGlyphOperations];
+    dispatch_block_t history = self.pendingHistoryNavigation;
+    if (!self.glyphOperations.count && history) [self performHistoryNavigation:history];
 }
 
 - (void)drainGlyphOperations {
@@ -1441,7 +1447,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 - (void)performHistoryNavigation:(dispatch_block_t)navigation {
     [self cancelPendingGlyphJump];
     self.pendingHistoryNavigation = navigation;
-    if (![self navigationAnalysisPending]) navigation();
+    if (!self.glyphOperations.count && ![self navigationAnalysisPending]) navigation();
 }
 
 - (void)resolveHistoryStep:(GAGlyphNavigationStep *)step {
@@ -1624,7 +1630,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 }
 
 - (void)cancelLayoutNavigation {
-    self.pendingHistoryNavigation = nil;
+    if (!self.applyingGlyphOperation) self.pendingHistoryNavigation = nil;
     [self.layoutLookup cancel];
     self.layoutLookup = nil;
 }
