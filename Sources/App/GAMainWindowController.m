@@ -725,9 +725,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 }
 
 - (void)setViewMode:(GAViewMode)viewMode {
-    // An explicit view command supersedes older double-click jumps.
-    if (!self.applyingGlyphOperation && !self.publishingGlyphSnapshot && !self.suppressNavigationRecording)
-        for (GAGlyphOperation *operation in self.glyphOperations) operation.doubleClick = NO;
     [self closeGlyphPopover];
     // Record before changing mode: a glyph jump saves its selected glyph in the old view.
     if (_viewMode != viewMode) [self recordNavigation];
@@ -1687,6 +1684,9 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 }
 
 - (void)cancelPendingNavigation {
+    // Explicit input, view and loading changes supersede older double-click jumps.
+    if (!self.applyingGlyphOperation && !self.publishingGlyphSnapshot && !self.suppressNavigationRecording)
+        for (GAGlyphOperation *operation in self.glyphOperations) operation.doubleClick = NO;
     self.pendingNavigation = nil;
     [self cancelLayoutNavigation];
 }
