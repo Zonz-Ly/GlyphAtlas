@@ -146,6 +146,7 @@
     // Source List padding is resolved only after attachment to a window.
     NSScrollView *scroll = (NSScrollView *)self.view;
     NSTableView *table = self.tableView;
+    [scroll.superview layoutSubtreeIfNeeded];
     [table tile];
     NSSize size = self.preferredContentSize;
     size.height = MIN(self.maximumHeight, NSHeight(table.frame));
