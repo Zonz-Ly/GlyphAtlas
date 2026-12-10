@@ -701,6 +701,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSInteger row;
     BOOL edge;
     if (!GAGlyphNavigationRow(event, self.rows, self.tableView.selectedRow, horizontal, &row, &edge)) return NO;
+    [self.galleryCollectionView prepareKeyboardSelection];
     [self navigateToGlyphRow:row edge:edge forward:event.keyCode == 125];
     return YES;
 }
@@ -710,12 +711,19 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [self navigateToGlyphRow:row edge:edge forward:forward];
 }
 
+- (void)performGlyphSelectionChange:(void (^)(void))changes {
+    if (self.galleryCollectionView)
+        [self.galleryCollectionView performSelectionChange:changes];
+    else changes();
+}
+
 - (void)navigateToGlyphRow:(NSInteger)row edge:(BOOL)edge forward:(BOOL)forward {
-    [self.galleryCollectionView closeNamePopover];
-    if (row == NSNotFound) return;
-    [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-    if (edge && !self.glyphListIsHorizontal) GAScrollToVerticalEdge(self.scrollView, forward);
-    else [self revealGlyphListSelection];
+    [self performGlyphSelectionChange:^{
+        if (row == NSNotFound) return;
+        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+        if (edge && !self.glyphListIsHorizontal) GAScrollToVerticalEdge(self.scrollView, forward);
+        else [self revealGlyphListSelection];
+    }];
 }
 
 - (void)copy:(id)sender {
@@ -1140,24 +1148,26 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         GAGlyphListRow *row = rows[index];
         if (row.group != group || row.variant != variant) continue;
         if ([self notifyWillNavigateToRow:row]) return YES;
-        NSDictionary *anchor = replacesRows ? [self captureScrollAnchor] : nil;
-        self.suppressSelectionCallback = YES;
-        self.pendingSelectionGlyphIDs = nil;
-        self.pendingSelectionIdentity = nil;
-        // Publish only the final row set. Removing an old temporary item must
-        // not select/notify its parent or navigate before the target is ready.
-        if (replacesRows) {
-            self.temporaryResolution = temporary;
-            self.rows = rows;
-            [self reloadTableGeometry];
-        }
-        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index]
-                    byExtendingSelection:NO];
-        [self rememberSelectedRow:(NSInteger)index];
-        if (replacesRows) [self restoreScrollAnchor:anchor];
-        [self scrollGroupContainingRow:index];
-        self.suppressSelectionCallback = NO;
-        [self notifySelection];
+        [self performGlyphSelectionChange:^{
+            NSDictionary *anchor = replacesRows ? [self captureScrollAnchor] : nil;
+            self.suppressSelectionCallback = YES;
+            self.pendingSelectionGlyphIDs = nil;
+            self.pendingSelectionIdentity = nil;
+            // Publish only the final row set. Removing an old temporary item must
+            // not select/notify its parent or navigate before the target is ready.
+            if (replacesRows) {
+                self.temporaryResolution = temporary;
+                self.rows = rows;
+                [self reloadTableGeometry];
+            }
+            [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index]
+                        byExtendingSelection:NO];
+            [self rememberSelectedRow:(NSInteger)index];
+            if (replacesRows) [self restoreScrollAnchor:anchor];
+            [self scrollGroupContainingRow:index];
+            self.suppressSelectionCallback = NO;
+            [self notifySelection];
+        }];
         return YES;
     }
     return NO;

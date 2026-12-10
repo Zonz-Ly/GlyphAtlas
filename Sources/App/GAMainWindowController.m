@@ -585,13 +585,12 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
         return [weakSelf handleGlyphKeyEvent:event];
     };
-    ((GADropWindow *)window).onPrimaryClick = ^(NSView *hit) {
-        [weakSelf handlePrimaryClick:hit];
-    };
-    self.detailViewController.onPrimaryClick = self.detailViewController.boundingBoxView.onPrimaryClick = ^(NSView *hit) {
+    void (^primaryClick)(NSView *) = ^(NSView *hit) {
         [weakSelf handlePrimaryClick:hit];
         [weakSelf closeGalleryNamePopoverOutsideView:hit];
     };
+    ((GADropWindow *)window).onPrimaryClick = primaryClick;
+    self.detailViewController.onPrimaryClick = self.detailViewController.boundingBoxView.onPrimaryClick = primaryClick;
     GATouchClickObserver *click = [[GATouchClickObserver alloc] initWithTarget:self action:@selector(handleTouchClick:)];
     click.buttonMask = 0;
     click.allowedTouchTypes = NSTouchTypeMaskDirect;
@@ -893,6 +892,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     operation.forward = event.keyCode == 124 || event.keyCode == 125;
     operation.group = group;
     operation.edge = edge;
+    [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView prepareKeyboardSelection];
     return operation;
 }
 
@@ -1205,11 +1205,18 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 }
 
 - (BOOL)navigateGlyphPopoverForEvent:(NSEvent *)event {
-    if (!self.glyphPopoverHit && !self.glyphPopoverEntry) return NO;
     if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
-        [self closeGlyphPopover];
-        return YES;
+        if (self.glyphPopoverHit || self.glyphPopoverEntry) {
+            [self closeGlyphPopover];
+            return YES;
+        }
+        GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+        if (gallery.informationPopoverShown) {
+            [gallery closeNamePopover];
+            return YES;
+        }
     }
+    if (!self.glyphPopoverHit && !self.glyphPopoverEntry) return NO;
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
     BOOL arrow = sideways || event.keyCode == 125 || event.keyCode == 126;
     if (!arrow) return NO;

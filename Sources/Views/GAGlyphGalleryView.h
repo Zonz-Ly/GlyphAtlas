@@ -24,6 +24,11 @@ FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 - (void)refreshAppearance;
 - (void)closeNamePopover;
+@property (nonatomic, readonly) BOOL informationPopoverShown;
+/// Record keyboard intent before selection may wait for analysis.
+- (void)prepareKeyboardSelection;
+/// Preserve the current information owner while committing a selection.
+- (void)performSelectionChange:(void (^)(void))changes;
 @end
 
 /// Receives wheel events across the entire strip, including its empty edges.
