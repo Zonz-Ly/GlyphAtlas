@@ -1,4 +1,5 @@
 #import "GAMainWindowController.h"
+#import "Views/GAScrollSupport.h"
 #import "GAGlyphNavigation.h"
 #import "Views/GADetailViewController.h"
 #import "Views/GASidebarViewController.h"
@@ -1233,7 +1234,15 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
             rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
     if (!entry && !hit) return YES;
     self.updatingGlyphPopover = YES;
-    [view scrollRectToVisible:rect];
+    // Finish revealing the target before updating its popover. scrollRectToVisible:
+    // can animate after this transaction and dismiss the popover on later bounds changes.
+    NSScrollView *scroll = view.enclosingScrollView;
+    NSClipView *clip = scroll.contentView;
+    NSRect target = [clip convertRect:rect fromView:view];
+    NSRect bounds = clip.bounds;
+    bounds.origin.x = MIN(MAX(NSMinX(bounds), NSMaxX(target) - NSWidth(bounds)), NSMinX(target));
+    bounds.origin.y = MIN(MAX(NSMinY(bounds), NSMaxY(target) - NSHeight(bounds)), NSMinY(target));
+    GAScrollToProposedBounds(scroll, bounds);
     if (entry) [self showGlyphInformationForEntry:entry rect:rect inView:view];
     else [self showGlyphChoicesForHit:hit rect:rect inView:view];
     self.updatingGlyphPopover = NO;

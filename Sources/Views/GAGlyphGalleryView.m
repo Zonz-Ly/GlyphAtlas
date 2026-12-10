@@ -460,8 +460,10 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     if (!variant) return;
     NSPopover *popover = [self informationPopoverForVariant:variant];
     popover.animates = _touchNamePopover && !_keyboardInformation;
+    // Keep the item's original MaxY side across the collection's flipped Y axis.
+    NSRectEdge edge = self.flipped == item.view.flipped ? NSRectEdgeMaxY : NSRectEdgeMinY;
     [popover showRelativeToRect:[self convertRect:item.view.bounds fromView:item.view]
-                        ofView:self preferredEdge:NSRectEdgeMaxY];
+                        ofView:self preferredEdge:edge];
 }
 
 - (BOOL)informationPopoverShown {
