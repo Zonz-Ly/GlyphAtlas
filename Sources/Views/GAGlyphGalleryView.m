@@ -198,6 +198,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 @end
 
 @interface GAGlyphGalleryView () <NSPopoverDelegate, NSGestureRecognizerDelegate>
+@property (nonatomic, readonly) BOOL showsTouchNamePopover;
 @end
 
 @implementation GAGlyphGalleryView {

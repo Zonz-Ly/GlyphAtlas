@@ -84,7 +84,7 @@ static NSView *GAInputHitViewForEvent(NSEvent *event) {
     return [root hitTest:[root convertPoint:point toView:root.superview]];
 }
 
-BOOL GAInputShouldEndEditingForBlankHit(NSView *hitView) {
+static BOOL GAInputShouldEndEditingForBlankHit(NSView *hitView) {
     if (!GAInputClickMonitorToken || !hitView || !GAHasFocusedInput()) return NO;
     for (NSView *view = hitView; view != nil; view = view.superview) {
         if ([view isKindOfClass:NSTextField.class]) {
