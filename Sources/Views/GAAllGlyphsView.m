@@ -57,7 +57,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 @property (nonatomic, copy, nullable) void (^onDoubleClick)(GAAllGlyphEntry *entry);
 - (void)updateLayoutForWidth:(CGFloat)width;
 - (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick;
-- (NSUInteger)indexForGlyphID:(NSNumber *)glyphID;
 @end
 
 @implementation GAAllGlyphsGrid
@@ -231,7 +230,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     return index < self.entries.count ? (NSInteger)index : -1;
 }
 
-- (NSUInteger)indexForGlyphID:(NSNumber *)glyphID {
+- (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick {
     const NSUInteger target = glyphID.unsignedIntegerValue;
     NSArray<GAAllGlyphEntry *> *entries = self.entries;
     NSUInteger index = target;
@@ -246,15 +245,9 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
                 high = mid;
         }
         if (low == entries.count || entries[low].glyphID.unsignedIntegerValue != target)
-            return NSNotFound;
+            return;
         index = low;
     }
-    return index;
-}
-
-- (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick {
-    NSUInteger index = [self indexForGlyphID:glyphID];
-    if (index == NSNotFound) return;
     NSRect row = [self rectForIndex:index];
     if (NSIntersectsRect(row, [self unobscuredVisibleRect])) {
         [self scrollRectToVisible:NSInsetRect(row, -4, -4)];
@@ -427,15 +420,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 @end
 
 @implementation GAAllGlyphsView
-
-- (GAAllGlyphEntry *)entryForGlyphID:(NSNumber *)glyphID rect:(NSRect *)rect inView:(NSView **)view {
-    NSUInteger index = [self.grid indexForGlyphID:glyphID];
-    if (index == NSNotFound) return nil;
-    *rect = [self.grid rectForIndex:index];
-    *view = self.grid;
-    return self.grid.entries[index];
-}
-
 
 - (GAAllGlyphEntry *)neighborOfEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
                                rect:(NSRect *)rect inView:(NSView **)view {

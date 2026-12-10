@@ -24,9 +24,6 @@ FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 - (void)refreshAppearance;
 - (void)closeNamePopover;
-@property (nonatomic, readonly) BOOL informationPopoverShown;
-/// Preserve the visible information while selection/reload changes its item.
-- (void)updateInformationPopoverWithChanges:(void (^)(void))changes;
 @end
 
 /// Receives wheel events across the entire strip, including its empty edges.

@@ -1447,9 +1447,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSUInteger selected = [rows indexOfObjectIdenticalTo:[self selectedVariantRow]];
     __weak typeof(self) weakSelf = self;
     void (^deleteRow)(GAGlyphListRow *, NSEvent *) = ^(GAGlyphListRow *row, NSEvent *event) {
-        [weakSelf selectGlyphIdentity:row.variant.glyphIdentity
-            textRange:GAExactGlyphSourceRange(row.variant, row.group)];
-        [weakSelf performGlyphDeletionForEvent:event];
+        if ([weakSelf selectGlyphIdentity:row.variant.glyphIdentity textRange:row.group.textRange])
+            [weakSelf performGlyphDeletionForEvent:event];
     };
     NSInteger appliedRow = selected == NSNotFound ? -1 : (NSInteger)selected;
     if (controller) [controller updateRows:rows appliedRow:appliedRow maximumHeight:height

@@ -1508,11 +1508,6 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
 
 /// Native typographic segments preserve RTL, vertical transforms and advances.
 /// If a source spans several visual fragments, anchor to the one being pressed.
-- (BOOL)getPopoverRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit {
-    return [self getRect:rect forGlyphHit:hit
-                atPoint:NSMakePoint(NSMidX(self.visibleRect), NSMidY(self.visibleRect))];
-}
-
 - (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point {
     NSRange displayRange = GADisplayRangeForSourceRange(self.displaySourceIndices, hit.range);
     if (displayRange.location == NSNotFound) return NO;

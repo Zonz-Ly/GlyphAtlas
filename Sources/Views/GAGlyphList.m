@@ -75,17 +75,15 @@ NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *rows, NSInteger sel
         : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
 }
 
-/// Shared navigation rules; each presentation scrolls its own row sequence.
+/// Plain/Command row keys; each presentation owns its group shortcut.
 BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInteger selected,
                                  BOOL horizontal, NSInteger *target, BOOL *edge) {
     BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-    BOOL option = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
     BOOL arrow = event.keyCode == 125 || event.keyCode == 126 || (horizontal && sideways && !command);
-    if (!arrow || !(command || option || GAModifiersAre(event.modifierFlags, 0))) return NO;
-    *target = NSNotFound;
+    if (!arrow || !(command || GAModifiersAre(event.modifierFlags, 0))) return NO;
     *edge = command;
     BOOL forward = event.keyCode == 124 || event.keyCode == 125;
-    *target = GAGlyphNavigationTarget(rows, selected, forward, option, command);
+    *target = GAGlyphNavigationTarget(rows, selected, forward, NO, command);
     return YES;
 }

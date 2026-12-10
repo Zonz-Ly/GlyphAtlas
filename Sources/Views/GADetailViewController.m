@@ -230,7 +230,11 @@
         } else if (gridPage) {
             CGFloat page = NSHeight(scrollView.contentView.safeAreaRect);
             bounds.origin.y += page * (scrollView.contentView.flipped == right ? 1 : -1);
-        } else if (left || right) bounds.origin.x += scrollView.horizontalLineScroll * (right ? 1 : -1);
+        } else if (left || right) {
+            CGFloat line = self.multiView.vertical ? self.multiView.lineStride : scrollView.horizontalLineScroll;
+            if (line <= 0) line = scrollView.horizontalLineScroll;
+            bounds.origin.x += line * (right ? 1 : -1);
+        }
         else return NO;
         GAScrollToProposedBounds(scrollView, bounds);
     }
@@ -449,15 +453,6 @@
 - (GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
                                        rect:(NSRect *)rect inView:(NSView **)view {
     return [self.allGlyphsView neighborOfEntry:entry keyCode:keyCode rect:rect inView:view];
-}
-
-- (BOOL)getMultiGlyphPopoverRect:(NSRect *)rect forHit:(GAGlyphLayoutRun *)hit inView:(NSView **)view {
-    *view = self.multiView;
-    return [self.multiView getPopoverRect:rect forGlyphHit:hit];
-}
-
-- (GAAllGlyphEntry *)allGlyphEntryForID:(NSNumber *)glyphID rect:(NSRect *)rect inView:(NSView **)view {
-    return [self.allGlyphsView entryForGlyphID:glyphID rect:rect inView:view];
 }
 
 - (GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range {
