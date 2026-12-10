@@ -135,6 +135,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         cell.searchButtonCell = nil;
         cell.cancelButtonCell = nil;
     }
+    if (!toolbar) [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+        forOrientation:NSLayoutConstraintOrientationHorizontal];
     field.controlSize = controlSize;
     field.font = [NSFont systemFontOfSize:0];
     // Custom selection attributes live in the field's attributed string and
