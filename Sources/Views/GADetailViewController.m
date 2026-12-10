@@ -206,8 +206,7 @@
     BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
     BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
     BOOL gridPage = self.viewMode == GAViewModeAllGlyphs && (left || right);
-    BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView ||
-        (self.viewMode == GAViewModeMultiCharacter && window.firstResponder == self.multiView);
+    BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView;
     if (!previewFocused) return NO;
     [scrollView layoutSubtreeIfNeeded];
     if (command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:))
@@ -298,8 +297,7 @@
         return;
     }
     self.updatingMultiLayout = YES;
-    self.multiView.toolbarTopInset = insets.top;
-    self.multiView.viewportSize = viewport;
+    [self.multiView setViewportSize:viewport toolbarTopInset:insets.top];
     NSSize size = self.multiView.documentSize;
     if (fabs(NSWidth(self.multiView.frame) - size.width) > 0.5 ||
         fabs(NSHeight(self.multiView.frame) - size.height) > 0.5) {

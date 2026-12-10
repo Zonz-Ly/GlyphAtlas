@@ -15,6 +15,7 @@
 #import "Views/GAGlyphHitMapping.h"
 #import "Views/GAGlyphInteraction.h"
 #import "Views/GAGlyphGalleryView.h"
+#import "Views/GAGlyphChoicesController.h"
 #import "Views/GABoundingBoxView.h"
 #import "Font/GAFontFeatures.h"
 #import <CoreText/CoreText.h>
@@ -144,9 +145,7 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
 }
 
 - (void)sendEvent:(NSEvent *)event {
-    BOOL contextClick = event.type == NSEventTypeRightMouseDown ||
-        (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl));
-    if (contextClick) {
+    if (GAEventIsContextClick(event)) {
         NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
         for (NSView *view = hit; view; view = view.superview) {
             if ([view isKindOfClass:GABackToolbarHostView.class]) {
@@ -403,6 +402,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
                                                                      NSWindowStyleMaskFullSizeContentView)
                                                             backing:NSBackingStoreBuffered
                                                               defer:NO];
+    window.autorecalculatesKeyViewLoop = YES;
     window.restorable = NO;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     window.titleVisibility = NSWindowTitleHidden;
@@ -880,8 +880,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 - (void)showGlyphChoicesForHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect inView:(NSView *)view {
     [self handlePrimaryClick:view];
     if (!self.sidebarHidden) return;
-    // AppKit restores this view when the temporary picker closes.
-    if (![self.window makeFirstResponder:view]) return;
+    if (![self.window makeFirstResponder:nil]) return;
     if (![self canEditFromScanSnapshotForText:self.sidebarViewController.text]) return;
     NSUInteger request = self.glyphPopoverRequest;
     GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
@@ -1551,6 +1550,18 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     }
     return self.sidebarHidden &&
         [self.sidebarViewController performGlyphNavigationForEvent:event horizontal:YES];
+}
+
+- (void)copy:(id)sender {
+    [self.sidebarViewController copy:sender];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(copy:)) {
+        return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph &&
+            [self.sidebarViewController validateUserInterfaceItem:item];
+    }
+    return YES;
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -2239,6 +2250,15 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     if (notification.object != self.glyphPopover) return;
     id<NSPopoverDelegate> content = (id)self.glyphPopover.contentViewController;
     if ([content respondsToSelector:@selector(popoverWillShow:)]) [content popoverWillShow:notification];
+}
+
+- (void)popoverWillClose:(NSNotification *)notification {
+    NSPopover *popover = notification.object;
+    if ([popover.contentViewController isKindOfClass:GAGlyphChoicesController.class] &&
+        GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view)) {
+        // Release the picker before AppKit tries to restore an input key view.
+        [self.sidebarViewController focusGlyphList];
+    }
 }
 
 - (void)popoverDidShow:(NSNotification *)notification {

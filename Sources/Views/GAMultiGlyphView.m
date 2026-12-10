@@ -179,11 +179,29 @@ static NSTextLineFragment *GAFirstLineBaseline(NSTextLayoutManager *layout, CGFl
     NSTextLayoutFragment *fragment =
         [layout textLayoutFragmentForLocation:layout.documentRange.location];
     NSTextLineFragment *line = fragment.textLineFragments.firstObject;
-    if (line) {
+    if (line && baseline) {
         *baseline = NSMinY(fragment.layoutFragmentFrame) +
                     NSMinY(line.typographicBounds) + line.glyphOrigin.y;
     }
     return line;
+}
+
+/// Measure only this displayed line at native leading; keep its fonts and attributes.
+static GAMultiTextView *GACreateNaturalLineReference(GAMultiTextView *source, NSTextLineFragment *line) {
+    NSMutableAttributedString *text =
+        [[line.attributedString attributedSubstringFromRange:line.characterRange] mutableCopy];
+    NSMutableParagraphStyle *paragraph =
+        [[text attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL] mutableCopy];
+    paragraph.lineHeightMultiple = 1.0;
+    [text addAttribute:NSParagraphStyleAttributeName value:paragraph range:NSMakeRange(0, text.length)];
+    GAMultiTextView *reference = GACreateMultiTextView();
+    reference.frame = source.frame;
+    reference.textContainerInset = source.textContainerInset;
+    [reference setLayoutOrientation:source.layoutOrientation];
+    reference.textContainer.containerSize = source.textContainer.containerSize;
+    reference.textStorage.attributedString = text;
+    [reference.textLayoutManager ensureLayoutForRange:reference.textLayoutManager.documentRange];
+    return reference;
 }
 
 #pragma mark - Display copy
@@ -443,7 +461,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 #pragma mark - View
 
-@interface GAMultiGlyphView () <GAPrimaryClickOwner>
+@interface GAMultiGlyphView () <GAPrimaryClickOwner, NSGestureRecognizerDelegate>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 - (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
 - (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
@@ -455,9 +473,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 @property (nonatomic, copy, readonly) NSArray<GACharacterGroup *> *groups;
 @property(nonatomic, copy) NSArray<GAGlyphLayoutRun *> *glyphHits;
 @property (nonatomic) NSSize pageContentSize;
-@property (nonatomic) CGFloat magnificationStartTextScale;
-@property(nonatomic) CGFloat magnificationStartPage;
-@property(nonatomic) CGFloat magnificationStartLineHeight;
 @property(nonatomic) CGFloat naturalFirstBaseline;
 @property(nonatomic) BOOL hasNaturalFirstBaseline;
 @property(nonatomic) GAFirstBaselineMetrics naturalBaselineMetrics;
@@ -515,6 +530,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         NSMagnificationGestureRecognizer *magnification =
             [[GAMultiMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
+        magnification.delegate = self;
         [self addGestureRecognizer:magnification];
     }
     return self;
@@ -686,14 +702,14 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     [self rebuildLayout];
 }
 
-- (void)setViewportSize:(NSSize)viewportSize {
-    if (NSEqualSizes(_viewportSize, viewportSize)) {
-        return;
-    }
-    BOOL wrappingChanged = self.vertical
-        ? _viewportSize.height != viewportSize.height
-        : _viewportSize.width != viewportSize.width;
+- (void)setViewportSize:(NSSize)viewportSize toolbarTopInset:(CGFloat)toolbarTopInset {
+    if (NSEqualSizes(_viewportSize, viewportSize) && _toolbarTopInset == toolbarTopInset) return;
+    NSSize previousPage = self.pageArea.size;
     _viewportSize = viewportSize;
+    _toolbarTopInset = toolbarTopInset;
+    NSSize page = self.pageArea.size;
+    BOOL wrappingChanged = self.vertical ? previousPage.height != page.height
+                                         : previousPage.width != page.width;
     if (wrappingChanged || !self.layoutActive || self.layoutPending || self.textView.hidden ||
         viewportSize.width < 1 || viewportSize.height < 1) {
         [self rebuildLayout];
@@ -705,19 +721,18 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     }
 }
 
-- (void)setToolbarTopInset:(CGFloat)toolbarTopInset {
-    if (_toolbarTopInset == toolbarTopInset) return;
-    _toolbarTopInset = toolbarTopInset;
-    [self positionTextView];
-    self.needsDisplay = YES;
-}
-
 - (void)zoomTextIn {
     self.textScale *= GAGlyphZoomStep;
 }
 
 - (void)zoomTextOut {
     self.textScale /= GAGlyphZoomStep;
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
+    (void)gesture;
+    // Context menus must not leave magnification waiting on their mouse sequence.
+    return !GAEventIsContextClick(event);
 }
 
 - (void)readPinchTouches:(NSEvent *)event {
@@ -757,20 +772,24 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 - (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
     if (recognizer.state == NSGestureRecognizerStateBegan) {
         self.magnificationControl = self.pinchHasPair ? self.pinchCandidate : GAMagnificationText;
-        self.magnificationStartTextScale = self.textScale;
-        self.magnificationStartPage = 1.0 - 2.0 * self.sideInsetFraction;
-        self.magnificationStartLineHeight = self.lineHeightMultiple;
-    } else if (recognizer.state == NSGestureRecognizerStateChanged) {
+        // Keep the physical angle bands; exchange only the vertical-writing actions.
+        if (self.vertical && self.magnificationControl != GAMagnificationText)
+            self.magnificationControl = self.magnificationControl == GAMagnificationBoundingBox
+                ? GAMagnificationLineHeight : GAMagnificationBoundingBox;
+    }
+    if (recognizer.state == NSGestureRecognizerStateBegan ||
+        recognizer.state == NSGestureRecognizerStateChanged) {
+        CGFloat scale = GAConsumeMagnificationScale(recognizer, 0.8);
         switch (self.magnificationControl) {
             case GAMagnificationBoundingBox:
                 self.sideInsetFraction = 0.5 * (1.0 - GABoundingBoxPageFractionForScale(
-                    self.magnificationStartPage, 1.0 + recognizer.magnification));
+                    1.0 - 2.0 * self.sideInsetFraction, scale));
                 break;
             case GAMagnificationLineHeight:
-                self.lineHeightMultiple = self.magnificationStartLineHeight * (1.0 + recognizer.magnification);
+                self.lineHeightMultiple *= scale;
                 break;
             case GAMagnificationText:
-                self.textScale = self.magnificationStartTextScale * (1.0 + recognizer.magnification);
+                self.textScale *= scale;
                 break;
         }
     }
@@ -1167,20 +1186,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
             self.naturalFirstBaseline = baseline;
         } else {
             if (!line.characterRange.length) return;
-            NSMutableAttributedString *text =
-                [[line.attributedString attributedSubstringFromRange:line.characterRange] mutableCopy];
-            NSMutableParagraphStyle *paragraph =
-                [[text attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL] mutableCopy];
-            paragraph.lineHeightMultiple = 1.0;
-            [text addAttribute:NSParagraphStyleAttributeName value:paragraph
-                         range:NSMakeRange(0, text.length)];
-            GAMultiTextView *reference = GACreateMultiTextView();
-            reference.frame = self.textView.frame;
-            reference.textContainerInset = self.textView.textContainerInset;
-            [reference setLayoutOrientation:self.textView.layoutOrientation];
-            reference.textContainer.containerSize = self.textView.textContainer.containerSize;
-            reference.textStorage.attributedString = text;
-            [reference.textLayoutManager ensureLayoutForRange:reference.textLayoutManager.documentRange];
+            GAMultiTextView *reference = GACreateNaturalLineReference(self.textView, line);
             CGFloat naturalBaseline = 0;
             if (!GAFirstLineBaseline(reference.textLayoutManager, &naturalBaseline)) return;
             self.naturalFirstBaseline = naturalBaseline;
@@ -1371,7 +1377,13 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
 
 - (NSRect)pageArea {
     NSRect viewport = NSMakeRect(0, 0, self.viewportSize.width, self.viewportSize.height);
-    return GAInsetRectByFraction(viewport, self.sideInsetFraction);
+    NSRect area = GAInsetRectByFraction(viewport, self.sideInsetFraction);
+    if (self.vertical) {
+        // Keep the bottom margin, and wrap below any toolbar exceeding the top margin.
+        CGFloat top = MIN(NSMaxY(area), NSHeight(viewport) - self.toolbarTopInset);
+        area.size.height = MAX(0, top - NSMinY(area));
+    }
+    return area;
 }
 
 - (CGFloat)pageVerticalMargin {
@@ -1385,11 +1397,15 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     NSPoint inset = [self pageArea].origin;
     NSSize page = self.pageContentSize;
     CGFloat width = self.vertical ? MAX(viewport.width, page.width + 2 * inset.x) : viewport.width;
-    CGFloat height = self.vertical ? viewport.height : MAX(viewport.height, page.height + 2 * inset.y);
-    if (self.toolbarTopInset > 0) {
+    CGFloat height;
+    if (self.vertical) {
+        height = MAX(0, viewport.height - self.toolbarTopInset);
+    } else if (self.toolbarTopInset > 0) {
         CGFloat margin = [self pageVerticalMargin];
         height = MAX(viewport.height - self.toolbarTopInset,
                      page.height + margin + MAX(0, margin - self.toolbarTopInset));
+    } else {
+        height = MAX(viewport.height, page.height + 2 * inset.y);
     }
     return NSMakeSize(width, height);
 }
@@ -1506,9 +1522,28 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     __block CGFloat distance = CGFLOAT_MAX;
     NSPoint origin = self.textView.textContainerOrigin;
     [layout enumerateTextSegmentsInRange:range type:NSTextLayoutManagerSegmentTypeStandard
-        options:NSTextLayoutManagerSegmentOptionsRangeNotRequired
+        options:0
         usingBlock:^BOOL(NSTextRange *segment, CGRect frame, CGFloat baseline, NSTextContainer *container) {
-            (void)segment; (void)baseline; (void)container;
+            (void)baseline; (void)container;
+            if (self.lineHeightMultiple != 1.0) {
+                NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:segment.location];
+                NSInteger relative = [content offsetFromLocation:fragment.rangeInElement.location
+                                                     toLocation:segment.location];
+                NSTextLineFragment *sourceLine = nil;
+                for (NSTextLineFragment *line in fragment.textLineFragments) {
+                    if (relative >= 0 && NSLocationInRange((NSUInteger)relative, line.characterRange)) {
+                        sourceLine = line;
+                        break;
+                    }
+                }
+                if (!sourceLine) return YES;
+                GAMultiTextView *reference = GACreateNaturalLineReference(self.textView, sourceLine);
+                NSTextLineFragment *naturalLine = GAFirstLineBaseline(reference.textLayoutManager, NULL);
+                if (!naturalLine) return YES;
+                // Retain the current advance span and baseline, with the native line box.
+                frame.origin.y += sourceLine.glyphOrigin.y - naturalLine.glyphOrigin.y;
+                frame.size.height = NSHeight(naturalLine.typographicBounds);
+            }
             NSRect candidate = [self convertRect:NSOffsetRect(frame, origin.x, origin.y) fromView:self.textView];
             CGFloat dx = MAX(NSMinX(candidate) - point.x, MAX(0, point.x - NSMaxX(candidate)));
             CGFloat dy = MAX(NSMinY(candidate) - point.y, MAX(0, point.y - NSMaxY(candidate)));

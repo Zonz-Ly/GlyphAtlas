@@ -7,7 +7,7 @@ FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 @interface GAGlyphPreviewScrollView : NSScrollView
 @end
 
-/// Native click, hold, Force Click and pointer-window-drag arbitration.
+/// Native click, hold and Force Click handling with direct window-drag handoff.
 @interface GAGlyphInteraction : NSObject
 - (instancetype)initWithView:(NSView *)view;
 @property(nonatomic) BOOL pressEnabled;

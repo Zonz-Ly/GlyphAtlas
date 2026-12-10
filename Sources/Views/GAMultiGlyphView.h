@@ -39,9 +39,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL outlined;
 - (void)resetLayoutScale;
 /// Viewport including the area beneath the toolbar; drives wrapping and margins.
-@property (nonatomic) NSSize viewportSize;
+@property (nonatomic, readonly) NSSize viewportSize;
 /// Height of the toolbar over the scroll view.
-@property (nonatomic) CGFloat toolbarTopInset;
+@property (nonatomic, readonly) CGFloat toolbarTopInset;
+/// Update both geometry inputs before deciding whether the text needs reflow.
+- (void)setViewportSize:(NSSize)viewportSize toolbarTopInset:(CGFloat)toolbarTopInset;
 @property (nonatomic, readonly) NSRect pageRect;
 /// Size needed to show the whole page plus its margins.
 @property (nonatomic, readonly) NSSize documentSize;
