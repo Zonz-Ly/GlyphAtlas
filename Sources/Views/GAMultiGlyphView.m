@@ -53,7 +53,7 @@ typedef NS_ENUM(NSUInteger, GAMagnificationControl) {
 
 // Direct touches arrive at recognizers, not through NSView's responder methods.
 // Read the pair before the native recognizer can begin and lock the operation.
-@interface GAMultiMagnificationGestureRecognizer : NSMagnificationGestureRecognizer
+@interface GAMultiMagnificationGestureRecognizer : GAMagnificationGestureRecognizer
 @property(nonatomic, weak) GAMultiGlyphView *glyphView;
 @end
 @implementation GAMultiMagnificationGestureRecognizer
@@ -769,7 +769,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     self.pinchHasPair = NO;
 }
 
-- (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
+- (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {
     if (recognizer.state == NSGestureRecognizerStateBegan) {
         self.magnificationControl = self.pinchHasPair ? self.pinchCandidate : GAMagnificationText;
         // Keep the physical angle bands; exchange only the vertical-writing actions.
@@ -779,7 +779,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     }
     if (recognizer.state == NSGestureRecognizerStateBegan ||
         recognizer.state == NSGestureRecognizerStateChanged) {
-        CGFloat scale = GAConsumeMagnificationScale(recognizer, 0.8);
+        CGFloat scale = [recognizer consumeScaleWithTrackpadSensitivity:0.8];
         switch (self.magnificationControl) {
             case GAMagnificationBoundingBox:
                 self.sideInsetFraction = 0.5 * (1.0 - GABoundingBoxPageFractionForScale(

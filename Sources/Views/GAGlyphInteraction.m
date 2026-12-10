@@ -4,6 +4,53 @@
 
 NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreviewWillScrollNotification";
 
+@implementation GAMagnificationGestureRecognizer {
+    BOOL _directTouch;
+    CGFloat _previousTouchScale;
+}
+- (void)touchesBeganWithEvent:(NSEvent *)event {
+    if (@available(macOS 27.0, *)) {
+        for (NSTouch *touch in [event touchesMatchingPhase:NSTouchPhaseBegan inView:nil]) {
+            if (touch.type == NSTouchTypeDirect) _directTouch = YES;
+        }
+    }
+    [super touchesBeganWithEvent:event];
+}
+- (void)touchesMovedWithEvent:(NSEvent *)event {
+    [super touchesMovedWithEvent:event];
+}
+- (void)touchesEndedWithEvent:(NSEvent *)event {
+    [super touchesEndedWithEvent:event];
+}
+- (void)touchesCancelledWithEvent:(NSEvent *)event {
+    [super touchesCancelledWithEvent:event];
+}
+- (void)magnifyWithEvent:(NSEvent *)event {
+    _directTouch = NO;
+    [super magnifyWithEvent:event];
+}
+- (void)reset {
+    [super reset];
+    _directTouch = NO;
+}
+- (CGFloat)consumeScaleWithTrackpadSensitivity:(CGFloat)sensitivity {
+    if (_directTouch) {
+        // Native touch updates overwrite magnification from the distance at
+        // recognition. Clearing it does not rebase that distance.
+        if (self.state == NSGestureRecognizerStateBegan) _previousTouchScale = 1.0;
+        CGFloat total = 1.0 + self.magnification;
+        // Coincident touches have no positive scale to divide by on resuming.
+        if (total <= 0) return 1.0;
+        CGFloat previous = _previousTouchScale;
+        _previousTouchScale = total;
+        return total / previous;
+    }
+    CGFloat scale = 1.0 + sensitivity * self.magnification;
+    self.magnification = 0;
+    return scale;
+}
+@end
+
 @interface GAGlyphPreviewScrollView () <NSGestureRecognizerDelegate>
 @property(nonatomic, strong) NSPanGestureRecognizer *windowDragDirection;
 @end

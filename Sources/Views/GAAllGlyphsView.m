@@ -453,8 +453,8 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
                 weakSelf.onGlyphDoubleClick(entry);
             }
         };
-        NSMagnificationGestureRecognizer *magnification =
-            [[NSMagnificationGestureRecognizer alloc] initWithTarget:self
+        GAMagnificationGestureRecognizer *magnification =
+            [[GAMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
         _grid.interaction.magnificationGesture = magnification;
     }
@@ -575,10 +575,10 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
            [self.grid indexAtPoint:point] >= 0;
 }
 
-- (void)handleMagnification:(NSMagnificationGestureRecognizer *)recognizer {
+- (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {
     if (recognizer.state != NSGestureRecognizerStateBegan &&
         recognizer.state != NSGestureRecognizerStateChanged) return;
-    self.cellScale *= GAConsumeMagnificationScale(recognizer, 0.6);
+    self.cellScale *= [recognizer consumeScaleWithTrackpadSensitivity:0.6];
 }
 
 - (CGFloat)rowStride {

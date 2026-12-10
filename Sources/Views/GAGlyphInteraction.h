@@ -4,6 +4,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 
+/// Native pinch recognition with source-specific scale consumption.
+@interface GAMagnificationGestureRecognizer : NSMagnificationGestureRecognizer
+/// Direct touch follows the native distance ratio; trackpad sensitivity is unchanged.
+- (CGFloat)consumeScaleWithTrackpadSensitivity:(CGFloat)sensitivity;
+@end
+
 @interface GAGlyphPreviewScrollView : NSScrollView
 /// Content scrolls on this axis; direct-touch window dragging uses the other.
 @property(nonatomic) BOOL scrollsHorizontally;
