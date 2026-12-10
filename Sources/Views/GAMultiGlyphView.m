@@ -1585,7 +1585,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         CGFloat cross = MAX(0, MAX(NSMinY(frame) - NSMaxY(rect), NSMinY(rect) - NSMaxY(frame)));
         CGFloat center = fabs(NSMidY(frame) - origin.y);
         if (cross < bestCross || (cross == bestCross &&
-            (along < bestAlong || (along == bestAlong && center < bestCenter)))) {
+            (center < bestCenter || (center == bestCenter && along < bestAlong)))) {
             nearest = candidate;
             nearestRect = frame;
             bestCross = cross; bestAlong = along; bestCenter = center;
