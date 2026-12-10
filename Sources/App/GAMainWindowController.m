@@ -1207,8 +1207,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
             rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
     if (!entry && !hit) return YES;
     self.glyphPopover.animates = NO;
-    [view scrollRectToVisible:rect];
     self.replacingGlyphPopover = YES;
+    [view scrollRectToVisible:rect];
     if (entry) [self showGlyphInformationForEntry:entry rect:rect inView:view];
     else [self showGlyphChoicesForHit:hit rect:rect inView:view];
     self.replacingGlyphPopover = NO;
@@ -1847,6 +1847,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     if ([self navigateGlyphPopoverForEvent:event]) return YES;
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
     BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
+    if (vertical && [self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class])
+        return NO;
     BOOL plain = GAModifiersAre(event.modifierFlags, 0);
     BOOL option = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
     BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
@@ -2576,10 +2578,11 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     NSPopover *popover = notification.object;
     id content = popover.contentViewController;
     if ([content conformsToProtocol:@protocol(GAGlyphPopoverNavigation)] &&
-        ((id<GAGlyphPopoverNavigation>)content).onNavigationKey &&
-        GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view)) {
-        // Release the picker before AppKit tries to restore an input key view.
-        [self.sidebarViewController focusGlyphList];
+        ((id<GAGlyphPopoverNavigation>)content).onNavigationKey) {
+        // A replacement stays on the window instead of briefly focusing the list.
+        if (self.replacingGlyphPopover) [self.window makeFirstResponder:nil];
+        else if (GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view))
+            [self.sidebarViewController focusGlyphList];
     }
 }
 

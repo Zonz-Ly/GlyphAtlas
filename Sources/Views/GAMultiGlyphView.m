@@ -1558,6 +1558,21 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
 - (GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
                                forward:(BOOL)forward neighborRect:(NSRect *)neighborRect {
     NSPoint origin = NSMakePoint(NSMidX(rect), NSMidY(rect));
+    if (self.vertical) {
+        NSUInteger current = [self.glyphHits indexOfObjectPassingTest:^BOOL(GAGlyphLayoutRun *candidate,
+                                                                         NSUInteger index, BOOL *stop) {
+            (void)index; (void)stop;
+            return NSEqualRanges(candidate.range, hit.range);
+        }];
+        if (current == NSNotFound) return nil;
+        NSInteger step = forward ? 1 : -1;
+        for (NSInteger index = (NSInteger)current + step;
+             index >= 0 && index < (NSInteger)self.glyphHits.count; index += step) {
+            GAGlyphLayoutRun *candidate = self.glyphHits[(NSUInteger)index];
+            if ([self getRect:neighborRect forGlyphHit:candidate atPoint:origin]) return candidate;
+        }
+        return nil;
+    }
     GAGlyphLayoutRun *nearest = nil;
     NSRect nearestRect = NSZeroRect;
     CGFloat bestCross = CGFLOAT_MAX, bestAlong = CGFLOAT_MAX, bestCenter = CGFLOAT_MAX;

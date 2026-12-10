@@ -63,7 +63,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)zoomTextOut;
 /// Returns the unique current native hit intersecting this source span.
 - (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
-/// Spatial left/right neighbor using native typographic segments, including RTL and vertical text.
+/// Native typographic neighbor: spatial left/right horizontally, previous/next in vertical text flow.
 - (nullable GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit
                                            rect:(NSRect)rect forward:(BOOL)forward
                                    neighborRect:(NSRect *)neighborRect;
