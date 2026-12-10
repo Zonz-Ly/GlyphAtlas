@@ -6,14 +6,6 @@
 #import "Font/GAUnicode.h"
 #import "GAAppKit.h"
 
-/// Repeated Delete waiting for the current text's nominal source boundaries.
-@interface GAPendingGlyphDeletions : NSObject
-@property (nonatomic, copy) NSString *text;
-@property (nonatomic) NSUInteger count;
-@end
-@implementation GAPendingGlyphDeletions
-@end
-
 static NSArray<GAGlyphListRow *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups,
                                             GAGlyphResolution *temporary) {
     NSMutableArray<GAGlyphListRow *> *rows = [NSMutableArray array];
@@ -86,7 +78,6 @@ static NSArray<GAGlyphListRow *> *GARowsForGroups(NSArray<GACharacterGroup *> *g
 @property (nonatomic, copy, nullable) GAGlyphIdentity *pendingSelectionIdentity;
 @property (nonatomic) NSRange pendingSelectionTextRange;
 @property (nonatomic) GAPendingSelectionScroll pendingSelectionScroll;
-@property (nonatomic, strong, nullable) GAPendingGlyphDeletions *pendingGlyphDeletions;
 @property (nonatomic, copy, nullable) GAGlyphIdentity *lastNotifiedIdentity;
 @property (nonatomic) NSRange lastNotifiedRange;
 @property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
@@ -530,7 +521,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)recordSourceEdit:(GASourceEdit)edit text:(NSString *)text exact:(BOOL)exact {
-    self.pendingGlyphDeletions = nil;
     for (GAInputSourceAnchor *anchor in self.inputSourceAnchors) {
         [anchor applyEdit:edit exact:exact];
     }
@@ -576,7 +566,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.suppressTextChangeCallback = NO;
     if (registersUndo) [undoManager endUndoGrouping];
     if (applied) {
-        self.pendingGlyphDeletions = nil;
         self.pendingSelectionGlyphIDs = nil;
         self.pendingSelectionIdentity = nil;
         [self syncDetachedInput];
@@ -594,48 +583,16 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
     if (!GAIsGlyphDeletionKey(event) ||
         [self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
-    [self deleteSelectedGlyphSource];
+    if (self.onDeleteRequested) self.onDeleteRequested();
     return YES;
 }
 
 - (void)deleteSelectedGlyphSource {
-    if (self.pendingGlyphDeletions) {
-        self.pendingGlyphDeletions.count++;
-        return;
-    }
     GAGlyphListRow *row = [self selectedVariantRow];
     if (!row) return;
-    NSRange displayedRange = GAExactGlyphSourceRange(row.variant, row.group);
-    NSRange range = [self currentInputRangeForDisplayedRange:displayedRange];
+    NSRange range = GAExactGlyphSourceRange(row.variant, row.group);
     NSMutableAttributedString *text = [self.attributedText mutableCopy];
-    if (range.location == NSNotFound && self.pendingSelectionGlyphIDs != nil &&
-        self.pendingSelectionGlyphIDs.count == 0) {
-        // The deleted row can outlive its source until analysis publishes.
-        // Resolve the automatic target through surviving nominal sources,
-        // keeping surrogate pairs, UVS and explicit GID runs indivisible.
-        GACharacterGroup *group = [self groupForPendingTextRange:self.pendingSelectionTextRange
-                                                inCurrentInput:YES nearest:YES];
-        if (!group) {
-            // Separators have no source row. Let publication apply the usual
-            // pending-selection fallback before consuming another Delete.
-            [self deferSelectedGlyphDeletion];
-            return;
-        }
-        displayedRange = group.textRange;
-        range = [self currentInputRangeForDisplayedRange:displayedRange];
-    }
     if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return;
-    // A surviving old range may now belong to a new composed source (aX +
-    // acute becomes a + acute after deleting X). Only the pending analysis
-    // knows whether the font keeps its components separate or normalizes them.
-    NSRange oldCluster = [self.displayedText rangeOfComposedCharacterSequencesForRange:displayedRange];
-    NSRange mappedCluster = [self currentInputRangeForDisplayedRange:oldCluster];
-    NSRange currentCluster = [text.string rangeOfComposedCharacterSequencesForRange:range];
-    if (!NSEqualRanges(range, currentCluster) && !NSEqualRanges(mappedCluster, currentCluster)) {
-        [self selectGlyphIDsAfterNextReload:@[] textRange:range scroll:GAPendingSelectionScrollGroup];
-        [self deferSelectedGlyphDeletion];
-        return;
-    }
     GASourceEdit edit = {range, -(NSInteger)range.length};
     NSRange next = [self autoSelectionRangeAfterDeleting:edit];
     [text deleteCharactersInRange:range];
@@ -644,18 +601,27 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [self inputDidChangeSelectingGlyphIDs:text.length && next.length ? @[] : nil textRange:next];
 }
 
-- (void)deferSelectedGlyphDeletion {
-    GAPendingGlyphDeletions *pending = [GAPendingGlyphDeletions new];
-    pending.text = self.text;
-    pending.count = 1;
-    self.pendingGlyphDeletions = pending;
+- (NSRange)glyphOperationResultRange {
+    return self.pendingSelectionGlyphIDs != nil ? self.pendingSelectionTextRange
+        : [self currentInputRangeForDisplayedRange:self.selectedGlyphSourceRange];
+}
+
+- (NSRange)pendingAutomaticGlyphSelectionRange {
+    return self.pendingSelectionGlyphIDs != nil && !self.pendingSelectionGlyphIDs.count &&
+        !self.pendingSelectionIdentity ? self.pendingSelectionTextRange : NSMakeRange(NSNotFound, 0);
+}
+
+- (BOOL)selectGlyphOperationResult:(NSArray<NSNumber *> *)glyphIDs
+                          identity:(GAGlyphIdentity *)identity range:(NSRange)range {
+    [self selectGlyphIDsAfterNextReload:glyphIDs textRange:range scroll:GAPendingSelectionScrollGroup];
+    self.pendingSelectionIdentity = identity;
+    return [self applyPendingSelection];
 }
 
 - (void)selectGlyphIDsAfterNextReload:(NSArray<NSNumber *> *)glyphIDs
                             textRange:(NSRange)textRange
                                scroll:(GAPendingSelectionScroll)scroll {
     self.inputCommitRange = NSMakeRange(0, 0);
-    if (!glyphIDs) self.pendingGlyphDeletions = nil;
     self.pendingSelectionIdentity = nil;
     self.pendingSelectionGlyphIDs = glyphIDs;
     self.pendingSelectionTextRange = textRange;
@@ -735,12 +701,21 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSInteger row;
     BOOL edge;
     if (!GAGlyphNavigationRow(event, self.rows, self.tableView.selectedRow, horizontal, &row, &edge)) return NO;
-    [self.galleryCollectionView closeNamePopover];
-    if (row == NSNotFound) return YES;
-    [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
-    if (edge && !self.glyphListIsHorizontal) GAScrollToVerticalEdge(self.scrollView, event.keyCode == 125);
-    else [self revealGlyphListSelection];
+    [self navigateToGlyphRow:row edge:edge forward:event.keyCode == 125];
     return YES;
+}
+
+- (void)navigateGlyphForward:(BOOL)forward byGroup:(BOOL)group toEdge:(BOOL)edge {
+    NSInteger row = GAGlyphNavigationTarget(self.rows, self.tableView.selectedRow, forward, group, edge);
+    [self navigateToGlyphRow:row edge:edge forward:forward];
+}
+
+- (void)navigateToGlyphRow:(NSInteger)row edge:(BOOL)edge forward:(BOOL)forward {
+    [self.galleryCollectionView closeNamePopover];
+    if (row == NSNotFound) return;
+    [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    if (edge && !self.glyphListIsHorizontal) GAScrollToVerticalEdge(self.scrollView, forward);
+    else [self revealGlyphListSelection];
 }
 
 - (void)copy:(id)sender {
@@ -753,6 +728,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers {
+    if (self.onSelectedGlyphActivationRequested && self.onSelectedGlyphActivationRequested(
+        GAModifiersAre(modifiers, NSEventModifierFlagShift))) return;
     [self activateRowAtIndex:self.tableView.selectedRow modifiers:modifiers];
 }
 
@@ -844,17 +821,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (NSRange)autoSelectionRangeAfterDeleting:(GASourceEdit)edit {
     NSRange selectedRange = GARemapSourceRangeThroughEdits(self.selectedVariantTextRange,
                                                           self.displayedSourceEdits);
-    // Repeated deletions can remove the selected source before its query
-    // publishes. Continue from the pending target in that case.
-    BOOL followsPendingSelection = selectedRange.location == NSNotFound &&
-        self.pendingSelectionGlyphIDs != nil && self.pendingSelectionGlyphIDs.count == 0;
-    if (followsPendingSelection)
-        selectedRange = self.pendingSelectionTextRange;
     if (selectedRange.location != NSNotFound &&
         NSIntersectionRange(selectedRange, edit.changed).length) {
         return NSMakeRange(edit.changed.location ? edit.changed.location - 1 : 0, 1);
     }
-    return followsPendingSelection ? GARemapSourceRange(selectedRange, edit) : NSMakeRange(0, 0);
+    return NSMakeRange(0, 0);
 }
 
 - (void)recordFieldEdit:(NSNotification *)notification {
@@ -1137,6 +1108,15 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return self.selectedVariant ? self.selectedVariantTextRange : NSMakeRange(NSNotFound, 0);
 }
 
+- (void)clearGlyphSelection {
+    if (self.tableView.selectedRow >= 0) [self.tableView deselectAll:nil];
+}
+
+- (NSRange)selectedGlyphSourceRange {
+    GAGlyphListRow *row = [self selectedVariantRow];
+    return row ? GAExactGlyphSourceRange(row.variant, row.group) : NSMakeRange(NSNotFound, 0);
+}
+
 - (BOOL)selectGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range {
     return [self selectRowAtIndex:[self rowForGlyphIdentity:identity textRange:range]];
 }
@@ -1159,7 +1139,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     for (NSUInteger index = 0; index < rows.count; index++) {
         GAGlyphListRow *row = rows[index];
         if (row.group != group || row.variant != variant) continue;
-        [self notifyWillNavigateToRow:row];
+        if ([self notifyWillNavigateToRow:row]) return YES;
         NSDictionary *anchor = replacesRows ? [self captureScrollAnchor] : nil;
         self.suppressSelectionCallback = YES;
         self.pendingSelectionGlyphIDs = nil;
@@ -1246,11 +1226,12 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return YES;
 }
 
-- (void)notifyWillNavigateToRow:(GAGlyphListRow *)row {
-    self.pendingGlyphDeletions = nil;
+- (BOOL)notifyWillNavigateToRow:(GAGlyphListRow *)row {
+    if (self.onSelectionRequested && self.onSelectionRequested(row.group, row.variant)) return YES;
     if ((!NSEqualRanges(self.selectedVariantTextRange, row.group.textRange) ||
          !GAGlyphIdentityFieldsEqual(self.selectedVariant, row.variant)) && self.onWillNavigate)
         self.onWillNavigate();
+    return NO;
 }
 
 - (void)notifySelection {
@@ -1496,28 +1477,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     } else {
         [self setGroups:groups sourceText:text rows:rows selectedRange:selectedRange];
     }
-    GAPendingGlyphDeletions *pending = self.pendingGlyphDeletions;
-    if (pending && [pending.text isEqualToString:text]) {
-        // Let the controller finish publishing its snapshot before an edit
-        // requests a new generation. Explicit edits/selections cancel this token.
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            GASidebarViewController *controller = weakSelf;
-            if (!controller || controller.pendingGlyphDeletions != pending) return;
-            controller.pendingGlyphDeletions = nil;
-            if (![controller.text isEqualToString:pending.text] ||
-                [controller.inputField.window.firstResponder isKindOfClass:NSText.class]) return;
-            NSUInteger remaining = pending.count;
-            while (remaining > 0) {
-                remaining--;
-                [controller deleteSelectedGlyphSource];
-                if (controller.pendingGlyphDeletions) {
-                    controller.pendingGlyphDeletions.count += remaining;
-                    break;
-                }
-            }
-        });
-    }
 }
 
 - (GAGlyphResolution *)rebindTemporaryForGroups:(NSArray<GACharacterGroup *> *)groups
@@ -1647,7 +1606,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)clearGroups {
-    self.pendingGlyphDeletions = nil;
     self.pendingSelectionGlyphIDs = nil;
     self.pendingSelectionIdentity = nil;
     self.displayedSourceEdits = nil;
@@ -1779,13 +1737,22 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSInteger row = self.tableView.selectedRow;
     GAGlyphListRow *target = [self rowItemAtIndex:row];
     if (!target) {
-        self.pendingGlyphDeletions = nil;
         [self rememberSelectedRow:NSNotFound];
         [self clearTemporaryGlyph];
         [self notifySelection];
         return;
     }
-    [self notifyWillNavigateToRow:target];
+    if ([self notifyWillNavigateToRow:target]) {
+        NSInteger previous = self.selectedVariant
+            ? [self rowForGlyphIdentity:self.selectedVariant.glyphIdentity textRange:self.selectedVariantTextRange]
+            : NSNotFound;
+        self.suppressSelectionCallback = YES;
+        if (previous == NSNotFound) [self.tableView deselectAll:nil];
+        else [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)previous]
+                       byExtendingSelection:NO];
+        self.suppressSelectionCallback = NO;
+        return;
+    }
     // A manual click overrides any pending auto-selection from an append or
     // activation; later list snapshots must not snap the user back.
     self.pendingSelectionGlyphIDs = nil;

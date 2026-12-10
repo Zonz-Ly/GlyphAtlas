@@ -465,7 +465,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 @interface GAMultiGlyphView () <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 - (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
-- (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
 - (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point;
 @property (nonatomic, strong) GAMultiTextView *textView;
 @property (nonatomic, copy) NSString *text;
@@ -1556,6 +1555,31 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     return YES;
 }
 
+- (GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
+                               forward:(BOOL)forward neighborRect:(NSRect *)neighborRect {
+    NSPoint origin = NSMakePoint(NSMidX(rect), NSMidY(rect));
+    GAGlyphLayoutRun *nearest = nil;
+    NSRect nearestRect = NSZeroRect;
+    CGFloat bestCross = CGFLOAT_MAX, bestAlong = CGFLOAT_MAX, bestCenter = CGFLOAT_MAX;
+    for (GAGlyphLayoutRun *candidate in self.glyphHits) {
+        if (NSEqualRanges(candidate.range, hit.range)) continue;
+        NSRect frame;
+        if (![self getRect:&frame forGlyphHit:candidate atPoint:origin]) continue;
+        CGFloat along = (NSMidX(frame) - origin.x) * (forward ? 1 : -1);
+        if (along <= 0) continue;
+        CGFloat cross = MAX(0, MAX(NSMinY(frame) - NSMaxY(rect), NSMinY(rect) - NSMaxY(frame)));
+        CGFloat center = fabs(NSMidY(frame) - origin.y);
+        if (cross < bestCross || (cross == bestCross &&
+            (along < bestAlong || (along == bestAlong && center < bestCenter)))) {
+            nearest = candidate;
+            nearestRect = frame;
+            bestCross = cross; bestAlong = along; bestCenter = center;
+        }
+    }
+    if (nearest) *neighborRect = nearestRect;
+    return nearest;
+}
+
 - (GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range {
     if (self.textView.hidden || range.location == NSNotFound || !range.length) return nil;
     GAGlyphLayoutRun *match = nil;
@@ -1567,12 +1591,6 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         }
     }
     return match;
-}
-
-- (BOOL)selectGlyphInTextRange:(NSRange)range doubleClick:(BOOL)doubleClick {
-    GAGlyphLayoutRun *match = [self glyphHitInTextRange:range];
-    return match && self.onGlyphSelected
-        ? self.onGlyphSelected(match.glyphIDs, match.range, match.leadingGlyphIDs, match.leadingRange, doubleClick) : NO;
 }
 
 - (NSDictionary<NSValue *, NSNumber *> *)singleGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges {

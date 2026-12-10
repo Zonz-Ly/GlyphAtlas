@@ -26,8 +26,14 @@ FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 
 FOUNDATION_EXPORT const CGFloat GAGlyphPopoverMaximumWidth;
 
+/// Host-owned navigation; each popover retains its local commands.
+@protocol GAGlyphPopoverNavigation <NSObject>
+@property (nonatomic, copy, nullable) BOOL (^onNavigationKey)(NSEvent *event);
+@end
+
 /// Shared content and sizing for gallery and grid information popovers.
-@interface GAGlyphInformationController : NSViewController
+@interface GAGlyphInformationController : NSViewController <GAGlyphPopoverNavigation>
+@property (nonatomic, copy, nullable) BOOL (^onNavigationKey)(NSEvent *event);
 - (void)setVariant:(GAGlyphVariant *)variant;
 @end
 

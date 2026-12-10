@@ -492,12 +492,24 @@ static const CGFloat GAInformationHorizontalInset = 10;
 static const CGFloat GAInformationVerticalInset = 4;
 const CGFloat GAGlyphPopoverMaximumWidth = 400;
 
+@interface GAGlyphInformationView : NSView
+@property (nonatomic, weak) GAGlyphInformationController *controller;
+@end
+@implementation GAGlyphInformationView
+- (BOOL)acceptsFirstResponder { return self.controller.onNavigationKey != nil; }
+- (void)keyDown:(NSEvent *)event {
+    if (!self.controller.onNavigationKey || !self.controller.onNavigationKey(event)) [super keyDown:event];
+}
+@end
+
 @implementation GAGlyphInformationController {
     GAVariantCellView *_informationView;
     NSLayoutConstraint *_heightConstraint;
 }
 - (void)loadView {
-    self.view = [[NSView alloc] initWithFrame:NSZeroRect];
+    GAGlyphInformationView *view = [[GAGlyphInformationView alloc] initWithFrame:NSZeroRect];
+    view.controller = self;
+    self.view = view;
     _informationView = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
     _informationView.showsGlyphThumbnail = NO;
     _informationView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -518,5 +530,9 @@ const CGFloat GAGlyphPopoverMaximumWidth = 400;
     self.preferredContentSize = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, size.width + 2 * GAInformationHorizontalInset), size.height + 2 * GAInformationVerticalInset);
     _heightConstraint.constant = self.preferredContentSize.height;
     _heightConstraint.active = YES;
+}
+- (void)viewDidAppear {
+    [super viewDidAppear];
+    if (self.onNavigationKey) [self.view.window makeFirstResponder:self.view];
 }
 @end

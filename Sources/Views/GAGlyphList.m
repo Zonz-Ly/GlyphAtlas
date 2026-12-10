@@ -62,6 +62,19 @@ BOOL GAIsGlyphCopyKey(NSEvent *event) {
         [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"c"];
 }
 
+NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *rows, NSInteger selected,
+                                 BOOL forward, BOOL group, BOOL edge) {
+    if (!rows.count) return NSNotFound;
+    if (group) {
+        GAGlyphListRow *item = GARowAtIndex(rows, selected);
+        NSInteger step = (forward || !item) ? 1 : -1;
+        GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
+        return GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
+    }
+    return edge ? (forward ? (NSInteger)rows.count - 1 : 0)
+        : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
+}
+
 /// Shared navigation rules; each presentation scrolls its own row sequence.
 BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInteger selected,
                                  BOOL horizontal, NSInteger *target, BOOL *edge) {
@@ -72,16 +85,7 @@ BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInt
     if (!arrow || !(command || option || GAModifiersAre(event.modifierFlags, 0))) return NO;
     *target = NSNotFound;
     *edge = command;
-    if (!rows.count) return YES;
     BOOL forward = event.keyCode == 124 || event.keyCode == 125;
-    if (option) {
-        GAGlyphListRow *item = GARowAtIndex(rows, selected);
-        NSInteger step = (forward || !item) ? 1 : -1;
-        GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
-        *target = GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
-    } else {
-        *target = command ? (forward ? (NSInteger)rows.count - 1 : 0)
-            : (selected < 0 ? 0 : MIN((NSInteger)rows.count - 1, MAX(0, selected + (forward ? 1 : -1))));
-    }
+    *target = GAGlyphNavigationTarget(rows, selected, forward, option, command);
     return YES;
 }

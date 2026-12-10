@@ -441,8 +441,18 @@
     [self.allGlyphsView setVisibleGlyphIDs:glyphIDs];
 }
 
-- (void)activateMultiGlyphInTextRange:(NSRange)range {
-    [self.multiView selectGlyphInTextRange:range doubleClick:YES];
+- (GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
+                                     forward:(BOOL)forward neighborRect:(NSRect *)neighborRect {
+    return [self.multiView neighborOfGlyphHit:hit rect:rect forward:forward neighborRect:neighborRect];
+}
+
+- (GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+                                       rect:(NSRect *)rect inView:(NSView **)view {
+    return [self.allGlyphsView neighborOfEntry:entry keyCode:keyCode rect:rect inView:view];
+}
+
+- (GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range {
+    return [self.multiView glyphHitInTextRange:range];
 }
 
 - (void)setShowsMetrics:(BOOL)showsMetrics {

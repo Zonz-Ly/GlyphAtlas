@@ -162,6 +162,7 @@
     if (row) self.activate(row.group, row.variant, GAModifiersAre(modifiers, NSEventModifierFlagShift));
 }
 - (BOOL)handleKeyEvent:(NSEvent *)event {
+    if (self.onNavigationKey && self.onNavigationKey(event)) return YES;
     NSTableView *table = self.tableView;
     if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
         [self cancelOperation:nil];
