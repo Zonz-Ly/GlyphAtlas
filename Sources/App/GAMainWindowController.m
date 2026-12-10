@@ -1038,8 +1038,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     self.applyingGlyphOperation = YES;
     switch (operation.kind) {
         case GAGlyphOperationNavigate:
-            if (!self.glyphOperationTargetInvalid)
-                [self.sidebarViewController navigateGlyphForward:operation.forward byGroup:operation.group toEdge:operation.edge];
+            self.glyphOperationTargetInvalid = NO;
+            [self.sidebarViewController navigateGlyphForward:operation.forward byGroup:operation.group toEdge:operation.edge];
             break;
         case GAGlyphOperationDelete:
             if (!self.glyphOperationTargetInvalid) [self.sidebarViewController deleteSelectedGlyphSource];
@@ -1486,13 +1486,17 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     if (step.mode == GAViewModeAllGlyphs && ![self glyphFilterMatchesTag:step.filterTag])
         [self applyGlyphFilter:step.filterTag outputs:outputs];
     if ([self navigationSelectionMatchesCurrentText:step]) {
-        if (step.glyphIdentity) {
-            if (![self.sidebarViewController selectGlyphIdentity:step.glyphIdentity textRange:step.range]) {
-                GAGlyphResolution *resolution = [self historyResolutionForStep:step].resolution;
-                if (resolution) [self.sidebarViewController showGlyphResolution:resolution];
+        BOOL selected = step.glyphIdentity
+            ? [self.sidebarViewController selectGlyphIdentity:step.glyphIdentity textRange:step.range]
+            : [self.sidebarViewController selectGlyphIDs:step.glyphIDs textRange:step.range];
+        if (!selected && step.glyphIdentity) {
+            GAGlyphResolution *resolution = [self historyResolutionForStep:step].resolution;
+            if (resolution) {
+                [self.sidebarViewController showGlyphResolution:resolution];
+                selected = YES;
             }
         }
-        else [self.sidebarViewController selectGlyphIDs:step.glyphIDs textRange:step.range];
+        if (selected) self.glyphOperationTargetInvalid = NO;
     }
     [self setViewMode:step.mode];
     self.navigationFilterChange = NO;
