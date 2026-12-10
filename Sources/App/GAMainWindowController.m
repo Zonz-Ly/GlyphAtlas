@@ -626,6 +626,11 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         GAMainWindowController *controller = weakSelf;
         if (!controller || controller.applyingGlyphOperation || controller.publishingGlyphSnapshot ||
             controller.suppressNavigationRecording) return NO;
+        if (!controller.glyphOperations.count &&
+            [controller canEditFromScanSnapshotForText:controller.sidebarViewController.text]) {
+            controller.glyphOperationTargetInvalid = NO;
+            return NO;
+        }
         GAGlyphOperation *operation = [controller selectionOperationForGlyphIDs:variant.glyphIDs
             range:group.textRange];
         operation.identity = variant.glyphIdentity;

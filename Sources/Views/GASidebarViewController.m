@@ -1147,7 +1147,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     for (NSUInteger index = 0; index < rows.count; index++) {
         GAGlyphListRow *row = rows[index];
         if (row.group != group || row.variant != variant) continue;
-        if ([self notifyWillNavigateToRow:row]) return YES;
+        if ([self requestSelectionForRow:row]) return YES;
+        [self notifyWillNavigateToRow:row];
         [self performGlyphSelectionChange:^{
             NSDictionary *anchor = replacesRows ? [self captureScrollAnchor] : nil;
             self.suppressSelectionCallback = YES;
@@ -1236,12 +1237,14 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return YES;
 }
 
-- (BOOL)notifyWillNavigateToRow:(GAGlyphListRow *)row {
-    if (self.onSelectionRequested && self.onSelectionRequested(row.group, row.variant)) return YES;
+- (BOOL)requestSelectionForRow:(GAGlyphListRow *)row {
+    return row && self.onSelectionRequested && self.onSelectionRequested(row.group, row.variant);
+}
+
+- (void)notifyWillNavigateToRow:(GAGlyphListRow *)row {
     if ((!NSEqualRanges(self.selectedVariantTextRange, row.group.textRange) ||
          !GAGlyphIdentityFieldsEqual(self.selectedVariant, row.variant)) && self.onWillNavigate)
         self.onWillNavigate();
-    return NO;
 }
 
 - (void)notifySelection {
@@ -1716,7 +1719,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)selectGlyphGalleryItemAtIndex:(NSUInteger)index {
     NSInteger row = [self rowForGalleryItemAtIndex:index];
-    if (row != NSNotFound)
+    if (row != NSNotFound && ![self requestSelectionForRow:[self rowItemAtIndex:row]])
         [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row]
                    byExtendingSelection:NO];
 }
@@ -1743,6 +1746,13 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return item ? GACellForVariant(tableView, item.variant) : nil;
 }
 
+- (NSIndexSet *)tableView:(NSTableView *)tableView selectionIndexesForProposedSelection:(NSIndexSet *)selection {
+    if (!self.suppressSelectionCallback && selection.count &&
+        [self requestSelectionForRow:[self rowItemAtIndex:(NSInteger)selection.firstIndex]])
+        return tableView.selectedRowIndexes;
+    return selection;
+}
+
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
     if (self.suppressSelectionCallback) {
         return;
@@ -1755,17 +1765,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         [self notifySelection];
         return;
     }
-    if ([self notifyWillNavigateToRow:target]) {
-        NSInteger previous = self.selectedVariant
-            ? [self rowForGlyphIdentity:self.selectedVariant.glyphIdentity textRange:self.selectedVariantTextRange]
-            : NSNotFound;
-        self.suppressSelectionCallback = YES;
-        if (previous == NSNotFound) [self.tableView deselectAll:nil];
-        else [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)previous]
-                       byExtendingSelection:NO];
-        self.suppressSelectionCallback = NO;
-        return;
-    }
+    [self notifyWillNavigateToRow:target];
     // A manual click overrides any pending auto-selection from an append or
     // activation; later list snapshots must not snap the user back.
     self.pendingSelectionGlyphIDs = nil;
