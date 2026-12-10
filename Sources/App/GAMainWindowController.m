@@ -266,6 +266,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) BOOL forward;
 @property (nonatomic) BOOL group;
 @property (nonatomic) BOOL edge;
+@property (nonatomic) BOOL updatesPopover;
 @property (nonatomic) BOOL doubleClick;
 @property (nonatomic) BOOL applied;
 @property (nonatomic) BOOL layoutSelection;
@@ -393,7 +394,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property(nonatomic, strong) GAAllGlyphEntry *glyphPopoverEntry;
 @property(nonatomic, weak) NSView *glyphPopoverAnchorView;
 @property(nonatomic) NSRect glyphPopoverAnchorRect;
-@property(nonatomic) BOOL replacingGlyphPopover;
+@property(nonatomic) BOOL updatingGlyphPopover;
 @property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) BOOL verticalWriting;
 @property(nonatomic, strong) GAFontFeatures *fontFeatures;
@@ -893,6 +894,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     operation.forward = event.keyCode == 124 || event.keyCode == 125;
     operation.group = group;
     operation.edge = edge;
+    GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+    operation.updatesPopover = group && (self.glyphPopover != nil || gallery.informationPopoverShown);
     return operation;
 }
 
@@ -1037,8 +1040,19 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     self.applyingGlyphOperation = YES;
     switch (operation.kind) {
         case GAGlyphOperationNavigate:
-            if (!self.glyphOperationTargetInvalid)
-                [self.sidebarViewController navigateGlyphForward:operation.forward byGroup:operation.group toEdge:operation.edge];
+            if (!self.glyphOperationTargetInvalid) {
+                self.updatingGlyphPopover = operation.updatesPopover;
+                void (^navigate)(void) = ^{
+                    [self.sidebarViewController navigateGlyphForward:operation.forward
+                        byGroup:operation.group toEdge:operation.edge];
+                };
+                GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+                if (operation.updatesPopover && gallery.informationPopoverShown)
+                    [gallery updateInformationPopoverWithChanges:navigate];
+                else navigate();
+                if (operation.updatesPopover) [self updateGlyphPopoverForSelection];
+                self.updatingGlyphPopover = NO;
+            }
             break;
         case GAGlyphOperationDelete:
             if (!self.glyphOperationTargetInvalid) [self.sidebarViewController deleteSelectedGlyphSource];
@@ -1085,14 +1099,23 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 #pragma mark - Glyph popovers
 
+- (void)cancelGlyphPopoverLookup {
+    self.glyphPopoverRequest += 1;
+    [self.glyphPopoverLookup cancel];
+    self.glyphPopoverLookup = nil;
+}
+
+- (void)prepareGlyphPopoverInView:(NSView *)view {
+    if (self.updatingGlyphPopover && self.glyphPopover) [self cancelGlyphPopoverLookup];
+    else [self handlePrimaryClick:view];
+}
+
 - (void)closeGlyphPopover {
     if (!self.glyphPopover && !self.glyphPopoverLookup && !self.glyphPopoverScrollView) return;
     self.glyphPopoverHit = nil;
     self.glyphPopoverEntry = nil;
     self.glyphPopoverAnchorView = nil;
-    self.glyphPopoverRequest += 1;
-    [self.glyphPopoverLookup cancel];
-    self.glyphPopoverLookup = nil;
+    [self cancelGlyphPopoverLookup];
     self.glyphPopoverScrollView = nil;
     NSPopover *popover = self.glyphPopover;
     self.glyphPopover = nil;
@@ -1101,31 +1124,38 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 - (void)glyphPreviewGeometryChanged:(NSNotification *)notification {
     NSScrollView *scroll = self.glyphPopoverScrollView;
-    if (scroll && ([notification.name isEqualToString:NSMenuDidBeginTrackingNotification] ||
-                   notification.object == scroll || notification.object == scroll.contentView ||
-                   notification.object == scroll.documentView)) [self closeGlyphPopover];
+    BOOL menu = [notification.name isEqualToString:NSMenuDidBeginTrackingNotification];
+    if (scroll && (menu || (!self.updatingGlyphPopover &&
+        (notification.object == scroll || notification.object == scroll.contentView ||
+         notification.object == scroll.documentView)))) [self closeGlyphPopover];
 }
 
 - (void)showGlyphPopover:(NSViewController *)content rect:(NSRect)rect inView:(NSView *)view
-          preferredEdge:(NSRectEdge)edge animated:(BOOL)animated {
-    NSPopover *popover = [NSPopover new];
-    popover.animates = animated;
-    popover.behavior = NSPopoverBehaviorTransient;
-    popover.delegate = self;
-    __weak typeof(self) weakSelf = self;
-    ((id<GAGlyphPopoverNavigation>)content).onNavigationKey = ^BOOL(NSEvent *event) {
-        return [weakSelf navigateGlyphPopoverForEvent:event];
-    };
-    popover.contentViewController = content;
+          preferredEdge:(NSRectEdge)edge {
+    NSPopover *popover = self.glyphPopover;
+    BOOL updating = popover != nil;
+    if (updating) popover.animates = NO;
+    else {
+        popover = [NSPopover new];
+        popover.behavior = NSPopoverBehaviorTransient;
+        popover.delegate = self;
+    }
+    if (popover.contentViewController != content) {
+        __weak typeof(self) weakSelf = self;
+        ((id<GAGlyphPopoverNavigation>)content).onNavigationKey = ^BOOL(NSEvent *event) {
+            return [weakSelf navigateGlyphPopoverForEvent:event];
+        };
+        popover.contentViewController = content;
+    }
     popover.contentSize = content.preferredContentSize;
     self.glyphPopover = popover;
     self.glyphPopoverScrollView = view.enclosingScrollView;
     [popover showRelativeToRect:rect ofView:view preferredEdge:edge];
+    if (updating) popover.animates = YES;
 }
 
 - (void)showGlyphInformationForEntry:(GAAllGlyphEntry *)entry rect:(NSRect)rect inView:(NSView *)view {
-    BOOL animated = !self.replacingGlyphPopover;
-    [self handlePrimaryClick:view];
+    [self prepareGlyphPopoverInView:view];
     self.glyphPopoverEntry = entry;
     self.glyphPopoverAnchorRect = rect;
     self.glyphPopoverAnchorView = view;
@@ -1143,18 +1173,20 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
             if (!controller || !variant || progress.cancelled || request != controller.glyphPopoverRequest ||
                 controller.fontDocument != document || view.window != controller.window) return;
             controller.glyphPopoverLookup = nil;
-            GAGlyphInformationController *information = [GAGlyphInformationController new];
+            GAGlyphInformationController *information =
+                (GAGlyphInformationController *)controller.glyphPopover.contentViewController;
+            controller.glyphPopover.animates = NO;
+            if (!information) information = [GAGlyphInformationController new];
             [information setVariant:variant];
-            [controller showGlyphPopover:information rect:rect inView:view preferredEdge:NSRectEdgeMaxY animated:animated];
+            [controller showGlyphPopover:information rect:rect inView:view preferredEdge:NSRectEdgeMaxY];
         });
     });
 }
 
 - (void)showGlyphChoicesForHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect inView:(NSView *)view {
-    [self handlePrimaryClick:view];
+    [self prepareGlyphPopoverInView:view];
     if (!self.sidebarHidden) return;
-    if (![self.window makeFirstResponder:nil]) return;
-    BOOL animated = !self.replacingGlyphPopover;
+    if (!self.glyphPopover && ![self.window makeFirstResponder:nil]) return;
     self.glyphPopoverHit = hit;
     self.glyphPopoverAnchorRect = rect;
     self.glyphPopoverAnchorView = view;
@@ -1165,19 +1197,60 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
                  leadingRange:hit.leadingRange doubleClick:NO completion:^{
         GAMainWindowController *controller = weakSelf;
         if (!controller || request != controller.glyphPopoverRequest || !controller.sidebarHidden) return;
-        NSRange range = controller.sidebarViewController.selectedGlyphTextRange;
-        NSViewController *choices = [controller.sidebarViewController glyphChoicesForTextRange:range
-            maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
-            onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
-                GAMainWindowController *owner = weakSelf;
-                if (!owner || request != owner.glyphPopoverRequest) return;
-                [owner closeGlyphPopover];
-                [owner editGlyphVariant:variant inGroup:group insert:insert];
-            }];
-        NSRectEdge edge = view.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
-            ? NSRectEdgeMinX : NSRectEdgeMaxX;
-        if (choices) [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:edge animated:animated];
+        [controller showGlyphChoicesForSelectionInView:view rect:rect];
     }];
+}
+
+- (void)showGlyphChoicesForSelectionInView:(NSView *)view rect:(NSRect)rect {
+    __weak typeof(self) weakSelf = self;
+    NSRange range = self.sidebarViewController.selectedGlyphTextRange;
+    GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
+    __block __weak GAGlyphChoicesController *presentedChoices;
+    self.glyphPopover.animates = NO;
+    GAGlyphChoicesController *choices = [self.sidebarViewController glyphChoicesForTextRange:range
+        maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
+        updatingController:(GAGlyphChoicesController *)self.glyphPopover.contentViewController
+        onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
+            GAMainWindowController *owner = weakSelf;
+            if (!owner || owner.glyphPopover.contentViewController != presentedChoices ||
+                ![context matchesContext:[owner currentGlyphResolutionContext]]) return;
+            [owner closeGlyphPopover];
+            [owner editGlyphVariant:variant inGroup:group insert:insert];
+        }];
+    presentedChoices = choices;
+    NSRectEdge edge = view.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
+        ? NSRectEdgeMinX : NSRectEdgeMaxX;
+    if (choices) [self showGlyphPopover:choices rect:rect inView:view preferredEdge:edge];
+}
+
+- (void)updateGlyphPopoverForSelection {
+    if (!self.glyphPopover) return;
+    NSRect rect;
+    NSView *view;
+    if (self.glyphPopoverHit) {
+        GAGlyphLayoutRun *hit = [self.detailViewController multiGlyphHitInTextRange:
+            self.sidebarViewController.selectedGlyphTextRange];
+        if (!hit || ![self.detailViewController getMultiGlyphPopoverRect:&rect forHit:hit inView:&view]) {
+            [self closeGlyphPopover];
+            return;
+        }
+        [view scrollRectToVisible:rect];
+        [self prepareGlyphPopoverInView:view];
+        self.glyphPopoverHit = hit;
+        self.glyphPopoverAnchorRect = rect;
+        self.glyphPopoverAnchorView = view;
+        [self showGlyphChoicesForSelectionInView:view rect:rect];
+    } else if (self.glyphPopoverEntry) {
+        NSNumber *glyphID = self.lastSelectedVariant.glyphIDs.firstObject;
+        GAAllGlyphEntry *entry = glyphID ? [self.detailViewController allGlyphEntryForID:glyphID
+            rect:&rect inView:&view] : nil;
+        if (!entry) {
+            [self closeGlyphPopover];
+            return;
+        }
+        [view scrollRectToVisible:rect];
+        [self showGlyphInformationForEntry:entry rect:rect inView:view];
+    }
 }
 
 - (BOOL)navigateGlyphPopoverForEvent:(NSEvent *)event {
@@ -1190,7 +1263,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     BOOL arrow = sideways || event.keyCode == 125 || event.keyCode == 126;
     if (!arrow) return NO;
     if ((self.sidebarHidden || !sideways) && GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption)) {
-        [self closeGlyphPopover];
+        if (self.glyphPopoverHit && !sideways) return NO;
         [self enqueueGlyphOperation:[self glyphNavigationForEvent:event byGroup:YES toEdge:NO]];
         return YES;
     }
@@ -1206,12 +1279,11 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         hit = [self.detailViewController neighborOfMultiGlyphHit:self.glyphPopoverHit
             rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
     if (!entry && !hit) return YES;
-    self.glyphPopover.animates = NO;
-    self.replacingGlyphPopover = YES;
+    self.updatingGlyphPopover = YES;
     [view scrollRectToVisible:rect];
     if (entry) [self showGlyphInformationForEntry:entry rect:rect inView:view];
     else [self showGlyphChoicesForHit:hit rect:rect inView:view];
-    self.replacingGlyphPopover = NO;
+    self.updatingGlyphPopover = NO;
     return YES;
 }
 
@@ -1847,8 +1919,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     if ([self navigateGlyphPopoverForEvent:event]) return YES;
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
     BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
-    if (vertical && [self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class])
-        return NO;
     BOOL plain = GAModifiersAre(event.modifierFlags, 0);
     BOOL option = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
     BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
@@ -1858,6 +1928,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         if (event.keyCode == 124 && self.canNavigateForward) [self navigateForward:nil];
         return YES;
     }
+    if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
     GAGlyphOperation *operation = [GAGlyphOperation new];
     if (GAIsGlyphDeletionKey(event)) operation.kind = GAGlyphOperationDelete;
     else if (GAIsGlyphActivationKey(event) &&
@@ -2578,17 +2649,13 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     NSPopover *popover = notification.object;
     id content = popover.contentViewController;
     if ([content conformsToProtocol:@protocol(GAGlyphPopoverNavigation)] &&
-        ((id<GAGlyphPopoverNavigation>)content).onNavigationKey) {
-        // A replacement stays on the window instead of briefly focusing the list.
-        if (self.replacingGlyphPopover) [self.window makeFirstResponder:nil];
-        else if (GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view))
-            [self.sidebarViewController focusGlyphList];
+        ((id<GAGlyphPopoverNavigation>)content).onNavigationKey &&
+        GAResponderIsInView(self.window.firstResponder, popover.contentViewController.view)) {
+        [self.sidebarViewController focusGlyphList];
     }
 }
 
 - (void)popoverDidShow:(NSNotification *)notification {
-    if (notification.object == self.glyphPopover && !self.glyphPopover.animates)
-        self.glyphPopover.animates = YES;
     if (notification.object != self.variationPopover) return;
     NSView *content = self.variationPopover.contentViewController.view;
     self.attachedVariationWindowHeight = NSHeight(content.window.frame);

@@ -214,6 +214,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     NSPressGestureRecognizer *_touchPress;
     BOOL _touchInput;
     BOOL _touchNamePopover;
+    BOOL _keepsInformationPopover;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -415,6 +416,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)updateHoveredNameAtPoint:(NSPoint)point {
+    if (_keepsInformationPopover) return;
     if (self.hiddenOrHasHiddenAncestor || !self.window.isKeyWindow) return;
     if (!NSPointInRect(point, self.visibleRect)) { [self closeNamePopover]; return; }
     NSIndexPath *path = [self indexPathForItemAtPoint:point];
@@ -433,8 +435,9 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     GAGlyphVariant *variant = item.representedObject;
     if (!variant) return;
     NSPopover *popover = [self informationPopoverForVariant:variant];
-    popover.animates = _touchNamePopover;
-    [popover showRelativeToRect:item.view.bounds ofView:item.view preferredEdge:NSRectEdgeMaxY];
+    popover.animates = _touchNamePopover && !_keepsInformationPopover;
+    [popover showRelativeToRect:[self convertRect:item.view.bounds fromView:item.view]
+                        ofView:self preferredEdge:NSRectEdgeMaxY];
 }
 
 - (NSPopover *)informationPopoverForVariant:(GAGlyphVariant *)variant {
@@ -453,7 +456,26 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     return _touchNamePopover && _namePopover.isShown && !_namePopoverClosing;
 }
 
+- (BOOL)informationPopoverShown {
+    return _namePopover.isShown && !_namePopoverClosing;
+}
+
+- (void)updateInformationPopoverWithChanges:(void (^)(void))changes {
+    BOOL shown = self.informationPopoverShown;
+    _keepsInformationPopover = shown;
+    changes();
+    if (shown && self.selectionIndexPaths.count) {
+        _hoveredIndexPath = self.selectionIndexPaths.anyObject;
+        [self layoutSubtreeIfNeeded];
+        _namePopover.animates = NO;
+        [self showHoveredName];
+    }
+    _keepsInformationPopover = NO;
+    if (shown && !self.selectionIndexPaths.count) [self closeNamePopover];
+}
+
 - (void)closeNamePopover {
+    if (_keepsInformationPopover) return;
     _touchNamePopover = NO;
     if (!_hoveredIndexPath && !_namePopover.isShown) return;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];

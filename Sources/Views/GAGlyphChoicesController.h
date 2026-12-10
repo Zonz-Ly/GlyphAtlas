@@ -10,6 +10,11 @@ NS_ASSUME_NONNULL_BEGIN
                maximumHeight:(CGFloat)height
                   onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate
                     onDelete:(void (^)(GAGlyphListRow *, NSEvent *))deleteRow;
+/// Rebind the existing native table while its popover remains open.
+- (void)updateRows:(NSArray<GAGlyphListRow *> *)rows appliedRow:(NSInteger)appliedRow
+     maximumHeight:(CGFloat)height
+        onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate
+          onDelete:(void (^)(GAGlyphListRow *, NSEvent *))deleteRow;
 @end
 
 NS_ASSUME_NONNULL_END

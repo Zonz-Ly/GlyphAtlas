@@ -51,6 +51,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Actual single native glyphs for source spans, including while preview is hidden.
 - (NSDictionary<NSValue *, NSNumber *> *)singleMultiGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges;
 - (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range;
+- (BOOL)getMultiGlyphPopoverRect:(NSRect *)rect forHit:(GAGlyphLayoutRun *)hit
+                         inView:(NSView * _Nullable * _Nonnull)view;
+- (nullable GAAllGlyphEntry *)allGlyphEntryForID:(NSNumber *)glyphID rect:(NSRect *)rect
+                                        inView:(NSView * _Nullable * _Nonnull)view;
 - (nullable GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
                                              forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;
 - (nullable GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode

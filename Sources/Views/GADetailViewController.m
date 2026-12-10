@@ -451,6 +451,15 @@
     return [self.allGlyphsView neighborOfEntry:entry keyCode:keyCode rect:rect inView:view];
 }
 
+- (BOOL)getMultiGlyphPopoverRect:(NSRect *)rect forHit:(GAGlyphLayoutRun *)hit inView:(NSView **)view {
+    *view = self.multiView;
+    return [self.multiView getPopoverRect:rect forGlyphHit:hit];
+}
+
+- (GAAllGlyphEntry *)allGlyphEntryForID:(NSNumber *)glyphID rect:(NSRect *)rect inView:(NSView **)view {
+    return [self.allGlyphsView entryForGlyphID:glyphID rect:rect inView:view];
+}
+
 - (GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range {
     return [self.multiView glyphHitInTextRange:range];
 }

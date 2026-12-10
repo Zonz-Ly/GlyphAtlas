@@ -4,6 +4,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAGlyphChoicesController;
+
 typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollGroup = 0,
     GAPendingSelectionScrollSelectedToTopIfNeeded,
@@ -168,8 +170,9 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (void)revealGlyphListSelection;
 
 /// A native picker over the corresponding existing rows, including temporary glyphs.
-- (nullable NSViewController *)glyphChoicesForTextRange:(NSRange)range
+- (nullable GAGlyphChoicesController *)glyphChoicesForTextRange:(NSRange)range
                                          maximumHeight:(CGFloat)height
+                                    updatingController:(nullable GAGlyphChoicesController *)controller
                                             onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate;
 
 #pragma mark - Input and gallery presentation

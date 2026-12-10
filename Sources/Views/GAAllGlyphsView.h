@@ -20,6 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)zoomOut;
 - (void)resetZoom;
 - (BOOL)containsGlyphAtWindowPoint:(NSPoint)point;
+- (nullable GAAllGlyphEntry *)entryForGlyphID:(NSNumber *)glyphID rect:(NSRect *)rect
+                                     inView:(NSView * _Nullable * _Nonnull)view;
 - (nullable GAAllGlyphEntry *)neighborOfEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
                                         rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;
 /// Scrolls the grid so the given glyph ID is visible. `quick` uses the short

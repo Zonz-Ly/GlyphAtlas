@@ -1430,7 +1430,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     GAScrollToProposedBounds(scrollView, bounds);
 }
 
-- (NSViewController *)glyphChoicesForTextRange:(NSRange)range maximumHeight:(CGFloat)height
+- (GAGlyphChoicesController *)glyphChoicesForTextRange:(NSRange)range maximumHeight:(CGFloat)height
+                                  updatingController:(GAGlyphChoicesController *)controller
                                   onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate {
     NSRange extent = range;
     for (GACharacterGroup *group in self.groups)
@@ -1445,13 +1446,16 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     if (!rows.count) return nil;
     NSUInteger selected = [rows indexOfObjectIdenticalTo:[self selectedVariantRow]];
     __weak typeof(self) weakSelf = self;
-    GAGlyphChoicesController *controller = [[GAGlyphChoicesController alloc]
-        initWithRows:rows appliedRow:selected == NSNotFound ? -1 : (NSInteger)selected
-        maximumHeight:height onActivate:activate onDelete:^(GAGlyphListRow *row, NSEvent *event) {
-            [weakSelf selectGlyphIdentity:row.variant.glyphIdentity
-                textRange:GAExactGlyphSourceRange(row.variant, row.group)];
-            [weakSelf performGlyphDeletionForEvent:event];
-        }];
+    void (^deleteRow)(GAGlyphListRow *, NSEvent *) = ^(GAGlyphListRow *row, NSEvent *event) {
+        [weakSelf selectGlyphIdentity:row.variant.glyphIdentity
+            textRange:GAExactGlyphSourceRange(row.variant, row.group)];
+        [weakSelf performGlyphDeletionForEvent:event];
+    };
+    NSInteger appliedRow = selected == NSNotFound ? -1 : (NSInteger)selected;
+    if (controller) [controller updateRows:rows appliedRow:appliedRow maximumHeight:height
+                              onActivate:activate onDelete:deleteRow];
+    else controller = [[GAGlyphChoicesController alloc] initWithRows:rows appliedRow:appliedRow
+        maximumHeight:height onActivate:activate onDelete:deleteRow];
     [controller view];
     return controller;
 }
