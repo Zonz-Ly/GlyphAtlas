@@ -1683,6 +1683,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         self.galleryCollectionView = collection;
         _glyphGalleryView = [[GAGlyphGalleryScrollView alloc] initWithFrame:NSZeroRect];
         _glyphGalleryView.hasHorizontalScroller = YES;
+        _glyphGalleryView.horizontalScrollElasticity = NSScrollElasticityAllowed;
+        _glyphGalleryView.verticalScrollElasticity = NSScrollElasticityNone;
         _glyphGalleryView.autohidesScrollers = YES;
         _glyphGalleryView.automaticallyAdjustsContentInsets = NO;
         _glyphGalleryView.documentView = collection;

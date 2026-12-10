@@ -1474,8 +1474,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
         NSView *canvas = self.detailViewController.view;
         NSPoint point = [touch locationInView:canvas];
         return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
-            NSPointInRect(point, canvas.bounds) &&
-            (canvas.flipped ? point.y >= NSMidY(canvas.bounds) : point.y <= NSMidY(canvas.bounds));
+            NSPointInRect(point, canvas.bounds);
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
     NSView *hit = [(GADropWindow *)self.window viewAtWindowPoint:[touch locationInView:nil]];

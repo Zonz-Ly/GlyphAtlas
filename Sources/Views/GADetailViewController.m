@@ -545,6 +545,7 @@
 }
 
 - (void)setWritingDirectionVertical:(BOOL)vertical {
+    ((GAGlyphPreviewScrollView *)self.multiScrollView).scrollsHorizontally = vertical;
     self.multiView.vertical = vertical;
     [self updateMultiLayout];
 }

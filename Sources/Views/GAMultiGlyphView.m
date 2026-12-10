@@ -54,22 +54,23 @@ typedef NS_ENUM(NSUInteger, GAMagnificationControl) {
 // Direct touches arrive at recognizers, not through NSView's responder methods.
 // Read the pair before the native recognizer can begin and lock the operation.
 @interface GAMultiMagnificationGestureRecognizer : NSMagnificationGestureRecognizer
+@property(nonatomic, weak) GAMultiGlyphView *glyphView;
 @end
 @implementation GAMultiMagnificationGestureRecognizer
 - (void)touchesBeganWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesBeganWithEvent:event];
 }
 - (void)touchesMovedWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesMovedWithEvent:event];
 }
 - (void)touchesEndedWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesEndedWithEvent:event];
 }
 - (void)touchesCancelledWithEvent:(NSEvent *)event {
-    [(GAMultiGlyphView *)self.view readPinchTouches:event];
+    [self.glyphView readPinchTouches:event];
     [super touchesCancelledWithEvent:event];
 }
 @end
@@ -461,7 +462,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 
 #pragma mark - View
 
-@interface GAMultiGlyphView () <GAPrimaryClickOwner, NSGestureRecognizerDelegate>
+@interface GAMultiGlyphView () <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 - (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
 - (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range;
@@ -527,11 +528,11 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         };
         _interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
 
-        NSMagnificationGestureRecognizer *magnification =
+        GAMultiMagnificationGestureRecognizer *magnification =
             [[GAMultiMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
-        magnification.delegate = self;
-        [self addGestureRecognizer:magnification];
+        magnification.glyphView = self;
+        _interaction.magnificationGesture = magnification;
     }
     return self;
 }
@@ -729,10 +730,9 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     self.textScale /= GAGlyphZoomStep;
 }
 
-- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
-    (void)gesture;
-    // Context menus must not leave magnification waiting on their mouse sequence.
-    return !GAEventIsContextClick(event);
+- (void)viewDidMoveToSuperview {
+    [super viewDidMoveToSuperview];
+    [self.interaction viewDidMoveToSuperview];
 }
 
 - (void)readPinchTouches:(NSEvent *)event {

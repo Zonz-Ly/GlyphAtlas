@@ -48,6 +48,10 @@ API_AVAILABLE(macos(26.1))
 @property NSInteger maximumNumberOfTouches API_AVAILABLE(macos(27.0));
 @end
 
+@interface NSScrollView (GAMacOS27SDKDeclarations)
+@property(readonly) NSGestureRecognizer *scrollGestureForRelationships API_AVAILABLE(macos(27.0));
+@end
+
 typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
     NSMenuItemImageVisibilityAutomatic = 0,
     NSMenuItemImageVisibilityVisible = 1,

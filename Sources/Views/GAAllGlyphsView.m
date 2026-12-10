@@ -90,6 +90,11 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     [_highlightTimer invalidate];
 }
 
+- (void)viewDidMoveToSuperview {
+    [super viewDidMoveToSuperview];
+    [self.interaction viewDidMoveToSuperview];
+}
+
 - (void)setEntries:(NSArray<GAAllGlyphEntry *> *)entries {
     [self.highlightTimer invalidate];
     self.highlightTimer = nil;
@@ -451,7 +456,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         NSMagnificationGestureRecognizer *magnification =
             [[NSMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
-        [_grid addGestureRecognizer:magnification];
+        _grid.interaction.magnificationGesture = magnification;
     }
     return self;
 }
