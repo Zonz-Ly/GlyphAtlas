@@ -1134,9 +1134,10 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         NSScrollView *scroll = view.enclosingScrollView;
         NSClipView *clip = scroll.contentView;
         NSRect target = [clip convertRect:rect fromView:view];
+        NSRect visible = scroll.automaticallyAdjustsContentInsets ? clip.safeAreaRect : clip.bounds;
         NSRect bounds = clip.bounds;
-        bounds.origin.x = MIN(MAX(NSMinX(bounds), NSMaxX(target) - NSWidth(bounds)), NSMinX(target));
-        bounds.origin.y = MIN(MAX(NSMinY(bounds), NSMaxY(target) - NSHeight(bounds)), NSMinY(target));
+        bounds.origin.x += MIN(MAX(NSMinX(visible), NSMaxX(target) - NSWidth(visible)), NSMinX(target)) - NSMinX(visible);
+        bounds.origin.y += MIN(MAX(NSMinY(visible), NSMaxY(target) - NSHeight(visible)), NSMinY(target)) - NSMinY(visible);
         GAScrollToProposedBounds(scroll, bounds);
         self.updatingGlyphPopover = NO;
     }
