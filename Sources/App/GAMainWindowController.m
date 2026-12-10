@@ -1641,9 +1641,6 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
     NSScrollView *gallery = self.detailViewController.glyphGalleryView;
     if (gallery && ![hit isDescendantOf:gallery])
         [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
-    // Canvas touch clicks keep field editing; the mouse monitor still handles
-    // ordinary pointer clicks through the shared blank-hit focus path.
-    if (GAViewOwnsPrimaryClick(hit)) return;
     // Mouse focus belongs to the shared mouse-down monitor; keep direct-touch
     // completion here without retrying a mouse focus handoff on release.
     NSEventType type = NSApp.currentEvent.type;
