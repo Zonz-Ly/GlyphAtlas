@@ -1151,7 +1151,23 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     popover.contentSize = content.preferredContentSize;
     self.glyphPopover = popover;
     self.glyphPopoverScrollView = view.enclosingScrollView;
-    [popover showRelativeToRect:rect ofView:view preferredEdge:edge];
+    NSRect positioningRect = rect;
+    if (NSIsEmptyRect(positioningRect)) {
+        // Empty rectangles mean the whole view to NSPopover. Preserve the native
+        // edge while giving only the popover a device-pixel positioning area.
+        CGFloat pixel = 1.0 / view.window.backingScaleFactor;
+        if (NSWidth(positioningRect) == 0) {
+            positioningRect.size.width = pixel;
+            positioningRect.origin.x -= edge == NSRectEdgeMaxX ? pixel :
+                (edge == NSRectEdgeMinX ? 0 : pixel * 0.5);
+        }
+        if (NSHeight(positioningRect) == 0) {
+            positioningRect.size.height = pixel;
+            positioningRect.origin.y -= edge == NSRectEdgeMaxY ? pixel :
+                (edge == NSRectEdgeMinY ? 0 : pixel * 0.5);
+        }
+    }
+    [popover showRelativeToRect:positioningRect ofView:view preferredEdge:edge];
     if (updating) popover.animates = YES;
 }
 
