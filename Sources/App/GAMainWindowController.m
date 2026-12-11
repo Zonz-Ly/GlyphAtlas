@@ -669,9 +669,12 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     };
     self.sidebarViewController.onDeleteRequested = ^(GACharacterGroup *group, GAGlyphVariant *variant) {
         GAMainWindowController *controller = weakSelf;
-        if (group && variant) [controller.sidebarViewController selectGlyphIdentity:variant.glyphIdentity
+        BOOL hasChoice = group && variant;
+        if (hasChoice) [controller.sidebarViewController selectGlyphIdentity:variant.glyphIdentity
             textRange:GAExactGlyphSourceRange(variant, group)];
         [controller requestGlyphEdit:NO insert:NO];
+        // Finish a ready candidate's delete in its key event, before the next key can reuse that row.
+        if (hasChoice && controller.glyphPopover) [controller drainGlyphOperations];
     };
     self.sidebarViewController.onSelectedGlyphActivationRequested = ^(BOOL insert) {
         [weakSelf requestGlyphEdit:YES insert:insert];
@@ -1391,8 +1394,16 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     }
     if (popover.contentViewController != content) {
         __weak typeof(self) weakSelf = self;
+        __weak NSViewController *weakContent = content;
+        BOOL isChoices = [content isKindOfClass:GAGlyphChoicesController.class];
         ((id<GAGlyphPopoverNavigation>)content).onNavigationKey = ^BOOL(NSEvent *event) {
-            return [weakSelf navigateGlyphPopoverForEvent:event];
+            GAMainWindowController *controller = weakSelf;
+            // A queued Delete can still reach the old table after it closes.
+            if (isChoices && GAIsGlyphDeletionKey(event) && controller.glyphPopover.contentViewController != weakContent) {
+                [controller handleGlyphKeyEvent:event];
+                return YES;
+            }
+            return [controller navigateGlyphPopoverForEvent:event];
         };
         popover.contentViewController = content;
     }

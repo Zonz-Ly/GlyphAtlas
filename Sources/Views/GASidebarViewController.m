@@ -595,8 +595,17 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     GASourceEdit edit = {range, -(NSInteger)range.length};
     NSRange next = [self autoSelectionRangeAfterDeleting:edit];
     [text deleteCharactersInRange:range];
-    if (![self commitGlyphInput:text replacingRange:range
-                    actionName:NSLocalizedString(@"Delete", @"Delete")]) return;
+    NSUndoManager *undoManager = self.inputEditor.undoManager;
+    // Several queued deletes can commit in one run-loop pass. Each commit already opens its own group.
+    BOOL isolateUndo = undoManager.undoRegistrationEnabled && undoManager.groupsByEvent && undoManager.groupingLevel == 0;
+    if (isolateUndo) undoManager.groupsByEvent = NO;
+    BOOL applied;
+    @try {
+        applied = [self commitGlyphInput:text replacingRange:range actionName:NSLocalizedString(@"Delete", @"Delete")];
+    } @finally {
+        if (isolateUndo) undoManager.groupsByEvent = YES;
+    }
+    if (!applied) return;
     [self inputDidChangeSelectingGlyphIDs:text.length && next.length ? @[] : nil textRange:next];
 }
 
