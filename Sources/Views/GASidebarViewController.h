@@ -63,8 +63,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 - (BOOL)selectGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range;
 
-- (void)clearGlyphSelection;
-
 /// Replaces the previous temporary row and selects the result in one update.
 /// The new row sits immediately below its existing parent.
 - (void)showGlyphResolution:(GAGlyphResolution *)resolution;

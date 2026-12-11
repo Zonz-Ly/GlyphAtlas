@@ -592,7 +592,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (void)deleteGlyphSourceRange:(NSRange)range {
     NSMutableAttributedString *text = [self.attributedText mutableCopy];
     if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return;
-    NSRange next = NSMakeRange(range.location ? range.location - 1 : 0, 1);
+    GASourceEdit edit = {range, -(NSInteger)range.length};
+    NSRange next = [self autoSelectionRangeAfterDeleting:edit];
     [text deleteCharactersInRange:range];
     if (![self commitGlyphInput:text replacingRange:range
                     actionName:NSLocalizedString(@"Delete", @"Delete")]) return;
@@ -1104,9 +1105,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return self.selectedVariant ? self.selectedVariantTextRange : NSMakeRange(NSNotFound, 0);
 }
 
-- (void)clearGlyphSelection {
-    if (self.tableView.selectedRow >= 0) [self.tableView deselectAll:nil];
-}
 
 - (BOOL)selectGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range {
     return [self selectRowAtIndex:[self rowForGlyphIdentity:identity textRange:range]];
