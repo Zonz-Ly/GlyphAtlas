@@ -889,12 +889,15 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 /// Capture the departure now; an asynchronous canvas lookup may finish after a later click.
 - (GAGlyphTarget *)glyphNavigationOrigin {
     GAGlyphTarget *origin = self.glyphEditTarget ?: self.glyphSelection.navigationOrigin;
-    if (!origin && self.glyphNavigationEnabled) {
-        origin = [GAGlyphTarget new];
-        origin.navigationStep = [[self currentNavigationStep] copy];
-        origin.source = origin.navigationStep.pendingSourceAnchor ?: [self.sidebarViewController trackInputSourceRange:
-            [self.sidebarViewController navigationRangeForDisplayedRange:origin.navigationStep.range]];
-    }
+    return origin ?: [self captureGlyphNavigationOrigin];
+}
+
+- (GAGlyphTarget *)captureGlyphNavigationOrigin {
+    if (!self.glyphNavigationEnabled) return nil;
+    GAGlyphTarget *origin = [GAGlyphTarget new];
+    origin.navigationStep = [[self currentNavigationStep] copy];
+    origin.source = origin.navigationStep.pendingSourceAnchor ?: [self.sidebarViewController trackInputSourceRange:
+        [self.sidebarViewController navigationRangeForDisplayedRange:origin.navigationStep.range]];
     return origin;
 }
 
@@ -1011,6 +1014,12 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     GAGlyphListRow *row = [self.sidebarViewController glyphRowForIDs:target.glyphIDs
         identity:target.identity range:source automatic:target.automaticSelection];
     if (row || target.automaticSelection) {
+        // Publication can select a complete commit before a pending component target.
+        // Keep that departure only while this target still owns the visible intent.
+        GAGlyphOperation *active = self.glyphOperations.firstObject;
+        if (target.automaticSelection && self.lastSelectedVariant && !target.navigationOrigin &&
+            (target == self.glyphSelection || (target == active.target && self.glyphEditTarget == active.result)))
+            target.navigationOrigin = [self captureGlyphNavigationOrigin];
         [self resolveGlyphTarget:target row:row resolution:nil context:context];
         return YES;
     }
