@@ -1646,10 +1646,11 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     NSArray<NSValue *> *distances = [lines.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) {
         return GACompareGlyphLineDistances(a.pointValue, b.pointValue);
     }];
+    NSMutableIndexSet *remaining = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.glyphHits.count)];
     for (NSValue *distance in distances) {
         NSRect candidate;
         GAGlyphLayoutRun *neighbor = [self horizontalNeighborOfGlyphHit:hit rect:rect forward:forward
-            sourceIndexes:lines[distance] lineBoxes:lineBoxes neighborRect:&candidate];
+            sourceIndexes:lines[distance] remaining:remaining lineBoxes:lineBoxes neighborRect:&candidate];
         if (!neighbor) continue;
         // A glyph can span several segments. Check which segment actually supplied its anchor.
         NSComparisonResult order = GACompareGlyphLineDistances(GAGlyphLineDistance(candidate, rect), distance.pointValue);
@@ -1660,24 +1661,29 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         }
     }
     return [self horizontalNeighborOfGlyphHit:hit rect:rect forward:forward sourceIndexes:nil
-        lineBoxes:lineBoxes neighborRect:neighborRect];
+        remaining:remaining lineBoxes:lineBoxes neighborRect:neighborRect];
 }
 
 - (GAGlyphLayoutRun *)horizontalNeighborOfGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
-    forward:(BOOL)forward sourceIndexes:(NSIndexSet *)sources
+    forward:(BOOL)forward sourceIndexes:(NSIndexSet *)sources remaining:(NSMutableIndexSet *)remaining
     lineBoxes:(NSMapTable<NSTextLineFragment *, NSValue *> *)lineBoxes neighborRect:(NSRect *)neighborRect {
     NSPoint origin = NSMakePoint(NSMidX(rect), NSMidY(rect));
     GAGlyphLayoutRun *nearest = nil;
     NSRect nearestRect = NSZeroRect;
     NSPoint bestLine = NSMakePoint(CGFLOAT_MAX, CGFLOAT_MAX);
     CGFloat bestAlong = CGFLOAT_MAX;
-    for (GAGlyphLayoutRun *candidate in self.glyphHits) {
+    for (NSUInteger index = remaining.firstIndex; index != NSNotFound; index = [remaining indexGreaterThanIndex:index]) {
+        GAGlyphLayoutRun *candidate = self.glyphHits[index];
         if (NSEqualRanges(candidate.range, hit.range)) continue;
         if (sources && ![sources intersectsIndexesInRange:candidate.range]) continue;
         NSRect frame;
-        if (![self getRect:&frame forGlyphHit:candidate atPoint:origin lineBoxes:lineBoxes]) continue;
-        CGFloat along = (NSMidX(frame) - origin.x) * (forward ? 1 : -1);
-        if (along <= 0) continue;
+        BOOL positioned = [self getRect:&frame forGlyphHit:candidate atPoint:origin lineBoxes:lineBoxes];
+        CGFloat along = positioned ? (NSMidX(frame) - origin.x) * (forward ? 1 : -1) : 0;
+        if (along <= 0) {
+            // The origin and direction are fixed for this movement, even if a hit spans lines.
+            [remaining removeIndex:index];
+            continue;
+        }
         NSPoint line = GAGlyphLineDistance(frame, rect);
         NSComparisonResult order = GACompareGlyphLineDistances(line, bestLine);
         if (order == NSOrderedAscending || (order == NSOrderedSame && along < bestAlong)) {
