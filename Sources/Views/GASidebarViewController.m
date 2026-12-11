@@ -1205,7 +1205,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (void)notifyWillSelectRow:(GAGlyphListRow *)row {
     BOOL changed = !NSEqualRanges(self.selectedVariantTextRange, row.group.textRange) ||
         !GAGlyphIdentityFieldsEqual(self.selectedVariant, row.variant);
-    if (self.onWillSelectGlyph) self.onWillSelectGlyph(row.group, row.variant, changed);
+    if (self.onWillSelectGlyph) self.onWillSelectGlyph(changed);
 }
 
 - (void)notifySelection {

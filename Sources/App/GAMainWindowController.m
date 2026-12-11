@@ -251,7 +251,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @interface GAGlyphTarget : NSObject
 @property (nonatomic, strong) GAInputSourceAnchor *source;
 @property (nonatomic, strong) GAInputSourceAnchor *leadingSource;
-/// A later click is immediate, but its history departure may depend on an earlier edit result.
+/// Departure for a pending layout hit or an automatic selection.
 @property (nonatomic, strong) GAGlyphTarget *navigationOrigin;
 /// Navigation keeps its own source anchor even when an edit result is invalid.
 @property (nonatomic, strong) GAGlyphNavigationStep *navigationStep;
@@ -296,6 +296,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) NSUInteger selectionRevision;
 @property (nonatomic) BOOL opensSingleGlyph;
 @property (nonatomic, copy) dispatch_block_t historyNavigation;
+@property (nonatomic, strong) GAGlyphNavigationStep *departure;
 @end
 @implementation GAGlyphOperation
 @end
@@ -646,31 +647,18 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     };
     self.sidebarViewController.onInputUndoRedo = ^{
         GAMainWindowController *controller = weakSelf;
+        [controller cancelLayoutNavigation];
         [controller cancelGlyphOperations];
         [controller scheduleAnalysisForReason:GAAnalysisUndoRedo];
     };
-    self.sidebarViewController.onWillSelectGlyph = ^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL changed) {
+    self.sidebarViewController.onWillSelectGlyph = ^(BOOL changed) {
         GAMainWindowController *controller = weakSelf;
         if (!controller.applyingGlyphOperation && !controller.presentingGlyphState &&
             !controller.suppressNavigationRecording) {
             [controller cancelLayoutNavigationPreservingGlyphEdits:YES];
-            GAGlyphTarget *departure = [controller glyphNavigationOrigin];
             [controller discardPendingGlyphSelection];
             controller.glyphEditTarget = nil;
             controller.glyphSelectionRevision++;
-            if (changed && departure && !departure.navigationStep) {
-                GAGlyphOperation *record = [GAGlyphOperation new];
-                controller.pendingNavigation = nil;
-                controller.navigationFilterChange = NO;
-                record.kind = GAGlyphOperationRecordNavigation;
-                record.target = departure;
-                record.selection = [controller glyphTargetForIDs:variant.glyphIDs
-                    identity:variant.glyphIdentity range:group.textRange];
-                if (!controller.glyphOperations) controller.glyphOperations = [NSMutableArray array];
-                [controller.glyphOperations addObject:record];
-                [controller scheduleGlyphOperations];
-                return;
-            }
         }
         if (changed) [controller recordNavigation];
     };
@@ -760,8 +748,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 - (void)setViewMode:(GAViewMode)viewMode {
     [self closeGlyphPopover];
     // Record before changing mode: a glyph jump saves its selected glyph in the old view.
-    if (_viewMode != viewMode) [self recordNavigation];
     [self cancelPendingNavigation];
+    if (_viewMode != viewMode) [self recordNavigation];
     _viewMode = viewMode;
     self.detailViewController.viewMode = viewMode;
     [self updateGlyphGallery];
@@ -1192,27 +1180,27 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     [self completePendingLayoutSelection];
     [self drainGlyphOperations];
 }
-/// Deferred history bookkeeping reads sources; native selection never waits for it.
+/// Earlier history commands can still move the stacks. Record each captured
+/// departure after those moves, without consulting an edit's eventual result.
 - (void)recordReadyGlyphDepartures {
-    for (GAGlyphOperation *record in [self.glyphOperations copy]) {
-        if (record.kind != GAGlyphOperationRecordNavigation) continue;
-        if ((!record.target.navigationStep && ![self resolveGlyphTarget:record.target]) ||
-            ![self resolveGlyphTarget:record.selection]) break;
-        record.selection.navigationOrigin = record.target;
-        if ([self flushGlyphTargetNavigation:record.selection])
-            [self.glyphOperations removeObjectIdenticalTo:record];
+    BOOL recorded = NO;
+    for (GAGlyphOperation *operation in [self.glyphOperations copy]) {
+        if (operation.kind == GAGlyphOperationHistory && operation.historyNavigation) break;
+        if (!operation.departure) continue;
+        [self recordNavigationStep:operation.departure];
+        [self.glyphOperations removeObjectIdenticalTo:operation];
+        recorded = YES;
     }
+    if (recorded) [self updateNavigationButton];
 }
 
 - (void)drainGlyphOperations {
+    if (self.applyingGlyphOperation || self.presentingGlyphState) return;
+    [self recordReadyGlyphDepartures];
     GAGlyphOperation *operation = self.glyphOperations.firstObject;
-    if (!operation || self.applyingGlyphOperation || self.presentingGlyphState ||
-        (self.sidebarViewController.text.length &&
-         ![self canEditFromScanSnapshotForText:self.sidebarViewController.text])) return;
-    if (operation.kind == GAGlyphOperationRecordNavigation) {
-        [self recordReadyGlyphDepartures];
+    if (!operation || (self.sidebarViewController.text.length &&
+        ![self canEditFromScanSnapshotForText:self.sidebarViewController.text])) {
         [self completePendingLayoutSelection];
-        if (self.glyphOperations.firstObject != operation) [self drainGlyphOperations];
         return;
     }
     if (operation.applied) {
@@ -1236,7 +1224,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     }
     if (self.glyphNavigationEnabled && operation.selection && operation.selection != operation.target &&
         (![self resolveGlyphTarget:operation.selection] || ![self flushGlyphTargetNavigation:operation.selection])) return;
-    [self recordReadyGlyphDepartures];
     operation.applied = YES;
     NSUInteger generation = self.workerGeneration;
     self.applyingGlyphOperation = YES;
@@ -1499,7 +1486,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 // grid location remains visible after its source has disappeared.
 - (GAGlyphNavigationStep *)sidebarNavigationStep {
     GAGlyphOperation *active = self.glyphOperations.firstObject;
-    if (self.applyingGlyphOperation && active && active.kind != GAGlyphOperationHistory)
+    if (self.applyingGlyphOperation && active.kind != GAGlyphOperationHistory &&
+        active.selectionRevision == self.glyphSelectionRevision)
         return [self navigationStepForGlyphTarget:active.selection]
             ?: [self navigationStepForVariant:nil range:NSMakeRange(NSNotFound, 0)];
     return [self navigationStepForVariant:self.lastSelectedVariant range:self.sidebarViewController.selectedGlyphTextRange];
@@ -1546,7 +1534,21 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 - (void)recordNavigation {
     if (self.suppressNavigationRecording) return;
     self.pendingNavigation = nil;
-    [self recordNavigationStep:nil];
+    [self recordReadyGlyphDepartures];
+    if (self.glyphNavigationEnabled && self.fontDocument) {
+        BOOL movesPending = NO;
+        BOOL recordedDeparturePending = NO;
+        for (GAGlyphOperation *operation in self.glyphOperations) {
+            if (operation.kind == GAGlyphOperationHistory && operation.historyNavigation) movesPending = YES;
+            if (operation.kind == GAGlyphOperationRecordNavigation) recordedDeparturePending = YES;
+        }
+        if (movesPending) {
+            GAGlyphOperation *record = [GAGlyphOperation new];
+            record.kind = GAGlyphOperationRecordNavigation;
+            record.departure = recordedDeparturePending ? [self sidebarNavigationStep] : [self currentNavigationStep];
+            [self.glyphOperations addObject:record];
+        } else [self recordNavigationStep:nil];
+    }
     self.navigationFilterChange = NO;
 }
 
@@ -1846,6 +1848,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     NSMutableArray<GAGlyphNavigationStep *> *steps = [self.navigation.backSteps mutableCopy];
     [steps addObjectsFromArray:self.navigation.forwardSteps];
     if (self.navigation.restoredStep) [steps addObject:self.navigation.restoredStep];
+    for (GAGlyphOperation *operation in self.glyphOperations)
+        if (operation.departure) [steps addObject:operation.departure];
     if (self.pendingNavigation.previousStep) [steps addObject:self.pendingNavigation.previousStep];
     GAGlyphNavigationStep *selection = self.pendingNavigation.selectionBeforeInput;
     if (selection && selection != self.pendingNavigation.previousStep) [steps addObject:selection];
@@ -1902,6 +1906,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
                 if (!preserve || !dependentEdit) operation.historyNavigation = nil;
             } else if (operation.kind != GAGlyphOperationRecordNavigation) dependentEdit = YES;
         }
+        [self recordReadyGlyphDepartures];
         if (preserve && active.kind == GAGlyphOperationHistory && active.historyNavigation) return;
     }
     [self.historyLookup cancel];
