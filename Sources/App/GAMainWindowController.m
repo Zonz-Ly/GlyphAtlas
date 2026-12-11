@@ -1772,6 +1772,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 - (void)enqueueHistoryNavigation:(dispatch_block_t)navigation {
     if (self.glyphPopoverLookup) [self closeGlyphPopover];
     [self cancelLayoutNavigationPreservingGlyphEdits:YES];
+    [self discardPendingGlyphSelection];
     GAGlyphOperation *operation = [GAGlyphOperation new];
     operation.kind = GAGlyphOperationHistory;
     operation.historyNavigation = navigation;
