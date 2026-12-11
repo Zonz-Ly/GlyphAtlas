@@ -736,7 +736,14 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         self.lastSelectedVariant = variant;
         [self.detailViewController setVariant:variant];
     }
-    if (!self.glyphEditTarget && (!self.glyphSelection || self.glyphSelection.automaticSelection))
+    GAGlyphOperation *history = self.glyphOperations.firstObject;
+    if (history.kind == GAGlyphOperationHistory && self.glyphSelection.automaticSelection &&
+        history.target.automaticSelection && history.target.source.range.location != NSNotFound &&
+        NSEqualRanges(history.target.source.range, self.glyphSelection.source.range)) {
+        // A history command leaves the input's published selection, not its provisional component.
+        history.target = [self sidebarGlyphTarget];
+        self.glyphSelection = history.target;
+    } else if (!self.glyphEditTarget && (!self.glyphSelection || self.glyphSelection.automaticSelection))
         self.glyphSelection = [self sidebarGlyphTarget];
 }
 
@@ -1018,7 +1025,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         // Keep that departure only while this target still owns the visible intent.
         GAGlyphOperation *active = self.glyphOperations.firstObject;
         if (target.automaticSelection && self.lastSelectedVariant && !target.navigationOrigin &&
-            (target == self.glyphSelection || (target == active.target && self.glyphEditTarget == active.result)))
+            (target == self.glyphSelection || (active.kind != GAGlyphOperationHistory &&
+                target == active.target && self.glyphEditTarget == active.result)))
             target.navigationOrigin = [self captureGlyphNavigationOrigin];
         [self resolveGlyphTarget:target row:row resolution:nil context:context];
         return YES;
@@ -1157,12 +1165,15 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 - (void)finishGlyphOperation:(GAGlyphOperation *)operation {
     if (self.glyphOperations.firstObject != operation) return;
+    BOOL unchangedHistory = operation.kind == GAGlyphOperationHistory && !operation.result.source;
     if (!operation.result.source)
         [self setGlyphResult:operation.result source:NSMakeRange(NSNotFound, 0) glyphIDs:@[] identity:nil automatic:NO];
     [self.glyphOperations removeObjectAtIndex:0];
     if (self.glyphEditTarget == operation.result) {
         self.glyphEditTarget = nil;
-        self.glyphSelection = operation.result;
+        // A no-op history leaves the actual selection; its result stays invalid for dependent edits.
+        self.glyphSelection = unchangedHistory
+            ? (operation.target.row ? operation.target : [self sidebarGlyphTarget]) : operation.result;
     }
     [self presentGlyphSelection];
     [self drainGlyphOperations];
