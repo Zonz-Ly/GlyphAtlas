@@ -92,7 +92,9 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
     if (!self.window.movable || (self.window.styleMask & NSWindowStyleMaskFullScreen)) return NO;
-    NSPoint movement = [(NSPanGestureRecognizer *)gesture translationInView:self];
+    // Native direct-touch translation is still zero during this callback.
+    NSPoint point = [self.window convertPointToScreen:[gesture locationInView:nil]];
+    NSPoint movement = NSMakePoint(point.x - self.windowDragTouchStart.x, point.y - self.windowDragTouchStart.y);
     return self.scrollsHorizontally ? fabs(movement.y) > fabs(movement.x)
                                    : fabs(movement.x) > fabs(movement.y);
 }
@@ -103,9 +105,9 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     return NO;
 }
 - (void)dragWindow:(NSPanGestureRecognizer *)gesture {
+    // Ended can retain the last point in the window's previous position.
     if (gesture.state != NSGestureRecognizerStateBegan &&
-        gesture.state != NSGestureRecognizerStateChanged &&
-        gesture.state != NSGestureRecognizerStateEnded) return;
+        gesture.state != NSGestureRecognizerStateChanged) return;
     // Window coordinates move with the window. Compare screen positions so
     // the next update does not feed the previous window movement back in.
     NSPoint point = [self.window convertPointToScreen:[gesture locationInView:nil]];
