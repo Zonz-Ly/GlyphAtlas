@@ -142,6 +142,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (void)navigateGlyphForward:(BOOL)forward byGroup:(BOOL)group toEdge:(BOOL)edge;
 - (void)deleteGlyphSourceRange:(NSRange)range;
 /// Reads selection metadata without selecting, scrolling or publishing a row.
+/// Automatic requests use the existing post-input exact/base and nearest-source rules.
 - (nullable GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
     identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range automatic:(BOOL)automatic;
 /// Input coordinates of the selection requested by an edit; NSNotFound when absent.

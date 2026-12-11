@@ -1028,12 +1028,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 /// Resolves the pending selection by text range first. An empty GID list
 /// requests the base row directly; an unavailable GID also falls back to it.
-- (NSInteger)rowForPendingSelection {
-    NSArray<NSNumber *> *glyphIDs = self.pendingSelectionGlyphIDs;
+- (NSInteger)rowForSelectionGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
+    identity:(GAGlyphIdentity *)identity range:(NSRange)range {
     if (glyphIDs == nil) {
         return NSNotFound;
     }
-    NSRange range = self.pendingSelectionTextRange;
     GACharacterGroup *group = [self groupForPendingTextRange:range inCurrentInput:NO nearest:glyphIDs.count == 0];
     if (group == nil)
         return NSNotFound;
@@ -1042,8 +1041,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
         GAGlyphListRow *item = self.rows[(NSUInteger)index];
         if (item.group != group) continue;
-        if (requestsExactGlyph && (self.pendingSelectionIdentity
-            ? GAGlyphIdentityFieldsEqual(item.variant, self.pendingSelectionIdentity)
+        if (requestsExactGlyph && (identity
+            ? GAGlyphIdentityFieldsEqual(item.variant, identity)
             : [item.variant.glyphIDs isEqualToArray:glyphIDs])) return index;
         if (item.variant.isBase && baseRow == NSNotFound) {
             if (!requestsExactGlyph) return index;
@@ -1054,17 +1053,17 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return baseRow;
 }
 
+- (NSInteger)rowForPendingSelection {
+    return [self rowForSelectionGlyphIDs:self.pendingSelectionGlyphIDs
+        identity:self.pendingSelectionIdentity range:self.pendingSelectionTextRange];
+}
+
 - (GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
     identity:(GAGlyphIdentity *)identity range:(NSRange)range automatic:(BOOL)automatic {
-    if (!automatic) {
-        NSInteger row = identity ? [self rowForGlyphIdentity:identity textRange:range]
-            : [self rowForGlyphIDs:glyphIDs textRange:range];
-        return [self rowItemAtIndex:row];
-    }
-    GACharacterGroup *group = [self groupForPendingTextRange:range inCurrentInput:NO nearest:YES];
-    for (GAGlyphListRow *row in self.rows)
-        if (row.group == group && row.variant.isBase) return row;
-    return nil;
+    NSInteger row = automatic ? [self rowForSelectionGlyphIDs:glyphIDs identity:identity range:range]
+        : identity ? [self rowForGlyphIdentity:identity textRange:range]
+        : [self rowForGlyphIDs:glyphIDs textRange:range];
+    return [self rowItemAtIndex:row];
 }
 
 - (NSRange)rowRangeContainingRow:(NSInteger)row {
