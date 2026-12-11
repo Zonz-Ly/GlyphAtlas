@@ -87,3 +87,14 @@ BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInt
     *target = GAGlyphNavigationTarget(rows, selected, forward, NO, command);
     return YES;
 }
+
+BOOL GAGlyphChoiceNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows,
+                               NSInteger selected, NSInteger *target, BOOL *edge) {
+    if ((event.keyCode == 125 || event.keyCode == 126) &&
+        GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption)) {
+        *target = GAGlyphNavigationTarget(rows, selected, event.keyCode == 125, YES, NO);
+        *edge = NO;
+        return YES;
+    }
+    return GAGlyphNavigationRow(event, rows, selected, NO, target, edge);
+}

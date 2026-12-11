@@ -162,6 +162,8 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 - (void)revealGlyphListSelection;
 
+- (NSArray<GAGlyphListRow *> *)glyphChoiceRowsForTextRange:(NSRange)range
+                                              resolution:(nullable GAGlyphResolution *)resolution;
 /// A native picker over the corresponding existing rows, including temporary glyphs.
 - (nullable GAGlyphChoicesController *)glyphChoicesForTextRange:(NSRange)range
                                          maximumHeight:(CGFloat)height

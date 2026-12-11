@@ -30,5 +30,7 @@ FOUNDATION_EXPORT NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *r
 /// Shared navigation rules; each presentation scrolls its own row sequence.
 FOUNDATION_EXPORT BOOL GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows, NSInteger selected,
                                            BOOL horizontal, NSInteger *target, BOOL *edge);
+FOUNDATION_EXPORT BOOL GAGlyphChoiceNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows,
+                                                 NSInteger selected, NSInteger *target, BOOL *edge);
 
 NS_ASSUME_NONNULL_END

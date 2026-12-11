@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
      maximumHeight:(CGFloat)height
         onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate
           onDelete:(void (^)(GAGlyphListRow *, NSEvent *))deleteRow;
+- (BOOL)performCandidateNavigationForEvent:(NSEvent *)event;
 @end
 
 NS_ASSUME_NONNULL_END

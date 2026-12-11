@@ -210,13 +210,13 @@
         [self copy:nil];
         return YES;
     }
+    return [self performCandidateNavigationForEvent:event];
+}
+- (BOOL)performCandidateNavigationForEvent:(NSEvent *)event {
+    NSTableView *table = self.tableView;
     NSInteger row;
     BOOL edge;
-    if ((event.keyCode == 125 || event.keyCode == 126) &&
-        GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption)) {
-        row = GAGlyphNavigationTarget(self.rows, table.selectedRow, event.keyCode == 125, YES, NO);
-        edge = NO;
-    } else if (!GAGlyphNavigationRow(event, self.rows, table.selectedRow, NO, &row, &edge)) return NO;
+    if (!GAGlyphChoiceNavigationRow(event, self.rows, table.selectedRow, &row, &edge)) return NO;
     if (row != NSNotFound) {
         [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
         if (edge) GAScrollToVerticalEdge((NSScrollView *)self.view, event.keyCode == 125);

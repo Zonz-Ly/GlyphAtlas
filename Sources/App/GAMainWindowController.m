@@ -272,7 +272,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic) BOOL selectionApplied;
 /// The inspection owns this pending selection even if navigation clears its completion.
 @property (nonatomic) BOOL glyphPopoverSelection;
-@property (nonatomic, copy) void (^completion)(void);
+@property (nonatomic, strong) NSMutableArray<NSEvent *> *candidateNavigationEvents;
+@property (nonatomic, copy) void (^completion)(NSArray<NSEvent *> *);
 @end
 @implementation GAGlyphTarget
 @end
@@ -292,6 +293,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) GAGlyphTarget *selection;
 @property (nonatomic, strong) GAGlyphTarget *result;
 @property (nonatomic, strong) GAGlyphVariant *variant;
+@property (nonatomic, copy) NSArray<NSEvent *> *candidateNavigationEvents;
+@property (nonatomic, strong) GAInputSourceAnchor *candidateSource;
 @property (nonatomic, strong) GAAllGlyphEntry *entry;
 @property (nonatomic) BOOL insert;
 @property (nonatomic) BOOL applied;
@@ -920,7 +923,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 - (void)selectLayoutGlyphIDs:(NSArray<NSNumber *> *)glyphIDs multiRange:(NSRange)range
               leadingGlyphIDs:(NSArray<NSNumber *> *)leadingGlyphIDs leadingRange:(NSRange)leadingRange
-                   doubleClick:(BOOL)doubleClick completion:(void (^)(void))completion {
+                   doubleClick:(BOOL)doubleClick completion:(void (^)(NSArray<NSEvent *> *))completion {
     if (!self.scanSnapshot || !range.length || range.location == NSNotFound ||
         NSMaxRange(range) > self.scanSnapshot.text.length) return;
     [self cancelLayoutNavigationPreservingGlyphEdits:YES];
@@ -934,7 +937,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
             self.pendingLayoutSelection = jump;
         } else {
             [self finishLayoutNavigationForDoubleClick:doubleClick];
-            if (completion) completion();
+            if (completion) completion(nil);
         }
         return;
     }
@@ -1080,7 +1083,10 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         ![self resolveGlyphTarget:target]) return;
     if (![self flushGlyphTargetNavigation:target]) return;
     self.pendingLayoutSelection = nil;
-    if (!target.row) return;
+    if (!target.row) {
+        if (target.glyphPopoverSelection && target.completion) [self closeGlyphPopover];
+        return;
+    }
     self.presentingGlyphState = YES;
     BOOL suppress = self.suppressNavigationRecording;
     self.suppressNavigationRecording = YES;
@@ -1092,7 +1098,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     self.suppressNavigationRecording = suppress;
     self.presentingGlyphState = NO;
     [self finishLayoutNavigationForDoubleClick:target.doubleClick];
-    if (target.completion) target.completion();
+    if (target.completion) target.completion(target.candidateNavigationEvents);
 }
 
 - (void)requestGlyphEdit:(BOOL)activate insert:(BOOL)insert {
@@ -1103,6 +1109,11 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     operation.target = target;
     operation.selection = target;
     operation.insert = insert;
+    if (target == self.pendingLayoutSelection && target.candidateNavigationEvents.count) {
+        operation.candidateNavigationEvents = target.candidateNavigationEvents;
+        operation.candidateSource = [self.sidebarViewController trackInputSourceRange:
+            [self.sidebarViewController currentInputRangeForDisplayedRange:self.glyphPopoverHit.range]];
+    }
     if (insert) operation.result = target;
     [self enqueueGlyphOperation:operation];
 }
@@ -1197,6 +1208,38 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     if (recorded) [self updateNavigationButton];
 }
 
+- (void)resolvePopoverCandidateForOperation:(GAGlyphOperation *)operation {
+    GAGlyphTarget *layout = operation.target;
+    if (!layout.row || !operation.candidateNavigationEvents.count) return;
+    NSArray<GAGlyphListRow *> *rows = [self.sidebarViewController
+        glyphChoiceRowsForTextRange:operation.candidateSource.range resolution:layout.resolution];
+    NSInteger selected = (NSInteger)[rows indexOfObjectPassingTest:
+        ^BOOL(GAGlyphListRow *row, NSUInteger index, BOOL *stop) {
+            (void)index; (void)stop;
+            return row.group == layout.row.group && row.variant == layout.row.variant;
+        }];
+    if (selected == NSNotFound) selected = -1;
+    for (NSEvent *event in operation.candidateNavigationEvents) {
+        NSInteger row;
+        BOOL edge;
+        if (GAGlyphChoiceNavigationRow(event, rows, selected, &row, &edge) && row != NSNotFound) selected = row;
+    }
+    operation.candidateNavigationEvents = nil;
+    operation.candidateSource = nil;
+    GAGlyphListRow *choice = GARowAtIndex(rows, selected);
+    if (choice.group == layout.row.group && choice.variant == layout.row.variant) return;
+    GAGlyphTarget *target = [GAGlyphTarget new];
+    GAGlyphResolution *resolution = choice.variant == layout.resolution.variant ? layout.resolution : nil;
+    [self resolveGlyphTarget:target row:choice resolution:resolution context:layout.context];
+    operation.target = target;
+    if (operation.kind == GAGlyphOperationDelete && choice) {
+        // The visible picker selects the candidate before deleting its source.
+        operation.selection = target;
+        target.navigationOrigin = layout;
+        [self flushGlyphTargetNavigation:target];
+    }
+}
+
 - (void)drainGlyphOperations {
     if (self.applyingGlyphOperation || self.presentingGlyphState) return;
     [self recordReadyGlyphDepartures];
@@ -1220,6 +1263,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     if (operation.kind == GAGlyphOperationDelete || operation.kind == GAGlyphOperationActivate ||
         (operation.kind == GAGlyphOperationHistory && operation.target)) {
         if (![self resolveGlyphTarget:operation.target] || ![self flushGlyphTargetNavigation:operation.target]) return;
+        [self resolvePopoverCandidateForOperation:operation];
         if (operation.kind != GAGlyphOperationHistory && (!operation.target.row || operation.target.editSource.range.location == NSNotFound)) {
             [self finishGlyphOperation:operation];
             return;
@@ -1418,7 +1462,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     self.glyphPopoverScrollView = view.enclosingScrollView;
     __weak typeof(self) weakSelf = self;
     [self selectLayoutGlyphIDs:hit.glyphIDs multiRange:hit.range leadingGlyphIDs:hit.leadingGlyphIDs
-                 leadingRange:hit.leadingRange doubleClick:NO completion:^{
+                 leadingRange:hit.leadingRange doubleClick:NO completion:^(NSArray<NSEvent *> *candidateNavigation) {
         GAMainWindowController *controller = weakSelf;
         if (!controller || request != controller.glyphPopoverRequest || !controller.sidebarHidden) return;
         GAGlyphResolutionContext *context = [controller currentGlyphResolutionContext];
@@ -1434,10 +1478,15 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
                 [owner closeGlyphPopover];
                 [owner editGlyphVariant:variant inGroup:group insert:insert];
             }];
+        if (!choices) {
+            [controller closeGlyphPopover];
+            return;
+        }
         presentedChoices = choices;
         NSRectEdge edge = view.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
             ? NSRectEdgeMinX : NSRectEdgeMaxX;
-        if (choices) [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:edge];
+        [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:edge];
+        for (NSEvent *event in candidateNavigation) [choices performCandidateNavigationForEvent:event];
     }];
 }
 
@@ -1454,6 +1503,24 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         }
     }
     if (!self.glyphPopoverHit && !self.glyphPopoverEntry) return NO;
+    GAGlyphTarget *pending = self.pendingLayoutSelection;
+    if (pending.glyphPopoverSelection && pending.completion &&
+        [self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) {
+        NSInteger row;
+        BOOL edge;
+        if (GAGlyphChoiceNavigationRow(event, @[], -1, &row, &edge)) {
+            if (!pending.candidateNavigationEvents) pending.candidateNavigationEvents = [NSMutableArray array];
+            [pending.candidateNavigationEvents addObject:event];
+            return YES;
+        }
+        BOOL activate = GAIsGlyphActivationKey(event);
+        if (activate || GAIsGlyphDeletionKey(event)) {
+            // Accept the edit against the requested glyph before dismissing the old table.
+            [self requestGlyphEdit:activate insert:activate && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
+            [self closeGlyphPopover];
+            return YES;
+        }
+    }
     BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
     BOOL arrow = sideways || event.keyCode == 125 || event.keyCode == 126;
     if (!arrow) return NO;

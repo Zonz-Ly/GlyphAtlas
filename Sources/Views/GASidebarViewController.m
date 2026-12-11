@@ -1404,19 +1404,26 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     GAScrollToProposedBounds(scrollView, bounds);
 }
 
-- (GAGlyphChoicesController *)glyphChoicesForTextRange:(NSRange)range maximumHeight:(CGFloat)height
-                                  updatingController:(GAGlyphChoicesController *)controller
-                                  onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate {
+- (NSArray<GAGlyphListRow *> *)glyphChoiceRowsForTextRange:(NSRange)range resolution:(GAGlyphResolution *)resolution {
+    if (range.location == NSNotFound || !range.length) return @[];
     NSRange extent = range;
     for (GACharacterGroup *group in self.groups)
         if (group.insertedLigature && NSIntersectionRange(group.textRange, range).length)
             extent = NSUnionRange(extent, group.textRange);
     NSMutableArray<GAGlyphListRow *> *rows = [NSMutableArray array];
-    for (GAGlyphListRow *row in self.rows) {
+    NSArray<GAGlyphListRow *> *available = resolution ? GARowsForGroups(self.groups, resolution) : self.rows;
+    for (GAGlyphListRow *row in available) {
         NSRange source = row.group.textRange;
         if (source.location >= extent.location && NSMaxRange(source) <= NSMaxRange(extent))
             [rows addObject:row];
     }
+    return rows;
+}
+
+- (GAGlyphChoicesController *)glyphChoicesForTextRange:(NSRange)range maximumHeight:(CGFloat)height
+                                  updatingController:(GAGlyphChoicesController *)controller
+                                  onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate {
+    NSArray<GAGlyphListRow *> *rows = [self glyphChoiceRowsForTextRange:range resolution:nil];
     if (!rows.count) return nil;
     NSUInteger selected = [rows indexOfObjectIdenticalTo:[self selectedVariantRow]];
     __weak typeof(self) weakSelf = self;
