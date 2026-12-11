@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class GAGlyphChoicesController;
+@class GAGlyphChoicesController, GAGlyphListRow;
 
 typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollGroup = 0,
@@ -28,14 +28,10 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Shift+Return and Shift+double-click insert after the row's source range.
 @property (nonatomic, copy, nullable) void (^onGlyphActivated)(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert);
 
-/// Called before an explicit list/layout selection changes, never for query publication.
-@property (nonatomic, copy, nullable) void (^onWillNavigate)(void);
-
-/// Explicit selection intent, before a potentially stale list changes its highlight.
-/// Return YES when the window accepts it for deferred execution.
-@property (nonatomic, copy, nullable) BOOL (^onSelectionRequested)(GACharacterGroup *, GAGlyphVariant *);
-@property (nonatomic, copy, nullable) void (^onDeleteRequested)(void);
-@property (nonatomic, copy, nullable) BOOL (^onSelectedGlyphActivationRequested)(BOOL insert);
+/// A native/direct selection proceeds immediately. `changed` controls history recording.
+@property (nonatomic, copy, nullable) void (^onWillSelectGlyph)(BOOL changed);
+@property (nonatomic, copy, nullable) void (^onDeleteRequested)(GACharacterGroup * _Nullable, GAGlyphVariant * _Nullable);
+@property (nonatomic, copy, nullable) void (^onSelectedGlyphActivationRequested)(BOOL insert);
 
 #pragma mark - Input state
 
@@ -53,8 +49,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 #pragma mark - Immediate glyph selection
 
 @property (nonatomic, readonly) NSRange selectedGlyphTextRange;
-@property (nonatomic, readonly) NSRange selectedGlyphSourceRange;
-
 @property (nonatomic, readonly) NSString *selectedGlyphSourceText;
 
 - (BOOL)containsGlyphIDs:(NSArray<NSNumber *> *)glyphIDs textRange:(NSRange)range;
@@ -68,9 +62,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (BOOL)selectGlyphIDs:(NSArray<NSNumber *> *)glyphIDs textRange:(NSRange)range;
 
 - (BOOL)selectGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range;
-
-- (void)selectBaseForTextRange:(NSRange)range;
-- (void)clearGlyphSelection;
 
 /// Replaces the previous temporary row and selects the result in one update.
 /// The new row sits immediately below its existing parent.
@@ -145,14 +136,16 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
 
-/// Called by the window's ordered operation owner after current analysis publishes.
+/// Direct navigation over the currently displayed list.
 - (void)navigateGlyphForward:(BOOL)forward byGroup:(BOOL)group toEdge:(BOOL)edge;
-- (void)deleteSelectedGlyphSource;
-/// Source coordinates of the just-completed edit's requested selection.
-@property (nonatomic, readonly) NSRange glyphOperationResultRange;
+- (void)deleteGlyphSourceRange:(NSRange)range;
+/// Reads selection metadata without selecting, scrolling or publishing a row.
+/// Automatic requests use the existing post-input exact/base and nearest-source rules.
+- (nullable GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
+    identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range automatic:(BOOL)automatic;
+/// Input coordinates of the selection requested by an edit; NSNotFound when absent.
+@property (nonatomic, readonly) NSRange pendingGlyphSelectionRange;
 @property (nonatomic, readonly) NSRange pendingAutomaticGlyphSelectionRange;
-- (BOOL)selectGlyphOperationResult:(NSArray<NSNumber *> *)glyphIDs
-                          identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range;
 
 #pragma mark - Focus and field editor
 

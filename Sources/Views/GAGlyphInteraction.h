@@ -19,7 +19,7 @@ FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 @interface GAGlyphInteraction : NSObject
 - (instancetype)initWithView:(NSView *)view;
 @property(nonatomic) BOOL pressEnabled;
-/// Host recognizers above the canvas so AppKit retains its native touch drag.
+/// Host recognizers above the canvas, retaining AppKit's mouse-compatible taps.
 @property(nonatomic, strong, nullable) NSMagnificationGestureRecognizer *magnificationGesture;
 - (void)viewDidMoveToSuperview;
 /// Shared hit test for double-click activation and glyph inspection.

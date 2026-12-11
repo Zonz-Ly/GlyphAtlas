@@ -135,6 +135,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         cell.searchButtonCell = nil;
         cell.cancelButtonCell = nil;
     }
+    if (!toolbar) [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+        forOrientation:NSLayoutConstraintOrientationHorizontal];
     field.controlSize = controlSize;
     field.font = [NSFont systemFontOfSize:0];
     // Custom selection attributes live in the field's attributed string and
@@ -583,14 +585,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
     if (!GAIsGlyphDeletionKey(event) ||
         [self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
-    if (self.onDeleteRequested) self.onDeleteRequested();
+    if (self.onDeleteRequested) self.onDeleteRequested(nil, nil);
     return YES;
 }
 
-- (void)deleteSelectedGlyphSource {
-    GAGlyphListRow *row = [self selectedVariantRow];
-    if (!row) return;
-    NSRange range = GAExactGlyphSourceRange(row.variant, row.group);
+- (void)deleteGlyphSourceRange:(NSRange)range {
     NSMutableAttributedString *text = [self.attributedText mutableCopy];
     if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return;
     GASourceEdit edit = {range, -(NSInteger)range.length};
@@ -601,21 +600,13 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [self inputDidChangeSelectingGlyphIDs:text.length && next.length ? @[] : nil textRange:next];
 }
 
-- (NSRange)glyphOperationResultRange {
-    return self.pendingSelectionGlyphIDs != nil ? self.pendingSelectionTextRange
-        : [self currentInputRangeForDisplayedRange:self.selectedGlyphSourceRange];
+- (NSRange)pendingGlyphSelectionRange {
+    return self.pendingSelectionGlyphIDs != nil ? self.pendingSelectionTextRange : NSMakeRange(NSNotFound, 0);
 }
 
 - (NSRange)pendingAutomaticGlyphSelectionRange {
     return self.pendingSelectionGlyphIDs != nil && !self.pendingSelectionGlyphIDs.count &&
         !self.pendingSelectionIdentity ? self.pendingSelectionTextRange : NSMakeRange(NSNotFound, 0);
-}
-
-- (BOOL)selectGlyphOperationResult:(NSArray<NSNumber *> *)glyphIDs
-                          identity:(GAGlyphIdentity *)identity range:(NSRange)range {
-    [self selectGlyphIDsAfterNextReload:glyphIDs textRange:range scroll:GAPendingSelectionScrollGroup];
-    self.pendingSelectionIdentity = identity;
-    return [self applyPendingSelection];
 }
 
 - (void)selectGlyphIDsAfterNextReload:(NSArray<NSNumber *> *)glyphIDs
@@ -736,9 +727,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers {
-    if (self.onSelectedGlyphActivationRequested && self.onSelectedGlyphActivationRequested(
-        GAModifiersAre(modifiers, NSEventModifierFlagShift))) return;
-    [self activateRowAtIndex:self.tableView.selectedRow modifiers:modifiers];
+    if (self.onSelectedGlyphActivationRequested)
+        self.onSelectedGlyphActivationRequested(GAModifiersAre(modifiers, NSEventModifierFlagShift));
 }
 
 - (BOOL)selectedGlyphHasEncoding {
@@ -1002,19 +992,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return NSNotFound;
 }
 
-/// Finds the group at an exact source range.
-- (GACharacterGroup *)groupForTextRange:(NSRange)textRange {
-    if (textRange.length == 0) {
-        return nil;
-    }
-    for (GACharacterGroup *group in self.groups) {
-        if (NSEqualRanges(group.textRange, textRange)) {
-            return group;
-        }
-    }
-    return nil;
-}
-
 /// Exact glyph requests never move to another source. Automatic base selection
 /// skips separators to the nearest preceding source, then the next source.
 /// Before publication, only groups that survived the actual edits can match.
@@ -1052,12 +1029,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 /// Resolves the pending selection by text range first. An empty GID list
 /// requests the base row directly; an unavailable GID also falls back to it.
-- (NSInteger)rowForPendingSelection {
-    NSArray<NSNumber *> *glyphIDs = self.pendingSelectionGlyphIDs;
+- (NSInteger)rowForSelectionGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
+    identity:(GAGlyphIdentity *)identity range:(NSRange)range {
     if (glyphIDs == nil) {
         return NSNotFound;
     }
-    NSRange range = self.pendingSelectionTextRange;
     GACharacterGroup *group = [self groupForPendingTextRange:range inCurrentInput:NO nearest:glyphIDs.count == 0];
     if (group == nil)
         return NSNotFound;
@@ -1066,8 +1042,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
         GAGlyphListRow *item = self.rows[(NSUInteger)index];
         if (item.group != group) continue;
-        if (requestsExactGlyph && (self.pendingSelectionIdentity
-            ? GAGlyphIdentityFieldsEqual(item.variant, self.pendingSelectionIdentity)
+        if (requestsExactGlyph && (identity
+            ? GAGlyphIdentityFieldsEqual(item.variant, identity)
             : [item.variant.glyphIDs isEqualToArray:glyphIDs])) return index;
         if (item.variant.isBase && baseRow == NSNotFound) {
             if (!requestsExactGlyph) return index;
@@ -1076,6 +1052,19 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         }
     }
     return baseRow;
+}
+
+- (NSInteger)rowForPendingSelection {
+    return [self rowForSelectionGlyphIDs:self.pendingSelectionGlyphIDs
+        identity:self.pendingSelectionIdentity range:self.pendingSelectionTextRange];
+}
+
+- (GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
+    identity:(GAGlyphIdentity *)identity range:(NSRange)range automatic:(BOOL)automatic {
+    NSInteger row = automatic ? [self rowForSelectionGlyphIDs:glyphIDs identity:identity range:range]
+        : identity ? [self rowForGlyphIdentity:identity textRange:range]
+        : [self rowForGlyphIDs:glyphIDs textRange:range];
+    return [self rowItemAtIndex:row];
 }
 
 - (NSRange)rowRangeContainingRow:(NSInteger)row {
@@ -1116,14 +1105,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return self.selectedVariant ? self.selectedVariantTextRange : NSMakeRange(NSNotFound, 0);
 }
 
-- (void)clearGlyphSelection {
-    if (self.tableView.selectedRow >= 0) [self.tableView deselectAll:nil];
-}
-
-- (NSRange)selectedGlyphSourceRange {
-    GAGlyphListRow *row = [self selectedVariantRow];
-    return row ? GAExactGlyphSourceRange(row.variant, row.group) : NSMakeRange(NSNotFound, 0);
-}
 
 - (BOOL)selectGlyphIdentity:(GAGlyphIdentity *)identity textRange:(NSRange)range {
     return [self selectRowAtIndex:[self rowForGlyphIdentity:identity textRange:range]];
@@ -1147,7 +1128,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     for (NSUInteger index = 0; index < rows.count; index++) {
         GAGlyphListRow *row = rows[index];
         if (row.group != group || row.variant != variant) continue;
-        if ([self notifyWillNavigateToRow:row]) return YES;
+        [self notifyWillSelectRow:row];
         [self performGlyphSelectionChange:^{
             NSDictionary *anchor = replacesRows ? [self captureScrollAnchor] : nil;
             self.suppressSelectionCallback = YES;
@@ -1199,21 +1180,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     }
 }
 
-- (void)selectBaseForTextRange:(NSRange)range {
-    GACharacterGroup *group = [self groupForTextRange:range];
-    if (!group)
-        for (GACharacterGroup *candidate in self.groups)
-            if (NSIntersectionRange(candidate.textRange, range).length) {
-                group = candidate;
-                break;
-            }
-    for (GAGlyphListRow *row in self.rows)
-        if (row.variant.isBase && (!group || row.group == group)) {
-            [self selectGlyphIDs:row.variant.glyphIDs textRange:row.group.textRange];
-            return;
-        }
-}
-
 /// Consumes the request when its query publishes, even if there is no target row.
 - (BOOL)applyPendingSelection {
     NSInteger row = [self rowForPendingSelection];
@@ -1236,12 +1202,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return YES;
 }
 
-- (BOOL)notifyWillNavigateToRow:(GAGlyphListRow *)row {
-    if (self.onSelectionRequested && self.onSelectionRequested(row.group, row.variant)) return YES;
-    if ((!NSEqualRanges(self.selectedVariantTextRange, row.group.textRange) ||
-         !GAGlyphIdentityFieldsEqual(self.selectedVariant, row.variant)) && self.onWillNavigate)
-        self.onWillNavigate();
-    return NO;
+- (void)notifyWillSelectRow:(GAGlyphListRow *)row {
+    BOOL changed = !NSEqualRanges(self.selectedVariantTextRange, row.group.textRange) ||
+        !GAGlyphIdentityFieldsEqual(self.selectedVariant, row.variant);
+    if (self.onWillSelectGlyph) self.onWillSelectGlyph(changed);
 }
 
 - (void)notifySelection {
@@ -1457,8 +1421,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSUInteger selected = [rows indexOfObjectIdenticalTo:[self selectedVariantRow]];
     __weak typeof(self) weakSelf = self;
     void (^deleteRow)(GAGlyphListRow *, NSEvent *) = ^(GAGlyphListRow *row, NSEvent *event) {
-        if ([weakSelf selectGlyphIdentity:row.variant.glyphIdentity textRange:row.group.textRange])
-            [weakSelf performGlyphDeletionForEvent:event];
+        (void)event;
+        if (weakSelf.onDeleteRequested) weakSelf.onDeleteRequested(row.group, row.variant);
     };
     NSInteger appliedRow = selected == NSNotFound ? -1 : (NSInteger)selected;
     if (controller) [controller updateRows:rows appliedRow:appliedRow maximumHeight:height
@@ -1755,17 +1719,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         [self notifySelection];
         return;
     }
-    if ([self notifyWillNavigateToRow:target]) {
-        NSInteger previous = self.selectedVariant
-            ? [self rowForGlyphIdentity:self.selectedVariant.glyphIdentity textRange:self.selectedVariantTextRange]
-            : NSNotFound;
-        self.suppressSelectionCallback = YES;
-        if (previous == NSNotFound) [self.tableView deselectAll:nil];
-        else [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)previous]
-                       byExtendingSelection:NO];
-        self.suppressSelectionCallback = NO;
-        return;
-    }
+    [self notifyWillSelectRow:target];
     // A manual click overrides any pending auto-selection from an append or
     // activation; later list snapshots must not snap the user back.
     self.pendingSelectionGlyphIDs = nil;
