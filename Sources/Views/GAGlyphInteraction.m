@@ -53,6 +53,8 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 
 @interface GAGlyphPreviewScrollView () <NSGestureRecognizerDelegate>
 @property(nonatomic, strong) NSPanGestureRecognizer *windowDragDirection;
+@property(nonatomic) NSPoint windowDragStart;
+@property(nonatomic) NSPoint windowDragTouchStart;
 @end
 
 @implementation GAGlyphPreviewScrollView
@@ -61,9 +63,10 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     if (self) {
         [self setScrollsHorizontally:NO];
         if (@available(macOS 27.0, *)) {
-            // Reserve the perpendicular axis for the document view's native
-            // mouse-compatible pan, which hands window dragging to AppKit.
-            _windowDragDirection = [[NSPanGestureRecognizer alloc] initWithTarget:nil action:NULL];
+            // A scroll document gets press-to-mouse compatibility, not the
+            // immediate native window-drag pan used by the single-glyph view.
+            _windowDragDirection = [[NSPanGestureRecognizer alloc] initWithTarget:self
+                action:@selector(dragWindow:)];
             _windowDragDirection.buttonMask = 0;
             _windowDragDirection.allowedTouchTypes = NSTouchTypeMaskDirect;
             _windowDragDirection.maximumNumberOfTouches = 0;
@@ -82,9 +85,13 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     (void)gesture;
     if (touch.type != NSTouchTypeDirect) return NO;
     NSView *hit = [self hitTest:[touch locationInView:self.superview]];
-    return self.documentView && [hit isDescendantOf:self.documentView];
+    if (!self.documentView || ![hit isDescendantOf:self.documentView]) return NO;
+    self.windowDragStart = self.window.frame.origin;
+    self.windowDragTouchStart = [self.window convertPointToScreen:[touch locationInView:nil]];
+    return YES;
 }
 - (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
+    if (!self.window.movable || (self.window.styleMask & NSWindowStyleMaskFullScreen)) return NO;
     NSPoint movement = [(NSPanGestureRecognizer *)gesture translationInView:self];
     return self.scrollsHorizontally ? fabs(movement.y) > fabs(movement.x)
                                    : fabs(movement.x) > fabs(movement.y);
@@ -95,13 +102,15 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     if (@available(macOS 27.0, *)) return other == self.scrollGestureForRelationships;
     return NO;
 }
-- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
-    shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)other {
-    (void)gesture;
-    // Preserve the existing view-owned pan and its original mouse-down event;
-    // the direction recognizer itself never moves the window.
-    return [other isKindOfClass:NSPanGestureRecognizer.class] &&
-        self.documentView && [other.view isDescendantOf:self.documentView];
+- (void)dragWindow:(NSPanGestureRecognizer *)gesture {
+    if (gesture.state != NSGestureRecognizerStateBegan &&
+        gesture.state != NSGestureRecognizerStateChanged &&
+        gesture.state != NSGestureRecognizerStateEnded) return;
+    // Window coordinates move with the window. Compare screen positions so
+    // the next update does not feed the previous window movement back in.
+    NSPoint point = [self.window convertPointToScreen:[gesture locationInView:nil]];
+    [self.window setFrameOrigin:NSMakePoint(self.windowDragStart.x + point.x - self.windowDragTouchStart.x,
+                                          self.windowDragStart.y + point.y - self.windowDragTouchStart.y)];
 }
 - (void)scrollWheel:(NSEvent *)event {
     [NSNotificationCenter.defaultCenter postNotificationName:GAGlyphPreviewWillScrollNotification object:self];
@@ -110,8 +119,23 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 @end
 
 @interface GAGlyphPressRecognizer : NSPressGestureRecognizer
+@property(nonatomic, weak) NSView *glyphView;
 @end
 @implementation GAGlyphPressRecognizer
+- (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
+    return [other isKindOfClass:NSPressGestureRecognizer.class] &&
+        other.view == self.glyphView && other.target == self.glyphView;
+}
+- (BOOL)shouldRequireFailureOfGestureRecognizer:(NSGestureRecognizer *)other {
+    // The default press rule waits for shorter presses. AppKit's medium
+    // mouse-emulation press must instead yield to glyph inspection.
+    if ([self isViewOwnedPress:other]) return NO;
+    return [super shouldRequireFailureOfGestureRecognizer:other];
+}
+- (BOOL)shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
+    if ([self isViewOwnedPress:other]) return YES;
+    return [super shouldBeRequiredToFailByGestureRecognizer:other];
+}
 - (void)pressureChangeWithEvent:(NSEvent *)event {
     [super pressureChangeWithEvent:event];
     if (event.stage != 2 || self.state != NSGestureRecognizerStatePossible) return;
@@ -146,6 +170,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
         click.delaysPrimaryMouseButtonEvents = NO;
         click.allowedTouchTypes = NSTouchTypeMaskDirect;
         _press = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(pressed:)];
+        _press.glyphView = view;
         _press.delaysPrimaryMouseButtonEvents = NO;
         _press.allowedTouchTypes = NSTouchTypeMaskDirect;
         _press.pressureConfiguration = [[NSPressureConfiguration alloc] initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
