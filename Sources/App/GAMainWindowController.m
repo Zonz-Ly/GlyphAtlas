@@ -270,6 +270,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, strong) GAInputSourceAnchor *editSource;
 @property (nonatomic) BOOL doubleClick;
 @property (nonatomic) BOOL selectionApplied;
+/// The inspection owns this pending selection even if navigation clears its completion.
+@property (nonatomic) BOOL glyphPopoverSelection;
 @property (nonatomic, copy) void (^completion)(void);
 @end
 @implementation GAGlyphTarget
@@ -949,6 +951,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     target.layoutSelection = YES;
     target.layoutGeneration = self.scanSnapshotGeneration;
     target.doubleClick = doubleClick;
+    target.glyphPopoverSelection = completion != nil;
     target.completion = completion;
     self.glyphSelectionRevision++;
     self.pendingLayoutSelection = target;
@@ -1290,6 +1293,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     self.glyphPopoverRequest += 1;
     [self.glyphPopoverLookup cancel];
     self.glyphPopoverLookup = nil;
+    if (self.pendingLayoutSelection.glyphPopoverSelection) [self discardPendingGlyphSelection];
 }
 
 - (void)prepareGlyphPopoverInView:(NSView *)view {
@@ -1404,6 +1408,9 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     [self prepareGlyphPopoverInView:view];
     if (!self.sidebarHidden) return;
     if (!self.glyphPopover && ![self.window makeFirstResponder:nil]) return;
+    // A native hit can span several source groups even when selection falls back to one.
+    NSRange sourceRange = [self.sidebarViewController currentInputRangeForDisplayedRange:hit.range];
+    if (sourceRange.location == NSNotFound) return;
     self.glyphPopoverHit = hit;
     self.glyphPopoverAnchorRect = rect;
     self.glyphPopoverAnchorView = view;
@@ -1414,11 +1421,10 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
                  leadingRange:hit.leadingRange doubleClick:NO completion:^{
         GAMainWindowController *controller = weakSelf;
         if (!controller || request != controller.glyphPopoverRequest || !controller.sidebarHidden) return;
-        NSRange range = controller.sidebarViewController.selectedGlyphTextRange;
         GAGlyphResolutionContext *context = [controller currentGlyphResolutionContext];
         __block __weak GAGlyphChoicesController *presentedChoices;
         controller.glyphPopover.animates = NO;
-        GAGlyphChoicesController *choices = [controller.sidebarViewController glyphChoicesForTextRange:range
+        GAGlyphChoicesController *choices = [controller.sidebarViewController glyphChoicesForTextRange:sourceRange
             maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
             updatingController:(GAGlyphChoicesController *)controller.glyphPopover.contentViewController
             onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
