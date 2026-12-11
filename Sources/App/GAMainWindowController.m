@@ -1098,6 +1098,9 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         self.glyphSelection = operation.result;
     }
     [self presentGlyphSelection];
+    // Restoring the same glyph still needs to reveal a manually scrolled-away row.
+    if (operation.kind == GAGlyphOperationHistory && self.glyphSelection == operation.result && operation.result.row)
+        [self.sidebarViewController revealGlyphListSelection];
     [self drainGlyphOperations];
 }
 
