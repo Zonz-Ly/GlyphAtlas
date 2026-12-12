@@ -110,6 +110,7 @@
                          byExtendingSelection:NO];
     else [table deselectAll:nil];
     [self fitContentToTable];
+    GAScrollToVerticalEdge((NSScrollView *)self.view, NO);
     if (appliedRow >= 0) [table scrollRowToVisible:appliedRow];
 }
 - (void)loadView {
