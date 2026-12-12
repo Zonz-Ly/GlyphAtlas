@@ -1080,6 +1080,9 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 - (void)completePendingLayoutSelection {
     GAGlyphTarget *target = self.pendingLayoutSelection;
+    NSViewController *content = self.glyphPopover.contentViewController;
+    if (target.glyphPopoverSelection && [content isKindOfClass:GAGlyphChoicesController.class] &&
+        ((GAGlyphChoicesController *)content).isTrackingSelection) return;
     if (!target || self.presentingGlyphState || self.applyingGlyphOperation ||
         (target.doubleClick && self.glyphOperations.count) ||
         ![self canEditFromScanSnapshotForText:self.sidebarViewController.text] ||
@@ -1404,6 +1407,11 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
                 return YES;
             }
             return [controller navigateGlyphPopoverForEvent:event];
+        };
+        if (isChoices) ((GAGlyphChoicesController *)content).onTrackingSelectionEnded = ^{
+            GAMainWindowController *controller = weakSelf;
+            if (controller.glyphPopover.contentViewController == weakContent)
+                [controller completePendingLayoutSelection];
         };
         popover.contentViewController = content;
     }

@@ -12,6 +12,7 @@
 @property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *, BOOL);
 @property(nonatomic, copy) void (^deleteRow)(GAGlyphListRow *, NSEvent *);
 @property(nonatomic, readonly) NSTableView *tableView;
+@property(nonatomic, readwrite, getter=isTrackingSelection) BOOL trackingSelection;
 - (BOOL)handleKeyEvent:(NSEvent *)event;
 - (void)activateWithModifiers:(NSEventModifierFlags)modifiers;
 - (void)copy:(id)sender;
@@ -33,6 +34,8 @@
 - (void)mouseDown:(NSEvent *)event {
     NSInteger row = [self trackingRowForEvent:event];
     if (row < 0) return;
+    GAGlyphChoicesController *controller = self.commandTarget;
+    controller.trackingSelection = YES;
     [self.window makeFirstResponder:self];
     [self selectTrackingRow:row];
     [self.window trackEventsMatchingMask:NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp
@@ -41,9 +44,11 @@
             [self selectTrackingRow:hovered];
             if (tracked.type == NSEventTypeLeftMouseUp) {
                 *stop = YES;
-                if (hovered >= 0) [self.commandTarget activateWithModifiers:tracked.modifierFlags];
+                if (hovered >= 0) [controller activateWithModifiers:tracked.modifierFlags];
             }
         }];
+    controller.trackingSelection = NO;
+    if (controller.onTrackingSelectionEnded) controller.onTrackingSelectionEnded();
 }
 - (void)keyDown:(NSEvent *)event {
     if (![self.commandTarget handleKeyEvent:event]) [super keyDown:event];
