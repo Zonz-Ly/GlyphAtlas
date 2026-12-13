@@ -1,9 +1,9 @@
 #import "GAInput.h"
 #import "GAAppKit.h"
-
-NSString *const GASavedTextsKey = @"GASavedTexts";
 #import "App/GAAppDelegate.h"
 #import "Font/GAGlyphSelection.h"
+
+NSString *const GASavedTextsKey = @"GASavedTexts";
 
 #pragma mark - Native input menus
 
@@ -140,7 +140,6 @@ static void GAInputEditingDidEnd(void) {
 
 @implementation GAInputTextFieldCell
 - (NSTextView *)fieldEditorForView:(NSView *)controlView {
-    (void)controlView;
     if (!self.numericEditor) {
         self.numericEditor = [[GANumericFieldEditor alloc] initWithFrame:NSZeroRect];
         self.numericEditor.fieldEditor = YES;

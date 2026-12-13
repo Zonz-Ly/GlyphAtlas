@@ -1,4 +1,5 @@
 #import "GAVariationViewController.h"
+#import "GAAppKit.h"
 #import "Font/GAFontResource.h"
 #import "GAInput.h"
 #import <math.h>
@@ -85,7 +86,7 @@
         CGFloat maximum = [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue];
         NSView *row = [[NSView alloc] initWithFrame:NSZeroRect];
         row.translatesAutoresizingMaskIntoConstraints = NO;
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 14)
+        if (GAMacOSMajorVersion() < 14)
             row.clipsToBounds = NO;
         [content addSubview:row];
         [rows addObject:row];

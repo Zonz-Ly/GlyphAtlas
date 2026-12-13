@@ -61,6 +61,10 @@ struct Cluster {
     LigatureStructures ligatureStructures{};
 };
 std::vector<Cluster> clusters(const Buffer &buffer);
+/// Mark-first owner labels: 1, 2, ... in order of first marked component,
+/// with an empty owner list meaning one implicit owner.
+std::map<uint64_t, uint64_t> markOwnerLabels(
+    const std::vector<int> &components, const std::vector<uint64_t> &owners);
 LigatureStructures canonicalLigatureStructures(
     const std::vector<int> &components, const std::vector<uint64_t> &owners,
     LigatureStructures structures);
@@ -107,6 +111,10 @@ struct Cancellation {
             throw QueryCancelled{};
     }
 };
+// Reverses parallel per-glyph sequences together.
+template <typename... Sequences> void reverseEach(Sequences &...sequences) {
+    (std::reverse(sequences.begin(), sequences.end()), ...);
+}
 inline void checkCancellation(const Cancellation *cancellation) {
     if (cancellation)
         cancellation->check();

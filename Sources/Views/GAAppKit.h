@@ -112,7 +112,11 @@ NS_INLINE void GASetViewModeMenuItemImage(NSMenuItem *item, GAViewMode mode) {
     if (@available(macOS 27.0, *)) item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
 }
 
+NS_INLINE NSInteger GAMacOSMajorVersion(void) {
+    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+}
+
 /// Tahoe layout adjustments must not change the UI on earlier or later systems.
 NS_INLINE BOOL GAUsesMacOS26Layout(void) {
-    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26;
+    return GAMacOSMajorVersion() == 26;
 }

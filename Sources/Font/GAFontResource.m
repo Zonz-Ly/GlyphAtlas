@@ -6,31 +6,25 @@
 #pragma mark - Font files
 
 NSArray<UTType *> *GAFontContentTypes(void) {
-    NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObject:UTTypeFont];
-    for (NSString *identifier in @[@"org.w3c.woff", @"org.w3c.woff2"]) {
-        UTType *type = [UTType typeWithIdentifier:identifier];
-        if (type != nil) {
-            [types addObject:type];
+    static NSArray<UTType *> *types;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray<UTType *> *list = [NSMutableArray arrayWithObject:UTTypeFont];
+        for (NSString *identifier in @[@"org.w3c.woff", @"org.w3c.woff2"]) {
+            UTType *type = [UTType typeWithIdentifier:identifier];
+            if (type != nil) [list addObject:type];
         }
-    }
+        types = [list copy];
+    });
     return types;
 }
 
 BOOL GAFontURLIsFont(NSURL *url) {
-    id value;
-    if (![url getResourceValue:&value forKey:NSURLContentTypeKey error:NULL]) {
-        return NO;
-    }
-    if (![value isKindOfClass:UTType.class]) {
-        return NO;
-    }
-    UTType *type = (UTType *)value;
-    if ([type conformsToType:UTTypeFont]) {
-        return YES;
-    }
-    NSString *identifier = type.identifier.lowercaseString;
-    return [identifier isEqualToString:@"org.w3c.woff"] ||
-           [identifier isEqualToString:@"org.w3c.woff2"];
+    UTType *type;
+    if (![url getResourceValue:&type forKey:NSURLContentTypeKey error:NULL]) return NO;
+    for (UTType *fontType in GAFontContentTypes())
+        if ([type conformsToType:fontType]) return YES;
+    return NO;
 }
 
 mode_t GAFontFileItemType(NSURL *url, NSError **error) {

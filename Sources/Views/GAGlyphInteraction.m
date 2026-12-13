@@ -71,7 +71,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     self.verticalScrollElasticity = scrollsHorizontally ? NSScrollElasticityNone : NSScrollElasticityAllowed;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    (void)gesture;
     if (touch.type != NSTouchTypeDirect) return NO;
     NSView *hit = [self hitTest:[touch locationInView:self.superview]];
     if (!self.documentView || ![hit isDescendantOf:self.documentView]) return NO;
@@ -89,7 +88,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
-    (void)gesture;
     if (@available(macOS 27.0, *)) return other == self.scrollGestureForRelationships;
     return NO;
 }
@@ -225,7 +223,6 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     return YES;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    (void)gesture;
     if (touch.type != NSTouchTypeDirect) return NO;
     if (![self hitAtWindowPoint:[touch locationInView:nil]]) return NO;
     if (touch.phase == NSTouchPhaseBegan) self.phase = GAGlyphInteractionReady;

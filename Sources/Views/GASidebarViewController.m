@@ -166,9 +166,9 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
         cell.searchButtonCell = nil;
         cell.cancelButtonCell = nil;
+        [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+            forOrientation:NSLayoutConstraintOrientationHorizontal];
     }
-    if (!toolbar) [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-        forOrientation:NSLayoutConstraintOrientationHorizontal];
     field.controlSize = controlSize;
     field.font = [NSFont systemFontOfSize:0];
     // Custom selection attributes live in the field's attributed string and
@@ -824,7 +824,6 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
 }
 
 - (void)copy:(id)sender {
-    (void)sender;
     GACopyGlyphEncoding(self.selectedVariantRow.variant);
 }
 
@@ -1464,8 +1463,6 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
     if (!self.glyphListIsHorizontal) {
         NSRange groupRows = [self rowRangeContainingRow:row];
         NSInteger first = (NSInteger)groupRows.location, last = (NSInteger)NSMaxRange(groupRows) - 1;
-        [self rectForGlyphAtIndex:first];
-        [self rectForGlyphAtIndex:last];
         NSRect firstRect = [self rectForGlyphAtIndex:first];
         NSRect lastRect = [self rectForGlyphAtIndex:last];
         visibleLength = [self glyphListLength:self.glyphListVisibleRect];
@@ -1646,7 +1643,7 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
         if (!parent) return nil;
         GAGlyphResolution *rebound = [[GAGlyphResolution alloc] init];
         rebound.parent = parent;
-        rebound.variant = [document rebindVariant:temporary.variant content:group.text];
+        rebound.variant = [document rebindVariant:temporary.variant content:group.text cancelled:nil];
         rebound.variant.sourceTextRange = range;
         return rebound;
     }
@@ -1814,7 +1811,6 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
-    (void)collectionView; (void)section;
     return (NSInteger)self.galleryRows.length;
 }
 
@@ -1827,7 +1823,6 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
 
 - (void)collectionView:(NSCollectionView *)collectionView
     didSelectItemsAtIndexPaths:(NSSet<NSIndexPath *> *)indexPaths {
-    (void)collectionView;
     if (self.synchronizingGallerySelection) return;
     NSIndexPath *path = indexPaths.anyObject;
     if (path) [self selectGlyphGalleryItemAtIndex:(NSUInteger)path.item];
@@ -1851,12 +1846,10 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
 }
 
 - (NSTableRowView *)tableView:(NSTableView *)tableView rowViewForRow:(NSInteger)row {
-    (void)row;
     return GARowViewForTable(tableView);
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
-    (void)tableColumn;
     GAGlyphListRow *item = GARowAtIndex(self.rows, row);
     return item ? GACellForVariant(tableView, item.variant) : nil;
 }

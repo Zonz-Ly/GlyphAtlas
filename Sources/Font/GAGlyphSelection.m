@@ -40,7 +40,6 @@ NSString *const GAGlyphDisplaySelectionAttributeName = @"com.zonz.GlyphAtlas.gly
 @end
 @implementation GAGlyphQueryIdentity
 - (id)copyWithZone:(NSZone *)zone {
-    (void)zone;
     return self;
 }
 - (NSUInteger)hash {
@@ -61,20 +60,17 @@ GAGlyphQueryIdentity *GAGlyphQueryKey(NSString *text, NSArray<GAGlyphSelectionRu
         [components addObject:run.selection.glyphIDs];
         hash = (hash * 31) ^ run.range.location;
         hash = (hash * 31) ^ run.range.length;
-        for (NSNumber *glyph in run.selection.glyphIDs)
-            hash = (hash * 31) ^ glyph.unsignedIntegerValue;
-        hash = (hash * 31) ^ run.selection.glyphIDs.count;
+        hash = (hash * 31) ^ GAGlyphSequenceHash(run.selection.glyphIDs);
         if (run.selection.markComponents.count) {
             [components addObject:run.selection.markComponents];
             [components addObject:run.selection.markLigatures];
-            for (NSNumber *component in run.selection.markComponents)
-                hash = (hash * 31) ^ component.unsignedIntegerValue;
-            for (NSNumber *owner in run.selection.markLigatures) hash=(hash*31)^owner.unsignedIntegerValue;
+            hash = (hash * 31) ^ GAGlyphSequenceHash(run.selection.markComponents);
+            hash = (hash * 31) ^ GAGlyphSequenceHash(run.selection.markLigatures);
         }
         if (run.selection.ligatureStructures.count) {
             [components addObject:run.selection.ligatureStructures];
             for (NSArray<NSNumber *> *structure in run.selection.ligatureStructures)
-                for (NSNumber *value in structure) hash = (hash * 31) ^ value.unsignedIntegerValue;
+                hash = (hash * 31) ^ GAGlyphSequenceHash(structure);
         }
     }
     GAGlyphQueryIdentity *key = [[GAGlyphQueryIdentity alloc] init];

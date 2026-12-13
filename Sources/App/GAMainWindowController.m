@@ -86,7 +86,6 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
 }
 
 - (void)insertText:(id)text {
-    (void)text;
 }
 @end
 
@@ -100,7 +99,6 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
 
 @implementation GATouchClickObserver
 - (BOOL)canPreventGestureRecognizer:(NSGestureRecognizer *)other {
-    (void)other;
     return NO;
 }
 
@@ -455,8 +453,10 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     _Atomic(NSUInteger) _workerGeneration;
 }
 
+static const NSSize GADefaultWindowSize = {600, 400};
+
 - (instancetype)init {
-    NSRect frame = NSMakeRect(0, 0, 600, 400);
+    NSRect frame = {NSZeroPoint, GADefaultWindowSize};
     GADropWindow *window = [[GADropWindow alloc] initWithContentRect:frame
                                                           styleMask:(NSWindowStyleMaskTitled |
                                                                      NSWindowStyleMaskClosable |
@@ -511,7 +511,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
         NSRect windowFrame = window.frame;
         windowFrame.size = settings[@"windowSize"]
-            ? NSSizeFromString(settings[@"windowSize"]) : NSMakeSize(600, 400);
+            ? NSSizeFromString(settings[@"windowSize"]) : GADefaultWindowSize;
         [window setFrame:windowFrame display:NO];
         CGFloat sidebarWidth = settings[@"sidebarWidth"] ? [settings[@"sidebarWidth"] doubleValue] : 200;
         [self initializeSidebarWithWidth:sidebarWidth];
@@ -1423,7 +1423,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     }
     popover.contentSize = content.preferredContentSize;
     self.glyphPopover = popover;
-    self.glyphPopoverScrollView = view.enclosingScrollView;
     NSRect positioningRect = rect;
     if (NSIsEmptyRect(positioningRect)) {
         // Empty rectangles mean the whole view to NSPopover. Preserve the native
@@ -1665,12 +1664,17 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     return @[step.glyphIdentity, [NSValue valueWithRange:step.range]];
 }
 
-- (GAHistoryGlyphResolution *)historyResolutionForStep:(GAGlyphNavigationStep *)step {
+/// Known results belong to one font, text and shaping context.
+- (void)prepareHistoryResolutions {
     GAGlyphResolutionContext *context = [self currentGlyphResolutionContext];
     if (![self.historyResolutionContext matchesContext:context]) {
         self.historyResolutionContext = context;
         self.historyResolutions = [NSMutableDictionary dictionary];
     }
+}
+
+- (GAHistoryGlyphResolution *)historyResolutionForStep:(GAGlyphNavigationStep *)step {
+    [self prepareHistoryResolutions];
     return self.historyResolutions[[self historyResolutionKeyForStep:step]];
 }
 
@@ -1752,7 +1756,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 }
 
 - (void)navigateBack:(id)sender {
-    (void)sender;
     if (!self.canNavigateBack) return;
     __weak typeof(self) weakSelf = self;
     [self enqueueHistoryNavigation:^{
@@ -1761,7 +1764,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 }
 
 - (void)navigateForward:(id)sender {
-    (void)sender;
     __weak typeof(self) weakSelf = self;
     [self enqueueHistoryNavigation:^{
         [weakSelf navigateToStep:[weakSelf nextNavigationStepForward:YES]];
@@ -1824,7 +1826,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
             if (!controller || progress.cancelled || controller.historyLookup != progress ||
                 ![context matchesContext:[controller currentGlyphResolutionContext]]) return;
             controller.historyLookup = nil;
-            [controller historyResolutionForStep:step];
+            [controller prepareHistoryResolutions];
             GAHistoryGlyphResolution *known = [GAHistoryGlyphResolution new];
             known.resolution = resolution;
             controller.historyResolutions[key] = known;
@@ -2343,7 +2345,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 - (void)windowDidResize:(NSNotification *)notification {
     [self closeGlyphPopover];
-    (void)notification;
     self.toolbarInputWidthLimit.constant = NSWidth(self.window.frame);
 }
 
@@ -2383,11 +2384,10 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 - (void)handleInputBlankClick:(NSNotification *)notification {
     NSEvent *event = notification.object;
     NSWindow *window = event.window;
-    NSView *hit = window == self.window
-        ? [(GADropWindow *)window viewAtWindowPoint:event.locationInWindow] : nil;
     if (window == nil) return;
     BOOL mainClick = window == self.window;
-    if (mainClick && [hit isDescendantOf:self.backToolbarItem.view]) return;
+    if (mainClick && [[(GADropWindow *)window viewAtWindowPoint:event.locationInWindow]
+                         isDescendantOf:self.backToolbarItem.view]) return;
     if (!mainClick && window != self.variationPopover.contentViewController.view.window) return;
     if (!GAEndInputEditingOutsideWindow(window)) return;
     if (mainClick) {
@@ -2436,7 +2436,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 }
 
 - (void)glyphGalleryGeometryDidChange:(NSNotification *)notification {
-    (void)notification;
     CGFloat height = self.detailViewController.glyphGalleryHeight;
     if (fabs(NSHeight(self.detailViewController.glyphGalleryView.frame) - height) <= 0.5) return;
     // Let NSScrollView finish retiling before updating the drawer constraint.
@@ -2733,10 +2732,9 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         history.delegate = self;
         GABackToolbarHostView *host = [[GABackToolbarHostView alloc] initWithImage:image
             history:history target:self action:@selector(navigateBack:)];
-        NSInteger systemVersion = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
         if (@available(macOS 26.0, *)) {
             item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (hasToolbarInput && systemVersion <= 15) {
+        } else if (hasToolbarInput && GAMacOSMajorVersion() <= 15) {
             [host.control setWidth:21 forSegment:0];
         }
         item.view = host;
@@ -2753,7 +2751,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
         item.label = NSLocalizedString(@"Enter text", @"Enter text");
         item.view = self.sidebarViewController.toolbarInputField;
         if (@available(macOS 26.0, *)) item.bordered = YES;
-        else item.bordered = NO;
         item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
         return item;
     }
@@ -2962,7 +2959,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     }
     if (!preserve) [self.sidebarViewController clearGroupsForFontChange:YES];
     if (selected != nil) {
-        GAGlyphVariant *updated = [document rebindVariant:selected content:self.sidebarViewController.selectedGlyphSourceText];
+        GAGlyphVariant *updated = [document rebindVariant:selected content:self.sidebarViewController.selectedGlyphSourceText cancelled:nil];
         [self updateSelectedVariant:updated];
     }
     if (!self.sidebarViewController.hasInputText) {
@@ -3383,7 +3380,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
             [weakSelf.window close];
         }
     };
-    if (self.window != nil && self.window.isVisible) {
+    if (self.window.isVisible) {
         [alert beginSheetModalForWindow:self.window completionHandler:dismiss];
     } else {
         dismiss([alert runModal]);

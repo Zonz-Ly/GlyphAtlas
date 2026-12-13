@@ -75,23 +75,18 @@ static GACharacterGroup *DisplayCopy(GACharacterGroup *group) {
     GACharacterGroup *copy = [[GACharacterGroup alloc] init];
     copy.text = group.text;
     copy.textRange = group.textRange;
-    BOOL hasLigatures = NO;
-    for (GAGlyphVariant *variant in group.variants) {
-        if (variant.isLigature) {
-            hasLigatures = YES;
-            break;
-        }
-    }
+    // Share the original array unless a ligature has to be dropped.
     NSArray<GAGlyphVariant *> *variants = group.variants;
-    if (hasLigatures) {
-        NSMutableArray<GAGlyphVariant *> *filtered = [NSMutableArray array];
-        for (GAGlyphVariant *variant in variants) {
-            if (!variant.isLigature)
-                [filtered addObject:variant];
+    NSMutableArray<GAGlyphVariant *> *filtered = nil;
+    for (NSUInteger index = 0; index < variants.count; index++) {
+        GAGlyphVariant *variant = variants[index];
+        if (variant.isLigature) {
+            if (!filtered) filtered = [[variants subarrayWithRange:NSMakeRange(0, index)] mutableCopy];
+        } else {
+            [filtered addObject:variant];
         }
-        variants = filtered;
     }
-    copy.variants = variants;
+    copy.variants = filtered ?: variants;
     return copy;
 }
 
@@ -145,7 +140,7 @@ static BOOL IntersectsSelection(NSRange range, NSArray<GAGlyphSelectionRun *> *r
                                   const NSUInteger *starts, const NSUInteger *ends,
                                   NSUInteger count) {
     if (range.location == NSNotFound || range.length == 0) return NO;
-    if (starts && NSMaxRange(range) >= range.location)
+    if (starts)
         return GACountOverlappingSources(range, starts, ends, count) != 0;
     for (GAGlyphSelectionRun *run in runs)
         if (NSIntersectionRange(range, run.range).length > 0) return YES;

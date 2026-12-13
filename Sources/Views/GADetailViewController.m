@@ -16,7 +16,6 @@
 @implementation GADetailContainerView
 
 - (void)drawRect:(NSRect)dirtyRect {
-    [super drawRect:dirtyRect];
     if (self.previewColors) {
         [[self.previewColors colorForRole:GAPreviewColorBackground] setFill];
         NSRectFill(dirtyRect);
@@ -173,8 +172,7 @@
         weakSelf.boundingBoxView.sideInsetFraction = fraction;
     };
 
-    NSMenu *contextMenu = [NSApp.delegate respondsToSelector:@selector(viewMenuForContextInView:)]
-        ? [(GAAppDelegate *)NSApp.delegate viewMenuForContextInView:self.view] : nil;
+    NSMenu *contextMenu = [(GAAppDelegate *)NSApp.delegate viewMenuForContextInView:self.view];
     self.view.menu = contextMenu;
     self.boundingBoxView.menu = contextMenu;
     self.multiView.menu = contextMenu;
@@ -405,13 +403,13 @@
 
 - (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation {
     self.previewColors = [[GAPreviewColors alloc] initWithRepresentation:representation];
-    self.boundingBoxView.previewColors = self.previewColors;
-    self.multiView.previewColors = self.previewColors;
     [self refreshPreviewColors];
 }
 
 - (void)refreshPreviewColors {
     ((GADetailContainerView *)self.view).previewColors = self.previewColors;
+    self.boundingBoxView.previewColors = self.previewColors;
+    self.multiView.previewColors = self.previewColors;
     self.view.needsDisplay = YES;
     self.multiScrollView.backgroundColor =
         [self.previewColors colorForRole:GAPreviewColorBackground];
@@ -531,21 +529,24 @@
 
 #pragma mark - Multi-character view
 
-- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups {
-    NSPoint origin = self.multiScrollView.contentView.bounds.origin;
-    [self.multiView setText:text groups:groups];
+/// Relayout can move the clip view; keep the reader at the same scroll origin.
+- (void)restoreMultiScrollOrigin:(NSPoint)origin {
     NSRect bounds = self.multiScrollView.contentView.bounds;
     bounds.origin = origin;
     GAScrollToProposedBounds(self.multiScrollView, bounds);
+}
+
+- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups {
+    NSPoint origin = self.multiScrollView.contentView.bounds.origin;
+    [self.multiView setText:text groups:groups];
+    [self restoreMultiScrollOrigin:origin];
 }
 
 - (GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
     [self updateMultiLayoutIncludingHidden:YES];
     GAGlyphLayoutRun *hit = [self.multiView singleGlyphForSuffixOfRange:range];
-    NSRect bounds = self.multiScrollView.contentView.bounds;
-    bounds.origin = origin;
-    GAScrollToProposedBounds(self.multiScrollView, bounds);
+    [self restoreMultiScrollOrigin:origin];
     return hit;
 }
 

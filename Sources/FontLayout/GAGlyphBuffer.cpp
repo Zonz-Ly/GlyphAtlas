@@ -8,15 +8,20 @@ LigatureStructures::value_type multipleSubstitutionStructure(
     if (outputCount > 1 && component < 0 && structure.first) return {1, structure.second};
     return {};
 }
-LigatureStructures canonicalLigatureStructures(const std::vector<int> &components,
-    const std::vector<uint64_t> &owners, LigatureStructures structures) {
-    if (std::none_of(structures.begin(), structures.end(), [](auto s) { return s.first != 0; })) return {};
+std::map<uint64_t, uint64_t> markOwnerLabels(
+    const std::vector<int> &components, const std::vector<uint64_t> &owners) {
     std::map<uint64_t, uint64_t> labels;
-    // Use the existing mark-first labels, including the implicit single owner.
     for (size_t i = 0; i < components.size(); ++i) if (components[i] >= 0) {
         uint64_t owner = owners.empty() ? 1 : owners.at(i);
         if (owner) labels.try_emplace(owner, labels.size() + 1);
     }
+    return labels;
+}
+LigatureStructures canonicalLigatureStructures(const std::vector<int> &components,
+    const std::vector<uint64_t> &owners, LigatureStructures structures) {
+    if (std::none_of(structures.begin(), structures.end(), [](auto s) { return s.first != 0; })) return {};
+    // Use the existing mark-first labels, including the implicit single owner.
+    auto labels = markOwnerLabels(components, owners);
     for (auto &structure : structures) {
         if (!structure.first) structure.second = 0;
         else if (structure.second)

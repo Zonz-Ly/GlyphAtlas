@@ -64,7 +64,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
-        _previewColors = [GAPreviewColors new];
         _columns = 1;
         _topInset = GAAllGlyphsVerticalMargin;
         _highlightIndex = NSNotFound;
@@ -197,7 +196,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         return NSZeroRect;
     }
     GAGlyphPage page = [self pageForIndex:index];
-    if (CGRectIsNull(page.ink) || CGRectIsEmpty(page.ink)) {
+    if (CGRectIsEmpty(page.ink)) {
         return NSZeroRect;
     }
     CGFloat unitScale = self.cellSide * GAAllGlyphsGlyphRatio / CTFontGetUnitsPerEm(self.fontBox.font);
@@ -448,7 +447,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         _scrollView = [[GAGlyphPreviewScrollView alloc] initWithFrame:NSZeroRect];
         _scrollView.hasVerticalScroller = YES;
         _scrollView.autohidesScrollers = YES;
-        _scrollView.backgroundColor = GABoundingBoxBackgroundColor();
         _scrollView.automaticallyAdjustsContentInsets = NO;
         _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_scrollView];

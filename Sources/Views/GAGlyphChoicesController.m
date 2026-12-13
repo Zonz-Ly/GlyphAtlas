@@ -152,21 +152,20 @@
     [table.window makeFirstResponder:table];
     if (self.appliedRow >= 0) [table scrollRowToVisible:self.appliedRow];
 }
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { (void)table; return self.rows.count; }
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return self.rows.count; }
 - (CGFloat)tableView:(NSTableView *)table heightOfRow:(NSInteger)row {
-    (void)table; return [GAVariantCellView rowHeightForVariant:self.rows[(NSUInteger)row].variant];
+    return [GAVariantCellView rowHeightForVariant:self.rows[(NSUInteger)row].variant];
 }
 - (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
-    (void)row; return GARowViewForTable(table);
+    return GARowViewForTable(table);
 }
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    (void)column; return GACellForVariant(table, self.rows[(NSUInteger)row].variant);
+    return GACellForVariant(table, self.rows[(NSUInteger)row].variant);
 }
 - (GAGlyphListRow *)selectedCandidate {
     return GARowAtIndex(self.rows, self.tableView.selectedRow);
 }
 - (void)activateRow:(NSTableView *)table {
-    (void)table;
     [self activateWithModifiers:NSApp.currentEvent.modifierFlags];
 }
 - (void)activateWithModifiers:(NSEventModifierFlags)modifiers {
@@ -207,7 +206,6 @@
     return YES;
 }
 - (void)copy:(id)sender {
-    (void)sender;
     GACopyGlyphEncoding(self.selectedCandidate.variant);
 }
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {

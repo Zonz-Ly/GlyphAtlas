@@ -143,7 +143,6 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
         self.accessibilityLabel = NSLocalizedString(@"Bounding Box", @"Bounding Box");
 
-        _previewColors = [GAPreviewColors new];
         _sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
         _showsMetrics = YES;
         _magnificationGesture =
@@ -194,12 +193,10 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    (void)gesture;
     return [self magnificationHitsCanvasAtWindowPoint:[touch locationInView:nil]];
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
-    (void)gesture;
     return [self magnificationHitsCanvasAtWindowPoint:event.locationInWindow];
 }
 

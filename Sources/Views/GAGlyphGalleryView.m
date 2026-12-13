@@ -144,7 +144,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 @implementation GAGlyphGallerySelectionView
 - (void)drawRect:(NSRect)dirtyRect {
-    (void)dirtyRect;
     GAGlyphGalleryView *gallery = self.gallery;
     CGFloat radius = 4;
     if (@available(macOS 26.0, *)) radius = 8;
@@ -282,7 +281,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    (void)gesture;
     if (touch.type != NSTouchTypeDirect) return NO;
     _keyboardInformation = NO;
     _touchInput = YES;
@@ -298,7 +296,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
-    (void)gesture;
     // Keep automatic medium-press mouse tracking from taking a touch away
     // from scrolling. Our native press keeps the system's long-press timing.
     return other.view == self && other != _touchClick && other != _touchDoubleClick &&
@@ -404,19 +401,16 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)mouseEntered:(NSEvent *)event {
-    (void)event;
     [self resumeHoverIfPointerMoved];
     if (!_touchInput) [self updateHoveredName];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
-    (void)event;
     [self resumeMouseHover];
     [self updateHoveredName];
 }
 
 - (void)mouseExited:(NSEvent *)event {
-    (void)event;
     [self resumeHoverIfPointerMoved];
     if (!_touchInput && !_keyboardInformation) [self closeNamePopover];
 }
@@ -523,7 +517,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)popoverDidClose:(NSNotification *)notification {
-    (void)notification;
     _namePopoverClosing = NO;
     // Only a new pointer or touch request during closing can reopen it.
     // Recheck the live pointer only for pointer input, never queue a native show.

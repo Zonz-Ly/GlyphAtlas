@@ -1,11 +1,11 @@
 #import <CoreText/CoreText.h>
-#import <Foundation/Foundation.h>
+#import "Font/GAGlyphModels.h"
 
 @class GAGlyphSelectionRun;
 
 NS_ASSUME_NONNULL_BEGIN
 /// A discovered literal glyph sequence. Ranges use UTF-16 in the supplied text.
-@interface GASubstitutionMatch : NSObject
+@interface GASubstitutionMatch : NSObject <GAGlyphIdentityFields>
 @property(nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 /// Empty for unknown association; otherwise one component index per GID (-1 for unknown).
 @property(nonatomic, copy) NSArray<NSNumber *> *markComponents;
@@ -56,10 +56,7 @@ NS_ASSUME_NONNULL_BEGIN
                                          sourceRange:(NSRange)sourceRange
                                                 text:(NSString *)text
                                           selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                                          candidates:(NSArray<NSArray<NSNumber *> *> *)candidates
-                                 candidateComponents:(nullable NSArray<NSArray<NSNumber *> *> *)components
-                                  candidateLigatures:(nullable NSArray<NSArray<NSNumber *> *> *)ligatures
-                                 candidateStructures:(nullable NSArray<NSArray<NSArray<NSNumber *> *> *> *)structures
+                                          candidates:(NSArray<id<GAGlyphIdentityFields>> *)candidates
                                             vertical:(BOOL)vertical
                                      featureSettings:(NSArray<NSDictionary *> *)featureSettings
                                 baseWritingDirection:(NSInteger)direction

@@ -17,6 +17,17 @@ using namespace ga::layout;
 @implementation GASubstitutionOrigin
 @end
 
+// Keep catalogue glyphs in their native form across cache hits.
+@interface GARelatedOutput : NSObject {
+  @public
+    std::vector<Glyph> glyphs;
+    NSString *source;
+    BOOL vertical;
+}
+@end
+@implementation GARelatedOutput
+@end
+
 namespace {
 View tableBytes(CTFontRef font, Tag name) {
     NSData *data = CFBridgingRelease(CTFontCopyTable(font, name, 0));
@@ -162,14 +173,16 @@ struct Resource {
             gsub.substitute(items, gdef, settings, domain.branch, trace, cancellation);
     }
 };
-NSArray<NSNumber *> *glyphArray(const std::vector<Glyph> &glyphs) {
-    NSMutableArray *array = [NSMutableArray arrayWithCapacity:glyphs.size()];
-    for (Glyph glyph : glyphs)
-        [array addObject:@(glyph)];
-    return array;
+template <typename T> NSArray<NSNumber *> *numberArray(const std::vector<T> &values) {
+    if (values.empty()) return @[];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:values.size()];
+    for (T value : values)
+        [result addObject:@(value)];
+    return result;
 }
 std::vector<Glyph> glyphVector(NSArray<NSNumber *> *glyphs, const Cancellation *cancellation = nullptr) {
     std::vector<Glyph> result;
+    result.reserve(glyphs.count);
     Budget polling(glyphs.count, cancellation);
     for (NSNumber *glyph in glyphs) {
         polling.poll();
@@ -178,11 +191,18 @@ std::vector<Glyph> glyphVector(NSArray<NSNumber *> *glyphs, const Cancellation *
     return result;
 }
 std::vector<Glyph> replacingGlyph(const std::vector<Glyph> &glyphs, size_t index,
-                                 NSDictionary *output) {
-    auto sequence = glyphs;
-    auto replacement = glyphVector(output[@"glyphs"]);
-    sequence.erase(sequence.begin() + index);
-    sequence.insert(sequence.begin() + index, replacement.begin(), replacement.end());
+                                 const std::vector<Glyph> &replacement) {
+    if (glyphs.size() == 1) return replacement;
+    if (replacement.size() == 1) {
+        auto sequence = glyphs;
+        sequence[index] = replacement.front();
+        return sequence;
+    }
+    std::vector<Glyph> sequence;
+    sequence.reserve(glyphs.size() - 1 + replacement.size());
+    sequence.insert(sequence.end(), glyphs.begin(), glyphs.begin() + index);
+    sequence.insert(sequence.end(), replacement.begin(), replacement.end());
+    sequence.insert(sequence.end(), glyphs.begin() + index + 1, glyphs.end());
     return sequence;
 }
 using Structures = LigatureStructures;
@@ -216,80 +236,77 @@ struct MatchKeyHash {
 
 using MatchIndex = std::unordered_map<MatchKey, GASubstitutionMatch *, MatchKeyHash>;
 
-NSArray<NSNumber *> *componentArray(const std::vector<int> &components) {
-    if (components.empty()) return @[];
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:components.size()];
-    for (int component : components)
-        [result addObject:@(component)];
-    return result;
-}
-NSArray<NSNumber *> *ligatureArray(const std::vector<uint64_t> &owners) {
-    if (owners.empty()) return @[];
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:owners.size()];
-    for (auto owner : owners)
-        [result addObject:@(owner)];
-    return result;
-}
 std::vector<uint64_t> normalizeLigatures(const std::vector<int> &components,
                                        const std::vector<uint64_t> &owners) {
-    if (components.empty()) return {};
-    std::map<uint64_t, uint64_t> labels;
+    if (owners.empty()) return {};
+    auto labels = markOwnerLabels(components, owners);
+    // The existing component-only representation describes one owner.
+    if (labels.size() <= 1) return {};
     std::vector<uint64_t> result(components.size());
     for (size_t i = 0; i < components.size(); ++i)
         if (components[i] >= 0) {
-            uint64_t owner = owners.empty() ? 1 : owners.at(i);
-            if (owner)
-                result[i] = labels.try_emplace(owner, labels.size() + 1).first->second;
+            uint64_t owner = owners.at(i);
+            if (owner) result[i] = labels.at(owner);
         }
-    // The existing component-only representation describes one owner.
-    if (labels.size() <= 1) return {};
     return result;
 }
 Structures structureVector(NSArray<NSArray<NSNumber *> *> *values) {
     Structures result;
+    result.reserve(values.count);
     for (NSArray<NSNumber *> *value in values)
         result.emplace_back(value[0].unsignedIntValue, value[1].unsignedLongLongValue);
     return result;
 }
 NSArray<NSArray<NSNumber *> *> *structureArray(const Structures &values) {
+    if (values.empty()) return @[];
     NSMutableArray *result = [NSMutableArray arrayWithCapacity:values.size()];
     for (auto value : values) [result addObject:@[@(value.first), @(value.second)]];
     return result;
 }
-Structures replacingStructures(NSArray<NSArray<NSNumber *> *> *values,
-    NSArray<NSNumber *> *components, size_t index, size_t count) {
-    auto result = structureVector(values);
-    if (result.empty()) return result;
-    auto value = multipleSubstitutionStructure(result.at(index),
-        components.count ? components[index].intValue : -1, count);
-    result.erase(result.begin() + index);
-    result.insert(result.begin() + index, count, value);
-    return result;
-}
-std::vector<uint64_t> ownerVector(NSArray<NSNumber *> *components, NSArray<NSNumber *> *owners) {
-    std::vector<uint64_t> result(components.count);
-    for (NSUInteger i = 0; i < components.count; ++i)
-        if (components[i].intValue >= 0)
-            result[i] = owners.count ? owners[i].unsignedLongLongValue : 1;
-    return result;
-}
-std::vector<uint64_t> replacingLigatures(NSArray<NSNumber *> *components, NSArray<NSNumber *> *owners,
-                                         size_t index, size_t count) {
-    auto result = ownerVector(components, owners);
-    if (result.empty()) return {};
-    auto owner = result.at(index);
-    result.erase(result.begin() + index);
-    result.insert(result.begin() + index, count, owner);
-    return result;
-}
-
-std::vector<int> replacingComponents(NSArray<NSNumber *> *components, size_t index, size_t count) {
-    if (!components.count) return {};
+template <typename T> std::vector<T> numberVector(NSArray<NSNumber *> *values);
+template <> std::vector<int> numberVector(NSArray<NSNumber *> *values) {
     std::vector<int> result;
-    for (NSNumber *component in components) result.push_back(component.intValue);
-    int component = result.at(index);
-    result.erase(result.begin() + index);
-    result.insert(result.begin() + index, count, component);
+    result.reserve(values.count);
+    for (NSNumber *value in values) result.push_back(value.intValue);
+    return result;
+}
+template <> std::vector<uint64_t> numberVector(NSArray<NSNumber *> *values) {
+    std::vector<uint64_t> result;
+    result.reserve(values.count);
+    for (NSNumber *value in values) result.push_back(value.unsignedLongLongValue);
+    return result;
+}
+// Keep each metadata array aligned with the output glyphs.
+template <typename T> void repeatRecord(std::vector<T> &records, size_t index, size_t count) {
+    if (count == 1) return;
+    if (count == 0) {
+        records.erase(records.begin() + index);
+    } else {
+        auto value = records.at(index);
+        records.insert(records.begin() + index, count - 1, value);
+    }
+}
+Structures replacingStructures(Structures result, const std::vector<int> &components,
+                               size_t index, size_t count) {
+    if (result.empty() || count == 1) return result;
+    result.at(index) = multipleSubstitutionStructure(result.at(index),
+        components.empty() ? -1 : components.at(index), count);
+    repeatRecord(result, index, count);
+    return result;
+}
+std::vector<uint64_t> replacingLigatures(const std::vector<int> &components, const std::vector<uint64_t> &owners,
+                                         size_t index, size_t count) {
+    if (components.empty()) return {};
+    std::vector<uint64_t> result(components.size());
+    for (size_t i = 0; i < components.size(); ++i)
+        if (components[i] >= 0)
+            result[i] = owners.empty() ? 1 : owners.at(i);
+    repeatRecord(result, index, count);
+    return result;
+}
+std::vector<int> replacingComponents(std::vector<int> result, size_t index, size_t count) {
+    if (result.empty()) return {};
+    repeatRecord(result, index, count);
     if (std::none_of(result.begin(), result.end(), [](int c) { return c >= 0; })) result.clear();
     return result;
 }
@@ -300,16 +317,15 @@ bool merge(MatchIndex &seen, NSMutableArray<GASubstitutionMatch *> *matches, Spa
            const Structures &structures = {}) {
     if (span.empty())
         return false;
-    auto normalized = normalizeLigatures(components, owners);
-    auto normalizedStructures = canonicalLigatureStructures(components, owners, structures);
     auto [entry, inserted] = seen.try_emplace(
-        MatchKey{span, glyphs, components, normalized, normalizedStructures}, nil);
+        MatchKey{span, glyphs, components, normalizeLigatures(components, owners),
+                 canonicalLigatureStructures(components, owners, structures)}, nil);
     if (inserted) {
         GASubstitutionMatch *candidate = [[GASubstitutionMatch alloc] init];
-        candidate.glyphIDs = glyphArray(glyphs);
-        candidate.markComponents = componentArray(components);
-        candidate.markLigatures = ligatureArray(normalized);
-        candidate.ligatureStructures = structureArray(normalizedStructures);
+        candidate.glyphIDs = numberArray(glyphs);
+        candidate.markComponents = numberArray(components);
+        candidate.markLigatures = numberArray(entry->first.ligatures);
+        candidate.ligatureStructures = structureArray(entry->first.structures);
         candidate.sourceRange = NSMakeRange(span.start, span.end - span.start);
         candidate.sources = @[];
         entry->second = candidate;
@@ -322,6 +338,17 @@ bool merge(MatchIndex &seen, NSMutableArray<GASubstitutionMatch *> *matches, Spa
         return true;
     }
     return inserted;
+}
+
+void mergeRelated(MatchIndex &seen, NSMutableArray<GASubstitutionMatch *> *matches, Span span,
+                  const std::vector<Glyph> &glyphs, const std::vector<int> &components,
+                  const std::vector<uint64_t> &owners, const Structures &structures,
+                  size_t index, GARelatedOutput *output) {
+    size_t count = output->glyphs.size();
+    merge(seen, matches, span, replacingGlyph(glyphs, index, output->glyphs), output->source, NO,
+          replacingComponents(components, index, count),
+          replacingLigatures(components, owners, index, count),
+          replacingStructures(structures, components, index, count));
 }
 
 using ParagraphKey = std::vector<uint32_t>;
@@ -498,11 +525,7 @@ SequenceMetadata metadataAt(const Buffer &buffer, Span span, bool rtl) {
             result.ligatures.push_back(item.ligatureIdentity);
             result.structures.emplace_back(item.components.size(), item.ligatureIdentity);
         }
-    if (rtl) {
-        std::reverse(result.components.begin(), result.components.end());
-        std::reverse(result.ligatures.begin(), result.ligatures.end());
-        std::reverse(result.structures.begin(), result.structures.end());
-    }
+    if (rtl) reverseEach(result.components, result.ligatures, result.structures);
     result.structures = canonicalLigatureStructures(result.components, result.ligatures, std::move(result.structures));
     if (std::none_of(result.components.begin(), result.components.end(), [](int c) { return c >= 0; }))
         result.components.clear();
@@ -514,6 +537,7 @@ bool verticalSource(const std::string &source) {
     return feature == "vert" || feature == "vrt2" ||
            source.rfind("morx:4:", 0) == 0 || source.rfind("mort:4:", 0) == 0;
 }
+using SequenceKey = std::tuple<std::vector<Glyph>, std::vector<int>, std::vector<uint64_t>, Structures>;
 // Inputs shared by replay and independent source discovery. This context is
 // local to one synchronous query; neither strategy owns mutable engine state.
 struct OriginQuery {
@@ -524,13 +548,7 @@ struct OriginQuery {
     Span span;
     std::vector<Glyph> target;
     BOOL (^matchesOrigin)(GASubstitutionOrigin *) = nil;
-    std::vector<std::vector<Glyph>> sources;
-    std::vector<std::vector<int>> sourceComponents;
-    std::vector<std::vector<uint64_t>> sourceLigatures;
-    std::vector<Structures> sourceStructures;
-    // Match supplied metadata, including empty values for individual candidates.
-    bool matchComponents = false;
-    bool matchStructures = false;
+    std::vector<SequenceKey> sources;
     BOOL vertical = NO;
     NSArray<NSDictionary *> *featureSettings = nil;
     NSInteger direction = 0;
@@ -551,8 +569,8 @@ GASubstitutionOrigin *origin(NSUInteger index, const std::vector<std::string> &f
                              const std::vector<int> &components = {}, const std::vector<uint64_t> &ligatures = {}, const Structures &structures = {}) {
     GASubstitutionOrigin *result = [[GASubstitutionOrigin alloc] init];
     result.sourceIndex = index;
-    result.markComponents = componentArray(components);
-    result.markLigatures = ligatureArray(normalizeLigatures(components,ligatures));
+    result.markComponents = numberArray(components);
+    result.markLigatures = numberArray(normalizeLigatures(components,ligatures));
     result.ligatureStructures = structureArray(canonicalLigatureStructures(components, ligatures, structures));
     NSMutableArray *labels = [NSMutableArray array];
     for (const auto &feature : features) {
@@ -595,7 +613,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
 }
 @property(nonatomic, strong, readonly) NSCache<id, NSArray<GASubstitutionMatch *> *> *cache;
 @property(nonatomic, strong, readonly) NSCache<NSArray *, NSIndexSet *> *glyphOutputCache;
-@property(nonatomic, strong, readonly) NSCache<NSNumber *, NSArray<NSDictionary *> *> *relatedCache;
+@property(nonatomic, strong, readonly) NSCache<NSNumber *, NSArray<GARelatedOutput *> *> *relatedCache;
 @property(nonatomic, strong, readonly) NSCache<NSString *, NSArray<NSNumber *> *> *positioningContexts;
 @end
 @implementation GAFontProgram
@@ -625,7 +643,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                                   cancellation:(const Cancellation &)cancellation;
 - (GASubstitutionOrigin *)originBySearchingQuery:(const OriginQuery &)query
                                   cancellation:(const Cancellation &)cancellation;
-- (NSArray<NSDictionary *> *)relatedOutputs:(Glyph)glyph cancellation:(const Cancellation *)cancellation;
+- (NSArray<GARelatedOutput *> *)relatedOutputs:(Glyph)glyph cancellation:(const Cancellation *)cancellation;
 - (NSArray<GASubstitutionMatch *> *)discoverContent:(NSString *)text
                        selections:(NSArray<GAGlyphSelectionRun *> *)selections
                      cancellation:(const Cancellation *)cancellation
@@ -667,19 +685,18 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
     if (_font)
         CFRelease(_font);
 }
-- (NSArray<NSDictionary *> *)relatedOutputs:(Glyph)glyph cancellation:(const Cancellation *)cancellation {
-    NSArray *cached = [self.program.relatedCache objectForKey:@(glyph)];
+- (NSArray<GARelatedOutput *> *)relatedOutputs:(Glyph)glyph cancellation:(const Cancellation *)cancellation {
+    NSArray<GARelatedOutput *> *cached = [self.program.relatedCache objectForKey:@(glyph)];
     if (cached)
         return cached;
-    NSMutableArray *outputs = [NSMutableArray array];
+    NSMutableArray<GARelatedOutput *> *outputs = [NSMutableArray array];
     try {
         const auto &r = *self.program->resource;
-        for (const auto &output : r.gsub.relatedSubstitutions(glyph, r.gdef, cancellation)) {
-            std::string label = featureLabel(output.feature, output.value);
-            [outputs addObject:@{
-                @"glyphs" : glyphArray(output.glyphs),
-                @"source" : @(label.c_str())
-            }];
+        for (auto &output : r.gsub.relatedSubstitutions(glyph, r.gdef, cancellation)) {
+            GARelatedOutput *entry = [GARelatedOutput new];
+            entry->glyphs = std::move(output.glyphs);
+            entry->source = @(featureLabel(output.feature, output.value).c_str());
+            [outputs addObject:entry];
         }
         if (r.verticalAAT)
             for (const auto &domain : r.domains) {
@@ -688,8 +705,11 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                 r.aat.substitute(input, domain.selector, false, true, nullptr, true, {}, cancellation);
                 auto ids = identifiers(input);
                 if (ids == std::vector<Glyph>{glyph}) continue;
-                std::string source = r.aat.featureLabel(domain.selector);
-                [outputs addObject:@{@"glyphs":glyphArray(ids),@"source":@(source.c_str()),@"vertical":@YES}];
+                GARelatedOutput *entry = [GARelatedOutput new];
+                entry->glyphs = std::move(ids);
+                entry->source = @(r.aat.featureLabel(domain.selector).c_str());
+                entry->vertical = YES;
+                [outputs addObject:entry];
             }
     } catch (const InvalidTable &) {
         // Keep any catalogue entries already collected.
@@ -750,13 +770,10 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
     for (const auto &roots : runRoots)
         for (const auto &cluster : roots)
             for (size_t i = 0; i < cluster.glyphs.size(); i++)
-                for (NSDictionary *output in [self relatedOutputs:cluster.glyphs[i] cancellation:cancellation]) {
+                for (GARelatedOutput *output in [self relatedOutputs:cluster.glyphs[i] cancellation:cancellation]) {
                     checkCancellation(cancellation);
-                    auto sequence = replacingGlyph(cluster.glyphs, i, output);
-                    merge(seen, matches, cluster.source, sequence, output[@"source"], NO,
-                          replacingComponents(componentArray(cluster.markComponents), i, [output[@"glyphs"] count]),
-                          replacingLigatures(componentArray(cluster.markComponents),ligatureArray(cluster.markLigatures), i, [output[@"glyphs"] count]),
-                          replacingStructures(structureArray(cluster.ligatureStructures), componentArray(cluster.markComponents), i, [output[@"glyphs"] count]));
+                    mergeRelated(seen, matches, cluster.source, cluster.glyphs, cluster.markComponents,
+                                 cluster.markLigatures, cluster.ligatureStructures, i, output);
                 }
     std::vector<std::map<size_t, Trace>> appleResults(runs.size());
     for (size_t domainIndex = 0; domainIndex < r.domains.size(); ++domainIndex) {
@@ -847,12 +864,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                             auto components = change.markComponents;
                             auto ligatures = change.markLigatures;
                             auto structures = change.ligatureStructures;
-                            if (settings.rtl) {
-                                std::reverse(glyphs.begin(), glyphs.end());
-                                std::reverse(components.begin(), components.end());
-                                std::reverse(ligatures.begin(), ligatures.end());
-                                std::reverse(structures.begin(), structures.end());
-                            }
+                            if (settings.rtl) reverseEach(glyphs, components, ligatures, structures);
                             const auto &label = domain.apple ? appleLabel : change.feature;
                             NSString *source = @(label.c_str());
                             if (merge(seen, matches, change.source, glyphs, source, NO, components,ligatures,structures) && paragraph)
@@ -869,22 +881,21 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
     }
     // A first-formed composition is a browsing root in its own right.
     // List its direct catalogue outputs, without closing over their outputs.
-    NSArray *firstLevel = [matches copy];
+    NSUInteger firstLevelCount = matches.count;
     std::set<Span> compositionRoots;
-    for (GASubstitutionMatch *match in firstLevel) {
+    for (NSUInteger index = 0; index < firstLevelCount; ++index) {
+        GASubstitutionMatch *match = matches[index];
         checkCancellation(cancellation);
         Span span{uint32_t(match.sourceRange.location), uint32_t(NSMaxRange(match.sourceRange))};
         if (inputSpans.count(span) || !compositionRoots.insert(span).second)
             continue;
         auto original = glyphVector(match.glyphIDs);
+        auto components = numberVector<int>(match.markComponents);
+        auto ligatures = numberVector<uint64_t>(match.markLigatures);
+        auto structures = structureVector(match.ligatureStructures);
         for (size_t i = 0; i < original.size(); i++)
-            for (NSDictionary *output in [self relatedOutputs:original[i] cancellation:cancellation])
-                merge(seen, matches,
-                      {uint32_t(match.sourceRange.location), uint32_t(NSMaxRange(match.sourceRange))},
-                      replacingGlyph(original, i, output), output[@"source"], NO,
-                      replacingComponents(match.markComponents, i, [output[@"glyphs"] count]),
-                      replacingLigatures(match.markComponents,match.markLigatures,i,[output[@"glyphs"] count]),
-                      replacingStructures(match.ligatureStructures, match.markComponents, i, [output[@"glyphs"] count]));
+            for (GARelatedOutput *output in [self relatedOutputs:original[i] cancellation:cancellation])
+                mergeRelated(seen, matches, span, original, components, ligatures, structures, i, output);
     }
     // Report these code points as missing without adding them to the shaping input.
     for (Span span : unpairedSelectors) {
@@ -1035,10 +1046,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                                 sourceRange:(NSRange)sourceRange
                                        text:(NSString *)text
                                  selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                                 candidates:(NSArray<NSArray<NSNumber *> *> *)candidates
-                        candidateComponents:(NSArray<NSArray<NSNumber *> *> *)candidateComponents
-                         candidateLigatures:(NSArray<NSArray<NSNumber *> *> *)candidateLigatures
-                        candidateStructures:(NSArray<NSArray<NSArray<NSNumber *> *> *> *)candidateStructures
+                                 candidates:(NSArray<id<GAGlyphIdentityFields>> *)candidates
                                    vertical:(BOOL)vertical
                             featureSettings:(NSArray<NSDictionary *> *)featureSettings
                        baseWritingDirection:(NSInteger)direction
@@ -1052,25 +1060,17 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
     query.selections = selections;
     query.sourceRange = sourceRange;
     query.span = {uint32_t(sourceRange.location), uint32_t(NSMaxRange(sourceRange))};
-    query.matchComponents = candidateComponents != nil;
-    query.matchStructures = candidateStructures != nil;
     query.vertical = vertical;
     query.featureSettings = featureSettings;
     query.direction = direction;
     query.languageTag = languageTag;
     query.target = glyphVector(glyphIDs);
     query.matchesOrigin = matchesOrigin;
-    for (NSArray *candidate in candidates)
-        query.sources.push_back(glyphVector(candidate));
-    query.sourceComponents.resize(query.sources.size());
-    for (size_t i=0;i<query.sourceComponents.size() && candidateComponents;++i)
-        for (NSNumber *c in candidateComponents[i]) query.sourceComponents[i].push_back(c.intValue);
-    query.sourceLigatures.resize(query.sources.size());
-    for (size_t i=0;i<query.sourceLigatures.size() && candidateLigatures;++i)
-        for (NSNumber *owner in candidateLigatures[i]) query.sourceLigatures[i].push_back(owner.unsignedLongLongValue);
-    query.sourceStructures.resize(query.sources.size());
-    for (size_t i = 0; i < query.sources.size() && candidateStructures; ++i)
-        query.sourceStructures[i] = structureVector(candidateStructures[i]);
+    query.sources.reserve(candidates.count);
+    for (id<GAGlyphIdentityFields> candidate in candidates)
+        query.sources.emplace_back(glyphVector(candidate.glyphIDs), numberVector<int>(candidate.markComponents),
+                                   numberVector<uint64_t>(candidate.markLigatures),
+                                   structureVector(candidate.ligatureStructures));
     Cancellation cancellation{[cancelled] { return cancelled() != NO; }};
     try {
         if (auto result = [self originByReplayingQuery:query cancellation:cancellation])
@@ -1131,12 +1131,11 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
             labels.insert(labels.begin(), step->feature);
             std::optional<SequenceMetadata> beforeMetadata;
             for (size_t i = 0; i < query.sources.size(); i++) {
-                if (*before != query.sources[i]) continue;
-                if ((query.matchComponents || query.matchStructures) && !beforeMetadata)
-                    beforeMetadata = metadataAt(step->before, query.span, settings.rtl);
-                if (query.matchComponents && (beforeMetadata->components != query.sourceComponents[i] ||
-                    beforeMetadata->ligatures != query.sourceLigatures[i])) continue;
-                if (query.matchStructures && beforeMetadata->structures != query.sourceStructures[i]) continue;
+                const auto &[glyphs, components, owners, structures] = query.sources[i];
+                if (*before != glyphs) continue;
+                if (!beforeMetadata) beforeMetadata = metadataAt(step->before, query.span, settings.rtl);
+                if (beforeMetadata->components != components || beforeMetadata->ligatures != owners ||
+                    beforeMetadata->structures != structures) continue;
                 auto finalMetadata = metadataAt(items, query.span, settings.rtl);
                 GASubstitutionOrigin *result = origin(i, labels, finalMetadata.components,
                     finalMetadata.ligatures, finalMetadata.structures);
@@ -1164,18 +1163,18 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
         Structures structures{};
     };
     std::deque<State> pending;
-    using SequenceKey = std::tuple<std::vector<Glyph>, std::vector<int>,std::vector<uint64_t>,Structures>;
     std::set<std::pair<SequenceKey, bool>> visited;
     std::map<SequenceKey, std::vector<OriginEdge>> edges;
     GASubstitutionOrigin *otherMode;
     Budget budget(query.text.length, &cancellation);
     size_t queuedGlyphs = 0;
     try {
-        for (size_t i = 0; i < query.sources.size(); i++)
-            if (visited.emplace(SequenceKey{query.sources[i],query.sourceComponents[i],query.sourceLigatures[i],query.sourceStructures[i]}, false).second) {
-                pending.push_back({query.sources[i], i, false, {},query.sourceComponents[i],query.sourceLigatures[i],query.sourceStructures[i]});
-                queuedGlyphs += query.sources[i].size();
-            }
+        for (size_t i = 0; i < query.sources.size(); i++) {
+            if (!visited.emplace(query.sources[i], false).second) continue;
+            const auto &[glyphs, components, owners, structures] = query.sources[i];
+            pending.push_back({glyphs, i, false, {}, components, owners, structures});
+            queuedGlyphs += glyphs.size();
+        }
         while (!pending.empty()) {
             cancellation.check();
             budget.step();
@@ -1197,14 +1196,15 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                 // Static single-GID catalogue plus actual full-context matches
                 // cover contextual and multi-GID/composition sources alike.
                 for (size_t i = 0; i < state.glyphs.size(); i++)
-                    for (NSDictionary *output in [self relatedOutputs:state.glyphs[i] cancellation:&cancellation]) {
+                    for (GARelatedOutput *output in [self relatedOutputs:state.glyphs[i] cancellation:&cancellation]) {
                         budget.poll();
-                        std::string label = [output[@"source"] UTF8String];
-                        outputs.push_back({replacingGlyph(state.glyphs, i, output), label,
-                                           verticalSource(label) || [output[@"vertical"] boolValue],
-                                           replacingComponents(componentArray(state.components),i,[output[@"glyphs"] count]),
-                                           replacingLigatures(componentArray(state.components),ligatureArray(state.ligatures),i,[output[@"glyphs"] count]),
-                                           replacingStructures(structureArray(state.structures),componentArray(state.components),i,[output[@"glyphs"] count])});
+                        std::string label = output->source.UTF8String;
+                        size_t count = output->glyphs.size();
+                        outputs.push_back({replacingGlyph(state.glyphs, i, output->glyphs), label,
+                                           verticalSource(label) || output->vertical,
+                                           replacingComponents(state.components, i, count),
+                                           replacingLigatures(state.components, state.ligatures, i, count),
+                                           replacingStructures(state.structures, state.components, i, count)});
                     }
                 NSMutableArray *seedRuns = [NSMutableArray array];
                 for (GAGlyphSelectionRun *selection in query.selections)
@@ -1214,8 +1214,8 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                 seed.range = query.sourceRange;
                 seed.selection = [[GAGlyphSelection alloc]
                     initWithSourceText:[query.text substringWithRange:query.sourceRange]
-                    glyphIDs:glyphArray(state.glyphs) markComponents:componentArray(state.components)
-                    markLigatures:ligatureArray(state.ligatures) ligatureStructures:structureArray(state.structures)
+                    glyphIDs:numberArray(state.glyphs) markComponents:numberArray(state.components)
+                    markLigatures:numberArray(state.ligatures) ligatureStructures:structureArray(state.structures)
                     ligature:NO];
                 [seedRuns addObject:seed];
                 [seedRuns sortUsingComparator:^NSComparisonResult(GAGlyphSelectionRun *a,
@@ -1258,13 +1258,8 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                                         auto components = change.markComponents;
                                         auto owners = change.markLigatures;
                                         auto structures = change.ligatureStructures;
-                                        if (settings.rtl) {
-                                            std::reverse(input.begin(), input.end());
-                                            std::reverse(output.begin(), output.end());
-                                            std::reverse(components.begin(), components.end());
-                                            std::reverse(owners.begin(), owners.end());
-                                            std::reverse(structures.begin(), structures.end());
-                                        }
+                                        if (settings.rtl)
+                                            reverseEach(input, output, components, owners, structures);
                                         if (input == state.glyphs)
                                             outputs.push_back({std::move(output), change.feature,
                                                 verticalSource(change.feature) || change.vertical,std::move(components),std::move(owners),std::move(structures)});
@@ -1496,8 +1491,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
         NSMutableArray *matches = [NSMutableArray array];
         MatchIndex seen;
         bool complete = true;
-        std::vector<int> inputComponents;
-        for (NSNumber *component in components) inputComponents.push_back(component.intValue);
+        auto inputComponents = numberVector<int>(components);
         std::vector<uint64_t> inputOwners;
         Structures inputStructures;
         for (const auto &item : initial) {
@@ -1573,14 +1567,13 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
                         }
                     });
         }
+        auto ligatureOwners = numberVector<uint64_t>(ligatures);
+        auto sourceStructures = structureVector(structures);
         for (size_t i = 0; i < original.size(); i++)
-            for (NSDictionary *output in [self relatedOutputs:original[i] cancellation:check]) {
+            for (GARelatedOutput *output in [self relatedOutputs:original[i] cancellation:check]) {
                 checkCancellation(check);
-                auto sequence = replacingGlyph(original, i, output);
-                merge(seen, matches, whole, sequence, output[@"source"], NO,
-                      replacingComponents(components,i,[output[@"glyphs"] count]),
-                      replacingLigatures(components,ligatures,i,[output[@"glyphs"] count]),
-                      replacingStructures(structures, components, i, [output[@"glyphs"] count]));
+                mergeRelated(seen, matches, whole, original, inputComponents, ligatureOwners,
+                             sourceStructures, i, output);
             }
         checkCancellation(check);
         if (complete)

@@ -1,5 +1,4 @@
 #import "GAGlyphInput.h"
-#import "GAGlyphModels.h"
 #import "GAUnicode.h"
 
 /// Prefer a non-C0/DEL mapping for input, keeping the first if none qualifies.

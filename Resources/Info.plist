@@ -109,5 +109,50 @@
             </array>
         </dict>
     </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>org.w3c.woff</string>
+            <key>UTTypeDescription</key>
+            <string>Font File</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.font</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>woff</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>font/woff</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>org.w3c.woff2</string>
+            <key>UTTypeDescription</key>
+            <string>Font File</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.font</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>woff2</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>font/woff2</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>

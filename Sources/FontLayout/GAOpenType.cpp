@@ -431,10 +431,7 @@ static Subtable readSubtable(View data, unsigned type, bool positioning, DecodeB
                 DecodeBudget::take(budget.elements, 1);
                 Pattern p;
                 p.input.push_back(Predicate::exact(glyphs[i]));
-                unsigned length = lig.u16(2);
-                if (!length)
-                    throw InvalidTable("empty ligature");
-                predicates(p.input, lig, 4, length - 1, 1, budget);
+                predicates(p.input, lig, 4, lig.u16(2) - 1, 1, budget);
                 p.replacement = {lig.u16(0)};
                 s.patterns.push_back(std::move(p));
             }

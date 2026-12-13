@@ -100,10 +100,7 @@ AAT::AAT(View table, bool extended) : extended_(extended) {
 }
 namespace {
 template <typename GlyphData> void reverseGlyphData(GlyphData &data) {
-    std::reverse(data.glyphs.begin(), data.glyphs.end());
-    std::reverse(data.markComponents.begin(), data.markComponents.end());
-    std::reverse(data.markLigatures.begin(), data.markLigatures.end());
-    std::reverse(data.ligatureStructures.begin(), data.ligatureStructures.end());
+    reverseEach(data.glyphs, data.markComponents, data.markLigatures, data.ligatureStructures);
 }
 void removeDeletedGlyphs(Change &change) {
     size_t kept = 0;

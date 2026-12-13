@@ -209,7 +209,7 @@ static NSFont *GABadgeFont(void) {
 @property (nonatomic, copy) NSArray<NSNumber *> *unicodeScalars;
 @property (nonatomic, readonly) CGFloat columnWidth;
 + (CGFloat)heightForScalars:(NSArray<NSNumber *> * _Nonnull)scalars;
-@property (nonatomic, strong) NSMutableArray<GAUnicodeBadgeView *> *labels;
+@property (nonatomic, strong) NSMutableArray<GAUnicodeBadgeView *> *badges;
 @property (nonatomic) NSBackgroundStyle backgroundStyle;
 @end
 
@@ -219,7 +219,7 @@ static NSFont *GABadgeFont(void) {
     self = [super initWithFrame:frameRect];
     if (self) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        _labels = [NSMutableArray array];
+        _badges = [NSMutableArray array];
     }
     return self;
 }
@@ -236,10 +236,10 @@ static NSFont *GABadgeFont(void) {
     if ([_unicodeScalars isEqualToArray:unicodeScalars])
         return;
     _unicodeScalars = [unicodeScalars copy];
-    for (GAUnicodeBadgeView *badge in self.labels) {
+    for (GAUnicodeBadgeView *badge in self.badges) {
         [badge removeFromSuperview];
     }
-    [self.labels removeAllObjects];
+    [self.badges removeAllObjects];
     _columnWidth = 0;
 
     NSMutableArray<NSString *> *codes = [NSMutableArray array];
@@ -253,7 +253,7 @@ static NSFont *GABadgeFont(void) {
         badge.translatesAutoresizingMaskIntoConstraints = NO;
         CGFloat width = [GAUnicodeBadgeView widthForText:text];
         _columnWidth = MAX(_columnWidth, width + GACodeColumnLeadingInset);
-        GAUnicodeBadgeView *previous = self.labels.lastObject;
+        GAUnicodeBadgeView *previous = self.badges.lastObject;
         [self addSubview:badge];
         [NSLayoutConstraint activateConstraints:@[
             [badge.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
@@ -263,7 +263,7 @@ static NSFont *GABadgeFont(void) {
                 ? [badge.topAnchor constraintEqualToAnchor:previous.bottomAnchor constant:GABadgeGap]
                 : [badge.topAnchor constraintEqualToAnchor:self.topAnchor],
         ]];
-        [self.labels addObject:badge];
+        [self.badges addObject:badge];
     }
     self.accessibilityLabel = [codes componentsJoinedByString:@", "];
     [self setNeedsLayout:YES];
@@ -272,14 +272,14 @@ static NSFont *GABadgeFont(void) {
 
 - (void)setRowSelected:(BOOL)rowSelected {
     _rowSelected = rowSelected;
-    for (GAUnicodeBadgeView *badge in self.labels) {
+    for (GAUnicodeBadgeView *badge in self.badges) {
         badge.label.rowSelected = rowSelected;
     }
 }
 
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
     _backgroundStyle = backgroundStyle;
-    for (GAUnicodeBadgeView *badge in self.labels) {
+    for (GAUnicodeBadgeView *badge in self.badges) {
         badge.backgroundStyle = backgroundStyle;
     }
 }
@@ -316,11 +316,8 @@ static NSFont *GABadgeFont(void) {
 }
 
 + (CGFloat)nameBlockHeightForVariant:(GAGlyphVariant *)variant {
-    CGFloat nameHeight = GAVariantNameHeight;
-    if (variant.featureSources.count > 0) {
-        nameHeight += 1.0 + [self sourceHeightForVariant:variant];
-    }
-    return nameHeight;
+    CGFloat sourceHeight = [self sourceHeightForVariant:variant];
+    return GAVariantNameHeight + (sourceHeight > 0 ? 1.0 + sourceHeight : 0);
 }
 
 + (CGFloat)rowHeightForVariant:(GAGlyphVariant *)variant {
@@ -337,7 +334,6 @@ static NSFont *GABadgeFont(void) {
         _glyphView.translatesAutoresizingMaskIntoConstraints = NO;
 
         _nameLabel = [NSTextField labelWithString:@""];
-        _nameLabel.textColor = [NSColor labelColor];
 
         _sourceLabel = [NSTextField labelWithString:@""];
         _sourceLabel.font = [NSFont labelFontOfSize:0];

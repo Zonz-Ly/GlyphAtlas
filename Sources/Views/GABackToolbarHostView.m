@@ -1,4 +1,5 @@
 #import "GABackToolbarHostView.h"
+#import "GAAppKit.h"
 
 @implementation GABackToolbarHostView
 
@@ -9,7 +10,7 @@
         _history = history;
         _control = [NSSegmentedControl segmentedControlWithImages:@[image]
             trackingMode:NSSegmentSwitchTrackingMomentary target:target action:action];
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26)
+        if (GAMacOSMajorVersion() < 26)
             _control.segmentStyle = NSSegmentStyleSeparated;
         _control.accessibilityLabel = image.accessibilityDescription;
         [_control setMenu:history forSegment:0];
@@ -49,7 +50,6 @@
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
-    (void)event;
     return YES;
 }
 
@@ -62,7 +62,6 @@
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
-    (void)event;
     [self.history.delegate menuNeedsUpdate:self.history];
     return self.history;
 }
@@ -73,13 +72,12 @@
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    (void)event;
     // NSWindow keeps delivering this sequence here, even if the segment becomes
     // enabled or the pointer leaves. Never forward it to the native control.
 }
 
-- (void)mouseDragged:(NSEvent *)event { (void)event; }
-- (void)mouseUp:(NSEvent *)event { (void)event; }
+- (void)mouseDragged:(NSEvent *)event {}
+- (void)mouseUp:(NSEvent *)event {}
 
 - (void)invalidate {
     self.control.enabled = NO;

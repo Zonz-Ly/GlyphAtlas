@@ -150,7 +150,7 @@ NS_ASSUME_NONNULL_END
 // On macOS 12–13, a uniform display-only attribute keeps simple lines
 // backed by CTLine so hit testing can read the actual glyphs.
 static BOOL GAUsesLegacyLineMarker(void) {
-    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 14;
+    return GAMacOSMajorVersion() < 14;
 }
 
 static GAMultiTextView *GACreateMultiTextView(void) {
@@ -169,14 +169,21 @@ static GAMultiTextView *GACreateMultiTextView(void) {
     return textView;
 }
 
+static CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
+    return NSMinY(fragment.layoutFragmentFrame) + NSMinY(line.typographicBounds) + line.glyphOrigin.y;
+}
+
+static NSTextRange *GATextRangeForDisplayRange(NSTextContentManager *content, NSRange range) {
+    id<NSTextLocation> start = content.documentRange.location;
+    return [[NSTextRange alloc] initWithLocation:[content locationFromLocation:start withOffset:range.location]
+                                     endLocation:[content locationFromLocation:start withOffset:NSMaxRange(range)]];
+}
+
 static NSTextLineFragment *GAFirstLineBaseline(NSTextLayoutManager *layout, CGFloat *baseline) {
     NSTextLayoutFragment *fragment =
         [layout textLayoutFragmentForLocation:layout.documentRange.location];
     NSTextLineFragment *line = fragment.textLineFragments.firstObject;
-    if (line && baseline) {
-        *baseline = NSMinY(fragment.layoutFragmentFrame) +
-                    NSMinY(line.typographicBounds) + line.glyphOrigin.y;
-    }
+    if (line && baseline) *baseline = GALineBaseline(fragment, line);
     return line;
 }
 
@@ -337,14 +344,12 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 - (CGRect)attachmentBoundsForAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes
                               location:(id<NSTextLocation>)location textContainer:(NSTextContainer *)textContainer
                   proposedLineFragment:(CGRect)proposedLineFragment position:(CGPoint)position {
-    (void)attributes; (void)location; (void)textContainer; (void)proposedLineFragment; (void)position;
     // This attachment supplies its image dynamically rather than through -image.
     return self.bounds;
 }
 
 - (NSImage *)imageForBounds:(CGRect)bounds attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes
                   location:(id<NSTextLocation>)location textContainer:(NSTextContainer *)textContainer {
-    (void)location; (void)textContainer;
     GAGlyphVariant *variant = _variant;
     CGFloat scale = _scale;
     BOOL upright = _upright;
@@ -454,7 +459,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                 if (runFont && !missingAttachment) {
                     NSString *runName = CFBridgingRelease(CTFontCopyPostScriptName(runFont));
                     if (![runName isEqualToString:fontName]) {
-                        if (offset >= 0 && range.location >= 0 && range.length > 0) {
+                        if (range.length > 0) {
                             NSRange foreignRange = NSIntersectionRange(
                                 NSMakeRange(range.location, range.length), line.characterRange);
                             if (foreignRange.length && offset + NSMaxRange(foreignRange) <= sourceIndices.count) {
@@ -536,7 +541,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
-        _previewColors = [GAPreviewColors new];
         _sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
         _showsMetrics = YES;
         _textScale = 1.0;
@@ -753,7 +757,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     NSSize page = self.pageArea.size;
     BOOL wrappingChanged = self.vertical ? previousPage.height != page.height
                                          : previousPage.width != page.width;
-    if (wrappingChanged || !self.layoutActive || self.layoutPending || self.textView.hidden ||
+    if (wrappingChanged || !self.layoutActive || self.textView.hidden ||
         viewportSize.width < 1 || viewportSize.height < 1) {
         [self rebuildLayout];
     } else {
@@ -807,7 +811,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 - (void)touchesMovedWithEvent:(NSEvent *)event { [self readPinchTouches:event]; }
 - (void)touchesEndedWithEvent:(NSEvent *)event { [self readPinchTouches:event]; }
 - (void)touchesCancelledWithEvent:(NSEvent *)event {
-    (void)event;
     self.pinchHasPair = NO;
 }
 
@@ -940,7 +943,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         CGGlyph glyph = number.unsignedShortValue;
         NSString *base = [self replacementBaseForOriginal:baseString glyph:glyph font:font] ?: baseString;
         NSMutableAttributedString *component;
-        if (glyph == 0 && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15) {
+        if (glyph == 0 && GAMacOSMajorVersion() < 15) {
             uint32_t scalar = 0;
             if (base.length) GAUnicodeScalarRangeAtIndex(base, 0, &scalar);
             GAMissingGlyphAttachment *attachment = [[GAMissingGlyphAttachment alloc]
@@ -1184,8 +1187,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         usingBlock:^BOOL(NSTextLayoutFragment *fragment) {
             for (NSTextLineFragment *line in fragment.textLineFragments) {
                 if (!line.characterRange.length) continue;
-                CGFloat baseline = NSMinY(fragment.layoutFragmentFrame) +
-                    NSMinY(line.typographicBounds) + line.glyphOrigin.y;
+                CGFloat baseline = GALineBaseline(fragment, line);
                 if (hasFirst) {
                     stride = fabs(baseline - first);
                     if (stride > 0) return NO;
@@ -1284,11 +1286,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         if (partial) {
             readRange = GADisplayRangeForSourceRange(sourceIndices, sourceRange);
             if (readRange.location == NSNotFound) return @[];
-            NSTextContentManager *content = layout.textContentManager;
-            id<NSTextLocation> start = content.documentRange.location;
-            layoutRange = [[NSTextRange alloc]
-                initWithLocation:[content locationFromLocation:start withOffset:readRange.location]
-                endLocation:[content locationFromLocation:start withOffset:NSMaxRange(readRange)]];
+            layoutRange = GATextRangeForDisplayRange(layout.textContentManager, readRange);
         }
         [layout ensureLayoutForRange:layoutRange];
         NSMutableIndexSet *foreign = [NSMutableIndexSet indexSet];
@@ -1560,11 +1558,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     NSRange displayRange = GADisplayRangeForSourceRange(self.displaySourceIndices, hit.range);
     if (displayRange.location == NSNotFound) return NO;
     NSTextLayoutManager *layout = self.textView.textLayoutManager;
-    NSTextContentManager *content = layout.textContentManager;
-    id<NSTextLocation> start = content.documentRange.location;
-    NSTextRange *range = [[NSTextRange alloc]
-        initWithLocation:[content locationFromLocation:start withOffset:displayRange.location]
-        endLocation:[content locationFromLocation:start withOffset:NSMaxRange(displayRange)]];
+    NSTextRange *range = GATextRangeForDisplayRange(layout.textContentManager, displayRange);
     __block NSRect nearest = NSZeroRect;
     __block CGFloat distance = CGFLOAT_MAX;
     NSPoint origin = self.textView.textContainerOrigin;
@@ -1704,13 +1698,12 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
 
 - (GAGlyphLayoutRun *)singleGlyphForSuffixOfRange:(NSRange)range {
     NSArray<GAGlyphLayoutRun *> *hits;
-    if (self.layoutPending && !self.layoutActive) {
+    if (self.layoutPending) {
         NSFont *font = [self fontForCurrentLayout];
         NSSize page = self.pageArea.size;
         if (!font || page.width < 1 || page.height < 1) return nil;
         hits = [self layoutAndReadNativeGlyphRunsForFont:font sourceRange:range displayIndices:NULL];
     } else {
-        if (self.layoutPending) [self rebuildLayout];
         hits = self.glyphHits;
     }
     // Mapped hits are ordered and disjoint. Only one can end at the commit boundary.
