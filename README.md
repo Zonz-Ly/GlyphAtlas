@@ -45,7 +45,7 @@ The default build uses the current machine's architecture. Use a flag to select 
 - Type one or more characters in the sidebar to see all associated glyphs. Use `⌥⏎` to insert a line break. You can also right-click and choose “Saved Text” to save the current text or quickly enter text you’ve saved before. Hold `⌥` in the menu bar to quickly delete saved text. Use `⇥` and `⇧⇥` to cycle through saved text.
 - With the sidebar hidden, scroll up in Single Glyph or press the Space bar to show all glyphs associated with the current glyph. In Characters, press and hold a glyph to show all associated glyphs. Use the same keyboard shortcuts as in the sidebar to move between glyphs.
 - Double-click a glyph, or select it and press `⏎`, to replace the default glyph and show its alternates. Hold `⇧` while doing this to add the glyph. Press `⌫` to delete this character from the text you have entered.
-- Use `↑`/`↓` to move between glyphs, `⌥↑`/`⌥↓` to move between base glyphs, and `⌘↑`/`⌘↓` to jump to the first or last glyph in the list.
+- Use `↑`/`↓` to move between glyphs, `⌥↑`/`⌥↓` or `←`/`→` to move between base glyphs, and `⌘↑`/`⌘↓` to jump to the first or last glyph in the list.
 - Hover over a Unicode badge to see the character name defined by the Unicode standard. Use `⌘C` to copy all encoded characters of the selected glyph.
 - Right-click to switch views, or press `⌘1` for Single Glyph, `⌘2` for Characters, or `⌘3` for Glyph Grid. Use `⌃⌘S` to show or hide the sidebar.
 - Use `⌃⌘G` to toggle Navigation. When it is on, double-clicking a glyph in Characters or Glyph Grid opens it in Single Glyph. Use `⌘]` and `⌘[` to go forward and back, or use the Back button. Right-click or press and hold the Back button to show history.
