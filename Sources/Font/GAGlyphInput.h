@@ -6,18 +6,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Prefer a non-C0/DEL mapping, keeping the first if none qualifies.
 FOUNDATION_EXPORT NSNumber * _Nullable GAInputScalarForGlyph(NSArray<NSNumber *> *scalars);
-/// Validate persistent GID runs and trim attributes inherited by boundary input.
+/// Validate persistent or display-only GID runs and trim inherited attributes.
 /// The caret disambiguates insertions beside repeated source text.
-FOUNDATION_EXPORT NSArray<GAGlyphSelectionRun *> *GASelectionRunsInAttributedText(
-    NSMutableAttributedString *text, NSRange inputSelection,
+FOUNDATION_EXPORT NSArray<GAGlyphSelectionRun *> *GAValidatedSelectionRuns(
+    NSMutableAttributedString *text, NSRange inputSelection, NSAttributedStringKey key,
     NSArray<NSValue *> * _Nonnull * _Nonnull changedRanges);
-FOUNDATION_EXPORT NSArray<GAGlyphSelectionRun *> *GADisplaySelectionRunsInAttributedText(
-    NSMutableAttributedString *text, NSRange inputSelection,
-    NSArray<NSValue *> * _Nonnull * _Nonnull changedRanges);
-FOUNDATION_EXPORT NSRange GAFullSelectionRangeCoveringRange(
-    NSRange range, NSAttributedString *text);
-FOUNDATION_EXPORT NSRange GAFullDisplaySelectionRangeCoveringRange(
-    NSRange range, NSAttributedString *text);
+/// Expand a replacement to include entire overlapping runs of the given attribute.
+FOUNDATION_EXPORT NSRange GAFullSelectionRange(
+    NSRange range, NSAttributedString *text, NSAttributedStringKey key);
 /// Metadata shared by literal replacements and display-only base selections.
 FOUNDATION_EXPORT GAGlyphSelection *GAGlyphSelectionForVariant(GAGlyphVariant *variant, NSString *sourceText);
 /// Reuse an unchanged glyph choice only at its exact existing range.
@@ -42,10 +38,9 @@ FOUNDATION_EXPORT NSRange GARemapSourceRangeThroughEdits(NSRange range, NSData *
 /// A source range in the current input, following exact edits until publication.
 @interface GAInputSourceAnchor : NSObject
 @property (nonatomic, readonly) NSRange range;
-/// An imprecise edit lost a tracked range; exact source edits do not enable this recovery.
-@property (nonatomic, readonly) BOOL needsRecovery;
 - (instancetype)initWithRange:(NSRange)range;
 - (void)applyEdit:(GASourceEdit)edit exact:(BOOL)exact;
+- (void)restoreRangeAfterCancelledComposition:(NSRange)range;
 @end
 
 NS_ASSUME_NONNULL_END

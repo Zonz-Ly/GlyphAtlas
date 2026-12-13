@@ -1,5 +1,6 @@
 #import "GAMultiGlyphView.h"
 #import "GAAppKit.h"
+#import "GAInput.h"
 #import "GAGlyphInteraction.h"
 #import "GAGlyphHitMapping.h"
 #import "GAScrollSupport.h"
@@ -85,10 +86,8 @@ static CGFloat GAMultiClampTextScale(CGFloat scale) {
 /// The text view exists to lay out and draw the text. Clicks and drags belong
 /// to the page view so the whole view stays draggable and click-to-select
 /// keeps working.
-@interface GAMultiTextView : NSTextView
+@interface GAMultiTextView : GATextKit2View
 @property(nonatomic) CGFloat firstBaselineOffset;
-/// Retains the storage that owns a manually assembled TextKit 2 graph.
-@property(nonatomic, strong) NSTextContentStorage *ownedTextContentStorage;
 @end
 
 @implementation GAMultiTextView
@@ -148,20 +147,14 @@ NS_ASSUME_NONNULL_END
 @property(nonatomic, readonly, nullable) CTLineRef lineRef;
 @end
 
+// On macOS 12–13, a uniform display-only attribute keeps simple lines
+// backed by CTLine so hit testing can read the actual glyphs.
+static BOOL GAUsesLegacyLineMarker(void) {
+    return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 14;
+}
+
 static GAMultiTextView *GACreateMultiTextView(void) {
-    GAMultiTextView *textView;
-    // The SDK omits this convenience initializer's availability annotation.
-    if ([GAMultiTextView instancesRespondToSelector:@selector(initUsingTextLayoutManager:)]) {
-        textView = [[GAMultiTextView alloc] initUsingTextLayoutManager:YES];
-    } else {
-        NSTextLayoutManager *layout = [[NSTextLayoutManager alloc] init];
-        NSTextContainer *container = [[NSTextContainer alloc] initWithSize:NSZeroSize];
-        layout.textContainer = container;
-        NSTextContentStorage *storage = [[NSTextContentStorage alloc] init];
-        [storage addTextLayoutManager:layout];
-        textView = [[GAMultiTextView alloc] initWithFrame:NSZeroRect textContainer:container];
-        textView.ownedTextContentStorage = storage;
-    }
+    GAMultiTextView *textView = [[GAMultiTextView alloc] initWithTextKit2];
     textView.hidden = YES;
     textView.editable = NO;
     textView.selectable = NO;
@@ -171,7 +164,7 @@ static GAMultiTextView *GACreateMultiTextView(void) {
     textView.verticallyResizable = NO;
     textView.menu = nil;
     NSTextLayoutManager *layout = textView.textLayoutManager;
-    if ([layout respondsToSelector:@selector(setRequiresCTLineRef:)])
+    if (!GAUsesLegacyLineMarker() && [layout respondsToSelector:@selector(setRequiresCTLineRef:)])
         layout.requiresCTLineRef = YES;
     return textView;
 }
@@ -203,6 +196,50 @@ static GAMultiTextView *GACreateNaturalLineReference(GAMultiTextView *source, NS
     reference.textStorage.attributedString = text;
     [reference.textLayoutManager ensureLayoutForRange:reference.textLayoutManager.documentRange];
     return reference;
+}
+
+typedef struct {
+    CGFloat baselineOffset;
+    CGFloat height;
+} GANaturalLineBox;
+
+static BOOL GAApplyNaturalLineBox(GAMultiTextView *textView, NSTextRange *segment,
+    NSMapTable<NSTextLineFragment *, NSValue *> *lineBoxes, NSRect *frame) {
+    NSTextLayoutManager *layout = textView.textLayoutManager;
+    NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:segment.location];
+    if (!fragment) return NO;
+    NSInteger relative = [layout.textContentManager offsetFromLocation:fragment.rangeInElement.location
+                                                           toLocation:segment.location];
+    for (NSTextLineFragment *line in fragment.textLineFragments) {
+        if (relative < 0 || !NSLocationInRange((NSUInteger)relative, line.characterRange)) continue;
+        GANaturalLineBox box;
+        NSValue *cached = [lineBoxes objectForKey:line];
+        if (cached) {
+            [cached getValue:&box size:sizeof(box)];
+        } else {
+            GAMultiTextView *reference = GACreateNaturalLineReference(textView, line);
+            NSTextLineFragment *natural = GAFirstLineBaseline(reference.textLayoutManager, NULL);
+            if (!natural) return NO;
+            box = (GANaturalLineBox){line.glyphOrigin.y - natural.glyphOrigin.y, NSHeight(natural.typographicBounds)};
+            if (lineBoxes) [lineBoxes setObject:[NSValue value:&box withObjCType:@encode(GANaturalLineBox)] forKey:line];
+        }
+        // Keep this segment's advance and baseline, using the native line height.
+        frame->origin.y += box.baselineOffset;
+        frame->size.height = box.height;
+        return YES;
+    }
+    return NO;
+}
+
+static NSPoint GAGlyphLineDistance(NSRect candidate, NSRect anchor) {
+    CGFloat gap = MAX(0, MAX(NSMinY(candidate) - NSMaxY(anchor), NSMinY(anchor) - NSMaxY(candidate)));
+    return NSMakePoint(gap, fabs(NSMidY(candidate) - NSMidY(anchor)));
+}
+
+static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
+    if (a.x != b.x) return a.x < b.x ? NSOrderedAscending : NSOrderedDescending;
+    if (a.y != b.y) return a.y < b.y ? NSOrderedAscending : NSOrderedDescending;
+    return NSOrderedSame;
 }
 
 #pragma mark - Display copy
@@ -353,14 +390,21 @@ static void GAReplaceSeedDisplayRange(NSMutableAttributedString *display,
     [sourceIndices replaceObjectsInRange:sourceRange withObjectsFromArray:indices];
 }
 
-static NSRange GADisplayRangeForSourceRange(NSArray<NSNumber *> *indices, NSRange source) {
-    NSUInteger first = NSNotFound, last = 0;
-    for (NSUInteger i = 0; i < indices.count; i++) {
-        if (!NSLocationInRange(indices[i].unsignedIntegerValue, source)) continue;
-        first = MIN(first, i);
-        last = i + 1;
+/// Display construction only repeats or removes entries from the ordered source indices.
+static NSUInteger GADisplayIndexForSource(NSArray<NSNumber *> *indices, NSUInteger source) {
+    NSUInteger start = 0, end = indices.count;
+    while (start < end) {
+        NSUInteger mid = start + (end - start) / 2;
+        if (indices[mid].unsignedIntegerValue < source) start = mid + 1;
+        else end = mid;
     }
-    return first == NSNotFound ? NSMakeRange(NSNotFound, 0) : NSMakeRange(first, last - first);
+    return start;
+}
+
+static NSRange GADisplayRangeForSourceRange(NSArray<NSNumber *> *indices, NSRange source) {
+    NSUInteger first = GADisplayIndexForSource(indices, source.location);
+    NSUInteger end = GADisplayIndexForSource(indices, NSMaxRange(source));
+    return first == end ? NSMakeRange(NSNotFound, 0) : NSMakeRange(first, end - first);
 }
 
 #pragma mark - Native TextKit readback
@@ -508,15 +552,14 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         self.textView = textView;
         [self addSubview:textView];
         _interaction = [[GAGlyphInteraction alloc] initWithView:self];
-        _interaction.pressEnabled = NO;
+        [_interaction setPressEnabled:NO];
         __weak typeof(self) weakSelf = self;
         _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
         _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
             GAMultiGlyphView *view = weakSelf;
             GAGlyphLayoutRun *hit = [view glyphHitAtPoint:point];
             if (view.onPrimaryClick) view.onPrimaryClick(view);
-            if (hit && view.onGlyphSelected)
-                view.onGlyphSelected(hit.glyphIDs, hit.range, hit.leadingGlyphIDs, hit.leadingRange, doubleClick);
+            if (hit && view.onGlyphSelected) view.onGlyphSelected(hit, doubleClick);
         };
         _interaction.onPress = ^(NSPoint point) {
             GAMultiGlyphView *view = weakSelf;
@@ -1013,6 +1056,7 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
         NSForegroundColorAttributeName : self.displayForegroundColor,
         NSParagraphStyleAttributeName : paragraph,
     } mutableCopy];
+    if (GAUsesLegacyLineMarker()) attributes[@"org.glyphatlas.nativeLine"] = @YES;
     if (self.underlined) attributes[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
     if (self.struckThrough) attributes[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
     if (self.outlined) attributes[NSStrokeWidthAttributeName] = @3;
@@ -1449,8 +1493,7 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
 - (void)mouseDown:(NSEvent *)event { [self.interaction mouseDown:event]; }
 
 - (void)setAllowsGlyphInspection:(BOOL)enabled {
-    _allowsGlyphInspection = enabled;
-    self.interaction.pressEnabled = enabled;
+    [self.interaction setPressEnabled:enabled];
 }
 
 - (GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point {
@@ -1509,6 +1552,11 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
 /// Native typographic segments preserve RTL, vertical transforms and advances.
 /// If a source spans several visual fragments, anchor to the one being pressed.
 - (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point {
+    return [self getRect:rect forGlyphHit:hit atPoint:point lineBoxes:nil];
+}
+
+- (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point
+    lineBoxes:(NSMapTable<NSTextLineFragment *, NSValue *> *)lineBoxes {
     NSRange displayRange = GADisplayRangeForSourceRange(self.displaySourceIndices, hit.range);
     if (displayRange.location == NSNotFound) return NO;
     NSTextLayoutManager *layout = self.textView.textLayoutManager;
@@ -1524,25 +1572,8 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         options:0
         usingBlock:^BOOL(NSTextRange *segment, CGRect frame, CGFloat baseline, NSTextContainer *container) {
             (void)baseline; (void)container;
-            if (self.lineHeightMultiple != 1.0) {
-                NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:segment.location];
-                NSInteger relative = [content offsetFromLocation:fragment.rangeInElement.location
-                                                     toLocation:segment.location];
-                NSTextLineFragment *sourceLine = nil;
-                for (NSTextLineFragment *line in fragment.textLineFragments) {
-                    if (relative >= 0 && NSLocationInRange((NSUInteger)relative, line.characterRange)) {
-                        sourceLine = line;
-                        break;
-                    }
-                }
-                if (!sourceLine) return YES;
-                GAMultiTextView *reference = GACreateNaturalLineReference(self.textView, sourceLine);
-                NSTextLineFragment *naturalLine = GAFirstLineBaseline(reference.textLayoutManager, NULL);
-                if (!naturalLine) return YES;
-                // Retain the current advance span and baseline, with the native line box.
-                frame.origin.y += sourceLine.glyphOrigin.y - naturalLine.glyphOrigin.y;
-                frame.size.height = NSHeight(naturalLine.typographicBounds);
-            }
+            if (self.lineHeightMultiple != 1.0 && !GAApplyNaturalLineBox(self.textView, segment, lineBoxes, &frame))
+                return YES;
             NSRect candidate = [self convertRect:NSOffsetRect(frame, origin.x, origin.y) fromView:self.textView];
             CGFloat dx = MAX(NSMinX(candidate) - point.x, MAX(0, point.x - NSMaxX(candidate)));
             CGFloat dy = MAX(NSMinY(candidate) - point.y, MAX(0, point.y - NSMaxY(candidate)));
@@ -1553,6 +1584,33 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     if (distance == CGFLOAT_MAX) return NO;
     *rect = nearest;
     return YES;
+}
+
+- (NSDictionary<NSValue *, NSMutableIndexSet *> *)horizontalSourceIndexesByDistanceFromRect:(NSRect)rect
+    lineBoxes:(NSMapTable<NSTextLineFragment *, NSValue *> *)lineBoxes {
+    NSTextLayoutManager *layout = self.textView.textLayoutManager;
+    NSTextContentManager *content = layout.textContentManager;
+    id<NSTextLocation> start = content.documentRange.location;
+    NSPoint origin = self.textView.textContainerOrigin;
+    NSMutableDictionary<NSValue *, NSMutableIndexSet *> *lines = [NSMutableDictionary dictionary];
+    [layout enumerateTextSegmentsInRange:layout.documentRange type:NSTextLayoutManagerSegmentTypeStandard
+        options:0
+        usingBlock:^BOOL(NSTextRange *segment, CGRect frame, CGFloat baseline, NSTextContainer *container) {
+            (void)baseline; (void)container;
+            NSInteger first = [content offsetFromLocation:start toLocation:segment.location];
+            NSInteger end = [content offsetFromLocation:start toLocation:segment.endLocation];
+            if (first < 0 || end <= first || (NSUInteger)end > self.displaySourceIndices.count) return YES;
+            if (lineBoxes && !GAApplyNaturalLineBox(self.textView, segment, lineBoxes, &frame)) return YES;
+            NSRect line = [self convertRect:NSOffsetRect(frame, origin.x, origin.y) fromView:self.textView];
+            NSValue *distance = [NSValue valueWithPoint:GAGlyphLineDistance(line, rect)];
+            NSUInteger sourceStart = self.displaySourceIndices[(NSUInteger)first].unsignedIntegerValue;
+            NSUInteger sourceEnd = self.displaySourceIndices[(NSUInteger)end - 1].unsignedIntegerValue;
+            NSMutableIndexSet *sources = lines[distance];
+            if (!sources) lines[distance] = sources = [NSMutableIndexSet indexSet];
+            [sources addIndexesInRange:NSMakeRange(sourceStart, sourceEnd - sourceStart + 1)];
+            return YES;
+        }];
+    return lines;
 }
 
 - (GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
@@ -1573,22 +1631,58 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
         }
         return nil;
     }
+    NSMapTable<NSTextLineFragment *, NSValue *> *lineBoxes = self.lineHeightMultiple == 1.0
+        ? nil : NSMapTable.strongToStrongObjectsMapTable;
+    NSDictionary<NSValue *, NSMutableIndexSet *> *lines =
+        [self horizontalSourceIndexesByDistanceFromRect:rect lineBoxes:lineBoxes];
+    NSArray<NSValue *> *distances = [lines.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) {
+        return GACompareGlyphLineDistances(a.pointValue, b.pointValue);
+    }];
+    NSMutableIndexSet *remaining = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.glyphHits.count)];
+    for (NSValue *distance in distances) {
+        NSRect candidate;
+        GAGlyphLayoutRun *neighbor = [self horizontalNeighborOfGlyphHit:hit rect:rect forward:forward
+            sourceIndexes:lines[distance] remaining:remaining lineBoxes:lineBoxes neighborRect:&candidate];
+        if (!neighbor) continue;
+        // A glyph can span several segments. Check which segment actually supplied its anchor.
+        NSComparisonResult order = GACompareGlyphLineDistances(GAGlyphLineDistance(candidate, rect), distance.pointValue);
+        if (order == NSOrderedAscending) break;
+        if (order == NSOrderedSame) {
+            *neighborRect = candidate;
+            return neighbor;
+        }
+    }
+    return [self horizontalNeighborOfGlyphHit:hit rect:rect forward:forward sourceIndexes:nil
+        remaining:remaining lineBoxes:lineBoxes neighborRect:neighborRect];
+}
+
+- (GAGlyphLayoutRun *)horizontalNeighborOfGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
+    forward:(BOOL)forward sourceIndexes:(NSIndexSet *)sources remaining:(NSMutableIndexSet *)remaining
+    lineBoxes:(NSMapTable<NSTextLineFragment *, NSValue *> *)lineBoxes neighborRect:(NSRect *)neighborRect {
+    NSPoint origin = NSMakePoint(NSMidX(rect), NSMidY(rect));
     GAGlyphLayoutRun *nearest = nil;
     NSRect nearestRect = NSZeroRect;
-    CGFloat bestCross = CGFLOAT_MAX, bestAlong = CGFLOAT_MAX, bestCenter = CGFLOAT_MAX;
-    for (GAGlyphLayoutRun *candidate in self.glyphHits) {
+    NSPoint bestLine = NSMakePoint(CGFLOAT_MAX, CGFLOAT_MAX);
+    CGFloat bestAlong = CGFLOAT_MAX;
+    for (NSUInteger index = remaining.firstIndex; index != NSNotFound; index = [remaining indexGreaterThanIndex:index]) {
+        GAGlyphLayoutRun *candidate = self.glyphHits[index];
         if (NSEqualRanges(candidate.range, hit.range)) continue;
+        if (sources && ![sources intersectsIndexesInRange:candidate.range]) continue;
         NSRect frame;
-        if (![self getRect:&frame forGlyphHit:candidate atPoint:origin]) continue;
-        CGFloat along = (NSMidX(frame) - origin.x) * (forward ? 1 : -1);
-        if (along <= 0) continue;
-        CGFloat cross = MAX(0, MAX(NSMinY(frame) - NSMaxY(rect), NSMinY(rect) - NSMaxY(frame)));
-        CGFloat center = fabs(NSMidY(frame) - origin.y);
-        if (cross < bestCross || (cross == bestCross &&
-            (center < bestCenter || (center == bestCenter && along < bestAlong)))) {
+        BOOL positioned = [self getRect:&frame forGlyphHit:candidate atPoint:origin lineBoxes:lineBoxes];
+        CGFloat along = positioned ? (NSMidX(frame) - origin.x) * (forward ? 1 : -1) : 0;
+        if (along <= 0) {
+            // The origin and direction are fixed for this movement, even if a hit spans lines.
+            [remaining removeIndex:index];
+            continue;
+        }
+        NSPoint line = GAGlyphLineDistance(frame, rect);
+        NSComparisonResult order = GACompareGlyphLineDistances(line, bestLine);
+        if (order == NSOrderedAscending || (order == NSOrderedSame && along < bestAlong)) {
             nearest = candidate;
             nearestRect = frame;
-            bestCross = cross; bestAlong = along; bestCenter = center;
+            bestLine = line;
+            bestAlong = along;
         }
     }
     if (nearest) *neighborRect = nearestRect;
@@ -1608,29 +1702,27 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     return match;
 }
 
-- (NSDictionary<NSValue *, NSNumber *> *)singleGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges {
-    NSArray<GAGlyphLayoutRun *> *hits = self.glyphHits;
-    if (self.layoutPending) {
-        if (self.layoutActive) {
-            [self rebuildLayout];
-            hits = self.glyphHits;
-        } else {
-            NSFont *font = [self fontForCurrentLayout];
-            NSSize page = self.pageArea.size;
-            if (!font || page.width < 1 || page.height < 1 || !ranges.count) return @{};
-            NSRange extent = ranges.anyObject.rangeValue;
-            for (NSValue *value in ranges) extent = NSUnionRange(extent, value.rangeValue);
-            hits = [self layoutAndReadNativeGlyphRunsForFont:font sourceRange:extent displayIndices:NULL];
-        }
+- (GAGlyphLayoutRun *)singleGlyphForSuffixOfRange:(NSRange)range {
+    NSArray<GAGlyphLayoutRun *> *hits;
+    if (self.layoutPending && !self.layoutActive) {
+        NSFont *font = [self fontForCurrentLayout];
+        NSSize page = self.pageArea.size;
+        if (!font || page.width < 1 || page.height < 1) return nil;
+        hits = [self layoutAndReadNativeGlyphRunsForFont:font sourceRange:range displayIndices:NULL];
+    } else {
+        if (self.layoutPending) [self rebuildLayout];
+        hits = self.glyphHits;
     }
-    NSMutableDictionary *glyphs = [NSMutableDictionary dictionary];
+    // Mapped hits are ordered and disjoint. Only one can end at the commit boundary.
+    NSUInteger end = NSMaxRange(range);
     for (GAGlyphLayoutRun *hit in hits) {
-        NSValue *key = [NSValue valueWithRange:hit.range];
-        if ([ranges containsObject:key] && !hit.missing && hit.glyphIDs.count == 1 &&
-            hit.glyphIDs.firstObject.unsignedIntegerValue != 0)
-            glyphs[key] = hit.glyphIDs.firstObject;
+        NSRange source = hit.range;
+        if (NSMaxRange(source) < end) continue;
+        if (NSMaxRange(source) != end || source.location < range.location ||
+            hit.missing || hit.glyphIDs.count != 1 || !hit.glyphIDs.firstObject.unsignedIntegerValue) return nil;
+        return hit;
     }
-    return glyphs;
+    return nil;
 }
 
 @end

@@ -3,17 +3,20 @@
 
 @implementation GAGlyphNavigationStep
 
+- (NSArray<NSNumber *> *)glyphIDs {
+    return self.glyphIdentity.glyphIDs;
+}
+
 - (id)copyWithZone:(NSZone *)zone {
     GAGlyphNavigationStep *step = [[[self class] allocWithZone:zone] init];
     step.mode = self.mode;
     step.filterTag = self.filterTag;
     step.filterChange = self.filterChange;
-    step.glyphIDs = self.glyphIDs;
     step.glyphIdentity = self.glyphIdentity;
     step.range = self.range;
     step.sourceText = self.sourceText;
     step.glyphLabel = self.glyphLabel;
-    step.sourceRecoveryRanges = [self.sourceRecoveryRanges mutableCopy];
+    step.sourceIDs = self.sourceIDs;
     step.pendingSourceAnchor = self.pendingSourceAnchor;
     return step;
 }
@@ -22,10 +25,7 @@
     if (!other || self.mode != other.mode) return NO;
     if (self.mode == GAViewModeAllGlyphs && self.filterTag != other.filterTag &&
         ![self.filterTag isEqualToString:other.filterTag]) return NO;
-    if (self.glyphIdentity && other.glyphIdentity) return [self.glyphIdentity isEqual:other.glyphIdentity];
-    GAGlyphIdentity *known=self.glyphIdentity ?: other.glyphIdentity;
-    if (known.markComponents.count || known.markLigatures.count || known.ligatureStructures.count) return NO;
-    return self.glyphIDs == other.glyphIDs || [self.glyphIDs isEqualToArray:other.glyphIDs];
+    return self.glyphIdentity == other.glyphIdentity || [self.glyphIdentity isEqual:other.glyphIdentity];
 }
 
 - (BOOL)matchesLocation:(GAGlyphNavigationStep *)other {
@@ -48,20 +48,26 @@
     return self.mode == GAViewModeAllGlyphs || !self.glyphIDs;
 }
 
-- (void)rememberSourceRange:(NSRange)range inText:(NSString *)text {
-    if (!self.sourceRecoveryRanges) self.sourceRecoveryRanges = [NSMutableDictionary dictionary];
-    NSValue *previous = self.sourceRecoveryRanges[text];
-    if (previous && !NSEqualRanges(previous.rangeValue, range))
-        range = NSMakeRange(NSNotFound, 0);
-    self.sourceRecoveryRanges[text] = [NSValue valueWithRange:range];
+- (NSRange)sourceRangeInText:(NSString *)text positions:(NSDictionary<NSNumber *, NSValue *> *)positions {
+    NSRange missing = NSMakeRange(NSNotFound, 0);
+    NSRange source = NSMakeRange(0, 0);
+    for (NSNumber *sourceID in self.sourceIDs) {
+        NSValue *position = positions[sourceID];
+        if (!position) return missing;
+        NSRange range = position.rangeValue;
+        if (range.location == NSNotFound) return missing;
+        if (!source.length) source = range;
+        else if (NSMaxRange(source) != range.location) return missing;
+        else source.length += range.length;
+    }
+    return [self matchesSourceAtRange:source inText:text] ? source : missing;
 }
 
 @end
 
 static BOOL GAPairedGlyphViews(GAGlyphNavigationStep *first, GAGlyphNavigationStep *second) {
     return first && second && first.mode != second.mode && first.glyphIDs.count &&
-        [first.glyphIDs isEqualToArray:second.glyphIDs] &&
-        (!first.glyphIdentity || !second.glyphIdentity || [first.glyphIdentity isEqual:second.glyphIdentity]);
+        [first.glyphIdentity isEqual:second.glyphIdentity];
 }
 
 @implementation GAGlyphNavigationHistory {
@@ -128,11 +134,8 @@ static BOOL GAPairedGlyphViews(GAGlyphNavigationStep *first, GAGlyphNavigationSt
 - (BOOL)canReplaceGridOrigin:(GAGlyphNavigationStep *)origin {
     if (origin.mode != GAViewModeAllGlyphs || origin.filterChange) return NO;
     if (!origin.glyphIDs.count) return YES;
-    for (NSArray<GAGlyphNavigationStep *> *steps in @[self.forwardSteps, self.backSteps]) {
-        GAGlyphNavigationStep *neighbor = steps.lastObject;
-        if (GAPairedGlyphViews(origin, neighbor)) return YES;
-    }
-    return NO;
+    return GAPairedGlyphViews(origin, self.forwardSteps.lastObject) ||
+           GAPairedGlyphViews(origin, self.backSteps.lastObject);
 }
 
 - (BOOL)moveToStep:(GAGlyphNavigationStep *)step leavingStep:(GAGlyphNavigationStep *)current {

@@ -159,11 +159,8 @@
             weakSelf.onAllGlyphDoubleClick(entry);
         }
     };
-    self.multiView.onGlyphSelected = ^BOOL(NSArray<NSNumber *> *glyphIDs, NSRange range,
-                                      NSArray<NSNumber *> *leadingGlyphIDs, NSRange leadingRange,
-                                      BOOL doubleClick) {
-        return weakSelf.onGlyphSelected
-            ? weakSelf.onGlyphSelected(glyphIDs, range, leadingGlyphIDs, leadingRange, doubleClick) : NO;
+    self.multiView.onGlyphSelected = ^(GAGlyphLayoutRun *hit, BOOL doubleClick) {
+        if (weakSelf.onGlyphSelected) weakSelf.onGlyphSelected(hit, doubleClick);
     };
     self.multiView.onContentSizeChanged = ^{
         [weakSelf updateMultiLayout];
@@ -203,9 +200,6 @@
     if (!scrollView) return NO;
 
     NSWindow *window = self.view.window;
-    BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
-    BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
-    BOOL gridPage = self.viewMode == GAViewModeAllGlyphs && (left || right);
     BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView;
     if (!previewFocused) return NO;
     [scrollView layoutSubtreeIfNeeded];
@@ -213,29 +207,30 @@
         GAScrollToVerticalEdge(scrollView, NO);
     else if (command == @selector(moveToEndOfDocument:) || command == @selector(scrollToEndOfDocument:))
         GAScrollToVerticalEdge(scrollView, YES);
-    else if (command == @selector(pageUp:) || command == @selector(scrollPageUp:))
-        [scrollView pageUp:nil];
-    else if (command == @selector(pageDown:) || command == @selector(scrollPageDown:))
-        [scrollView pageDown:nil];
     else {
-        NSRect bounds = scrollView.contentView.bounds;
-        if (command == @selector(moveUp:) || command == @selector(scrollLineUp:) ||
-            command == @selector(moveDown:) || command == @selector(scrollLineDown:)) {
-            CGFloat line = self.viewMode == GAViewModeAllGlyphs
-                ? self.allGlyphsView.rowStride : self.multiView.lineStride;
+        NSClipView *clip = scrollView.contentView;
+        NSRect bounds = clip.bounds;
+        BOOL grid = self.viewMode == GAViewModeAllGlyphs;
+        BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
+        BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
+        BOOL pageUp = command == @selector(pageUp:) || command == @selector(scrollPageUp:) || (grid && left);
+        BOOL pageDown = command == @selector(pageDown:) || command == @selector(scrollPageDown:) || (grid && right);
+        BOOL down = command == @selector(moveDown:) || command == @selector(scrollLineDown:);
+        if (pageUp || pageDown) {
+            NSRect page = clip.safeAreaRect;
+            if (!grid && self.multiView.vertical)
+                bounds.origin.x += NSWidth(page) * (pageDown ? -1 : 1);
+            else
+                bounds.origin.y += NSHeight(page) * (clip.flipped == pageDown ? 1 : -1);
+        } else if (down || command == @selector(moveUp:) || command == @selector(scrollLineUp:)) {
+            CGFloat line = grid ? self.allGlyphsView.rowStride : self.multiView.lineStride;
             if (line <= 0) line = scrollView.verticalLineScroll;
-            CGFloat vertical = line * (scrollView.contentView.flipped ? 1 : -1);
-            if (command == @selector(moveUp:) || command == @selector(scrollLineUp:)) bounds.origin.y -= vertical;
-            else bounds.origin.y += vertical;
-        } else if (gridPage) {
-            CGFloat page = NSHeight(scrollView.contentView.safeAreaRect);
-            bounds.origin.y += page * (scrollView.contentView.flipped == right ? 1 : -1);
+            bounds.origin.y += line * (clip.flipped == down ? 1 : -1);
         } else if (left || right) {
             CGFloat line = self.multiView.vertical ? self.multiView.lineStride : scrollView.horizontalLineScroll;
             if (line <= 0) line = scrollView.horizontalLineScroll;
             bounds.origin.x += line * (right ? 1 : -1);
-        }
-        else return NO;
+        } else return NO;
         GAScrollToProposedBounds(scrollView, bounds);
     }
     return YES;
@@ -267,7 +262,7 @@
 }
 
 - (void)setUsesToolbarSafeArea:(BOOL)enabled {
-    self.multiView.allowsGlyphInspection = enabled;
+    [self.multiView setAllowsGlyphInspection:enabled];
     self.boundingBoxView.constrainsPageAtToolbar = enabled;
     [self.allGlyphsView setScrollsUnderToolbar:enabled];
     GAPreserveScrollPosition(self.multiScrollView, ^{
@@ -544,14 +539,14 @@
     GAScrollToProposedBounds(self.multiScrollView, bounds);
 }
 
-- (NSDictionary<NSValue *, NSNumber *> *)singleMultiGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges {
+- (GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
     [self updateMultiLayoutIncludingHidden:YES];
-    NSDictionary *glyphs = [self.multiView singleGlyphsForSourceRanges:ranges];
+    GAGlyphLayoutRun *hit = [self.multiView singleGlyphForSuffixOfRange:range];
     NSRect bounds = self.multiScrollView.contentView.bounds;
     bounds.origin = origin;
     GAScrollToProposedBounds(self.multiScrollView, bounds);
-    return glyphs;
+    return hit;
 }
 
 - (void)setTextAlignment:(NSTextAlignment)alignment {

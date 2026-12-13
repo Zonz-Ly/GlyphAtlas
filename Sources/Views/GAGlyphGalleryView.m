@@ -246,18 +246,18 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)keyDown:(NSEvent *)event {
-    BOOL arrow = event.keyCode >= 123 && event.keyCode <= 126;
-    BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
-    if (!((arrow && GAModifiersAre(event.modifierFlags, 0)) ||
-          (vertical && GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand))))
-        [self closeNamePopover];
+    if (!GAIsGlyphNavigationKey(event, YES)) [self closeNamePopover];
     if (![self.commandTarget performGlyphListKeyEvent:event horizontal:YES])
         [super keyDown:event];
 }
 
-- (void)mouseDown:(NSEvent *)event {
+- (void)resumeMouseHover {
     _keyboardInformation = NO;
     _touchInput = _touchNamePopover = NO;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    [self resumeMouseHover];
     [self.window makeFirstResponder:self];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self selectGlyphAtPoint:point];
@@ -411,8 +411,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)mouseMoved:(NSEvent *)event {
     (void)event;
-    _keyboardInformation = NO;
-    _touchInput = _touchNamePopover = NO;
+    [self resumeMouseHover];
     [self updateHoveredName];
 }
 
@@ -425,8 +424,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 - (void)resumeHoverIfPointerMoved {
     // Reflow can emit tracking entry/exit without moving the pointer.
     if (_keyboardInformation && !NSEqualPoints(NSEvent.mouseLocation, _keyboardMouseLocation)) {
-        _keyboardInformation = NO;
-        _touchInput = _touchNamePopover = NO;
+        [self resumeMouseHover];
     }
 }
 
@@ -508,7 +506,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (BOOL)showsTouchNamePopover {
-    return _touchNamePopover && _namePopover.isShown && !_namePopoverClosing;
+    return _touchNamePopover && self.informationPopoverShown;
 }
 
 - (void)closeNamePopover {

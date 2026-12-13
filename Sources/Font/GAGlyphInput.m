@@ -13,33 +13,31 @@ NSNumber *GAInputScalarForGlyph(NSArray<NSNumber *> *scalars) {
     return scalars.firstObject;
 }
 
-static NSRange GAFindUniqueSubstring(NSString *haystack, NSString *needle) {
-    if (needle.length == 0 || haystack.length < needle.length) {
-        return NSMakeRange(NSNotFound, 0);
+/// AppKit can extend a selection's attributes when inserting at either boundary.
+static NSRange GATrimmedSelectionRange(NSString *current, NSString *source, NSRange range, NSRange inputSelection) {
+    NSRange missing = NSMakeRange(NSNotFound, 0);
+    if (current.length <= source.length) return missing;
+
+    // The caret disambiguates repeated text such as "11".
+    if (!inputSelection.length && inputSelection.location != NSNotFound) {
+        if (inputSelection.location == NSMaxRange(range) && [current hasPrefix:source])
+            return NSMakeRange(range.location, source.length);
+        NSUInteger start = NSMaxRange(range) - source.length;
+        if (inputSelection.location == start && [current hasSuffix:source])
+            return NSMakeRange(start, source.length);
     }
-    NSRange search = NSMakeRange(0, haystack.length);
-    NSRange found = NSMakeRange(NSNotFound, 0);
-    while (search.length > 0) {
-        NSRange candidate = [haystack rangeOfString:needle options:0 range:search];
-        if (candidate.location == NSNotFound) {
-            break;
-        }
-        if (found.location != NSNotFound) {
-            return NSMakeRange(NSNotFound, 0);
-        }
-        found = candidate;
-        // Advance one UTF-16 unit so overlapping occurrences are also
-        // detected and treated as ambiguous.
-        NSUInteger next = candidate.location + 1;
-        if (next >= haystack.length) {
-            break;
-        }
-        search = NSMakeRange(next, haystack.length - next);
-    }
-    return found;
+
+    NSRange match = [current rangeOfString:source];
+    if (match.location == NSNotFound) return missing;
+    // Restart one UTF-16 unit after the first start to include overlapping matches.
+    NSUInteger next = match.location + 1;
+    if (next < current.length &&
+        [current rangeOfString:source options:0 range:NSMakeRange(next, current.length - next)].location != NSNotFound)
+        return missing;
+    return NSMakeRange(range.location + match.location, match.length);
 }
 
-static NSArray<GAGlyphSelectionRun *> *GAValidatedSelectionRuns(NSMutableAttributedString *text,
+NSArray<GAGlyphSelectionRun *> *GAValidatedSelectionRuns(NSMutableAttributedString *text,
     NSRange inputSelection, NSAttributedStringKey key, NSArray<NSValue *> **changedRanges) {
     NSMutableArray<GAGlyphSelectionRun *> *runs = [NSMutableArray array];
     NSMutableArray<NSValue *> *rangesToClear = [NSMutableArray array];
@@ -49,82 +47,37 @@ static NSArray<GAGlyphSelectionRun *> *GAValidatedSelectionRuns(NSMutableAttribu
                      options:0
                   usingBlock:^(id value, NSRange range, BOOL *stop) {
         (void)stop;
-        if (value == nil) {
-            return;
-        }
-        if (![value isKindOfClass:[GAGlyphSelection class]] ||
-            range.length == 0) {
-            [rangesToClear addObject:[NSValue valueWithRange:range]];
-            return;
-        }
-        GAGlyphSelection *selection = value;
-        if (selection.sourceText.length == 0 || selection.glyphIDs.count == 0) {
+        if (!value) return;
+        GAGlyphSelection *selection = [value isKindOfClass:GAGlyphSelection.class] ? value : nil;
+        NSString *source = selection.sourceText;
+        if (!range.length || !source.length || !selection.glyphIDs.count) {
             [rangesToClear addObject:[NSValue valueWithRange:range]];
             return;
         }
 
         NSString *current = [text.string substringWithRange:range];
-        GAGlyphSelectionRun *run = [[GAGlyphSelectionRun alloc] init];
+        BOOL changed = ![current isEqualToString:source];
+        if (changed) {
+            [rangesToClear addObject:[NSValue valueWithRange:range]];
+            range = GATrimmedSelectionRange(current, source, range, inputSelection);
+            if (range.location == NSNotFound) return;
+        }
+        GAGlyphSelectionRun *run = [GAGlyphSelectionRun new];
         run.selection = selection;
-        if ([current isEqualToString:selection.sourceText]) {
-            run.range = range;
-            [runs addObject:run];
-            return;
-        }
-
-        if (current.length > selection.sourceText.length) {
-            // The field editor extends the run's attributes when text is
-            // inserted at a run boundary. Use the caret to tell which side
-            // grew; this disambiguates duplicate source strings such as "11".
-            NSString *source = selection.sourceText;
-            NSUInteger insertedLength = current.length - source.length;
-            BOOL caretAtStart = inputSelection.location != NSNotFound &&
-                inputSelection.length == 0 &&
-                inputSelection.location == range.location + insertedLength;
-            BOOL caretAtEnd = inputSelection.location != NSNotFound &&
-                inputSelection.length == 0 &&
-                inputSelection.location == NSMaxRange(range);
-
-            NSRange match;
-            if (caretAtEnd && [current hasPrefix:source]) {
-                match = NSMakeRange(range.location, source.length);
-            } else if (caretAtStart && [current hasSuffix:source]) {
-                match = NSMakeRange(NSMaxRange(range) - source.length,
-                                    source.length);
-            } else {
-                match = GAFindUniqueSubstring(current, source);
-                if (match.location != NSNotFound) {
-                    match.location += range.location;
-                }
-            }
-            if (match.location != NSNotFound) {
-                run.range = match;
-                [runs addObject:run];
-                [trimmedRuns addObject:run];
-                [rangesToClear addObject:[NSValue valueWithRange:range]];
-                return;
-            }
-        }
-
-        // The user edited inside the run. The stored source text no longer
-        // matches this range, so dissolve the run instead of guessing.
-        [rangesToClear addObject:[NSValue valueWithRange:range]];
+        run.range = range;
+        [runs addObject:run];
+        if (changed) [trimmedRuns addObject:run];
     }];
 
-    for (NSValue *value in rangesToClear) {
-        [text removeAttribute:key
-                        range:value.rangeValue];
-    }
-    for (GAGlyphSelectionRun *run in trimmedRuns) {
-        [text addAttribute:key
-                     value:run.selection
-                     range:run.range];
-    }
+    for (NSValue *value in rangesToClear)
+        [text removeAttribute:key range:value.rangeValue];
+    for (GAGlyphSelectionRun *run in trimmedRuns)
+        [text addAttribute:key value:run.selection range:run.range];
     *changedRanges = rangesToClear;
     return runs;
 }
 
-static NSRange GAFullSelectionRange(NSRange range, NSAttributedString *text, NSAttributedStringKey key) {
+NSRange GAFullSelectionRange(NSRange range, NSAttributedString *text, NSAttributedStringKey key) {
     if (range.location == NSNotFound || range.length == 0 || text.length == 0) {
         return range;
     }
@@ -136,27 +89,10 @@ static NSRange GAFullSelectionRange(NSRange range, NSAttributedString *text, NSA
     // extend the replacement; interior runs already lie inside its range.
     if ([text attribute:key atIndex:overlap.location longestEffectiveRange:&boundary inRange:all])
         expanded = NSUnionRange(expanded, boundary);
-    if ([text attribute:key atIndex:NSMaxRange(overlap) - 1 longestEffectiveRange:&boundary inRange:all])
+    if (overlap.length > 1 &&
+        [text attribute:key atIndex:NSMaxRange(overlap) - 1 longestEffectiveRange:&boundary inRange:all])
         expanded = NSUnionRange(expanded, boundary);
     return expanded;
-}
-
-NSArray<GAGlyphSelectionRun *> *GASelectionRunsInAttributedText(NSMutableAttributedString *text,
-    NSRange inputSelection, NSArray<NSValue *> **changedRanges) {
-    return GAValidatedSelectionRuns(text, inputSelection, GAGlyphSelectionAttributeName, changedRanges);
-}
-
-NSArray<GAGlyphSelectionRun *> *GADisplaySelectionRunsInAttributedText(NSMutableAttributedString *text,
-    NSRange inputSelection, NSArray<NSValue *> **changedRanges) {
-    return GAValidatedSelectionRuns(text, inputSelection, GAGlyphDisplaySelectionAttributeName, changedRanges);
-}
-
-NSRange GAFullSelectionRangeCoveringRange(NSRange range, NSAttributedString *text) {
-    return GAFullSelectionRange(range, text, GAGlyphSelectionAttributeName);
-}
-
-NSRange GAFullDisplaySelectionRangeCoveringRange(NSRange range, NSAttributedString *text) {
-    return GAFullSelectionRange(range, text, GAGlyphDisplaySelectionAttributeName);
 }
 
 GAGlyphSelection *GAGlyphSelectionForVariant(GAGlyphVariant *variant, NSString *sourceText) {
@@ -248,8 +184,9 @@ NSRange GARemapSourceRangeThroughEdits(NSRange range, NSData *recordedEdits) {
     return self;
 }
 - (void)applyEdit:(GASourceEdit)edit exact:(BOOL)exact {
-    // Known removals must not turn into recoverable mapping loss later.
-    _needsRecovery = !exact && (_needsRecovery || _range.location != NSNotFound);
     _range = exact ? GARemapSourceRange(_range, edit) : NSMakeRange(NSNotFound, 0);
+}
+- (void)restoreRangeAfterCancelledComposition:(NSRange)range {
+    _range = range;
 }
 @end

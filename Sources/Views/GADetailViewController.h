@@ -28,9 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
 - (BOOL)performPreviewScrollCommand:(SEL)command;
 @property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(GAAllGlyphEntry *entry);
-@property(nonatomic, copy, nullable) BOOL (^onGlyphSelected)
-    (NSArray<NSNumber *> *glyphIDs, NSRange range, NSArray<NSNumber *> * _Nullable leadingGlyphIDs,
-     NSRange leadingRange, BOOL doubleClick);
+@property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
 @property(nonatomic, copy, nullable) void (^onAllGlyphPressed)(GAAllGlyphEntry *entry, NSRect rect, NSView *view);
@@ -48,8 +46,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setAllGlyphVisibleIDs:(nullable NSIndexSet *)glyphIDs;
 - (BOOL)containsAllGlyphAtWindowPoint:(NSPoint)point;
 - (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
-/// Actual single native glyphs for source spans, including while preview is hidden.
-- (NSDictionary<NSValue *, NSNumber *> *)singleMultiGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges;
+/// Single nonmissing native glyph covering a suffix of the range, even in a hidden preview.
+- (nullable GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
                                              forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;

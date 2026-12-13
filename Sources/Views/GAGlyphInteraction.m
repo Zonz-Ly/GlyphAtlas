@@ -16,15 +16,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     }
     [super touchesBeganWithEvent:event];
 }
-- (void)touchesMovedWithEvent:(NSEvent *)event {
-    [super touchesMovedWithEvent:event];
-}
-- (void)touchesEndedWithEvent:(NSEvent *)event {
-    [super touchesEndedWithEvent:event];
-}
-- (void)touchesCancelledWithEvent:(NSEvent *)event {
-    [super touchesCancelledWithEvent:event];
-}
 - (void)magnifyWithEvent:(NSEvent *)event {
     _directTouch = NO;
     [super magnifyWithEvent:event];
@@ -52,7 +43,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 @end
 
 @interface GAGlyphPreviewScrollView () <NSGestureRecognizerDelegate>
-@property(nonatomic, strong) NSPanGestureRecognizer *windowDragDirection;
 @property(nonatomic) NSPoint windowDragStart;
 @property(nonatomic) NSPoint windowDragTouchStart;
 @end
@@ -65,13 +55,12 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
         if (@available(macOS 27.0, *)) {
             // A scroll document gets press-to-mouse compatibility, not the
             // immediate native window-drag pan used by the single-glyph view.
-            _windowDragDirection = [[NSPanGestureRecognizer alloc] initWithTarget:self
-                action:@selector(dragWindow:)];
-            _windowDragDirection.buttonMask = 0;
-            _windowDragDirection.allowedTouchTypes = NSTouchTypeMaskDirect;
-            _windowDragDirection.maximumNumberOfTouches = 0;
-            _windowDragDirection.delegate = self;
-            [self addGestureRecognizer:_windowDragDirection];
+            NSPanGestureRecognizer *drag = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragWindow:)];
+            drag.buttonMask = 0;
+            drag.allowedTouchTypes = NSTouchTypeMaskDirect;
+            drag.maximumNumberOfTouches = 0;
+            drag.delegate = self;
+            [self addGestureRecognizer:drag];
         }
     }
     return self;
@@ -167,34 +156,24 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     self = [super init];
     if (self) {
         _view = view;
-        NSClickGestureRecognizer *click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
-        _click = click;
-        click.delaysPrimaryMouseButtonEvents = NO;
-        click.allowedTouchTypes = NSTouchTypeMaskDirect;
+        _click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
+        _click.delaysPrimaryMouseButtonEvents = NO;
         _press = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(pressed:)];
         _press.glyphView = view;
         _press.delaysPrimaryMouseButtonEvents = NO;
-        _press.allowedTouchTypes = NSTouchTypeMaskDirect;
         _press.pressureConfiguration = [[NSPressureConfiguration alloc] initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
-        for (NSGestureRecognizer *gesture in @[click, _press]) {
+        _doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapped:)];
+        _doubleTap.buttonMask = 0;
+        _doubleTap.numberOfClicksRequired = 2;
+        for (NSGestureRecognizer *gesture in @[_click, _press, _doubleTap]) {
+            gesture.allowedTouchTypes = NSTouchTypeMaskDirect;
             gesture.delegate = self;
-        }
-        NSClickGestureRecognizer *doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapped:)];
-        _doubleTap = doubleTap;
-        doubleTap.buttonMask = 0;
-        doubleTap.allowedTouchTypes = NSTouchTypeMaskDirect;
-        doubleTap.numberOfClicksRequired = 2;
-        doubleTap.delegate = self;
-        if (@available(macOS 27.0, *)) {
-            click.cancellableByScrollGesture = YES;
-            _press.cancellableByScrollGesture = YES;
-            doubleTap.cancellableByScrollGesture = YES;
+            if (@available(macOS 27.0, *)) gesture.cancellableByScrollGesture = YES;
         }
         [self viewDidMoveToSuperview];
     }
     return self;
 }
-- (BOOL)pressEnabled { return self.press.enabled; }
 - (void)setPressEnabled:(BOOL)enabled { self.press.enabled = enabled; }
 - (void)viewDidMoveToSuperview {
     for (NSGestureRecognizer *gesture in @[self.click, self.doubleTap, self.press]) {

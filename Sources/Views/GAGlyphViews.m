@@ -155,7 +155,6 @@ static NSFont *GABadgeFont(void) {
 @interface GAUnicodeBadgeView : NSView
 @property (nonatomic, strong, readonly) GAUnicodeBadgeLabel *label;
 @property (nonatomic) NSBackgroundStyle backgroundStyle;
-@property (nonatomic, readonly) CGFloat badgeWidth;
 - (instancetype)initWithText:(NSString *)text scalar:(uint32_t)scalar;
 + (CGFloat)widthForText:(NSString *)text;
 @end
@@ -175,10 +174,6 @@ static NSFont *GABadgeFont(void) {
         ]];
     }
     return self;
-}
-
-- (CGFloat)badgeWidth {
-    return [self.class widthForText:_label.stringValue];
 }
 
 + (CGFloat)widthForText:(NSString *)text {
@@ -256,7 +251,7 @@ static NSFont *GABadgeFont(void) {
         badge.backgroundStyle = self.backgroundStyle;
         badge.label.rowSelected = self.isRowSelected;
         badge.translatesAutoresizingMaskIntoConstraints = NO;
-        CGFloat width = badge.badgeWidth;
+        CGFloat width = [GAUnicodeBadgeView widthForText:text];
         _columnWidth = MAX(_columnWidth, width + GACodeColumnLeadingInset);
         GAUnicodeBadgeView *previous = self.labels.lastObject;
         [self addSubview:badge];
@@ -405,21 +400,21 @@ static NSFont *GABadgeFont(void) {
         (showsGlyphThumbnail ? GAGlyphSide + 8 : 0);
 }
 
-- (void)configureWithVariant:(GAGlyphVariant *)variant {
-    self.glyphView.variant = variant;
-
-    NSString *name = GAVariantDisplayName(variant);
-    self.nameLabel.stringValue = name;
+- (void)configureLabelsForVariant:(GAGlyphVariant *)variant {
+    self.nameLabel.stringValue = GAVariantDisplayName(variant);
     self.nameLabel.textColor = variant.isTemporary ? NSColor.secondaryLabelColor : NSColor.labelColor;
     self.nameLabel.font = variant.isBase
         ? [NSFont boldSystemFontOfSize:0]
         : [NSFont systemFontOfSize:0];
 
-    NSArray<NSString *> *sources = variant.featureSources;
-    NSString *sourceText = [sources componentsJoinedByString:@", "];
-    self.sourceLabel.stringValue = sourceText;
-    self.sourceLabel.hidden = sources.count == 0;
-    self.sourceTopConstraint.active = sources.count > 0;
+    self.sourceLabel.stringValue = [variant.featureSources componentsJoinedByString:@", "];
+    self.sourceLabel.hidden = variant.featureSources.count == 0;
+}
+
+- (void)configureWithVariant:(GAGlyphVariant *)variant {
+    self.glyphView.variant = variant;
+    [self configureLabelsForVariant:variant];
+    self.sourceTopConstraint.active = variant.featureSources.count > 0;
     self.sourceHeightConstraint.constant = [self.class sourceHeightForVariant:variant];
 
     CGFloat codeHeight = [GAUnicodeCodesView heightForScalars:variant.unicodeScalars];
@@ -434,9 +429,9 @@ static NSFont *GABadgeFont(void) {
 
     [self applyBackgroundStyle:self.backgroundStyle];
 
-    NSMutableArray<NSString *> *descriptionParts = [NSMutableArray arrayWithObject:name];
-    if (sources.count > 0) {
-        [descriptionParts addObject:sourceText];
+    NSMutableArray<NSString *> *descriptionParts = [NSMutableArray arrayWithObject:self.nameLabel.stringValue];
+    if (variant.featureSources.count > 0) {
+        [descriptionParts addObject:self.sourceLabel.stringValue];
     }
     if (variant.unicodeScalars.count > 0) {
         [descriptionParts addObject:self.codesView.accessibilityLabel];
@@ -444,12 +439,25 @@ static NSFont *GABadgeFont(void) {
     self.accessibilityLabel = [descriptionParts componentsJoinedByString:@", "];
 }
 
-- (NSSize)fullyExpandedSize {
+- (NSSize)expandedSizeForVariant:(GAGlyphVariant *)variant codeWidth:(CGFloat)codeWidth {
     CGFloat labelWidth = MAX(self.nameLabel.intrinsicContentSize.width,
         self.sourceLabel.hidden ? 0 : self.sourceLabel.intrinsicContentSize.width);
-    CGFloat width = self.nameLeadingConstraint.constant + GAVariantHorizontalInset + labelWidth +
-        self.codesWidthConstraint.constant;
-    return NSMakeSize(ceil(width), [self.class rowHeightForVariant:self.glyphView.variant]);
+    CGFloat width = self.nameLeadingConstraint.constant + GAVariantHorizontalInset + labelWidth + codeWidth;
+    return NSMakeSize(ceil(width), [self.class rowHeightForVariant:variant]);
+}
+
+- (NSSize)fullyExpandedSize {
+    return [self expandedSizeForVariant:self.glyphView.variant codeWidth:self.codesWidthConstraint.constant];
+}
+
+- (NSSize)measureVariant:(GAGlyphVariant *)variant {
+    [self configureLabelsForVariant:variant];
+    CGFloat width = 0;
+    for (NSNumber *scalar in variant.unicodeScalars) {
+        NSString *text = [GAUnicodeCodesView codeTextForScalar:scalar.unsignedIntValue];
+        width = MAX(width, [GAUnicodeBadgeView widthForText:text] + GACodeColumnLeadingInset);
+    }
+    return [self expandedSizeForVariant:variant codeWidth:width];
 }
 
 - (void)applyBackgroundStyle:(NSBackgroundStyle)backgroundStyle {

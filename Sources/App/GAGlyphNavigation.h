@@ -9,19 +9,19 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) GAViewMode mode;
 @property (nonatomic, copy, nullable) NSString *filterTag;
 @property (nonatomic) BOOL filterChange;
-@property (nonatomic, copy, nullable) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic, readonly, nullable) NSArray<NSNumber *> *glyphIDs;
 @property (nonatomic, copy, nullable) GAGlyphIdentity *glyphIdentity;
 @property (nonatomic) NSRange range;
 @property (nonatomic, copy, nullable) NSString *sourceText;
 @property (nonatomic, copy, nullable) NSString *glyphLabel;
-@property (nonatomic, strong, nullable) NSMutableDictionary<NSString *, NSValue *> *sourceRecoveryRanges;
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *sourceIDs;
 /// Live input coordinates while the displayed snapshot still has older text.
 @property (nonatomic, strong, nullable) GAInputSourceAnchor *pendingSourceAnchor;
 @property (nonatomic, readonly) BOOL allowsViewOnly;
 - (BOOL)matchesLocation:(nullable GAGlyphNavigationStep *)other;
 - (BOOL)matchesSourceInText:(nullable NSString *)text;
 - (BOOL)matchesSourceAtRange:(NSRange)range inText:(nullable NSString *)text;
-- (void)rememberSourceRange:(NSRange)range inText:(NSString *)text;
+- (NSRange)sourceRangeInText:(NSString *)text positions:(NSDictionary<NSNumber *, NSValue *> *)positions;
 @end
 
 /// Positions on either side of the current view, including unavailable sources.
