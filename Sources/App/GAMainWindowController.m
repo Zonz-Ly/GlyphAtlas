@@ -478,7 +478,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
         _navigation = [GAGlyphNavigationHistory new];
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
         _viewMode = (GAViewMode)[settings[@"viewMode"] integerValue];
-        _showsMetrics = settings[@"showsMetrics"] ? [settings[@"showsMetrics"] boolValue] : YES;
         _glyphGalleryOpen = [settings[@"glyphGalleryOpen"] boolValue];
         _verticalWriting = [settings[@"vertical"] boolValue];
         _textAlignment = (NSTextAlignment)[settings[@"alignment"] integerValue];
@@ -491,7 +490,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
         window.delegate = self;
         [self configureInterfaceWithWindow:window];
         [self.detailViewController applyOpeningSettings:settings];
-        [self.detailViewController setShowsMetrics:_showsMetrics];
         [self.detailViewController setUnderlined:_underlined];
         [self.detailViewController setStruckThrough:_struckThrough];
         [self.detailViewController setOutlined:_outlined];
@@ -2006,10 +2004,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self cancelLayoutNavigation];
 }
 
+- (BOOL)showsMetrics {
+    return self.detailViewController.showsMetrics;
+}
+
 - (void)toggleShowsMetrics {
     if (!GAViewModeSupportsMetrics(_viewMode)) return;
-    _showsMetrics = !_showsMetrics;
-    [self.detailViewController setShowsMetrics:_showsMetrics];
+    self.detailViewController.showsMetrics = !self.showsMetrics;
 }
 
 - (void)zoomIn {
@@ -2039,7 +2040,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     CGFloat sidebarWidth = self.sidebarHidden ? self.sidebarExpandedWidth
         : NSWidth(self.sidebarViewController.view.frame);
     [settings addEntriesFromDictionary:@{
-        @"viewMode":@(self.viewMode), @"showsMetrics":@(self.showsMetrics),
+        @"viewMode":@(self.viewMode),
         @"glyphNavigation":@(self.glyphNavigationEnabled),
         @"vertical":@(self.verticalWriting), @"alignment":@(self.textAlignment),
         @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),

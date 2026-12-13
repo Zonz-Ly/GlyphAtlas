@@ -25,10 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Fraction of the viewport used as the page margin. Shares the single-glyph
 /// view default: two zoom-outs from a full page.
 @property (nonatomic) CGFloat sideInsetFraction;
-/// Whether the definition page and its shadow are drawn. Default YES.
+/// Whether the definition page and its shadow are drawn. Default NO.
 @property (nonatomic) BOOL showsMetrics;
-/// Called after the inset changes so sibling views can share one zoom state.
-@property (nonatomic, copy, nullable) void (^onSideInsetFractionChanged)(CGFloat fraction);
 @property (nonatomic) NSTextAlignment textAlignment;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguage;

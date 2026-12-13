@@ -1,6 +1,5 @@
 #import "GABoundingBoxView.h"
 #import "GAAppKit.h"
-#import "GAScrollSupport.h"
 #import "GAGlyphInteraction.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -67,9 +66,10 @@ CGFloat GAClampSideInsetFraction(CGFloat fraction) {
     return MIN(GABoundingBoxMaxInsetFraction, MAX(0.0, fraction));
 }
 
-CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor) {
+CGFloat GAScaledSideInsetFraction(CGFloat inset, CGFloat factor) {
     CGFloat minimum = 1.0 - 2.0 * GABoundingBoxMaxInsetFraction;
-    return MIN(1.0, MAX(minimum, startPage * factor));
+    CGFloat page = MIN(1.0, MAX(minimum, (1.0 - 2.0 * inset) * factor));
+    return (1.0 - page) * 0.5;
 }
 
 NSRect GAInsetRectByFraction(NSRect rect, CGFloat fraction) {
@@ -197,7 +197,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
-    return [self magnificationHitsCanvasAtWindowPoint:event.locationInWindow];
+    // A context menu can consume mouse-up while this shared parent stays visible.
+    return !GAEventIsContextClick(event) && [self magnificationHitsCanvasAtWindowPoint:event.locationInWindow];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -230,13 +231,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     if (fabs(clamped - _sideInsetFraction) < 1e-9) {
         return;
     }
-    GAPreserveScrollPosition(self.enclosingScrollView, ^{
-        self->_sideInsetFraction = clamped;
-        [self setNeedsDisplay:YES];
-        if (self.onSideInsetFractionChanged) {
-            self.onSideInsetFractionChanged(clamped);
-        }
-    });
+    _sideInsetFraction = clamped;
+    [self setNeedsDisplay:YES];
 }
 
 - (void)setShowsMetrics:(BOOL)showsMetrics {
@@ -254,9 +250,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     [self cancelTouchWindowDrag];
     if (recognizer.state != NSGestureRecognizerStateBegan &&
         recognizer.state != NSGestureRecognizerStateChanged) return;
-    CGFloat page = GABoundingBoxPageFractionForScale(
-        1.0 - 2.0 * self.sideInsetFraction, [recognizer consumeScaleWithTrackpadSensitivity:0.8]);
-    self.sideInsetFraction = (1.0 - page) * 0.5;
+    self.sideInsetFraction = GAScaledSideInsetFraction(self.sideInsetFraction,
+        [recognizer consumeScaleWithTrackpadSensitivity:0.8]);
 }
 
 - (void)setFrameSize:(NSSize)newSize {

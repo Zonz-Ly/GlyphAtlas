@@ -36,7 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)setVariant:(nullable GAGlyphVariant *)variant;
 - (void)setFontDocument:(nullable GAFontDocument *)document;
-- (void)setShowsMetrics:(BOOL)showsMetrics;
+@property (nonatomic) BOOL showsMetrics;
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)resetZoom;

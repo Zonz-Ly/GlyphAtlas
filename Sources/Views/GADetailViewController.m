@@ -48,7 +48,6 @@
 @property (nonatomic, strong) GAMultiGlyphView *multiView;
 @property (nonatomic, strong) NSScrollView *multiScrollView;
 @property (nonatomic) BOOL updatingMultiLayout;
-@property (nonatomic) CGFloat boundingBoxInsetFraction;
 @property (nonatomic, strong) NSLayoutConstraint *galleryHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *galleryBottomConstraint;
 @property (nonatomic) NSUInteger galleryTransition;
@@ -163,13 +162,6 @@
     };
     self.multiView.onContentSizeChanged = ^{
         [weakSelf updateMultiLayout];
-    };
-    // Single- and multi-character views share one bounding-box zoom.
-    self.boundingBoxView.onSideInsetFractionChanged = ^(CGFloat fraction) {
-        weakSelf.multiView.sideInsetFraction = fraction;
-    };
-    self.multiView.onSideInsetFractionChanged = ^(CGFloat fraction) {
-        weakSelf.boundingBoxView.sideInsetFraction = fraction;
     };
 
     NSMenu *contextMenu = [(GAAppDelegate *)NSApp.delegate viewMenuForContextInView:self.view];
@@ -452,28 +444,22 @@
     return [self.multiView glyphHitInTextRange:range];
 }
 
+- (BOOL)showsMetrics {
+    return self.viewMode == GAViewModeMultiCharacter ? self.multiView.showsMetrics : self.boundingBoxView.showsMetrics;
+}
+
 - (void)setShowsMetrics:(BOOL)showsMetrics {
-    self.boundingBoxView.showsMetrics = showsMetrics;
-    self.multiView.showsMetrics = showsMetrics;
-}
-
-- (CGFloat)boundingBoxInsetFraction {
-    return self.boundingBoxView.sideInsetFraction;
-}
-
-- (void)setBoundingBoxInsetFraction:(CGFloat)fraction {
-    self.boundingBoxView.sideInsetFraction = fraction;
-    self.multiView.sideInsetFraction = fraction;
+    if (self.viewMode == GAViewModeMultiCharacter) self.multiView.showsMetrics = showsMetrics;
+    else self.boundingBoxView.showsMetrics = showsMetrics;
 }
 
 #pragma mark - Page zoom
 
-/// The page occupies (1 - 2 * inset) of the viewport. Keyboard zoom scales that
-/// fraction instead of the inset so the visual step stays constant.
 - (void)scaleBoundingBoxBy:(CGFloat)factor {
-    CGFloat page = GABoundingBoxPageFractionForScale(
-        1.0 - 2.0 * self.boundingBoxInsetFraction, factor);
-    self.boundingBoxInsetFraction = (1.0 - page) * 0.5;
+    if (self.viewMode == GAViewModeMultiCharacter)
+        self.multiView.sideInsetFraction = GAScaledSideInsetFraction(self.multiView.sideInsetFraction, factor);
+    else
+        self.boundingBoxView.sideInsetFraction = GAScaledSideInsetFraction(self.boundingBoxView.sideInsetFraction, factor);
 }
 
 - (void)zoomBoundingBoxIn {
@@ -508,7 +494,7 @@
             [self.allGlyphsView resetZoom];
             break;
         case GAViewModeSingleGlyph:
-            self.boundingBoxInsetFraction = GABoundingBoxDefaultSideInsetFraction;
+            self.boundingBoxView.sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
             break;
         case GAViewModeMultiCharacter:
             [self.multiView resetLayoutScale];
@@ -572,7 +558,10 @@
 
 - (NSDictionary *)currentPreviewSettings {
     return @{@"colors":self.previewColors.representation,
-        @"boxInset":@(self.boundingBoxInsetFraction),
+        @"showsMetrics":@(self.boundingBoxView.showsMetrics),
+        @"boxInset":@(self.boundingBoxView.sideInsetFraction),
+        @"multiShowsMetrics":@(self.multiView.showsMetrics),
+        @"multiBoxInset":@(self.multiView.sideInsetFraction),
         @"textScale":@(self.multiView.textScale),
         @"lineHeightMultiple":@(self.multiView.lineHeightMultiple),
         @"cellScale":@(self.allGlyphsView.cellScale)};
@@ -581,7 +570,10 @@
 - (void)applyOpeningSettings:(NSDictionary *)settings {
     [self view];
     if ([settings[@"colors"] count]) [self applyPreviewColorRepresentation:settings[@"colors"]];
-    if (settings[@"boxInset"]) self.boundingBoxInsetFraction = [settings[@"boxInset"] doubleValue];
+    if (settings[@"showsMetrics"]) self.boundingBoxView.showsMetrics = [settings[@"showsMetrics"] boolValue];
+    if (settings[@"boxInset"]) self.boundingBoxView.sideInsetFraction = [settings[@"boxInset"] doubleValue];
+    if (settings[@"multiShowsMetrics"]) self.multiView.showsMetrics = [settings[@"multiShowsMetrics"] boolValue];
+    if (settings[@"multiBoxInset"]) self.multiView.sideInsetFraction = [settings[@"multiBoxInset"] doubleValue];
     if (settings[@"textScale"]) self.multiView.textScale = [settings[@"textScale"] doubleValue];
     if (settings[@"lineHeightMultiple"]) self.multiView.lineHeightMultiple = [settings[@"lineHeightMultiple"] doubleValue];
     if (settings[@"cellScale"]) self.allGlyphsView.cellScale = [settings[@"cellScale"] doubleValue];

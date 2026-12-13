@@ -24,8 +24,8 @@ FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep10;
 
 /// Clamps a page inset to the range the bounding box supports.
 CGFloat GAClampSideInsetFraction(CGFloat fraction);
-/// Scales the page fraction (1 - 2 * inset) within the supported zoom range.
-CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor);
+/// Scales the page fraction (1 - 2 * inset) and returns the resulting inset.
+CGFloat GAScaledSideInsetFraction(CGFloat inset, CGFloat factor);
 
 @interface GABoundingBoxView : NSView
 @property(nonatomic, strong) GAPreviewColors *previewColors;
@@ -45,8 +45,6 @@ CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor);
 @property (nonatomic) CGFloat sideInsetFraction;
 /// Whether the definition page and its shadow are drawn. Default YES.
 @property (nonatomic) BOOL showsMetrics;
-/// Called after the inset changes so sibling views can share one zoom state.
-@property (nonatomic, copy, nullable) void (^onSideInsetFractionChanged)(CGFloat fraction);
 @end
 
 NS_ASSUME_NONNULL_END

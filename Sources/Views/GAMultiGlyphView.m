@@ -542,7 +542,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     self = [super initWithFrame:frameRect];
     if (self) {
         _sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
-        _showsMetrics = YES;
         _textScale = 1.0;
         _layoutActive = YES;
         _lineHeightMultiple = 1.0;
@@ -626,9 +625,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     GAPreserveScrollPosition(self.enclosingScrollView, ^{
         self->_sideInsetFraction = clamped;
         [self rebuildLayout];
-        if (self.onSideInsetFractionChanged) {
-            self.onSideInsetFractionChanged(clamped);
-        }
     });
 }
 
@@ -680,8 +676,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         self->_lineHeightMultiple = 1.0;
         self->_sideInsetFraction = defaultInset;
         [self rebuildLayout];
-        if (insetChanged && self.onSideInsetFractionChanged)
-            self.onSideInsetFractionChanged(defaultInset);
     });
 }
 
@@ -827,8 +821,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         CGFloat scale = [recognizer consumeScaleWithTrackpadSensitivity:0.8];
         switch (self.magnificationControl) {
             case GAMagnificationBoundingBox:
-                self.sideInsetFraction = 0.5 * (1.0 - GABoundingBoxPageFractionForScale(
-                    1.0 - 2.0 * self.sideInsetFraction, scale));
+                self.sideInsetFraction = GAScaledSideInsetFraction(self.sideInsetFraction, scale);
                 break;
             case GAMagnificationLineHeight:
                 self.lineHeightMultiple *= scale;
