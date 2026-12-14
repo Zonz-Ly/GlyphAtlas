@@ -150,7 +150,8 @@ NS_ASSUME_NONNULL_END
 // On macOS 12–13, a uniform display-only attribute keeps simple lines
 // backed by CTLine so hit testing can read the actual glyphs.
 static BOOL GAUsesLegacyLineMarker(void) {
-    return GAMacOSMajorVersion() < 14;
+    if (@available(macOS 14.0, *)) return NO;
+    return YES;
 }
 
 static GAMultiTextView *GACreateMultiTextView(void) {
@@ -664,17 +665,17 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 }
 
 - (void)resetLayoutScale {
-    CGFloat defaultInset = GABoundingBoxDefaultSideInsetFraction;
-    BOOL insetChanged = fabs(_sideInsetFraction - defaultInset) >= 1e-9;
-    if (!insetChanged && fabs(_textScale - 1.0) < 1e-9 && fabs(_lineHeightMultiple - 1.0) < 1e-9) return;
+    BOOL textScaleChanged = fabs(_textScale - 1.0) >= 1e-9;
+    if (!textScaleChanged && fabs(_lineHeightMultiple - 1.0) < 1e-9 &&
+        fabs(_sideInsetFraction - GABoundingBoxDefaultSideInsetFraction) < 1e-9) return;
     GAPreserveScrollPosition(self.enclosingScrollView, ^{
-        if (fabs(self->_textScale - 1.0) >= 1e-9) {
+        if (textScaleChanged) {
             self.hasNaturalFirstBaseline = NO;
             self.displayFont = nil;
         }
         self->_textScale = 1.0;
         self->_lineHeightMultiple = 1.0;
-        self->_sideInsetFraction = defaultInset;
+        self->_sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
         [self rebuildLayout];
     });
 }
@@ -935,34 +936,33 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     for (NSNumber *number in glyphIDs) {
         CGGlyph glyph = number.unsignedShortValue;
         NSString *base = [self replacementBaseForOriginal:baseString glyph:glyph font:font] ?: baseString;
-        NSMutableAttributedString *component;
-        if (glyph == 0 && GAMacOSMajorVersion() < 15) {
+        NSGlyphInfo *info;
+        if (glyph != 0) {
+            info = [NSGlyphInfo glyphInfoWithCGGlyph:glyph forFont:font baseString:base];
+        } else if (@available(macOS 15.0, *)) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            info = [NSGlyphInfo glyphInfoWithCharacterIdentifier:0
+                collection:NSIdentityMappingCharacterCollection baseString:base];
+#pragma clang diagnostic pop
+        } else {
             uint32_t scalar = 0;
             if (base.length) GAUnicodeScalarRangeAtIndex(base, 0, &scalar);
             GAMissingGlyphAttachment *attachment = [[GAMissingGlyphAttachment alloc]
                 initWithFont:font fontBox:self.document.fontBox
                 upright:self.vertical && !GAVerticalScalarRotates(scalar)
                 strokeWidth:[attributes[NSStrokeWidthAttributeName] doubleValue]];
-            component = [[NSMutableAttributedString alloc] initWithString:@"\uFFFC" attributes:attributes];
+            NSMutableAttributedString *component = [[NSMutableAttributedString alloc] initWithString:@"\uFFFC" attributes:attributes];
             [component addAttribute:NSAttachmentAttributeName value:attachment range:NSMakeRange(0, 1)];
             // Otherwise old TextKit rotates the attachment run's position, but
             // draws its image without that transform, overlapping preceding text.
             if (self.vertical) [component addAttribute:NSVerticalGlyphFormAttributeName value:@NO range:NSMakeRange(0, 1)];
-        } else {
-            NSGlyphInfo *info;
-            if (glyph == 0) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-                info = [NSGlyphInfo glyphInfoWithCharacterIdentifier:0
-                    collection:NSIdentityMappingCharacterCollection baseString:base];
-#pragma clang diagnostic pop
-            } else {
-                info = [NSGlyphInfo glyphInfoWithCGGlyph:glyph forFont:font baseString:base];
-            }
-            if (!info) return nil;
-            component = [[NSMutableAttributedString alloc] initWithString:base attributes:attributes];
-            [component addAttribute:NSGlyphInfoAttributeName value:info range:NSMakeRange(0, component.length)];
+            [result appendAttributedString:component];
+            continue;
         }
+        if (!info) return nil;
+        NSMutableAttributedString *component = [[NSMutableAttributedString alloc] initWithString:base attributes:attributes];
+        [component addAttribute:NSGlyphInfoAttributeName value:info range:NSMakeRange(0, component.length)];
         [result appendAttributedString:component];
     }
     return result;

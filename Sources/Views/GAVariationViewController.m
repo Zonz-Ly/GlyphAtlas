@@ -1,5 +1,4 @@
 #import "GAVariationViewController.h"
-#import "GAAppKit.h"
 #import "Font/GAFontResource.h"
 #import "GAInput.h"
 #import <math.h>
@@ -42,10 +41,13 @@
     CGFloat axisHeight = 48;
     CGFloat contentHeight = self.resource.axes.count * axisHeight;
     CGFloat height = 100 + MIN(contentHeight, axisHeight * 5);
-    CGFloat axisSpacing = 3, bottomInset = 16;
+    CGFloat axisSpacing, bottomInset;
     if (@available(macOS 26.0, *)) {
         axisSpacing = 6;
         bottomInset = 19;
+    } else {
+        axisSpacing = 3;
+        bottomInset = 16;
     }
     GAVariationBackgroundView *background = [[GAVariationBackgroundView alloc]
         initWithFrame:NSMakeRect(0, 0, width, height)];
@@ -86,7 +88,7 @@
         CGFloat maximum = [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue];
         NSView *row = [[NSView alloc] initWithFrame:NSZeroRect];
         row.translatesAutoresizingMaskIntoConstraints = NO;
-        if (GAMacOSMajorVersion() < 14)
+        if (!@available(macOS 14.0, *))
             row.clipsToBounds = NO;
         [content addSubview:row];
         [rows addObject:row];

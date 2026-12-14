@@ -560,8 +560,8 @@
     return @{@"colors":self.previewColors.representation,
         @"showsMetrics":@(self.boundingBoxView.showsMetrics),
         @"boxInset":@(self.boundingBoxView.sideInsetFraction),
-        @"multiShowsMetrics":@(self.multiView.showsMetrics),
-        @"multiBoxInset":@(self.multiView.sideInsetFraction),
+        @"showsPage":@(self.multiView.showsMetrics),
+        @"pageInset":@(self.multiView.sideInsetFraction),
         @"textScale":@(self.multiView.textScale),
         @"lineHeightMultiple":@(self.multiView.lineHeightMultiple),
         @"cellScale":@(self.allGlyphsView.cellScale)};
@@ -572,8 +572,8 @@
     if ([settings[@"colors"] count]) [self applyPreviewColorRepresentation:settings[@"colors"]];
     if (settings[@"showsMetrics"]) self.boundingBoxView.showsMetrics = [settings[@"showsMetrics"] boolValue];
     if (settings[@"boxInset"]) self.boundingBoxView.sideInsetFraction = [settings[@"boxInset"] doubleValue];
-    if (settings[@"multiShowsMetrics"]) self.multiView.showsMetrics = [settings[@"multiShowsMetrics"] boolValue];
-    if (settings[@"multiBoxInset"]) self.multiView.sideInsetFraction = [settings[@"multiBoxInset"] doubleValue];
+    if (settings[@"showsPage"]) self.multiView.showsMetrics = [settings[@"showsPage"] boolValue];
+    if (settings[@"pageInset"]) self.multiView.sideInsetFraction = [settings[@"pageInset"] doubleValue];
     if (settings[@"textScale"]) self.multiView.textScale = [settings[@"textScale"] doubleValue];
     if (settings[@"lineHeightMultiple"]) self.multiView.lineHeightMultiple = [settings[@"lineHeightMultiple"] doubleValue];
     if (settings[@"cellScale"]) self.allGlyphsView.cellScale = [settings[@"cellScale"] doubleValue];

@@ -16,7 +16,7 @@ const CGFloat GAGlyphZoomStep10 =
     (GAGlyphZoomStep * GAGlyphZoomStep);
 /// The default page is two zoom-outs from a full page. The maximum inset is
 /// the page after twenty more zoom-outs: `0.5 * (1 - 1 / GAGlyphZoomStep^22)`.
-const CGFloat GABoundingBoxMaxInsetFraction =
+static const CGFloat GABoundingBoxMaxInsetFraction =
     0.5 * (1.0 - 1.0 /
         (GAGlyphZoomStep10 * GAGlyphZoomStep10 *
          GAGlyphZoomStep * GAGlyphZoomStep));
@@ -67,8 +67,7 @@ CGFloat GAClampSideInsetFraction(CGFloat fraction) {
 }
 
 CGFloat GAScaledSideInsetFraction(CGFloat inset, CGFloat factor) {
-    CGFloat minimum = 1.0 - 2.0 * GABoundingBoxMaxInsetFraction;
-    CGFloat page = MIN(1.0, MAX(minimum, (1.0 - 2.0 * inset) * factor));
+    CGFloat page = (1.0 - 2.0 * inset) * factor;
     return (1.0 - page) * 0.5;
 }
 

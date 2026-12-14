@@ -1,5 +1,4 @@
 #import "GABackToolbarHostView.h"
-#import "GAAppKit.h"
 
 @implementation GABackToolbarHostView
 
@@ -10,7 +9,7 @@
         _history = history;
         _control = [NSSegmentedControl segmentedControlWithImages:@[image]
             trackingMode:NSSegmentSwitchTrackingMomentary target:target action:action];
-        if (GAMacOSMajorVersion() < 26)
+        if (!@available(macOS 26.0, *))
             _control.segmentStyle = NSSegmentStyleSeparated;
         _control.accessibilityLabel = image.accessibilityDescription;
         [_control setMenu:history forSegment:0];

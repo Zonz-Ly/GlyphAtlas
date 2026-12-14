@@ -2645,11 +2645,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
     if (hidden) {
         [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
-        if (@available(macOS 26.0, *)) {
+        if (@available(macOS 27.0, *)) {
             [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:1];
-            if (@available(macOS 27.0, *)) {
-                [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:2];
-            }
+            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:2];
+        } else if (@available(macOS 26.0, *)) {
+            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:1];
         } else {
             [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:1];
         }
@@ -2735,7 +2735,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             history:history target:self action:@selector(navigateBack:)];
         if (@available(macOS 26.0, *)) {
             item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (hasToolbarInput && GAMacOSMajorVersion() <= 15) {
+        } else if (hasToolbarInput) {
             [host.control setWidth:21 forSegment:0];
         }
         item.view = host;

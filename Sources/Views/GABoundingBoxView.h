@@ -12,9 +12,6 @@ FOUNDATION_EXPORT void GADrawPage(NSRect page, NSAppearance *appearance,
 /// single-glyph view and the multi-character page.
 FOUNDATION_EXPORT NSRect GAInsetRectByFraction(NSRect rect, CGFloat fraction);
 
-/// The one bounding-box zoom range both views share. The maximum inset is
-/// `0.5 * (1 - 1 / GAGlyphZoomStep^22)`; 0 fills the viewport.
-FOUNDATION_EXPORT const CGFloat GABoundingBoxMaxInsetFraction;
 /// Default page inset. Two zoom-outs from a full page.
 FOUNDATION_EXPORT const CGFloat GABoundingBoxDefaultSideInsetFraction;
 /// Multiplicative step: `10^(1/20)` rounded to 1.122; ±10-step limits span about 10×.
@@ -24,7 +21,7 @@ FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep10;
 
 /// Clamps a page inset to the range the bounding box supports.
 CGFloat GAClampSideInsetFraction(CGFloat fraction);
-/// Scales the page fraction (1 - 2 * inset) and returns the resulting inset.
+/// Scales the page fraction (1 - 2 * inset). Both views clamp the result on assignment.
 CGFloat GAScaledSideInsetFraction(CGFloat inset, CGFloat factor);
 
 @interface GABoundingBoxView : NSView

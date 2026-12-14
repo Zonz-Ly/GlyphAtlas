@@ -14,10 +14,13 @@ static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
 static NSEdgeInsets GAGlyphGalleryInsets(BOOL showsScroller) {
-    CGFloat outer = 11, scrollerBottom = 18;
+    CGFloat outer, scrollerBottom;
     if (@available(macOS 26.0, *)) {
         outer = 12;
         scrollerBottom = 17;
+    } else {
+        outer = 11;
+        scrollerBottom = 18;
     }
     return NSEdgeInsetsMake(outer, outer, showsScroller ? scrollerBottom : outer, outer);
 }
@@ -145,8 +148,9 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 @implementation GAGlyphGallerySelectionView
 - (void)drawRect:(NSRect)dirtyRect {
     GAGlyphGalleryView *gallery = self.gallery;
-    CGFloat radius = 4;
+    CGFloat radius;
     if (@available(macOS 26.0, *)) radius = 8;
+    else radius = 4;
     NSColor *color = gallery.window.isKeyWindow
         ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor;
     [color setFill];

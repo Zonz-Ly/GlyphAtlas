@@ -203,11 +203,13 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.scrollView.documentView = self.tableView;
     // Preserve AppKit's native Source List background setup before automatic inset adjustment.
     self.scrollView.contentInsets = NSEdgeInsetsMake(4, 0, 14, 0);
-    CGFloat selectionBottomInset = 10;
+    CGFloat selectionBottomInset;
     if (@available(macOS 26.0, *)) {
         selectionBottomInset = 9;
         self.scrollView.drawsBackground = NO;
         self.tableView.backgroundColor = NSColor.clearColor;
+    } else {
+        selectionBottomInset = 10;
     }
     self.scrollView.contentView.additionalSafeAreaInsets = NSEdgeInsetsMake(0, 0, selectionBottomInset, 0);
     self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
