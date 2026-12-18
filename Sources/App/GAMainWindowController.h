@@ -5,19 +5,21 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAFontChoice;
+
 @interface GAMainWindowController : NSWindowController
 
 #pragma mark - Font and loading
 
 @property (nonatomic, readonly, nullable) NSURL *fontURL;
 
-/// Original file available before a collection's style has been selected.
+/// Original file for copy and reveal operations.
 @property (nonatomic, readonly, nullable) NSURL *fontFileURL;
 
 /// An in-session reference to the opened file, resolved through any symlink.
 @property (nonatomic, readonly, nullable) NSURL *fontFileReference;
 
-- (void)loadFontAtURL:(NSURL *)url;
+- (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance;
 
 #pragma mark - Input
 
@@ -134,7 +136,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, copy, nullable) void (^onFontLoaded)(NSURL *url);
 
-@property (nonatomic, copy, nullable) void (^onFontDropRequest)(NSURL *url);
+@property (nonatomic, copy, nullable) void (^onFontDropRequest)(NSArray<NSURL *> *urls);
 
 @end
 

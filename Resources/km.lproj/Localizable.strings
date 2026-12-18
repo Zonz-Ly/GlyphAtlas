@@ -33,7 +33,11 @@
 "Font Name" = "ឈ្មោះពុម្ពអក្សរ";
 "Font File" = "ឯកសារពុម្ពអក្សរ";
 "Untitled Font" = "ពុម្ពអក្សរគ្មានឈ្មោះ";
-"Choose Font Style" = "ជ្រើសរចនាប័ទ្មពុម្ពអក្សរ";
+"Font Comparison" = "ការប្រៀបធៀបពុម្ពអក្សរ";
+"Font Comparisons" = "បញ្ជីប្រៀបធៀបពុម្ពអក្សរ";
+"Add Fonts…" = "បន្ថែមពុម្ពអក្សរ…";
+"Save Comparison…" = "រក្សាទុកបញ្ជីបច្ចុប្បន្ន…";
+"No Saved Comparisons" = "គ្មានបញ្ជីដែលបានរក្សាទុក";
 "Cannot Open Font" = "មិនអាចបើកពុម្ពអក្សរបានទេ";
 "This file does not contain a font that CoreText can read." = "ឯកសារនេះមិនមានពុម្ពអក្សរដែល CoreText អាចអានបានទេ។";
 "Cannot Read Font" = "មិនអាចអានពុម្ពអក្សរបានទេ";

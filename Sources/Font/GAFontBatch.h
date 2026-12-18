@@ -1,0 +1,26 @@
+#import "GAFontResource.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+FOUNDATION_EXPORT BOOL GAIsFontFolder(NSURL *url);
+
+/// A file, collection member and, for variable fonts, a fixed set of coordinates.
+@interface GAFontChoice : NSObject
+@property (nonatomic, readonly) NSURL *url;
+@property (nonatomic, readonly, nullable) NSURL *fileReference;
+@property (nonatomic, readonly) GAFontResource *resource;
+@property (nonatomic, readonly, nullable) GAFontInstance *instance;
+@property (nonatomic, readonly) NSString *title;
+@property (nonatomic, readonly) NSDictionary *reference;
+- (CTFontDescriptorRef)copyDescriptor CF_RETURNS_RETAINED;
+@end
+
+@interface GAFontBatch : NSObject
+@property (nonatomic, readonly) NSArray<GAFontChoice *> *choices;
+@property (nonatomic, readonly) NSArray<NSString *> *failures;
+@property (nonatomic, readonly) BOOL compare;
++ (instancetype)readURLs:(NSArray<NSURL *> *)urls;
++ (instancetype)restoreReferences:(NSArray<NSDictionary *> *)references;
+@end
+
+NS_ASSUME_NONNULL_END

@@ -1,0 +1,120 @@
+#import "GAFontBatch.h"
+
+BOOL GAIsFontFolder(NSURL *url) {
+    NSNumber *directory = nil;
+    [url getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL];
+    return directory.boolValue;
+}
+
+@implementation GAFontChoice
+
+- (instancetype)initWithURL:(NSURL *)url reference:(NSURL *)fileReference
+                   resource:(GAFontResource *)resource
+                   instance:(GAFontInstance *)instance {
+    if ((self = [super init])) {
+        _url = url;
+        _fileReference = fileReference;
+        _resource = resource;
+        _instance = instance;
+        _title = instance ? [NSString stringWithFormat:@"%@ — %@", resource.name, instance.name] : resource.name;
+        NSString *name = CFBridgingRelease(CTFontDescriptorCopyAttribute(resource.defaultDescriptor, kCTFontNameAttribute));
+        NSMutableDictionary *axes = [NSMutableDictionary dictionary];
+        for (NSNumber *key in instance.coordinates) axes[key.stringValue] = instance.coordinates[key];
+        _reference = @{@"file": url.path, @"face": name ?: resource.name, @"axes": axes};
+    }
+    return self;
+}
+
+- (CTFontDescriptorRef)copyDescriptor {
+    return _instance ? [_resource copyDescriptorWithCoordinates:_instance.coordinates]
+                     : (CTFontDescriptorRef)CFRetain(_resource.defaultDescriptor);
+}
+@end
+
+static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray *failures) {
+    NSMutableOrderedSet *files = [NSMutableOrderedSet orderedSet];
+    for (NSURL *url in urls) {
+        if (!GAIsFontFolder(url)) {
+            [files addObject:url.URLByStandardizingPath];
+            continue;
+        }
+        NSDirectoryEnumerator *enumerator = [NSFileManager.defaultManager
+            enumeratorAtURL:url includingPropertiesForKeys:@[NSURLContentTypeKey, NSURLIsRegularFileKey]
+            options:NSDirectoryEnumerationSkipsHiddenFiles | NSDirectoryEnumerationSkipsPackageDescendants
+            errorHandler:^BOOL(NSURL *entry, __unused NSError *error) {
+                [failures addObject:entry.lastPathComponent];
+                return YES;
+            }];
+        NSMutableArray<NSURL *> *found = [NSMutableArray array];
+        for (NSURL *entry in enumerator) {
+            NSNumber *regular = nil;
+            [entry getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL];
+            if (regular.boolValue && GAFontURLIsFont(entry)) [found addObject:entry.URLByStandardizingPath];
+        }
+        [found sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
+            return [a.path localizedStandardCompare:b.path];
+        }];
+        if (!found.count) [failures addObject:url.lastPathComponent];
+        [files addObjectsFromArray:found];
+    }
+    return files.array;
+}
+
+@implementation GAFontBatch
+
++ (instancetype)readURLs:(NSArray<NSURL *> *)urls {
+    GAFontBatch *batch = [self new];
+    NSMutableArray *failures = [NSMutableArray array];
+    NSArray<NSURL *> *files = GAExpandFontURLs(urls, failures);
+    NSMutableArray *choices = [NSMutableArray array];
+    batch->_compare = urls.count > 1 || files.count > 1;
+    for (NSURL *file in files) {
+        @autoreleasepool {
+            NSURL *reference = file.URLByResolvingSymlinksInPath.fileReferenceURL;
+            NSArray *descriptors = CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)file));
+            if (!descriptors.count) {
+                [failures addObject:file.lastPathComponent];
+                continue;
+            }
+            NSArray<GAFontResource *> *resources = [GAFontResource resourcesFromDescriptors:descriptors];
+            NSString *ext = file.pathExtension.lowercaseString;
+            if (resources.count > 1 || [ext isEqual:@"ttc"] || [ext isEqual:@"otc"]) batch->_compare = YES;
+            for (GAFontResource *resource in resources) {
+                if (resource.namedInstanceCount > 1) batch->_compare = YES;
+                if (!resource.instances.count) {
+                    [choices addObject:[[GAFontChoice alloc] initWithURL:file reference:reference resource:resource instance:nil]];
+                    continue;
+                }
+                for (GAFontInstance *instance in resource.instances) {
+                    [choices addObject:[[GAFontChoice alloc] initWithURL:file reference:reference resource:resource instance:instance]];
+                }
+            }
+        }
+    }
+    batch->_choices = choices.copy;
+    batch->_failures = failures.copy;
+    return batch;
+}
+
++ (instancetype)restoreReferences:(NSArray<NSDictionary *> *)references {
+    NSMutableOrderedSet *files = [NSMutableOrderedSet orderedSet];
+    for (NSDictionary *ref in references) {
+        NSURL *file = [NSURL fileURLWithPath:ref[@"file"]];
+        if (!GAIsFontFolder(file)) [files addObject:file];
+    }
+    GAFontBatch *batch = [self readURLs:files.array];
+    NSMutableDictionary *byID = [NSMutableDictionary dictionary];
+    for (GAFontChoice *choice in batch.choices) byID[choice.reference] = choice;
+    NSMutableOrderedSet *missing = [NSMutableOrderedSet orderedSetWithArray:batch.failures];
+    NSMutableArray *ordered = [NSMutableArray array];
+    for (NSDictionary *ref in references) {
+        GAFontChoice *choice = byID[ref];
+        if (choice) [ordered addObject:choice];
+        else [missing addObject:[ref[@"file"] lastPathComponent]];
+    }
+    batch->_choices = ordered.copy;
+    batch->_failures = missing.array;
+    batch->_compare = YES;
+    return batch;
+}
+@end

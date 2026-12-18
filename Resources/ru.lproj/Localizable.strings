@@ -33,7 +33,11 @@
 "Font Name" = "Название шрифта";
 "Font File" = "Файл шрифта";
 "Untitled Font" = "Шрифт без названия";
-"Choose Font Style" = "Выберите начертание шрифта";
+"Font Comparison" = "Сравнение шрифтов";
+"Font Comparisons" = "Сравнения шрифтов";
+"Add Fonts…" = "Добавить шрифты…";
+"Save Comparison…" = "Сохранить сравнение…";
+"No Saved Comparisons" = "Нет сохранённых сравнений";
 "Cannot Open Font" = "Не удается открыть шрифт";
 "This file does not contain a font that CoreText can read." = "В этом файле нет шрифта, который может прочитать CoreText.";
 "Cannot Read Font" = "Не удается прочитать шрифт";

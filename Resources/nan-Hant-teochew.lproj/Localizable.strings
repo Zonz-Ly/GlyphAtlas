@@ -33,7 +33,11 @@
 "Font Name" = "字體名";
 "Font File" = "字體檔案";
 "Untitled Font" = "無名个字體";
-"Choose Font Style" = "擇個字體樣式";
+"Font Comparison" = "字體對比";
+"Font Comparisons" = "字體對比清單";
+"Add Fonts…" = "加入字體⋯";
+"Save Comparison…" = "儲存這張清單⋯";
+"No Saved Comparisons" = "無儲存的清單";
 "Cannot Open Font" = "字體開𠀾起";
 "This file does not contain a font that CoreText can read." = "只個物件許底無 CoreText 有變讀个字體。";
 "Cannot Read Font" = "字體讀𠀾出";

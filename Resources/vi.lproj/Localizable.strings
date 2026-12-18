@@ -33,7 +33,11 @@
 "Font Name" = "Tên phông chữ";
 "Font File" = "Tệp phông chữ";
 "Untitled Font" = "Phông chữ chưa có tên";
-"Choose Font Style" = "Chọn kiểu phông chữ";
+"Font Comparison" = "So sánh phông chữ";
+"Font Comparisons" = "Danh sách so sánh phông chữ";
+"Add Fonts…" = "Thêm phông chữ…";
+"Save Comparison…" = "Lưu danh sách hiện tại…";
+"No Saved Comparisons" = "Không có danh sách đã lưu";
 "Cannot Open Font" = "Không thể mở phông chữ";
 "This file does not contain a font that CoreText can read." = "Tệp này không chứa phông chữ mà CoreText có thể đọc.";
 "Cannot Read Font" = "Không thể đọc phông chữ";

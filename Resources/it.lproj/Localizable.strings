@@ -33,7 +33,11 @@
 "Font Name" = "Nome del font";
 "Font File" = "File di font";
 "Untitled Font" = "Font senza titolo";
-"Choose Font Style" = "Scegli stile del font";
+"Font Comparison" = "Confronto font";
+"Font Comparisons" = "Confronti tra font";
+"Add Fonts…" = "Aggiungi font…";
+"Save Comparison…" = "Salva confronto…";
+"No Saved Comparisons" = "Nessun confronto salvato";
 "Cannot Open Font" = "Impossibile aprire il font";
 "This file does not contain a font that CoreText can read." = "Questo file non contiene un font leggibile da CoreText.";
 "Cannot Read Font" = "Impossibile leggere il font";

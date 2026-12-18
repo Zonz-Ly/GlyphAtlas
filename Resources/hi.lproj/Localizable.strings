@@ -33,7 +33,11 @@
 "Font Name" = "फ़ॉन्ट का नाम";
 "Font File" = "फ़ॉन्ट फ़ाइल";
 "Untitled Font" = "बिना शीर्षक का फ़ॉन्ट";
-"Choose Font Style" = "फ़ॉन्ट की शैली चुनें";
+"Font Comparison" = "फ़ॉन्ट की तुलना";
+"Font Comparisons" = "फ़ॉन्ट तुलना सूचियाँ";
+"Add Fonts…" = "फ़ॉन्ट जोड़ें…";
+"Save Comparison…" = "वर्तमान सूची सहेजें…";
+"No Saved Comparisons" = "कोई सहेजी गई सूची नहीं है";
 "Cannot Open Font" = "फ़ॉन्ट नहीं खोला जा सका";
 "This file does not contain a font that CoreText can read." = "इस फ़ाइल में ऐसा कोई फ़ॉन्ट नहीं है जिसे CoreText पढ़ सके।";
 "Cannot Read Font" = "फ़ॉन्ट नहीं पढ़ा जा सका";

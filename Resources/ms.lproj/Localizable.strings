@@ -33,7 +33,11 @@
 "Font Name" = "Nama Fon";
 "Font File" = "Fail Fon";
 "Untitled Font" = "Fon Tidak Bertajuk";
-"Choose Font Style" = "Pilih Gaya Fon";
+"Font Comparison" = "Perbandingan Fon";
+"Font Comparisons" = "Senarai Perbandingan Fon";
+"Add Fonts…" = "Tambah Fon…";
+"Save Comparison…" = "Simpan Senarai Semasa…";
+"No Saved Comparisons" = "Tiada Senarai Disimpan";
 "Cannot Open Font" = "Tidak Dapat Membuka Fon";
 "This file does not contain a font that CoreText can read." = "Fail ini tidak mengandungi fon yang dapat dibaca oleh CoreText.";
 "Cannot Read Font" = "Tidak Dapat Membaca Fon";

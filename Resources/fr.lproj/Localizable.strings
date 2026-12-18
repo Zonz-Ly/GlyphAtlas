@@ -33,7 +33,11 @@
 "Font Name" = "Nom de la police";
 "Font File" = "Fichier de police";
 "Untitled Font" = "Police sans titre";
-"Choose Font Style" = "Choisir un style de police";
+"Font Comparison" = "Comparaison de polices";
+"Font Comparisons" = "Comparaisons de polices";
+"Add Fonts…" = "Ajouter des polices…";
+"Save Comparison…" = "Enregistrer la comparaison…";
+"No Saved Comparisons" = "Aucune comparaison enregistrée";
 "Cannot Open Font" = "Impossible d’ouvrir la police";
 "This file does not contain a font that CoreText can read." = "Ce fichier ne contient aucune police lisible par CoreText.";
 "Cannot Read Font" = "Impossible de lire la police";

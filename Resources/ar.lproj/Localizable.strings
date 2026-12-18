@@ -33,7 +33,11 @@
 "Font Name" = "اسم الخط";
 "Font File" = "ملف خط";
 "Untitled Font" = "خط بلا عنوان";
-"Choose Font Style" = "اختيار نمط الخط";
+"Font Comparison" = "مقارنة الخطوط";
+"Font Comparisons" = "مقارنات الخطوط";
+"Add Fonts…" = "إضافة خطوط…";
+"Save Comparison…" = "حفظ المقارنة…";
+"No Saved Comparisons" = "لا توجد مقارنات محفوظة";
 "Cannot Open Font" = "تعذر فتح الخط";
 "This file does not contain a font that CoreText can read." = "لا يحتوي هذا الملف على خط يمكن لـ CoreText قراءته.";
 "Cannot Read Font" = "تعذرت قراءة الخط";

@@ -33,7 +33,11 @@
 "Font Name" = "ཡིག་གཟུགས་ཀྱི་མིང";
 "Font File" = "ཡིག་གཟུགས་ཡིག་ཆ";
 "Untitled Font" = "མིང་མེད་པའི་ཡིག་གཟུགས";
-"Choose Font Style" = "ཡིག་གཟུགས་ཀྱི་རྣམ་པ་འདེམས";
+"Font Comparison" = "ཡིག་གཟུགས་བསྡུར་བ།";
+"Font Comparisons" = "ཡིག་གཟུགས་བསྡུར་ཐོ།";
+"Add Fonts…" = "ཡིག་གཟུགས་སྣོན།…";
+"Save Comparison…" = "ད་ལྟའི་ཐོ་གཞུང་ཉར།…";
+"No Saved Comparisons" = "ཉར་བའི་ཐོ་གཞུང་མེད།";
 "Cannot Open Font" = "ཡིག་གཟུགས་ཁ་ཕྱེ་མ་ཐུབ";
 "This file does not contain a font that CoreText can read." = "ཡིག་ཆ་འདིའི་ནང་ CoreText ཀྱིས་ཀློག་ཐུབ་པའི་ཡིག་གཟུགས་མེད།";
 "Cannot Read Font" = "ཡིག་གཟུགས་ཀློག་མ་ཐུབ";

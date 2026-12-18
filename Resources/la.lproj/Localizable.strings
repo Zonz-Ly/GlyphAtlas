@@ -33,7 +33,11 @@
 "Font Name" = "Nomen typi";
 "Font File" = "Fasciculus typi";
 "Untitled Font" = "Typus sine nomine";
-"Choose Font Style" = "Speciem typi seligere";
+"Font Comparison" = "Comparatio typorum";
+"Font Comparisons" = "Comparationes typorum";
+"Add Fonts…" = "Typos addere…";
+"Save Comparison…" = "Comparationem servare…";
+"No Saved Comparisons" = "Nullae comparationes servatae";
 "Cannot Open Font" = "Typus aperiri non potest";
 "This file does not contain a font that CoreText can read." = "Hic fasciculus nullum typum continet quem CoreText legere possit.";
 "Cannot Read Font" = "Typus legi non potest";

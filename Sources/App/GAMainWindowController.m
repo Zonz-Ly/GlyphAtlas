@@ -8,6 +8,8 @@
 #import "Font/GAGlyphInput.h"
 #import "Font/GAUnicode.h"
 #import "Font/GAFontResource.h"
+#import "Font/GAFontBatch.h"
+#import "GAFontDropWindow.h"
 #import "Views/GAVariationViewController.h"
 #import "Views/GABackToolbarHostView.h"
 #import "Views/GAAppKit.h"
@@ -172,8 +174,7 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
 }
 @end
 
-@interface GADropWindow : NSWindow
-@property (nonatomic, copy, nullable) void (^onFontDrop)(NSURL *url);
+@interface GADropWindow : GAFontDropWindow
 @property (nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *hitView);
 @property (nonatomic, copy, nullable) BOOL (^onGlyphKey)(NSEvent *event);
 @property (nonatomic, copy, nullable) BOOL (^glyphDoubleClickHitTest)(NSPoint point);
@@ -229,54 +230,6 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
         }
     }
     [super sendEvent:event];
-}
-
-- (instancetype)initWithContentRect:(NSRect)contentRect
-                           styleMask:(NSWindowStyleMask)style
-                             backing:(NSBackingStoreType)backingStoreType
-                               defer:(BOOL)flag {
-    self = [super initWithContentRect:contentRect
-                            styleMask:style
-                              backing:backingStoreType
-                                defer:flag];
-    if (self) {
-        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
-    }
-    return self;
-}
-
-- (NSArray<NSURL *> *)fontURLsFromDraggingInfo:(id<NSDraggingInfo>)sender {
-    NSPasteboard *pasteboard = sender.draggingPasteboard;
-    NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[NSURL.class]
-                                                       options:@{
-        NSPasteboardURLReadingFileURLsOnlyKey: @YES,
-    }];
-    NSMutableArray<NSURL *> *fonts = [NSMutableArray array];
-    for (NSURL *url in urls) {
-        if (GAFontURLIsFont(url)) {
-            [fonts addObject:url];
-        }
-    }
-    return fonts;
-}
-
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return [self fontURLsFromDraggingInfo:sender].count > 0
-        ? NSDragOperationCopy
-        : NSDragOperationNone;
-}
-
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL *> *urls = [self fontURLsFromDraggingInfo:sender];
-    if (urls.count == 0) {
-        return NO;
-    }
-    for (NSURL *url in urls) {
-        if (self.onFontDrop) {
-            self.onFontDrop(url);
-        }
-    }
-    return YES;
 }
 
 @end
@@ -561,9 +514,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self setViewMode:_viewMode];
 
         __weak typeof(self) weakSelf = self;
-        window.onFontDrop = ^(NSURL *url) {
+        window.onFontDrop = ^(NSArray<NSURL *> *urls) {
             if (weakSelf.onFontDropRequest != nil) {
-                weakSelf.onFontDropRequest(url);
+                weakSelf.onFontDropRequest(urls);
             }
         };
 
@@ -2859,57 +2812,21 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self.fontDocument.fontURL;
 }
 
-- (void)loadFontAtURL:(NSURL *)url {
-    NSURL *fileReference = url.URLByResolvingSymlinksInPath.fileReferenceURL;
-    CFArrayRef array = CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url);
-    NSArray *descriptors = array ? CFBridgingRelease(array) : @[];
-    if (descriptors.count == 0) {
-        [self showErrorWithTitle:NSLocalizedString(@"Cannot Open Font", @"Cannot Open Font")
-                         message:NSLocalizedString(@"This file does not contain a font that CoreText can read.", @"Cannot read font file")];
-        return;
-    }
-    NSArray<GAFontResource *> *resources = [GAFontResource resourcesFromDescriptors:descriptors];
-    // File operations do not depend on choosing a style or constructing its model.
-    _fontFileURL = [url copy];
-    _fontFileReference = fileReference;
-    if (resources.count == 1) {
-        [self loadResource:resources.firstObject url:url];
-        return;
-    }
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = NSLocalizedString(@"Choose Font Style", @"Choose Font Style");
-    alert.informativeText = [NSString localizedStringWithFormat:
-        NSLocalizedString(@"“%@” contains %lu styles.", @"Number of styles in the font collection"),
-        url.lastPathComponent, (unsigned long)resources.count];
-    [alert addButtonWithTitle:NSLocalizedString(@"Open", @"Open")];
-    [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
-    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 290, 26) pullsDown:NO];
-    for (GAFontResource *resource in resources) {
-        NSMenuItem *item = [popup.menu addItemWithTitle:resource.name action:nil keyEquivalent:@""];
-        item.representedObject = resource;
-    }
-    alert.accessoryView = popup;
-    alert.window.preventsApplicationTerminationWhenModal = NO;
-    __weak typeof(self) weakSelf = self;
-    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
-        if (response != NSAlertFirstButtonReturn) {
-            [weakSelf.window close];
-            return;
-        }
-        [weakSelf loadResource:popup.selectedItem.representedObject url:url];
-    }];
-}
-
-- (void)loadResource:(GAFontResource *)resource url:(NSURL *)url {
+- (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance {
+    GAFontResource *resource = choice.resource;
+    _fontFileURL = choice.url;
+    _fontFileReference = choice.fileReference;
     [self cancelGlyphFilterRequest];
     [self clearNavigationHistory];
     [self updateNavigationButton];
     [self.variationPopover close];
     self.fontResource = resource;
-    self.variationCoordinates = resource.defaultCoordinates;
+    self.variationCoordinates = (useInstance ? choice.instance.coordinates : nil) ?: resource.defaultCoordinates;
     self.variationButton.hidden = resource.axes.count == 0;
     if (self.sidebarHidden) [self updateToolbarVariationItem];
-    [self loadDescriptor:resource.defaultDescriptor url:url preservingSelection:NO];
+    CTFontDescriptorRef descriptor = useInstance ? [choice copyDescriptor] : (CTFontDescriptorRef)CFRetain(resource.defaultDescriptor);
+    [self loadDescriptor:descriptor url:choice.url preservingSelection:NO];
+    CFRelease(descriptor);
 }
 
 - (void)loadDescriptor:(CTFontDescriptorRef)descriptor

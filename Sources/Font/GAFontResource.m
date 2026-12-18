@@ -165,6 +165,9 @@ static CTFontRef GANormalizedFont(CTFontDescriptorRef descriptor,
         NSMutableArray<GAFontInstance *> *instances = [NSMutableArray array];
         [remaining removeObjectAtIndex:0];
         if (axes.count > 0) {
+            // Core Text can include an implicit default alongside the named instances.
+            NSData *fvar = CFBridgingRelease(CTFontCopyTable(original, kCTFontTableFvar, kCTFontTableOptionNoOptions));
+            if (fvar.length >= 16) resource->_namedInstanceCount = CFSwapInt16BigToHost(((const UInt16 *)fvar.bytes)[6]);
             NSMutableArray *members = [NSMutableArray arrayWithObject:first];
             NSMutableIndexSet *matches = [NSMutableIndexSet indexSet];
             for (NSUInteger i = 0; i < remaining.count; i++) {

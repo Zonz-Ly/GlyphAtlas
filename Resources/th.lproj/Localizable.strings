@@ -33,7 +33,11 @@
 "Font Name" = "ชื่อแบบอักษร";
 "Font File" = "ไฟล์แบบอักษร";
 "Untitled Font" = "แบบอักษรไม่มีชื่อ";
-"Choose Font Style" = "เลือกลักษณะแบบอักษร";
+"Font Comparison" = "การเปรียบเทียบแบบอักษร";
+"Font Comparisons" = "รายการเปรียบเทียบแบบอักษร";
+"Add Fonts…" = "เพิ่มแบบอักษร…";
+"Save Comparison…" = "บันทึกรายการปัจจุบัน…";
+"No Saved Comparisons" = "ไม่มีรายการที่บันทึกไว้";
 "Cannot Open Font" = "ไม่สามารถเปิดแบบอักษรได้";
 "This file does not contain a font that CoreText can read." = "ไฟล์นี้ไม่มีแบบอักษรที่ CoreText สามารถอ่านได้";
 "Cannot Read Font" = "ไม่สามารถอ่านแบบอักษรได้";
