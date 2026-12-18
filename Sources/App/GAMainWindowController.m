@@ -56,6 +56,17 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
     }];
 }
 
+static void GAUpdateBackGrouping(NSToolbar *toolbar, CGFloat width) {
+    if (@available(macOS 26.0, *)) {
+        // Back leads the toolbar only when the sidebar is hidden.
+        NSToolbarItem *back = toolbar.items.firstObject;
+        if (![back.itemIdentifier isEqualToString:GABackItem]) return;
+        // 324 pt fits both separate buttons and the 120 pt input in the unified toolbar.
+        BOOL separate = width >= 324 || GAIndexOfToolbarItem(toolbar, GAVariationItem) == NSNotFound;
+        if (back.isNavigational != separate) back.navigational = separate;
+    }
+}
+
 #pragma mark - Font title
 
 @interface GAFontTitleField : NSTextField
@@ -128,6 +139,12 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
 @end
 
 @implementation GADropWindow
+
+- (void)setFrame:(NSRect)frame display:(BOOL)display {
+    // Let Back join VF before AppKit decides which items overflow on a large resize.
+    if (NSWidth(frame) != NSWidth(self.frame)) GAUpdateBackGrouping(self.toolbar, NSWidth(frame));
+    [super setFrame:frame display:display];
+}
 
 - (nullable NSView *)viewAtWindowPoint:(NSPoint)point {
     NSView *root = self.contentView.superview;
@@ -2702,21 +2719,22 @@ static const NSSize GADefaultWindowSize = {600, 400};
     // The toolbar is rebuilt before the sidebar's collapsed state changes.
     NSUInteger inputIndex = GAIndexOfToolbarItem(toolbar, GATextInputItem);
     BOOL hasInput = inputIndex != NSNotFound;
+    BOOL back = [identifier isEqualToString:GABackItem];
     BOOL includeSpace = NO;
-    if (@available(macOS 26.0, *)) includeSpace = hasInput;
+    if (@available(macOS 26.0, *)) includeSpace = hasInput && !back;
     if (visible) {
-        BOOL back = [identifier isEqualToString:GABackItem];
         index = back ? (hasInput ? 0 : 2) : inputIndex;
         [toolbar insertItemWithItemIdentifier:identifier atIndex:index];
-        // Each button owns its following space. The gap after Back yields before the one after VF.
+        // Only the gap between VF and the input is a collapsible spacer.
         if (includeSpace) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:index + 1];
-            toolbar.items[index + 1].visibilityPriority = NSToolbarItemVisibilityPriorityLow + (back ? 0 : 1);
+            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:index + 1];
+            toolbar.items[index + 1].visibilityPriority = NSToolbarItemVisibilityPriorityLow;
         }
     } else {
         if (includeSpace) [toolbar removeItemAtIndex:index + 1];
         [toolbar removeItemAtIndex:index];
     }
+    if (hasInput) GAUpdateBackGrouping(toolbar, NSWidth(self.window.frame));
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
