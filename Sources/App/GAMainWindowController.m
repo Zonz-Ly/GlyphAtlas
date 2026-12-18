@@ -56,24 +56,29 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
     }];
 }
 
-static void GAUpdateToolbarGrouping(NSWindow *window, CGFloat width) {
+// Number of glass groups when Back, VF and the input are all present.
+static NSUInteger GAToolbarGroupCount(CGFloat width) {
+    return width >= 324 ? 3 : width >= 316 ? 2 : 1;
+}
+
+static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
     if (@available(macOS 26.0, *)) {
         NSToolbar *toolbar = window.toolbar;
         if (!toolbar) return;
         NSUInteger inputIndex = GAIndexOfToolbarItem(toolbar, GATextInputItem);
         if (inputIndex == NSNotFound) return;
 
-        // Only Back and VF can precede the input. Keep its 120 pt minimum in both groups.
+        // Only Back and VF can precede the input.
         BOOL bothButtons = inputIndex == 2;
         NSToolbarItem *back = toolbar.items.firstObject;
         if ([back.itemIdentifier isEqualToString:GABackItem]) {
-            BOOL separate = bothButtons && width >= 324;
+            BOOL separate = bothButtons && groups == 3;
             if (back.isNavigational != separate) back.navigational = separate;
         }
 
         // AppKit separates a text field automatically. Only wrap it to share glass.
         NSToolbarItem *input = toolbar.items[inputIndex];
-        BOOL compact = bothButtons && width < 316;
+        BOOL compact = bothButtons && groups == 1;
         BOOL wrapped = ![input.view isKindOfClass:NSTextField.class];
         if (compact == wrapped) return;
         // Refresh the group before AppKit decides which items overflow on a direct resize.
@@ -175,7 +180,8 @@ static void GAUpdateToolbarGrouping(NSWindow *window, CGFloat width) {
 @implementation GADropWindow
 
 - (void)setFrame:(NSRect)frame display:(BOOL)display {
-    if (NSWidth(frame) != NSWidth(self.frame)) GAUpdateToolbarGrouping(self, NSWidth(frame));
+    NSUInteger groups = GAToolbarGroupCount(NSWidth(frame));
+    if (groups != GAToolbarGroupCount(NSWidth(self.frame))) GAUpdateToolbarGrouping(self, groups);
     [super setFrame:frame display:display];
 }
 
@@ -2759,7 +2765,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     } else {
         [toolbar removeItemAtIndex:index];
     }
-    if (hasInput) GAUpdateToolbarGrouping(self.window, NSWidth(self.window.frame));
+    if (hasInput) GAUpdateToolbarGrouping(self.window, GAToolbarGroupCount(NSWidth(self.window.frame)));
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
