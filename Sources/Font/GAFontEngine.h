@@ -3,32 +3,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// One verified candidate from a text query. Source ranges and target group
-/// indices refer to that input; applying the result needs no substring offset.
-@interface GAScanCandidate : NSObject <GAGlyphIdentityFields>
-@property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
-@property (nonatomic, copy) NSArray<NSNumber *> *markComponents;
-@property (nonatomic, copy) NSArray<NSNumber *> *markLigatures;
-@property (nonatomic, copy) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
-@property (nonatomic, copy) NSArray<NSValue *> *positions;
-@property (nonatomic, copy) NSArray<NSString *> *sources;
-@property (nonatomic, getter=isBase) BOOL base;
-@property (nonatomic, getter=isLigature) BOOL ligature;
-/// Produced by a query containing explicit glyph selections.
-@property(nonatomic) BOOL fromGlyphSeed;
-/// UTF-16 range of the cluster relative to the scanned content.
-@property (nonatomic) NSRange sourceRange;
-/// Index of the target nominal source group in the full input.
-@property (nonatomic) NSUInteger targetGroupIndex;
-@end
-
 @interface GARawScanResult : NSObject
-@property (nonatomic, copy) NSArray<GAScanCandidate *> *candidates;
 /// YES if substitution discovery reached its safety limit.
 @property (nonatomic) BOOL incomplete;
-/// Disjoint nominal component ranges after cmap/Unicode preparation. A source
-/// that cannot be edited independently remains one atomic range.
-@property(nonatomic, copy) NSArray<NSValue *> *sourceRanges;
 @end
 
 /// Builds source groups matching the complete scan's nominal component ranges.
@@ -52,7 +29,6 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// Rebind existing discoveries without enumerating substitutions again.
 - (nullable GARawScanResult *)rebindResult:(GARawScanResult *)result content:(NSString *)content
                                cancelled:(BOOL (^_Nullable)(void))cancelled;
-- (GAGlyphVariant *)rebindVariant:(GAGlyphVariant *)variant content:(NSString *)content;
 - (nullable GAGlyphVariant *)rebindVariant:(GAGlyphVariant *)variant content:(NSString *)content
                                cancelled:(BOOL (^ _Nullable)(void))cancelled;
 
@@ -82,14 +58,8 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
                 groups:(NSArray<GACharacterGroup *> *)groups
              cancelled:(BOOL (^_Nullable)(void))cancelled;
 
-- (nullable NSArray<GAGlyphVariant *> *)variantsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
-- (nullable NSArray<GAGlyphVariant *> *)variantsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                           markComponents:(NSArray<NSNumber *> *)components
-                                            markLigatures:(NSArray<NSNumber *> *)ligatures
-                                       ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
-                                                  content:(NSString *)content
-                                                cancelled:(BOOL (^_Nullable)(void))cancelled;
+- (nullable NSArray<GAGlyphVariant *> *)variantsForSelection:(GAGlyphSelection *)selection
+                                                   cancelled:(BOOL (^_Nullable)(void))cancelled;
 
 /// Resolves a missing native glyph against existing rows at the same source
 /// range. Returns a decorated temporary row and its existing parent.
@@ -110,7 +80,7 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// if the font's programs produce one.
 - (nullable NSNumber *)verticalSubstituteForGlyph:(CGGlyph)glyph;
 
-/// Sum of raw horizontal advances in font units, excluding size-dependent trak.
+/// Horizontal advance in font units. Positioned sequences use their final pen.
 /// Shares the page-width calculation without measuring ink or vertical metrics.
 + (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant;
 

@@ -25,10 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Fraction of the viewport used as the page margin. Shares the single-glyph
 /// view default: two zoom-outs from a full page.
 @property (nonatomic) CGFloat sideInsetFraction;
-/// Whether the definition page and its shadow are drawn. Default YES.
+/// Whether the definition page and its shadow are drawn. Default NO.
 @property (nonatomic) BOOL showsMetrics;
-/// Called after the inset changes so sibling views can share one zoom state.
-@property (nonatomic, copy, nullable) void (^onSideInsetFractionChanged)(CGFloat fraction);
 @property (nonatomic) NSTextAlignment textAlignment;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguage;
@@ -49,12 +47,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSSize documentSize;
 /// Called when the text layout changes the required document size.
 @property (nonatomic, copy, nullable) void (^onContentSizeChanged)(void);
-/// Return YES when navigation consumes the selection; this is not a hit-test result.
-@property(nonatomic, copy, nullable) BOOL (^onGlyphSelected)
-    (NSArray<NSNumber *> *glyphIDs, NSRange range, NSArray<NSNumber *> * _Nullable leadingGlyphIDs,
-     NSRange leadingRange, BOOL doubleClick);
+@property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 
-@property(nonatomic) BOOL allowsGlyphInspection;
+- (void)setAllowsGlyphInspection:(BOOL)enabled;
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
 @property(nonatomic, copy, nullable) void (^onGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
@@ -67,9 +62,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit
                                            rect:(NSRect)rect forward:(BOOL)forward
                                    neighborRect:(NSRect *)neighborRect;
-/// Actual single nonmissing glyphs owning the requested source spans. Hidden
-/// previews request only their native fragments, retaining full text context.
-- (NSDictionary<NSValue *, NSNumber *> *)singleGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges;
+/// Single nonmissing native glyph covering a suffix of the range, even in a hidden preview.
+- (nullable GAGlyphLayoutRun *)singleGlyphForSuffixOfRange:(NSRange)range;
 
 @end
 

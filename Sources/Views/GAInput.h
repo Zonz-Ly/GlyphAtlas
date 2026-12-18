@@ -4,6 +4,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Private input attribute for the original character of a history entry.
+FOUNDATION_EXPORT NSString *const GANavigationSourceIDAttributeName;
+
 /// Object is the original NSEvent. One application-wide mouse monitor posts
 /// blank-area left-mouse-down events while editing is active.
 FOUNDATION_EXPORT NSNotificationName const GAInputBlankClickNotification;
@@ -20,23 +23,45 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @end
 @interface GAGlyphInputField : NSTextField
 @end
-@interface GAGlyphInputEditor : NSTextView
+/// Both the input editor and the multi-character preview require TextKit 2.
+@interface GATextKit2View : NSTextView
+- (instancetype)initWithTextKit2;
+@end
+
+@interface GAGlyphInputEditor : GATextKit2View
+- (void)setSourceID:(NSNumber *)sourceID range:(NSRange)range;
+- (void)clearSourceIDs;
+- (void)saveSourceIDsForNextEdit;
 @property (nonatomic, weak, nullable) NSUndoManager *inputUndoManager;
-/// One completed native insertion, after AppKit resolves selection/marked text.
-@property (nonatomic, copy, nullable) void (^onTextCommitted)(NSRange range);
+@property (nonatomic, readonly) BOOL isReplayingInput;
+@property (nonatomic, readonly) BOOL checkingInputChange;
+/// Restore history IDs only if another edit arrives before publication.
+@property (nonatomic, copy, nullable) void (^beforeReplacingReplayedText)(void);
+/// Restore the displayed source mapping before any analysis retry.
+@property (nonatomic, copy, nullable) dispatch_block_t discardMarkedEditsOnCancel;
+/// One retry for a result discarded during this composition, only if cancellation restores the input.
+@property (nonatomic, copy, nullable) dispatch_block_t retryAnalysisOnCancel;
+/// One completed native insertion, cleared when the pending selection changes.
+@property (nonatomic) NSRange inputCommitRange;
 @end
 
 FOUNDATION_EXPORT NSString *const GALineBreakAttributeName;
 /// Returns the visible symbol for a separator, or 0 for ordinary text.
 FOUNDATION_EXPORT unichar GAInputSeparatorMarker(unichar separator);
-/// Restores the original separators recorded on the visible markers.
-FOUNDATION_EXPORT NSAttributedString *
-GAModelTextFromFieldText(NSAttributedString *fieldText);
+NS_INLINE NSDictionary<NSAttributedStringKey, id> *GAInputTextAttributes(NSFont *font, NSColor *color) {
+    return @{NSFontAttributeName: font, NSForegroundColorAttributeName: color};
+}
+
+/// Convert between the editor and the model, keeping the sidebar style, selections and source IDs.
+FOUNDATION_EXPORT NSMutableAttributedString *
+GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font, NSColor *color);
+FOUNDATION_EXPORT NSMutableAttributedString *
+GAFieldTextFromModelText(NSAttributedString *modelText, NSFont *font, NSColor *color);
+FOUNDATION_EXPORT NSMutableAttributedString *
+GAAnalysisTextFromFieldText(NSAttributedString *fieldText);
 FOUNDATION_EXPORT NSString *GAModelStringFromFieldText(NSAttributedString *fieldText);
-FOUNDATION_EXPORT NSAttributedString *
-GAFieldTextFromModelText(NSAttributedString *modelText);
-/// Retains app font/color, explicit GID selections, and line-break markers.
-FOUNDATION_EXPORT NSAttributedString *
+/// Detached cells display the same glyphs and line breaks without history run boundaries.
+FOUNDATION_EXPORT NSMutableAttributedString *
 GANormalizedSidebarInput(NSAttributedString *source, NSFont *font,
-                         NSColor *color);
+                         NSColor *color, BOOL includeSourceIDs);
 NS_ASSUME_NONNULL_END

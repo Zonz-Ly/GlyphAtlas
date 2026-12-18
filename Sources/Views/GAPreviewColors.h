@@ -1,7 +1,6 @@
 #import <AppKit/AppKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
-FOUNDATION_EXPORT NSColor *GABoundingBoxBackgroundColor(void);
 
 typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
     GAPreviewColorGlyph,

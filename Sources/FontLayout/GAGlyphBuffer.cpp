@@ -8,15 +8,20 @@ LigatureStructures::value_type multipleSubstitutionStructure(
     if (outputCount > 1 && component < 0 && structure.first) return {1, structure.second};
     return {};
 }
-LigatureStructures canonicalLigatureStructures(const std::vector<int> &components,
-    const std::vector<uint64_t> &owners, LigatureStructures structures) {
-    if (std::none_of(structures.begin(), structures.end(), [](auto s) { return s.first != 0; })) return {};
+std::map<uint64_t, uint64_t> markOwnerLabels(
+    const std::vector<int> &components, const std::vector<uint64_t> &owners) {
     std::map<uint64_t, uint64_t> labels;
-    // Use the existing mark-first labels, including the implicit single owner.
     for (size_t i = 0; i < components.size(); ++i) if (components[i] >= 0) {
         uint64_t owner = owners.empty() ? 1 : owners.at(i);
         if (owner) labels.try_emplace(owner, labels.size() + 1);
     }
+    return labels;
+}
+LigatureStructures canonicalLigatureStructures(const std::vector<int> &components,
+    const std::vector<uint64_t> &owners, LigatureStructures structures) {
+    if (std::none_of(structures.begin(), structures.end(), [](auto s) { return s.first != 0; })) return {};
+    // Use the existing mark-first labels, including the implicit single owner.
+    auto labels = markOwnerLabels(components, owners);
     for (auto &structure : structures) {
         if (!structure.first) structure.second = 0;
         else if (structure.second)
@@ -103,10 +108,7 @@ void Trace::changed(const Buffer &before, const Buffer &after, const std::string
         ++newTail;
     }
     if (!provenance && !sameBuffer) {
-        auto [lastOldReversed, lastNewReversed] = std::mismatch(
-            before.rbegin(), std::make_reverse_iterator(firstOld),
-            after.rbegin(), std::make_reverse_iterator(firstNew), sameGlyphAndSource);
-        auto lastOld = lastOldReversed.base(), lastNew = lastNewReversed.base();
+        auto lastOld = oldTail.base(), lastNew = newTail.base();
         Span scope{UINT32_MAX, 0};
         bool positive = true;
         auto include = [&](const Item &item) {

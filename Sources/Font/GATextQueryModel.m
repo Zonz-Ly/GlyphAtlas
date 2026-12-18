@@ -75,31 +75,25 @@ static GACharacterGroup *DisplayCopy(GACharacterGroup *group) {
     GACharacterGroup *copy = [[GACharacterGroup alloc] init];
     copy.text = group.text;
     copy.textRange = group.textRange;
-    BOOL hasLigatures = NO;
-    for (GAGlyphVariant *variant in group.variants) {
-        if (variant.isLigature) {
-            hasLigatures = YES;
-            break;
-        }
-    }
+    // Share the original array unless a ligature has to be dropped.
     NSArray<GAGlyphVariant *> *variants = group.variants;
-    if (hasLigatures) {
-        NSMutableArray<GAGlyphVariant *> *filtered = [NSMutableArray array];
-        for (GAGlyphVariant *variant in variants) {
-            if (!variant.isLigature)
-                [filtered addObject:variant];
+    NSMutableArray<GAGlyphVariant *> *filtered = nil;
+    for (NSUInteger index = 0; index < variants.count; index++) {
+        GAGlyphVariant *variant = variants[index];
+        if (variant.isLigature) {
+            if (!filtered) filtered = [[variants subarrayWithRange:NSMakeRange(0, index)] mutableCopy];
+        } else {
+            [filtered addObject:variant];
         }
-        variants = filtered;
     }
-    copy.variants = variants;
+    copy.variants = filtered ?: variants;
     return copy;
 }
 
 static GACharacterGroup *SelectionGroup(GAGlyphSelectionRun *run, GAFontDocument *document,
                                         BOOL (^cancelled)(void)) {
     GAGlyphSelection *selection = run.selection;
-    NSArray<GAGlyphVariant *> *variants = [document variantsForGlyphIDs:selection.glyphIDs
-        markComponents:selection.markComponents markLigatures:selection.markLigatures ligatureStructures:selection.ligatureStructures content:selection.sourceText cancelled:cancelled];
+    NSArray<GAGlyphVariant *> *variants = [document variantsForSelection:selection cancelled:cancelled];
     GAGlyphVariant *base = variants.firstObject;
     if (base == nil) {
         return nil;
@@ -145,20 +139,26 @@ static BOOL IntersectsSelection(NSRange range, NSArray<GAGlyphSelectionRun *> *r
                                   const NSUInteger *starts, const NSUInteger *ends,
                                   NSUInteger count) {
     if (range.location == NSNotFound || range.length == 0) return NO;
-    if (starts && NSMaxRange(range) >= range.location)
+    if (starts)
         return GACountOverlappingSources(range, starts, ends, count) != 0;
     for (GAGlyphSelectionRun *run in runs)
         if (NSIntersectionRange(range, run.range).length > 0) return YES;
     return NO;
 }
 
+static GAGlyphVariant *GAMatchingVariant(NSArray<GAGlyphVariant *> *variants, GAGlyphVariant *candidate) {
+    for (GAGlyphVariant *existing in variants)
+        if (GAGlyphIdentityFieldsEqual(existing, candidate)) return existing;
+    return nil;
+}
+
 static BOOL GAMergeSelectionCandidate(GAGlyphVariant *candidate, NSMutableArray *variants,
                                        GAFontDocument *document, NSString *text, BOOL (^cancelled)(void)) {
-    for (GAGlyphVariant *existing in variants)
-        if (GAGlyphIdentityFieldsEqual(existing, candidate)) {
-            [existing addFeatureSources:candidate.featureSources];
-            return YES;
-        }
+    GAGlyphVariant *existing = GAMatchingVariant(variants, candidate);
+    if (existing) {
+        [existing addFeatureSources:candidate.featureSources];
+        return YES;
+    }
     GAGlyphVariant *copy = [document rebindVariant:candidate content:text cancelled:cancelled];
     if (!copy) return NO;
     copy.base = NO;
@@ -166,10 +166,30 @@ static BOOL GAMergeSelectionCandidate(GAGlyphVariant *candidate, NSMutableArray 
     return YES;
 }
 
+static NSArray<GAGlyphVariant *> *GAUniqueCombinations(NSArray<GAGlyphVariant *> *variants) {
+    if (variants.count < 2) return variants;
+    NSMutableArray<GAGlyphVariant *> *unique = [NSMutableArray array];
+    NSMutableDictionary<NSNumber *, NSMutableArray<GAGlyphVariant *> *> *glyphBuckets =
+        [NSMutableDictionary dictionary];
+    for (GAGlyphVariant *variant in variants) {
+        NSNumber *key = @(GAGlyphSequenceHash(variant.glyphIDs));
+        NSMutableArray<GAGlyphVariant *> *bucket = glyphBuckets[key];
+        if (GAMatchingVariant(bucket, variant)) continue;
+        if (!bucket) {
+            bucket = [NSMutableArray array];
+            glyphBuckets[key] = bucket;
+        }
+        [bucket addObject:variant];
+        [unique addObject:variant];
+    }
+    return unique;
+}
+
 /// Inserts browsing-only combinations after the projected source and selection rows.
 static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
     NSArray<GACharacterGroup *> *scanGroups, NSArray<GACharacterGroup *> *sourceGroups,
     NSArray<GAGlyphVariant *> *ligatureVariants, NSString *text, BOOL (^cancelled)(void)) {
+    if (!ligatureVariants.count) return sourceGroups;
     NSMutableDictionary<NSValue *, NSMutableArray<GAGlyphVariant *> *> *byRange =
         [NSMutableDictionary dictionary];
     NSMutableDictionary<NSValue *, NSNumber *> *spanLengths = [NSMutableDictionary dictionary];
@@ -237,7 +257,6 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
           }
           return NSOrderedSame;
         }];
-    if (!rangeOrder.count) return sourceGroups;
     NSMutableDictionary<NSNumber *, NSMutableArray<GACharacterGroup *> *> *ligaturesAtEnd =
         [NSMutableDictionary dictionary];
     NSMutableArray<NSNumber *> *endOrder = [NSMutableArray array];
@@ -245,30 +264,7 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
         if (cancelled && cancelled())
             return nil;
         NSRange range = rangeValue.rangeValue;
-        NSMutableArray<GAGlyphVariant *> *variants = byRange[rangeValue];
-        NSMutableArray<GAGlyphVariant *> *unique = [NSMutableArray array];
-        NSMutableDictionary<NSNumber *, NSMutableArray<GAGlyphVariant *> *> *glyphBuckets =
-            [NSMutableDictionary dictionary];
-        for (GAGlyphVariant *variant in variants) {
-            NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
-            NSNumber *key = @(GAGlyphSequenceHash(glyphIDs));
-            NSMutableArray<GAGlyphVariant *> *bucket = glyphBuckets[key];
-            BOOL duplicate = NO;
-            for (GAGlyphVariant *existing in bucket) {
-                if (GAGlyphIdentityFieldsEqual(existing, variant)) {
-                    duplicate = YES;
-                    break;
-                }
-            }
-            if (duplicate)
-                continue;
-            if (!bucket) {
-                bucket = [NSMutableArray array];
-                glyphBuckets[key] = bucket;
-            }
-            [bucket addObject:variant];
-            [unique addObject:variant];
-        }
+        NSArray<GAGlyphVariant *> *unique = GAUniqueCombinations(byRange[rangeValue]);
         GAGlyphVariant *base = unique.firstObject;
         for (GAGlyphVariant *variant in unique)
             variant.base = (variant == base);

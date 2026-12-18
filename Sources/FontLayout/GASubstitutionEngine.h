@@ -1,11 +1,11 @@
 #import <CoreText/CoreText.h>
-#import <Foundation/Foundation.h>
+#import "Font/GAGlyphModels.h"
 
 @class GAGlyphSelectionRun;
 
 NS_ASSUME_NONNULL_BEGIN
 /// A discovered literal glyph sequence. Ranges use UTF-16 in the supplied text.
-@interface GASubstitutionMatch : NSObject
+@interface GASubstitutionMatch : NSObject <GAGlyphIdentityFields>
 @property(nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 /// Empty for unknown association; otherwise one component index per GID (-1 for unknown).
 @property(nonatomic, copy) NSArray<NSNumber *> *markComponents;
@@ -43,6 +43,7 @@ NS_ASSUME_NONNULL_BEGIN
                                             markComponents:(NSArray<NSNumber *> *)components
                                              markLigatures:(NSArray<NSNumber *> *)ligatures
                                         ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
+                                                   content:(nullable NSString *)content
                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
 - (NSArray<NSString *> *)languageTags;
 - (NSArray<NSString *> *)glyphFeatureTags;
@@ -56,20 +57,16 @@ NS_ASSUME_NONNULL_BEGIN
                                          sourceRange:(NSRange)sourceRange
                                                 text:(NSString *)text
                                           selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                                          candidates:(NSArray<NSArray<NSNumber *> *> *)candidates
-                                 candidateComponents:(nullable NSArray<NSArray<NSNumber *> *> *)components
-                                  candidateLigatures:(nullable NSArray<NSArray<NSNumber *> *> *)ligatures
-                                 candidateStructures:(nullable NSArray<NSArray<NSArray<NSNumber *> *> *> *)structures
+                                          candidates:(NSArray<id<GAGlyphIdentityFields>> *)candidates
                                             vertical:(BOOL)vertical
                                      featureSettings:(NSArray<NSDictionary *> *)featureSettings
                                 baseWritingDirection:(NSInteger)direction
                                          languageTag:(NSString *)languageTag
                                            cancelled:(BOOL (^)(void))cancelled;
-- (nullable NSArray<NSValue *> *)positionsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                     markComponents:(NSArray<NSNumber *> *)components
-                                      markLigatures:(NSArray<NSNumber *> *)ligatures
-                                            content:(NSString *)content
-                                          cancelled:(BOOL (^ _Nullable)(void))cancelled;
+- (nullable NSArray<NSValue *> *)positionsForSequence:(id<GAGlyphIdentityFields>)sequence
+                                             content:(NSString *)content
+                                             metrics:(GASequenceMetrics *)metrics
+                                           cancelled:(BOOL (^_Nullable)(void))cancelled;
 
 - (nullable NSNumber *)verticalGlyph:(uint16_t)glyph;
 /// OS/2 sTypo ascender/descender in font units for this coordinate instance,

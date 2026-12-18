@@ -18,10 +18,10 @@ FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 @end
 
 @interface GAVariantCellView : NSTableCellView
-@property (nonatomic) BOOL showsGlyphThumbnail;
 - (void)configureWithVariant:(GAGlyphVariant *)variant;
 + (CGFloat)rowHeightForVariant:(GAGlyphVariant *)variant;
-@property (nonatomic, readonly) NSSize fullyExpandedSize;
+/// For an offscreen sizing cell only. Updates its labels without building the thumbnail or badges.
+- (NSSize)measureVariant:(GAGlyphVariant *)variant;
 @end
 
 FOUNDATION_EXPORT const CGFloat GAGlyphPopoverMaximumWidth;

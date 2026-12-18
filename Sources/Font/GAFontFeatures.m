@@ -104,7 +104,8 @@ static BOOL GASelectorDefault(NSDictionary *selector) {
     BOOL booleanChoice = group.booleanChoice;
     if (booleanChoice || group.exclusive) {
         NSDictionary *choice = booleanChoice ? group.selectors[selected ? 0 : 1] : selector;
-        [self setExclusiveSelector:choice inGroup:group];
+        if (GASelectorDefault(choice)) [_choices removeObjectForKey:group.identifier];
+        else _choices[group.identifier] = [@{GASelectorKey(choice):@YES} mutableCopy];
     } else {
         NSMutableDictionary *choices = _choices[group.identifier];
         if (!choices) _choices[group.identifier] = choices = [NSMutableDictionary dictionary];
@@ -113,11 +114,6 @@ static BOOL GASelectorDefault(NSDictionary *selector) {
         else choices[key] = @(!selected);
         if (!choices.count) [_choices removeObjectForKey:group.identifier];
     }
-}
-
-- (void)setExclusiveSelector:(NSDictionary *)selector inGroup:(GAFontFeatureGroup *)group {
-    if (GASelectorDefault(selector)) [_choices removeObjectForKey:group.identifier];
-    else _choices[group.identifier] = [@{GASelectorKey(selector):@YES} mutableCopy];
 }
 
 - (NSArray<NSDictionary *> *)settings {

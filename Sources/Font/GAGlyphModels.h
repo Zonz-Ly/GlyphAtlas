@@ -48,6 +48,12 @@ FOUNDATION_EXPORT NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphIDs);
              ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures;
 @end
 
+/// A positioned sequence occupies one horizontal line. Marks need not advance.
+typedef struct {
+    CGFloat advance;
+    NSUInteger baseIndex;
+} GASequenceMetrics;
+
 @interface GAGlyphVariant : NSObject <NSCopying, GAGlyphIdentityFields>
 @property (nonatomic, strong) GAFontBox *fontBox;
 @property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
@@ -59,6 +65,7 @@ FOUNDATION_EXPORT NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphIDs);
 /// Optional shaping origins for drawing. May be empty; drawing consumers treat
 /// missing entries as CGPointZero.
 @property (nonatomic, copy) NSArray<NSValue *> *positions;
+@property (nonatomic) GASequenceMetrics sequenceMetrics;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *featureSources;
 - (void)addFeatureSources:(NSArray<NSString *> *)sources;
 @property (nonatomic, getter=isBase) BOOL base;

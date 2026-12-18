@@ -142,7 +142,7 @@ size_t SubstitutionBuffer::hash() const {
 }
 
 uint64_t SubstitutionBuffer::nextIdentity() const {
-    uint64_t next = 1;
+    uint64_t next = identityFloor_;
     for (const auto &slot : pieces_) {
         slot.piece->summarize();
         next = std::max(next, slot.piece->lastIdentity + 1);

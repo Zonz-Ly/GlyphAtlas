@@ -14,10 +14,13 @@ static const CGFloat GAGlyphGallerySpacingEm = 0.5;
 static const CGFloat GAGlyphGallerySelectionSide = 54.0; // User-measured visible Finder highlight.
 static const NSTimeInterval GAGlyphGalleryHoverDelay = 0.8; // Finder 14 gallery's initial title delay.
 static NSEdgeInsets GAGlyphGalleryInsets(BOOL showsScroller) {
-    CGFloat outer = 11, scrollerBottom = 18;
+    CGFloat outer, scrollerBottom;
     if (@available(macOS 26.0, *)) {
         outer = 12;
         scrollerBottom = 17;
+    } else {
+        outer = 11;
+        scrollerBottom = 18;
     }
     return NSEdgeInsetsMake(outer, outer, showsScroller ? scrollerBottom : outer, outer);
 }
@@ -144,10 +147,10 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 @implementation GAGlyphGallerySelectionView
 - (void)drawRect:(NSRect)dirtyRect {
-    (void)dirtyRect;
     GAGlyphGalleryView *gallery = self.gallery;
-    CGFloat radius = 4;
+    CGFloat radius;
     if (@available(macOS 26.0, *)) radius = 8;
+    else radius = 4;
     NSColor *color = gallery.window.isKeyWindow
         ? NSColor.selectedContentBackgroundColor : NSColor.unemphasizedSelectedContentBackgroundColor;
     [color setFill];
@@ -246,18 +249,18 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)keyDown:(NSEvent *)event {
-    BOOL arrow = event.keyCode >= 123 && event.keyCode <= 126;
-    BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
-    if (!((arrow && GAModifiersAre(event.modifierFlags, 0)) ||
-          (vertical && GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand))))
-        [self closeNamePopover];
+    if (!GAIsGlyphNavigationKey(event, YES)) [self closeNamePopover];
     if (![self.commandTarget performGlyphListKeyEvent:event horizontal:YES])
         [super keyDown:event];
 }
 
-- (void)mouseDown:(NSEvent *)event {
+- (void)resumeMouseHover {
     _keyboardInformation = NO;
     _touchInput = _touchNamePopover = NO;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    [self resumeMouseHover];
     [self.window makeFirstResponder:self];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self selectGlyphAtPoint:point];
@@ -282,7 +285,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    (void)gesture;
     if (touch.type != NSTouchTypeDirect) return NO;
     _keyboardInformation = NO;
     _touchInput = YES;
@@ -298,7 +300,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldBeRequiredToFailByGestureRecognizer:(NSGestureRecognizer *)other {
-    (void)gesture;
     // Keep automatic medium-press mouse tracking from taking a touch away
     // from scrolling. Our native press keeps the system's long-press timing.
     return other.view == self && other != _touchClick && other != _touchDoubleClick &&
@@ -404,20 +405,16 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)mouseEntered:(NSEvent *)event {
-    (void)event;
     [self resumeHoverIfPointerMoved];
     if (!_touchInput) [self updateHoveredName];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
-    (void)event;
-    _keyboardInformation = NO;
-    _touchInput = _touchNamePopover = NO;
+    [self resumeMouseHover];
     [self updateHoveredName];
 }
 
 - (void)mouseExited:(NSEvent *)event {
-    (void)event;
     [self resumeHoverIfPointerMoved];
     if (!_touchInput && !_keyboardInformation) [self closeNamePopover];
 }
@@ -425,8 +422,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 - (void)resumeHoverIfPointerMoved {
     // Reflow can emit tracking entry/exit without moving the pointer.
     if (_keyboardInformation && !NSEqualPoints(NSEvent.mouseLocation, _keyboardMouseLocation)) {
-        _keyboardInformation = NO;
-        _touchInput = _touchNamePopover = NO;
+        [self resumeMouseHover];
     }
 }
 
@@ -508,7 +504,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (BOOL)showsTouchNamePopover {
-    return _touchNamePopover && _namePopover.isShown && !_namePopoverClosing;
+    return _touchNamePopover && self.informationPopoverShown;
 }
 
 - (void)closeNamePopover {
@@ -525,7 +521,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)popoverDidClose:(NSNotification *)notification {
-    (void)notification;
     _namePopoverClosing = NO;
     // Only a new pointer or touch request during closing can reopen it.
     // Recheck the live pointer only for pointer input, never queue a native show.

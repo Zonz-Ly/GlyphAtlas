@@ -16,7 +16,6 @@
 @implementation GADetailContainerView
 
 - (void)drawRect:(NSRect)dirtyRect {
-    [super drawRect:dirtyRect];
     if (self.previewColors) {
         [[self.previewColors colorForRole:GAPreviewColorBackground] setFill];
         NSRectFill(dirtyRect);
@@ -49,7 +48,6 @@
 @property (nonatomic, strong) GAMultiGlyphView *multiView;
 @property (nonatomic, strong) NSScrollView *multiScrollView;
 @property (nonatomic) BOOL updatingMultiLayout;
-@property (nonatomic) CGFloat boundingBoxInsetFraction;
 @property (nonatomic, strong) NSLayoutConstraint *galleryHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *galleryBottomConstraint;
 @property (nonatomic) NSUInteger galleryTransition;
@@ -83,7 +81,7 @@
     self.multiScrollView.hasVerticalScroller = YES;
     self.multiScrollView.hasHorizontalScroller = YES;
     self.multiScrollView.autohidesScrollers = YES;
-    self.multiScrollView.backgroundColor = GABoundingBoxBackgroundColor();
+    self.multiScrollView.backgroundColor = [self.previewColors colorForRole:GAPreviewColorBackground];
     self.multiScrollView.automaticallyAdjustsContentInsets = NO;
     [self.view addSubview:self.multiScrollView];
 
@@ -159,25 +157,14 @@
             weakSelf.onAllGlyphDoubleClick(entry);
         }
     };
-    self.multiView.onGlyphSelected = ^BOOL(NSArray<NSNumber *> *glyphIDs, NSRange range,
-                                      NSArray<NSNumber *> *leadingGlyphIDs, NSRange leadingRange,
-                                      BOOL doubleClick) {
-        return weakSelf.onGlyphSelected
-            ? weakSelf.onGlyphSelected(glyphIDs, range, leadingGlyphIDs, leadingRange, doubleClick) : NO;
+    self.multiView.onGlyphSelected = ^(GAGlyphLayoutRun *hit, BOOL doubleClick) {
+        if (weakSelf.onGlyphSelected) weakSelf.onGlyphSelected(hit, doubleClick);
     };
     self.multiView.onContentSizeChanged = ^{
         [weakSelf updateMultiLayout];
     };
-    // Single- and multi-character views share one bounding-box zoom.
-    self.boundingBoxView.onSideInsetFractionChanged = ^(CGFloat fraction) {
-        weakSelf.multiView.sideInsetFraction = fraction;
-    };
-    self.multiView.onSideInsetFractionChanged = ^(CGFloat fraction) {
-        weakSelf.boundingBoxView.sideInsetFraction = fraction;
-    };
 
-    NSMenu *contextMenu = [NSApp.delegate respondsToSelector:@selector(viewMenuForContextInView:)]
-        ? [(GAAppDelegate *)NSApp.delegate viewMenuForContextInView:self.view] : nil;
+    NSMenu *contextMenu = [(GAAppDelegate *)NSApp.delegate viewMenuForContextInView:self.view];
     self.view.menu = contextMenu;
     self.boundingBoxView.menu = contextMenu;
     self.multiView.menu = contextMenu;
@@ -203,9 +190,6 @@
     if (!scrollView) return NO;
 
     NSWindow *window = self.view.window;
-    BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
-    BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
-    BOOL gridPage = self.viewMode == GAViewModeAllGlyphs && (left || right);
     BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView;
     if (!previewFocused) return NO;
     [scrollView layoutSubtreeIfNeeded];
@@ -213,29 +197,30 @@
         GAScrollToVerticalEdge(scrollView, NO);
     else if (command == @selector(moveToEndOfDocument:) || command == @selector(scrollToEndOfDocument:))
         GAScrollToVerticalEdge(scrollView, YES);
-    else if (command == @selector(pageUp:) || command == @selector(scrollPageUp:))
-        [scrollView pageUp:nil];
-    else if (command == @selector(pageDown:) || command == @selector(scrollPageDown:))
-        [scrollView pageDown:nil];
     else {
-        NSRect bounds = scrollView.contentView.bounds;
-        if (command == @selector(moveUp:) || command == @selector(scrollLineUp:) ||
-            command == @selector(moveDown:) || command == @selector(scrollLineDown:)) {
-            CGFloat line = self.viewMode == GAViewModeAllGlyphs
-                ? self.allGlyphsView.rowStride : self.multiView.lineStride;
+        NSClipView *clip = scrollView.contentView;
+        NSRect bounds = clip.bounds;
+        BOOL grid = self.viewMode == GAViewModeAllGlyphs;
+        BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
+        BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
+        BOOL pageUp = command == @selector(pageUp:) || command == @selector(scrollPageUp:) || (grid && left);
+        BOOL pageDown = command == @selector(pageDown:) || command == @selector(scrollPageDown:) || (grid && right);
+        BOOL down = command == @selector(moveDown:) || command == @selector(scrollLineDown:);
+        if (pageUp || pageDown) {
+            NSRect page = clip.safeAreaRect;
+            if (!grid && self.multiView.vertical)
+                bounds.origin.x += NSWidth(page) * (pageDown ? -1 : 1);
+            else
+                bounds.origin.y += NSHeight(page) * (clip.flipped == pageDown ? 1 : -1);
+        } else if (down || command == @selector(moveUp:) || command == @selector(scrollLineUp:)) {
+            CGFloat line = grid ? self.allGlyphsView.rowStride : self.multiView.lineStride;
             if (line <= 0) line = scrollView.verticalLineScroll;
-            CGFloat vertical = line * (scrollView.contentView.flipped ? 1 : -1);
-            if (command == @selector(moveUp:) || command == @selector(scrollLineUp:)) bounds.origin.y -= vertical;
-            else bounds.origin.y += vertical;
-        } else if (gridPage) {
-            CGFloat page = NSHeight(scrollView.contentView.safeAreaRect);
-            bounds.origin.y += page * (scrollView.contentView.flipped == right ? 1 : -1);
+            bounds.origin.y += line * (clip.flipped == down ? 1 : -1);
         } else if (left || right) {
             CGFloat line = self.multiView.vertical ? self.multiView.lineStride : scrollView.horizontalLineScroll;
             if (line <= 0) line = scrollView.horizontalLineScroll;
             bounds.origin.x += line * (right ? 1 : -1);
-        }
-        else return NO;
+        } else return NO;
         GAScrollToProposedBounds(scrollView, bounds);
     }
     return YES;
@@ -267,7 +252,7 @@
 }
 
 - (void)setUsesToolbarSafeArea:(BOOL)enabled {
-    self.multiView.allowsGlyphInspection = enabled;
+    [self.multiView setAllowsGlyphInspection:enabled];
     self.boundingBoxView.constrainsPageAtToolbar = enabled;
     [self.allGlyphsView setScrollsUnderToolbar:enabled];
     GAPreserveScrollPosition(self.multiScrollView, ^{
@@ -410,13 +395,13 @@
 
 - (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation {
     self.previewColors = [[GAPreviewColors alloc] initWithRepresentation:representation];
-    self.boundingBoxView.previewColors = self.previewColors;
-    self.multiView.previewColors = self.previewColors;
     [self refreshPreviewColors];
 }
 
 - (void)refreshPreviewColors {
     ((GADetailContainerView *)self.view).previewColors = self.previewColors;
+    self.boundingBoxView.previewColors = self.previewColors;
+    self.multiView.previewColors = self.previewColors;
     self.view.needsDisplay = YES;
     self.multiScrollView.backgroundColor =
         [self.previewColors colorForRole:GAPreviewColorBackground];
@@ -459,28 +444,22 @@
     return [self.multiView glyphHitInTextRange:range];
 }
 
+- (BOOL)showsMetrics {
+    return self.viewMode == GAViewModeMultiCharacter ? self.multiView.showsMetrics : self.boundingBoxView.showsMetrics;
+}
+
 - (void)setShowsMetrics:(BOOL)showsMetrics {
-    self.boundingBoxView.showsMetrics = showsMetrics;
-    self.multiView.showsMetrics = showsMetrics;
-}
-
-- (CGFloat)boundingBoxInsetFraction {
-    return self.boundingBoxView.sideInsetFraction;
-}
-
-- (void)setBoundingBoxInsetFraction:(CGFloat)fraction {
-    self.boundingBoxView.sideInsetFraction = fraction;
-    self.multiView.sideInsetFraction = fraction;
+    if (self.viewMode == GAViewModeMultiCharacter) self.multiView.showsMetrics = showsMetrics;
+    else self.boundingBoxView.showsMetrics = showsMetrics;
 }
 
 #pragma mark - Page zoom
 
-/// The page occupies (1 - 2 * inset) of the viewport. Keyboard zoom scales that
-/// fraction instead of the inset so the visual step stays constant.
 - (void)scaleBoundingBoxBy:(CGFloat)factor {
-    CGFloat page = GABoundingBoxPageFractionForScale(
-        1.0 - 2.0 * self.boundingBoxInsetFraction, factor);
-    self.boundingBoxInsetFraction = (1.0 - page) * 0.5;
+    if (self.viewMode == GAViewModeMultiCharacter)
+        self.multiView.sideInsetFraction = GAScaledSideInsetFraction(self.multiView.sideInsetFraction, factor);
+    else
+        self.boundingBoxView.sideInsetFraction = GAScaledSideInsetFraction(self.boundingBoxView.sideInsetFraction, factor);
 }
 
 - (void)zoomBoundingBoxIn {
@@ -515,7 +494,7 @@
             [self.allGlyphsView resetZoom];
             break;
         case GAViewModeSingleGlyph:
-            self.boundingBoxInsetFraction = GABoundingBoxDefaultSideInsetFraction;
+            self.boundingBoxView.sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
             break;
         case GAViewModeMultiCharacter:
             [self.multiView resetLayoutScale];
@@ -536,22 +515,25 @@
 
 #pragma mark - Multi-character view
 
-- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups {
-    NSPoint origin = self.multiScrollView.contentView.bounds.origin;
-    [self.multiView setText:text groups:groups];
+/// Relayout can move the clip view; keep the reader at the same scroll origin.
+- (void)restoreMultiScrollOrigin:(NSPoint)origin {
     NSRect bounds = self.multiScrollView.contentView.bounds;
     bounds.origin = origin;
     GAScrollToProposedBounds(self.multiScrollView, bounds);
 }
 
-- (NSDictionary<NSValue *, NSNumber *> *)singleMultiGlyphsForSourceRanges:(NSSet<NSValue *> *)ranges {
+- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups {
+    NSPoint origin = self.multiScrollView.contentView.bounds.origin;
+    [self.multiView setText:text groups:groups];
+    [self restoreMultiScrollOrigin:origin];
+}
+
+- (GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
     [self updateMultiLayoutIncludingHidden:YES];
-    NSDictionary *glyphs = [self.multiView singleGlyphsForSourceRanges:ranges];
-    NSRect bounds = self.multiScrollView.contentView.bounds;
-    bounds.origin = origin;
-    GAScrollToProposedBounds(self.multiScrollView, bounds);
-    return glyphs;
+    GAGlyphLayoutRun *hit = [self.multiView singleGlyphForSuffixOfRange:range];
+    [self restoreMultiScrollOrigin:origin];
+    return hit;
 }
 
 - (void)setTextAlignment:(NSTextAlignment)alignment {
@@ -576,7 +558,10 @@
 
 - (NSDictionary *)currentPreviewSettings {
     return @{@"colors":self.previewColors.representation,
-        @"boxInset":@(self.boundingBoxInsetFraction),
+        @"showsMetrics":@(self.boundingBoxView.showsMetrics),
+        @"boxInset":@(self.boundingBoxView.sideInsetFraction),
+        @"showsPage":@(self.multiView.showsMetrics),
+        @"pageInset":@(self.multiView.sideInsetFraction),
         @"textScale":@(self.multiView.textScale),
         @"lineHeightMultiple":@(self.multiView.lineHeightMultiple),
         @"cellScale":@(self.allGlyphsView.cellScale)};
@@ -585,7 +570,10 @@
 - (void)applyOpeningSettings:(NSDictionary *)settings {
     [self view];
     if ([settings[@"colors"] count]) [self applyPreviewColorRepresentation:settings[@"colors"]];
-    if (settings[@"boxInset"]) self.boundingBoxInsetFraction = [settings[@"boxInset"] doubleValue];
+    if (settings[@"showsMetrics"]) self.boundingBoxView.showsMetrics = [settings[@"showsMetrics"] boolValue];
+    if (settings[@"boxInset"]) self.boundingBoxView.sideInsetFraction = [settings[@"boxInset"] doubleValue];
+    if (settings[@"showsPage"]) self.multiView.showsMetrics = [settings[@"showsPage"] boolValue];
+    if (settings[@"pageInset"]) self.multiView.sideInsetFraction = [settings[@"pageInset"] doubleValue];
     if (settings[@"textScale"]) self.multiView.textScale = [settings[@"textScale"] doubleValue];
     if (settings[@"lineHeightMultiple"]) self.multiView.lineHeightMultiple = [settings[@"lineHeightMultiple"] doubleValue];
     if (settings[@"cellScale"]) self.allGlyphsView.cellScale = [settings[@"cellScale"] doubleValue];

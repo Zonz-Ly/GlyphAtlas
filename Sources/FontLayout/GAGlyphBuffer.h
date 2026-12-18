@@ -61,6 +61,10 @@ struct Cluster {
     LigatureStructures ligatureStructures{};
 };
 std::vector<Cluster> clusters(const Buffer &buffer);
+/// Mark-first owner labels: 1, 2, ... in order of first marked component,
+/// with an empty owner list meaning one implicit owner.
+std::map<uint64_t, uint64_t> markOwnerLabels(
+    const std::vector<int> &components, const std::vector<uint64_t> &owners);
 LigatureStructures canonicalLigatureStructures(
     const std::vector<int> &components, const std::vector<uint64_t> &owners,
     LigatureStructures structures);
@@ -94,6 +98,18 @@ struct Trace {
     bool provenance = false;
     bool incomplete = false;
     std::vector<TraceStep> steps;
+    /// Inventory: one per plan step that ran. A step no rule matched in left every candidate as
+    /// it was; the cost is at most what the step takes of the budget wherever it stands in a plan.
+    /// `changes` counts the changes found up to the end of the step.
+    /// After a step that matched and was not the last: the distinct glyphs of all candidates, and
+    /// at most what a following step costs when none of them starts a rule of its lookup.
+    struct Outcome {
+        bool matched;
+        size_t cost, changes;
+        std::vector<Glyph> glyphs;
+        size_t idle;
+    };
+    std::vector<Outcome> outcomes;
     void changed(const Buffer &before, const Buffer &after, const std::string &feature);
 };
 // Limits on discovery are separate from table errors and cancellation.
@@ -107,6 +123,10 @@ struct Cancellation {
             throw QueryCancelled{};
     }
 };
+// Reverses parallel per-glyph sequences together.
+template <typename... Sequences> void reverseEach(Sequences &...sequences) {
+    (std::reverse(sequences.begin(), sequences.end()), ...);
+}
 inline void checkCancellation(const Cancellation *cancellation) {
     if (cancellation)
         cancellation->check();
@@ -129,6 +149,11 @@ struct Budget {
         --remaining;
         if (cancellation && remaining % pollInterval == 0)
             cancellation->check();
+    }
+    // As many steps at once, for a pass known to do nothing else.
+    void spend(size_t count) {
+        remaining = remaining < count ? 0 : remaining - count + 1;
+        step();
     }
     // For inventory loops that do not charge the font execution budget.
     void poll() {

@@ -2,6 +2,7 @@
 #include "GAAAT.h"
 #include "GAVariation.h"
 #include <array>
+#include <cmath>
 
 // OpenType positioning.
 
@@ -406,18 +407,13 @@ class Positioning {
                 const Metrics &metrics, Buffer &buffer, const Cancellation *cancellation)
         : lookups_(lookups), gdef_(gdef), metrics_(metrics), settings_(settings), buffer_(buffer),
           budget_(buffer.size(), cancellation) {}
-    void run(const std::vector<LookupStep> &plan, const Kerning *fallback) {
+    void run(const std::vector<LookupStep> &plan, const Kerning *fallback, bool gpos) {
         setNominalPositions(buffer_, metrics_, settings_.vertical, budget_.cancellation);
-        for (auto &item : buffer_) {
-            budget_.poll();
-            if (gdef_.glyphClasses.get(item.glyph) == 3) {
-                item.xAdvance = 0;
-                item.yAdvance = 0;
-            }
-        }
+        if (!gpos)
+            zeroMarkAdvances(buffer_, gdef_, settings_.script, false, budget_.cancellation);
         if (fallback) {
             Buffer before = buffer_;
-            try { fallback->position(buffer_, settings_, gdef_, budget_.cancellation); }
+            try { fallback->position(buffer_, settings_, gdef_, metrics_, budget_.cancellation); }
             catch (const InvalidTable &) { buffer_ = std::move(before); }
         }
         for (auto step : plan)
@@ -425,6 +421,8 @@ class Positioning {
                 auto result = apply(step.lookup, i);
                 i = result.matched ? result.next : i + 1;
             }
+        if (gpos)
+            zeroMarkAdvances(buffer_, gdef_, settings_.script, true, budget_.cancellation);
         std::set<size_t> done, path;
         std::vector<size_t> keys;
         size_t penCount = 0;
@@ -460,9 +458,35 @@ bool OpenType::position(Buffer &buffer, const GDEF &gdef, const Settings &settin
     bool ownsKerning;
     auto steps = buildPlan(settings, branch, &ownsKerning);
     Positioning(lookups_, gdef, settings, metrics, buffer, cancellation)
-        .run(steps, ownsKerning ? nullptr : fallback);
+        .run(steps, ownsKerning ? nullptr : fallback, bool(data_));
     checkCancellation(cancellation);
     return ownsKerning;
+}
+void zeroMarkAdvances(Buffer &buffer, const GDEF &gdef, Tag script, bool gpos,
+                      const Cancellation *cancellation) {
+    static constexpr Tag keeping[] = {
+        tag('d', 'e', 'v', 'a'), tag('d', 'e', 'v', '2'), tag('d', 'e', 'v', '3'),
+        tag('b', 'e', 'n', 'g'), tag('b', 'n', 'g', '2'), tag('g', 'u', 'r', 'u'),
+        tag('g', 'u', 'r', '2'), tag('g', 'u', 'j', 'r'), tag('g', 'j', 'r', '2'),
+        tag('o', 'r', 'y', 'a'), tag('o', 'r', 'y', '2'), tag('t', 'a', 'm', 'l'),
+        tag('t', 'm', 'l', '2'), tag('t', 'e', 'l', 'u'), tag('t', 'e', 'l', '2'),
+        tag('k', 'n', 'd', 'a'), tag('k', 'n', 'd', '2'), tag('m', 'l', 'y', 'm'),
+        tag('m', 'l', 'm', '2'), tag('s', 'i', 'n', 'h'), tag('k', 'h', 'm', 'r'),
+    };
+    static constexpr Tag fallback[] = {
+        tag('D', 'F', 'L', 'T'), tag('l', 'a', 't', 'n'), tag('g', 'r', 'e', 'k'),
+        tag('c', 'y', 'r', 'l'), tag('a', 'r', 'a', 'b'), tag('h', 'a', 'n', 'i'),
+        tag('k', 'a', 'n', 'a'), tag('e', 't', 'h', 'i'),
+    };
+    if (gpos ? std::find(std::begin(keeping), std::end(keeping), script) != std::end(keeping)
+             : std::find(std::begin(fallback), std::end(fallback), script) == std::end(fallback))
+        return;
+    Budget polling(buffer.size(), cancellation);
+    for (auto &item : buffer) {
+        polling.poll();
+        if (gdef.glyphClasses.get(item.glyph) == 3)
+            item.xAdvance = item.yAdvance = 0;
+    }
 }
 } // namespace ga::layout
 
@@ -517,8 +541,28 @@ void adjust(Buffer &buffer, KerningDeltas &deltas, size_t first, size_t second, 
         previous += value;
     }
 }
-void table(View table, bool extended, Buffer &buffer, const Settings &settings, const GDEF &gdef,
-           KerningDeltas &deltas, Budget &budget) {
+// Scalar of one gvar shared tuple (a peak without an intermediate region) at
+// this instance. Unknown coordinates take the static path: no variation.
+double sharedTupleScalar(View gvar, unsigned tuple, const Metrics &metrics) {
+    if (!metrics.variationCoordinatesValid)
+        return 0;
+    unsigned axes = gvar.u16(4);
+    if (tuple >= gvar.u16(6) || axes != metrics.normalized.size())
+        throw InvalidTable("kerning tuple outside gvar");
+    View peaks = gvar.at(gvar.u32(8) + size_t(tuple) * axes * 2);
+    double scalar = 1;
+    for (unsigned axis = 0; axis < axes; axis++) {
+        double peak = peaks.f2dot14(axis * 2), value = metrics.normalized[axis];
+        if (peak == 0)
+            continue;
+        if (value == 0 || (value < 0) != (peak < 0) || std::abs(value) > std::abs(peak))
+            return 0;
+        scalar *= value / peak;
+    }
+    return scalar;
+}
+void table(View table, bool extended, View gvar, Buffer &buffer, const Settings &settings, const GDEF &gdef,
+           const Metrics &metrics, KerningDeltas &deltas, Budget &budget) {
     if (!table)
         return;
     bool apple = extended || table.u16(0) != 0;
@@ -546,8 +590,16 @@ void table(View table, bool extended, Buffer &buffer, const Settings &settings, 
         if (!apple && (coverage & 2))
             continue;
         bool overrideValue = !apple && (coverage & 8);
-        if ((extended && (coverage & 0x20000000)) || (apple && !extended && (coverage & 0x2000)))
-            throw InvalidTable("variation kerning requires tuple data");
+        if (extended && (coverage & 0x20000000))
+            throw InvalidTable("unsupported kerx variation subtable");
+        // An Apple kern variation subtable adds its values scaled by the tuple
+        // and truncated toward zero, as CoreText does.
+        double scale = 1;
+        if (apple && !extended && (coverage & 0x2000)) {
+            scale = sharedTupleScalar(gvar, sub.u16(6), metrics);
+            if (scale == 0)
+                continue;
+        }
         for (size_t i = 0; i < buffer.size(); i++) {
             budget.poll();
             if (gdef.glyphClasses.get(buffer[i].glyph) == 3)
@@ -594,12 +646,48 @@ void table(View table, bool extended, Buffer &buffer, const Settings &settings, 
             } else
                 throw InvalidTable("unsupported kerning subtable format");
             if (value)
-                adjust(buffer, deltas, i, j, *value, vertical, cross, overrideValue);
+                adjust(buffer, deltas, i, j, std::trunc(*value * scale), vertical, cross, overrideValue);
         }
     }
 }
 } // namespace
-void Kerning::position(Buffer &buffer, const Settings &settings, const GDEF &gdef,
+bool Kerning::readsWholeKerx() const {
+    try {
+        unsigned count = kerx_ ? kerx_.u32(4) : 0;
+        size_t at = 8;
+        for (unsigned i = 0; i < count; i++) {
+            View sub = kerx_.at(at);
+            size_t size = sub.u32(0);
+            uint32_t coverage = sub.u32(4);
+            unsigned format = coverage & 255;
+            if (size < 12 || (format != 0 && format != 2) || (coverage & 0x20000000))
+                return false;
+            at += size;
+        }
+        return count > 0;
+    } catch (const InvalidTable &) {
+        return false;
+    }
+}
+bool Kerning::needsSharedTuples() const {
+    try {
+        if (kerx_ || !kern_ || kern_.u16(0) == 0)
+            return false;
+        size_t at = 8;
+        for (unsigned i = 0, count = kern_.u32(4); i < count; i++) {
+            View sub = kern_.at(at);
+            size_t size = sub.u32(0);
+            if (size < 8)
+                return false;
+            if (sub.u16(4) & 0x2000)
+                return true;
+            at += size;
+        }
+    } catch (const InvalidTable &) {
+    }
+    return false;
+}
+void Kerning::position(Buffer &buffer, const Settings &settings, const GDEF &gdef, const Metrics &metrics,
                        const Cancellation *cancellation) const {
     checkCancellation(cancellation);
     if (!kern_ && !kerx_) return;
@@ -609,9 +697,9 @@ void Kerning::position(Buffer &buffer, const Settings &settings, const GDEF &gde
     KerningDeltas deltas(buffer.size());
     Budget budget(buffer.size(), cancellation);
     if (kerx_)
-        table(kerx_, true, buffer, settings, gdef, deltas, budget);
+        table(kerx_, true, gvar_, buffer, settings, gdef, metrics, deltas, budget);
     else
-        table(kern_, false, buffer, settings, gdef, deltas, budget);
+        table(kern_, false, gvar_, buffer, settings, gdef, metrics, deltas, budget);
     checkCancellation(cancellation);
 }
 } // namespace ga::layout

@@ -9,6 +9,12 @@
 static NSString *const GARecentFontPathsKey = @"GAPersistentRecentFontPaths";
 static NSString *const GASavedPalettesKey = @"GASavedPalettes";
 
+static NSMenuItem *GAAddMenuItem(NSMenu *menu, NSString *title, SEL action, NSString *key, id target) {
+    NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:key];
+    item.target = target;
+    return item;
+}
+
 static void GAAddDisabledMenuItem(NSMenu *menu, NSString *title) {
     [menu addItemWithTitle:title action:nil keyEquivalent:@""].enabled = NO;
 }
@@ -126,8 +132,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 - (NSMenuItem *)addSavedItemWithTitle:(NSString *)title value:(id)value target:(id)target {
     SEL action = self.deleting ? @selector(deleteSavedItem:)
         : (self.paletteMenu ? @selector(useSavedPalette:) : @selector(useSavedText:));
-    NSMenuItem *item = [self addItemWithTitle:title action:action keyEquivalent:@""];
-    item.target = target;
+    NSMenuItem *item = GAAddMenuItem(self, title, action, @"", target);
     item.representedObject = value;
     item.enabled = self.deleting || self.controller.fontURL != nil;
     return item;
@@ -140,20 +145,21 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 @implementation GAContextViewMenu
 @end
 
-@interface GAFontFeaturesMenu : NSMenu
+/// Menus rebuilt for one window; each subclass marks its menuNeedsUpdate: role.
+@interface GAControllerMenu : NSMenu
 @property(nonatomic, weak) GAMainWindowController *controller;
+@end
+@implementation GAControllerMenu
+@end
+@interface GAFontFeaturesMenu : GAControllerMenu
 @end
 @implementation GAFontFeaturesMenu
 @end
-
-@interface GAGlyphFeatureFilterMenu : NSMenu
-@property(nonatomic, weak) GAMainWindowController *controller;
+@interface GAGlyphFeatureFilterMenu : GAControllerMenu
 @end
 @implementation GAGlyphFeatureFilterMenu
 @end
-
-@interface GALoclLanguageMenu : NSMenu
-@property(nonatomic, weak) GAMainWindowController *controller;
+@interface GALoclLanguageMenu : GAControllerMenu
 @end
 @implementation GALoclLanguageMenu
 @end
@@ -371,11 +377,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 #pragma mark - Open panel
 
 - (void)openFont:(id)sender {
-    [self showFontOpenPanelAtDirectory:nil];
-}
-
-- (void)showFontOpenPanelAtDirectory:(NSURL *)directory {
-    [self showFontOpenPanelAtDirectory:directory restoringFrame:nil];
+    [self showFontOpenPanelAtDirectory:nil restoringFrame:nil];
 }
 
 - (void)showFontOpenPanelAtDirectory:(NSURL *)directory restoringFrame:(NSValue *)frame {
@@ -470,8 +472,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     NSMutableArray<NSURL *> *urls = [NSMutableArray array];
     for (NSString *path in [self.preferences arrayForKey:GARecentFontPathsKey]) {
         NSURL *url = [NSURL fileURLWithPath:path];
-        if (url.isFileURL &&
-            [[NSFileManager defaultManager] fileExistsAtPath:url.path] &&
+        if ([[NSFileManager defaultManager] fileExistsAtPath:url.path] &&
             GAFontURLIsFont(url)) {
             [urls addObject:url];
         }
@@ -502,24 +503,17 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         NSString *title = url.lastPathComponent.length > 0
             ? url.lastPathComponent
             : url.path;
-        NSMenuItem *item = [menu addItemWithTitle:title
-                                           action:@selector(openRecentFont:)
-                                    keyEquivalent:@""];
-        item.target = self;
+        NSMenuItem *item = GAAddMenuItem(menu, title, @selector(openRecentFont:), @"", self);
         item.representedObject = url;
     }
 
     [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *clear = [menu addItemWithTitle:NSLocalizedString(@"Clear Menu", @"Clear Menu")
-                                        action:@selector(clearRecentFonts:)
-                                 keyEquivalent:@""];
-    clear.target = self;
+    GAAddMenuItem(menu, NSLocalizedString(@"Clear Menu", @"Clear Menu"),
+        @selector(clearRecentFonts:), @"", self);
 }
 
 - (void)openRecentFont:(NSMenuItem *)sender {
-    NSURL *url = sender.representedObject;
-    if (![url isKindOfClass:NSURL.class]) return;
-    [self openWindowForFontURL:url];
+    [self openWindowForFontURL:sender.representedObject];
 }
 
 - (void)clearRecentFonts:(id)sender {
@@ -766,10 +760,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     NSMenu *appMenu = [[NSMenu alloc] initWithTitle:appName];
     appItem.submenu = appMenu;
 
-    NSMenuItem *about = [appMenu addItemWithTitle:NSLocalizedString(@"About Glyph Atlas", @"About Glyph Atlas")
-                                           action:@selector(orderFrontStandardAboutPanel:)
-                                    keyEquivalent:@""];
-    about.target = NSApp;
+    GAAddMenuItem(appMenu, NSLocalizedString(@"About Glyph Atlas", @"About Glyph Atlas"),
+        @selector(orderFrontStandardAboutPanel:), @"", NSApp);
     [appMenu addItem:[NSMenuItem separatorItem]];
 
     NSMenu *servicesMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Services", @"Services")];
@@ -781,29 +773,20 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
     [appMenu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *hide = [appMenu addItemWithTitle:NSLocalizedString(@"Hide Glyph Atlas", @"Hide Glyph Atlas")
-                                          action:@selector(hide:)
-                                   keyEquivalent:@"h"];
-    hide.target = NSApp;
+    GAAddMenuItem(appMenu, NSLocalizedString(@"Hide Glyph Atlas", @"Hide Glyph Atlas"),
+        @selector(hide:), @"h", NSApp);
 
-    NSMenuItem *hideOthers = [appMenu addItemWithTitle:NSLocalizedString(@"Hide Others", @"Hide Others")
-                                                action:@selector(hideOtherApplications:)
-                                         keyEquivalent:@"h"];
-    hideOthers.keyEquivalentModifierMask = NSEventModifierFlagCommand |
-                                          NSEventModifierFlagOption;
-    hideOthers.target = NSApp;
+    NSMenuItem *hideOthers = GAAddMenuItem(appMenu, NSLocalizedString(@"Hide Others", @"Hide Others"),
+        @selector(hideOtherApplications:), @"h", NSApp);
+    hideOthers.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
 
-    NSMenuItem *showAll = [appMenu addItemWithTitle:NSLocalizedString(@"Show All", @"Show All")
-                                             action:@selector(unhideAllApplications:)
-                                      keyEquivalent:@""];
-    showAll.target = NSApp;
+    GAAddMenuItem(appMenu, NSLocalizedString(@"Show All", @"Show All"),
+        @selector(unhideAllApplications:), @"", NSApp);
 
     [appMenu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *quit = [appMenu addItemWithTitle:NSLocalizedString(@"Quit Glyph Atlas", @"Quit Glyph Atlas")
-                                          action:@selector(terminate:)
-                                   keyEquivalent:@"q"];
-    quit.target = NSApp;
+    GAAddMenuItem(appMenu, NSLocalizedString(@"Quit Glyph Atlas", @"Quit Glyph Atlas"),
+        @selector(terminate:), @"q", NSApp);
 
     // File
     NSMenuItem *fileItem = [mainMenu addItemWithTitle:NSLocalizedString(@"File", @"File")
@@ -812,10 +795,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     NSMenu *fileMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"File", @"File")];
     fileItem.submenu = fileMenu;
 
-    NSMenuItem *open = [fileMenu
-        addItemWithTitle:NSLocalizedString(@"Open…", @"Open font")
-                  action:@selector(openFont:) keyEquivalent:@"o"];
-    open.target = self;
+    NSMenuItem *open = GAAddMenuItem(fileMenu, NSLocalizedString(@"Open…", @"Open font"),
+        @selector(openFont:), @"o", self);
     GAAddHiddenShortcut(open, @"n");
 
     NSString *recentTitle = NSLocalizedString(@"Open Recent", @"Open Recent");
@@ -829,16 +810,10 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     self.recentMenu = recentMenu;
     [self rebuildRecentMenu];
 
-    NSMenuItem *copyToFontBook = [fileMenu
-        addItemWithTitle:NSLocalizedString(@"Copy to Font Book", @"Copy to Font Book")
-                  action:@selector(copyToFontBook:)
-           keyEquivalent:@""];
-    copyToFontBook.target = self;
-    NSMenuItem *copyToAllUsers = [fileMenu
-        addItemWithTitle:NSLocalizedString(@"Copy to All Users", @"Copy font to the shared Fonts folder")
-                  action:@selector(copyToFontBook:)
-           keyEquivalent:@""];
-    copyToAllUsers.target = self;
+    GAAddMenuItem(fileMenu, NSLocalizedString(@"Copy to Font Book", @"Copy to Font Book"),
+        @selector(copyToFontBook:), @"", self);
+    NSMenuItem *copyToAllUsers = GAAddMenuItem(fileMenu, NSLocalizedString(@"Copy to All Users", @"Copy font to the shared Fonts folder"),
+        @selector(copyToFontBook:), @"", self);
     copyToAllUsers.tag = GAFontFolderAllUsers;
     copyToAllUsers.alternate = YES;
     copyToAllUsers.keyEquivalentModifierMask = NSEventModifierFlagOption;
@@ -876,7 +851,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     NSMenuItem *viewItem = [mainMenu addItemWithTitle:NSLocalizedString(@"View", @"View")
                                                action:nil
                                         keyEquivalent:@""];
-    self.viewMenu = [self buildViewMenuIncludingZoom:YES];
+    self.viewMenu = [self buildViewMenuForMainMenu:YES];
     self.viewMenu.delegate = self;
     viewItem.submenu = self.viewMenu;
 
@@ -901,10 +876,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     helpItem.submenu = helpMenu;
     NSApp.helpMenu = helpMenu;
 
-    NSMenuItem *help = [helpMenu addItemWithTitle:NSLocalizedString(@"Glyph Atlas Help", @"Glyph Atlas Help")
-                                           action:@selector(showHelp:)
-                                    keyEquivalent:@"?"];
-    help.target = self;
+    GAAddMenuItem(helpMenu, NSLocalizedString(@"Glyph Atlas Help", @"Glyph Atlas Help"),
+        @selector(showHelp:), @"?", self);
 
     NSApp.mainMenu = mainMenu;
     GAApplyMenuItemImages(mainMenu);
@@ -957,14 +930,11 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         NSString *title = saved.count
             ? NSLocalizedString(@"Clear All Saved Palettes", @"Delete every saved palette")
             : NSLocalizedString(@"No Saved Palettes", @"Empty saved palettes list");
-        NSMenuItem *command = [menu addItemWithTitle:title
-            action:saved.count ? @selector(clearSavedItems:) : NULL keyEquivalent:@""];
-        command.target = self;
+        NSMenuItem *command = GAAddMenuItem(menu, title, saved.count ? @selector(clearSavedItems:) : NULL, @"", self);
         command.enabled = saved.count > 0;
     } else {
-        NSMenuItem *command = [menu addItemWithTitle:NSLocalizedString(@"Follow System", @"Restore all preview colors")
-            action:@selector(followSystemColors:) keyEquivalent:@""];
-        command.target = self;
+        NSMenuItem *command = GAAddMenuItem(menu, NSLocalizedString(@"Follow System", @"Restore all preview colors"),
+            @selector(followSystemColors:), @"", self);
         command.enabled = hasFont;
         command.state = current.systemState;
     }
@@ -981,16 +951,13 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     }
     if (menu.deleting) return;
     if (hasFont && current.systemState != NSControlStateValueOn && !currentIsSaved) {
-        NSMenuItem *save = [menu addItemWithTitle:NSLocalizedString(@"Save Current Palette", @"Save the three current preview colors")
-            action:@selector(saveCurrentPalette:) keyEquivalent:@""];
-        save.target = self;
+        GAAddMenuItem(menu, NSLocalizedString(@"Save Current Palette", @"Save the three current preview colors"),
+            @selector(saveCurrentPalette:), @"", self);
     }
     [menu addItem:NSMenuItem.separatorItem];
     for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
         GAPreviewColorRole role = GAPaletteRoles[i];
-        NSMenuItem *item = [menu addItemWithTitle:GAPaletteRoleTitle(role)
-            action:@selector(choosePreviewColor:) keyEquivalent:@""];
-        item.target = self;
+        NSMenuItem *item = GAAddMenuItem(menu, GAPaletteRoleTitle(role), @selector(choosePreviewColor:), @"", self);
         item.tag = role;
         item.enabled = hasFont;
     }
@@ -999,15 +966,14 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 - (NSMenuItem *)addZoomAlternateWithTitle:(NSString *)title action:(SEL)action
                            keyEquivalent:(NSString *)key modifier:(NSEventModifierFlags)modifier
                                    toMenu:(NSMenu *)menu {
-    NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:key];
-    item.target = self;
+    NSMenuItem *item = GAAddMenuItem(menu, title, action, key, self);
     item.keyEquivalentModifierMask = NSEventModifierFlagCommand | modifier;
     item.alternate = YES;
     return item;
 }
 
-- (NSMenu *)buildViewMenuIncludingZoom:(BOOL)includeZoom {
-    NSMenu *menu = [[(includeZoom ? NSMenu.class : GAContextViewMenu.class) alloc]
+- (NSMenu *)buildViewMenuForMainMenu:(BOOL)mainMenu {
+    NSMenu *menu = [[(mainMenu ? NSMenu.class : GAContextViewMenu.class) alloc]
         initWithTitle:NSLocalizedString(@"View", @"View")];
     // Menu order is also the shortcut order: Single ⌘1, Multi ⌘2, All ⌘3.
     const struct {
@@ -1020,22 +986,19 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     };
     for (NSUInteger index = 0; index < sizeof(viewItems) / sizeof(*viewItems); index++) {
         GAViewMode mode = viewItems[index].mode;
-        NSMenuItem *item = [menu addItemWithTitle:GAViewModeTitle(mode)
-                                           action:@selector(switchViewMode:)
-                                    keyEquivalent:viewItems[index].key];
-        item.target = self;
+        NSMenuItem *item = GAAddMenuItem(menu, GAViewModeTitle(mode),
+            @selector(switchViewMode:), viewItems[index].key, self);
         item.tag = mode;
         if (@available(macOS 26.0, *))
             GASetViewModeMenuItemImage(item, mode);
     }
     [menu addItem:[NSMenuItem separatorItem]];
-    if (!includeZoom) {
+    if (!mainMenu) {
         [self addGlyphFeatureFilterToMenu:menu];
         [menu addItem:NSMenuItem.separatorItem];
     } else {
-        NSMenuItem *navigation = [menu addItemWithTitle:NSLocalizedString(@"Navigation", @"Toggle navigation")
-                                                 action:@selector(toggleGlyphNavigation:) keyEquivalent:@"g"];
-        navigation.target = self;
+        NSMenuItem *navigation = GAAddMenuItem(menu, NSLocalizedString(@"Navigation", @"Toggle navigation"),
+            @selector(toggleGlyphNavigation:), @"g", self);
         navigation.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand;
         const struct {
             NSString *title;
@@ -1049,27 +1012,21 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
              @"]", @selector(navigateForward:), NSRightArrowFunctionKey},
         };
         for (NSUInteger i = 0; i < sizeof(navigationItems) / sizeof(*navigationItems); i++) {
-            NSMenuItem *item = [menu addItemWithTitle:navigationItems[i].title
-                                            action:navigationItems[i].action
-                                     keyEquivalent:navigationItems[i].key];
-            item.target = self;
+            NSMenuItem *item = GAAddMenuItem(menu, navigationItems[i].title,
+                navigationItems[i].action, navigationItems[i].key, self);
             GAAddHiddenShortcut(item, [NSString stringWithCharacters:&navigationItems[i].arrow length:1]);
         }
         [menu addItem:NSMenuItem.separatorItem];
-        NSMenuItem *sidebar = [menu addItemWithTitle:NSLocalizedString(@"Hide Sidebar", @"Hide the glyph sidebar")
-                                              action:@selector(toggleSidebar:) keyEquivalent:@"s"];
-        sidebar.target = self;
+        NSMenuItem *sidebar = GAAddMenuItem(menu, NSLocalizedString(@"Hide Sidebar", @"Hide the glyph sidebar"),
+            @selector(toggleSidebar:), @"s", self);
         sidebar.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand;
     }
 
-    NSString *metricsTitle = includeZoom
+    NSString *metricsTitle = mainMenu
         ? NSLocalizedString(@"Hide Bounding Box", @"Hide the bounding box")
         : NSLocalizedString(@"Bounding Box", @"Toggle the bounding box");
-    NSMenuItem *metrics = [menu addItemWithTitle:metricsTitle
-                                          action:@selector(toggleShowMetrics:)
-                                   keyEquivalent:@"4"];
-    metrics.target = self;
-    if (includeZoom) {
+    GAAddMenuItem(menu, metricsTitle, @selector(toggleShowMetrics:), @"4", self);
+    if (mainMenu) {
         NSString *title = NSLocalizedString(@"Colors", @"Preview colors");
         self.colorsItem = [menu addItemWithTitle:title action:nil keyEquivalent:@""];
         GASavedItemsMenu *colors = [[GASavedItemsMenu alloc] initWithTitle:title paletteMenu:YES deleting:NO];
@@ -1080,25 +1037,21 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     }
     [menu addItem:[NSMenuItem separatorItem]];
 
-    if (!includeZoom) {
+    if (!mainMenu) {
         menu.delegate = self;
         [self addViewAlignmentItemsToMenu:menu];
         return menu;
     }
 
-    NSMenuItem *zoomIn = [menu addItemWithTitle:NSLocalizedString(@"Make Text Bigger", @"Increase the preview text size")
-                                         action:@selector(zoomIn:)
-                                  keyEquivalent:@"+"];
-    zoomIn.target = self;
+    GAAddMenuItem(menu, NSLocalizedString(@"Make Text Bigger", @"Increase the preview text size"),
+        @selector(zoomIn:), @"+", self);
     [self addZoomAlternateWithTitle:NSLocalizedString(@"Expand Bounding Box", @"Expand the preview bounding box")
         action:@selector(zoomMetricsIn:) keyEquivalent:@"+" modifier:NSEventModifierFlagOption toMenu:menu];
     NSMenuItem *increaseLeading = [self addZoomAlternateWithTitle:NSLocalizedString(@"Increase Leading", @"Increase preview leading")
         action:@selector(increaseLineHeight:) keyEquivalent:@"+" modifier:NSEventModifierFlagControl toMenu:menu];
 
-    NSMenuItem *zoomOut = [menu addItemWithTitle:NSLocalizedString(@"Make Text Smaller", @"Decrease the preview text size")
-                                          action:@selector(zoomOut:)
-                                   keyEquivalent:@"-"];
-    zoomOut.target = self;
+    GAAddMenuItem(menu, NSLocalizedString(@"Make Text Smaller", @"Decrease the preview text size"),
+        @selector(zoomOut:), @"-", self);
     [self addZoomAlternateWithTitle:NSLocalizedString(@"Shrink Bounding Box", @"Shrink the preview bounding box")
         action:@selector(zoomMetricsOut:) keyEquivalent:@"-" modifier:NSEventModifierFlagOption toMenu:menu];
     [self addZoomAlternateWithTitle:NSLocalizedString(@"Decrease Leading", @"Decrease preview leading")
@@ -1106,20 +1059,16 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
     GAAddHiddenShortcut(increaseLeading, @"=");
 
-    NSMenuItem *defaultSize = [menu addItemWithTitle:NSLocalizedString(@"Default Size", @"Reset the current view to its default size")
-                                             action:@selector(resetZoom:)
-                                      keyEquivalent:@"0"];
-    defaultSize.target = self;
+    GAAddMenuItem(menu, NSLocalizedString(@"Default Size", @"Reset the current view to its default size"),
+        @selector(resetZoom:), @"0", self);
     [menu addItem:[NSMenuItem separatorItem]];
 
     [self addViewAlignmentItemsToMenu:menu];
     [menu addItem:NSMenuItem.separatorItem];
-    NSMenuItem *opening = [menu addItemWithTitle:NSLocalizedString(@"Use as Defaults", @"Save a snapshot for future font windows")
-        action:@selector(saveOpeningSettings:) keyEquivalent:@""];
-    opening.target = self;
-    NSMenuItem *restoreOpening = [menu addItemWithTitle:NSLocalizedString(@"Restore Default", @"Restore factory settings for future font windows")
-        action:@selector(restoreOpeningSettings:) keyEquivalent:@""];
-    restoreOpening.target = self;
+    GAAddMenuItem(menu, NSLocalizedString(@"Use as Defaults", @"Save a snapshot for future font windows"),
+        @selector(saveOpeningSettings:), @"", self);
+    NSMenuItem *restoreOpening = GAAddMenuItem(menu, NSLocalizedString(@"Restore Default", @"Restore factory settings for future font windows"),
+        @selector(restoreOpeningSettings:), @"", self);
     restoreOpening.alternate = YES;
     restoreOpening.keyEquivalentModifierMask = NSEventModifierFlagOption;
     [menu addItem:NSMenuItem.separatorItem];
@@ -1130,11 +1079,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)addViewAlignmentItemsToMenu:(NSMenu *)menu {
-    NSMenuItem *verticalItem = [menu
-        addItemWithTitle:NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout")
-                  action:@selector(toggleWritingDirection:)
-           keyEquivalent:@"5"];
-    verticalItem.target = self;
+    GAAddMenuItem(menu, NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout"),
+        @selector(toggleWritingDirection:), @"5", self);
 
     NSMenuItem *alignmentItem = [menu addItemWithTitle:NSLocalizedString(@"Text Alignment", @"Text Alignment")
                                                 action:nil
@@ -1145,9 +1091,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     };
     for (NSUInteger i = 0; i < sizeof(alignments) / sizeof(*alignments); i++) {
         NSTextAlignment alignment = alignments[i];
-        NSMenuItem *item = [alignmentMenu addItemWithTitle:[self alignmentTitle:alignment vertical:NO]
-                                                    action:@selector(setTextAlignment:) keyEquivalent:@""];
-        item.target = self;
+        NSMenuItem *item = GAAddMenuItem(alignmentMenu, [self alignmentTitle:alignment vertical:NO],
+            @selector(setTextAlignment:), @"", self);
         item.tag = alignment;
     }
     alignmentItem.identifier = @"TextAlignment";
@@ -1166,9 +1111,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         NSArray *values = @[@(NSWritingDirectionNatural), @(NSWritingDirectionLeftToRight),
             @(NSWritingDirectionRightToLeft)];
         for (NSUInteger i = 0; i < titles.count; i++) {
-            NSMenuItem *item = [directions addItemWithTitle:titles[i]
-                action:@selector(setBaseWritingDirection:) keyEquivalent:@""];
-            item.target = self;
+            NSMenuItem *item = GAAddMenuItem(directions, titles[i], @selector(setBaseWritingDirection:), @"", self);
             item.tag = [values[i] integerValue];
         }
         NSMenuItem *language = [menu addItemWithTitle:NSLocalizedString(@"Typesetting Language", @"OpenType localized language systems")
@@ -1191,15 +1134,12 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         decorations.identifier = @"TextDecorations";
         NSMenu *decorationMenu = [[NSMenu alloc] initWithTitle:decorations.title];
         decorations.submenu = decorationMenu;
-        NSMenuItem *underline = [decorationMenu addItemWithTitle:NSLocalizedString(@"Underline", @"Text decoration")
-            action:@selector(togglePreviewUnderline:) keyEquivalent:@"u"];
-        underline.target = self;
-        NSMenuItem *strike = [decorationMenu addItemWithTitle:NSLocalizedString(@"Strikethrough", @"Text decoration")
-            action:@selector(togglePreviewStrikethrough:) keyEquivalent:@"l"];
-        strike.target = self;
-        NSMenuItem *outline = [decorationMenu addItemWithTitle:NSLocalizedString(@"Outline", @"Outline text to inspect glyph contours")
-            action:@selector(togglePreviewOutline:) keyEquivalent:@"y"];
-        outline.target = self;
+        GAAddMenuItem(decorationMenu, NSLocalizedString(@"Underline", @"Text decoration"),
+            @selector(togglePreviewUnderline:), @"u", self);
+        GAAddMenuItem(decorationMenu, NSLocalizedString(@"Strikethrough", @"Text decoration"),
+            @selector(togglePreviewStrikethrough:), @"l", self);
+        GAAddMenuItem(decorationMenu, NSLocalizedString(@"Outline", @"Outline text to inspect glyph contours"),
+            @selector(togglePreviewOutline:), @"y", self);
         [menu addItem:NSMenuItem.separatorItem];
         [self addGlyphFeatureFilterToMenu:menu];
     }
@@ -1217,8 +1157,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
 - (void)addGlyphFeatureFilterChoiceWithTitle:(NSString *)title tag:(NSString *)tag
                                       toMenu:(GAGlyphFeatureFilterMenu *)menu {
-    NSMenuItem *item = [menu addItemWithTitle:title action:@selector(chooseGlyphFeatureFilter:) keyEquivalent:@""];
-    item.target = self;
+    NSMenuItem *item = GAAddMenuItem(menu, title, @selector(chooseGlyphFeatureFilter:), @"", self);
     item.representedObject = tag;
     NSString *selectedTag = menu.controller.allGlyphFeatureTag;
     BOOL selected = tag ? [tag isEqualToString:selectedTag] : selectedTag == nil;
@@ -1275,9 +1214,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Selectable Languages", @"No applicable typesetting language choices"));
         return;
     }
-    NSMenuItem *standard = [menu addItemWithTitle:NSLocalizedString(@"Default", @"Default")
-        action:@selector(setTypesettingLanguage:) keyEquivalent:@""];
-    standard.target = self;
+    NSMenuItem *standard = GAAddMenuItem(menu, NSLocalizedString(@"Default", @"Default"),
+        @selector(setTypesettingLanguage:), @"", self);
     standard.representedObject = @"";
     [menu addItem:NSMenuItem.separatorItem];
     NSLocale *locale = [NSLocale localeWithLocaleIdentifier:NSBundle.mainBundle.preferredLocalizations.firstObject];
@@ -1298,7 +1236,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (NSMenu *)viewMenuForContextInView:(NSView *)view {
-    GAContextViewMenu *menu = (GAContextViewMenu *)[self buildViewMenuIncludingZoom:NO];
+    GAContextViewMenu *menu = (GAContextViewMenu *)[self buildViewMenuForMainMenu:NO];
     menu.contextView = view;
     GAApplyMenuItemImages(menu);
     return menu;
@@ -1495,11 +1433,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
 - (void)addFeatureSelector:(NSDictionary *)selector group:(GAFontFeatureGroup *)group
                      title:(NSString *)title toMenu:(GAFontFeaturesMenu *)menu {
-    NSMenuItem *item = [menu addItemWithTitle:title action:@selector(changeFontFeature:) keyEquivalent:@""];
-    item.target = self;
+    NSMenuItem *item = GAAddMenuItem(menu, title, @selector(changeFontFeature:), @"", self);
     item.representedObject = @{@"group":group, @"selector":selector};
-    item.state = [menu.controller.fontFeatures isSelectorSelected:selector inGroup:group]
-        ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 - (void)rebuildFontFeaturesMenu:(GAFontFeaturesMenu *)menu {

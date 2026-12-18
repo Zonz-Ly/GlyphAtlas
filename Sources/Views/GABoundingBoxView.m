@@ -1,6 +1,5 @@
 #import "GABoundingBoxView.h"
 #import "GAAppKit.h"
-#import "GAScrollSupport.h"
 #import "GAGlyphInteraction.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -17,7 +16,7 @@ const CGFloat GAGlyphZoomStep10 =
     (GAGlyphZoomStep * GAGlyphZoomStep);
 /// The default page is two zoom-outs from a full page. The maximum inset is
 /// the page after twenty more zoom-outs: `0.5 * (1 - 1 / GAGlyphZoomStep^22)`.
-const CGFloat GABoundingBoxMaxInsetFraction =
+static const CGFloat GABoundingBoxMaxInsetFraction =
     0.5 * (1.0 - 1.0 /
         (GAGlyphZoomStep10 * GAGlyphZoomStep10 *
          GAGlyphZoomStep * GAGlyphZoomStep));
@@ -67,9 +66,9 @@ CGFloat GAClampSideInsetFraction(CGFloat fraction) {
     return MIN(GABoundingBoxMaxInsetFraction, MAX(0.0, fraction));
 }
 
-CGFloat GABoundingBoxPageFractionForScale(CGFloat startPage, CGFloat factor) {
-    CGFloat minimum = 1.0 - 2.0 * GABoundingBoxMaxInsetFraction;
-    return MIN(1.0, MAX(minimum, startPage * factor));
+CGFloat GAScaledSideInsetFraction(CGFloat inset, CGFloat factor) {
+    CGFloat page = (1.0 - 2.0 * inset) * factor;
+    return (1.0 - page) * 0.5;
 }
 
 NSRect GAInsetRectByFraction(NSRect rect, CGFloat fraction) {
@@ -143,7 +142,6 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
         self.accessibilityLabel = NSLocalizedString(@"Bounding Box", @"Bounding Box");
 
-        _previewColors = [GAPreviewColors new];
         _sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
         _showsMetrics = YES;
         _magnificationGesture =
@@ -194,13 +192,12 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    (void)gesture;
     return [self magnificationHitsCanvasAtWindowPoint:[touch locationInView:nil]];
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
-    (void)gesture;
-    return [self magnificationHitsCanvasAtWindowPoint:event.locationInWindow];
+    // A context menu can consume mouse-up while this shared parent stays visible.
+    return !GAEventIsContextClick(event) && [self magnificationHitsCanvasAtWindowPoint:event.locationInWindow];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -233,13 +230,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     if (fabs(clamped - _sideInsetFraction) < 1e-9) {
         return;
     }
-    GAPreserveScrollPosition(self.enclosingScrollView, ^{
-        self->_sideInsetFraction = clamped;
-        [self setNeedsDisplay:YES];
-        if (self.onSideInsetFractionChanged) {
-            self.onSideInsetFractionChanged(clamped);
-        }
-    });
+    _sideInsetFraction = clamped;
+    [self setNeedsDisplay:YES];
 }
 
 - (void)setShowsMetrics:(BOOL)showsMetrics {
@@ -257,9 +249,8 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
     [self cancelTouchWindowDrag];
     if (recognizer.state != NSGestureRecognizerStateBegan &&
         recognizer.state != NSGestureRecognizerStateChanged) return;
-    CGFloat page = GABoundingBoxPageFractionForScale(
-        1.0 - 2.0 * self.sideInsetFraction, [recognizer consumeScaleWithTrackpadSensitivity:0.8]);
-    self.sideInsetFraction = (1.0 - page) * 0.5;
+    self.sideInsetFraction = GAScaledSideInsetFraction(self.sideInsetFraction,
+        [recognizer consumeScaleWithTrackpadSensitivity:0.8]);
 }
 
 - (void)setFrameSize:(NSSize)newSize {
