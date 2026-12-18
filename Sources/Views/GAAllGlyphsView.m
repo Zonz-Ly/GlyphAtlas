@@ -602,6 +602,21 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     return self.grid.cellSide + GAAllGlyphsVerticalGap;
 }
 
+- (NSUInteger)fullyVisibleRowCount {
+    GAAllGlyphsGrid *grid = self.grid;
+    if (!grid.columns || !grid.entries.count) return 0;
+    NSClipView *clip = self.scrollView.contentView;
+    NSRect visible = [grid convertRect:clip.safeAreaRect fromView:clip];
+    // Count the em square inside each cell. Only the step includes padding and the gap.
+    CGFloat side = grid.cellSide;
+    CGFloat padding = side * (1 - GAAllGlyphsGlyphRatio) * 0.5;
+    CGFloat stride = self.rowStride;
+    NSInteger first = MAX(0, (NSInteger)ceil((NSMinY(visible) - grid.topInset - padding) / stride));
+    NSInteger last = (NSInteger)floor((NSMaxY(visible) - grid.topInset - side + padding) / stride);
+    NSInteger finalRow = (grid.entries.count - 1) / grid.columns;
+    return MAX(0, MIN(last, finalRow) - first + 1);
+}
+
 - (void)setCellScale:(CGFloat)cellScale {
     CGFloat clamped = GAAllGlyphsClampScale(cellScale);
     if (fabs(clamped - _cellScale) < 1e-9) return;

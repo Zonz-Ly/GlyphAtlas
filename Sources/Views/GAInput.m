@@ -250,10 +250,14 @@ static void GAInsertLineBreakMarkers(NSMutableAttributedString *field, NSString 
   }
 }
 
+NSString *GANormalizeInputLineBreaks(NSString *string) {
+  return [[string stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
+          stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+}
+
 static NSAttributedString *GAMarkerTextFromString(NSString *string,
                                                   NSDictionary *attributes) {
-  NSString *normalized = [[string stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
-                          stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+  NSString *normalized = GANormalizeInputLineBreaks(string);
   NSMutableAttributedString *field = [[NSMutableAttributedString alloc] initWithString:normalized
                                                                            attributes:attributes];
   GAInsertLineBreakMarkers(field, normalized);

@@ -292,6 +292,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, copy) NSArray<NSEvent *> *candidateNavigationEvents;
 @property (nonatomic, strong) GAInputSourceAnchor *candidateSource;
 @property (nonatomic, strong) GAAllGlyphEntry *entry;
+@property (nonatomic, copy) NSString *pastedText;
 @property (nonatomic) BOOL insert;
 @property (nonatomic) BOOL applied;
 @property (nonatomic) NSUInteger selectionRevision;
@@ -1246,8 +1247,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if ([self installPendingFontIfReady]) return;
     [self recordReadyGlyphDepartures];
     GAGlyphOperation *operation = self.glyphOperations.firstObject;
-    // An append writes a known glyph at the end of the live input. Consecutive
-    // appends can share the final scan; other commands still get the resolved row.
+    // Consecutive appends can share the final scan. Other commands need the resolved row.
     BOOL appendCanProceed = operation.kind == GAGlyphOperationAppend &&
         (!operation.applied || (self.glyphOperations.count > 1 &&
          self.glyphOperations[1].kind == GAGlyphOperationAppend));
@@ -1303,6 +1303,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [self applyGlyphVariant:variant sourceRange:editedSource insert:operation.insert];
             break;
         case GAGlyphOperationAppend: {
+            if (operation.pastedText) {
+                operation.result.inputSelection = [self.sidebarViewController appendInputString:operation.pastedText selection:nil
+                    selectingGlyphIDs:@[] actionName:NSLocalizedString(@"Paste", @"Paste")];
+                break;
+            }
             GAGlyphNavigationStep *departure = operation.departure;
             operation.departure = nil;
             [self applyAllGlyphEntry:operation.entry navigationOrigin:departure];
@@ -2137,9 +2142,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)appendAllGlyphEntry:(GAAllGlyphEntry *)entry {
     GAGlyphOperation *operation = [GAGlyphOperation new];
-    operation.kind = GAGlyphOperationAppend;
     operation.entry = entry;
     if (self.glyphNavigationEnabled) operation.departure = [self currentNavigationStep];
+    [self enqueueAppend:operation];
+}
+
+- (void)enqueueAppend:(GAGlyphOperation *)operation {
+    operation.kind = GAGlyphOperationAppend;
     [self enqueueGlyphOperation:operation];
     if (self.glyphOperations.firstObject.kind == GAGlyphOperationAppend) [self drainGlyphOperations];
 }
@@ -2271,9 +2280,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
     if (GAIsGlyphDeletionKey(event)) [self requestGlyphEdit:NO insert:NO];
     else if (GAIsGlyphActivationKey(event) &&
-             (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph))
+             (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph)) {
+        [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView prepareKeyboardSelection];
         [self requestGlyphEdit:YES insert:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
-    else if (GAIsGlyphNavigationKey(event, YES)) {
+    } else if (GAIsGlyphNavigationKey(event, YES)) {
         BOOL preview = self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph;
         BOOL verticalPage = preview && self.viewMode == GAViewModeMultiCharacter && self.verticalWriting;
         if (preview && (command || (verticalPage ? sideways : vertical))) return NO;
@@ -2302,7 +2312,20 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.sidebarViewController copy:sender];
 }
 
+- (void)paste:(id)sender {
+    if (!self.fontDocument || [self.window.firstResponder isKindOfClass:NSText.class]) return;
+    NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+    if (!text.length) return;
+    [self discardPendingGlyphSelection];
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.pastedText = GANormalizeInputLineBreaks(text);
+    [self enqueueAppend:operation];
+}
+
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(paste:))
+        return self.fontDocument && ![self.window.firstResponder isKindOfClass:NSText.class] &&
+            [NSPasteboard.generalPasteboard availableTypeFromArray:@[NSPasteboardTypeString]] != nil;
     if (item.action == @selector(copy:)) {
         return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph &&
             [self.sidebarViewController validateUserInterfaceItem:item];
@@ -3303,8 +3326,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
             // Only a command still tied to this input should follow the resolved ligature.
             GAGlyphIdentity *identity = variant.glyphIdentity;
             GAGlyphOperation *operation = self.glyphOperations.firstObject;
-            if (operation.target.inputSelection && operation.selectionRevision == self.glyphSelectionRevision)
-                [self bindGlyphTarget:operation.target source:group.textRange glyphIDs:identity.glyphIDs identity:identity automatic:NO];
+            GAGlyphTarget *target = operation.result.inputSelection ? operation.result : operation.target;
+            if (target.inputSelection && operation.selectionRevision == self.glyphSelectionRevision)
+                [self bindGlyphTarget:target source:group.textRange glyphIDs:identity.glyphIDs identity:identity automatic:NO];
             [self.sidebarViewController selectGlyphIdentityAfterNextReload:identity
                 textRange:group.textRange scroll:GAPendingSelectionScrollGroup];
             return YES;
@@ -3336,8 +3360,15 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.historyResolutionContext = nil;
     self.historyResolutions = nil;
     BOOL didSetMultiText = [self prepareCommittedGlyphSelectionInSnapshot:snapshot];
-    [self.sidebarViewController updateGroups:snapshot.display sourceText:snapshot.text
-                                  fontDocument:self.fontDocument];
+    void (^publishRows)(void) = ^{
+        [self.sidebarViewController updateGroups:snapshot.display sourceText:snapshot.text
+                                   fontDocument:self.fontDocument];
+    };
+    // Return and Shift-Return publish their final selection after analysis.
+    GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+    if (operation.kind == GAGlyphOperationActivate && gallery.informationPopoverShown)
+        [gallery performSelectionChange:publishRows];
+    else publishRows();
     if (!didSetMultiText)
         [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
     GAPendingNavigation *pending = self.pendingNavigation;

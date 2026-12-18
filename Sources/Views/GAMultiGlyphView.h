@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) CGFloat lineHeightMultiple;
 /// Distance between the first two laid-out baselines, including paragraph spacing.
 @property(nonatomic, readonly) CGFloat lineStride;
+@property(nonatomic, readonly) NSUInteger fullyVisibleLineCount;
 @property(nonatomic) CGFloat textScale;
 /// Inactive previews retain state and lay out once before becoming visible.
 @property(nonatomic) BOOL layoutActive;
