@@ -2710,7 +2710,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [toolbar insertItemWithItemIdentifier:identifier atIndex:index];
         // Each button owns its following space. The gap after Back yields before the one after VF.
         if (includeSpace) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:index + 1];
+            [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:index + 1];
             toolbar.items[index + 1].visibilityPriority = NSToolbarItemVisibilityPriorityLow + (back ? 0 : 1);
         }
     } else {
