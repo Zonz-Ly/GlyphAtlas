@@ -29,10 +29,6 @@ static NSColor *GADefaultPreviewColor(GAPreviewColorRole role) {
     return role == GAPreviewColorBoundingBox ? shadow : background;
 }
 
-NSColor *GABoundingBoxBackgroundColor(void) {
-    return GADefaultPreviewColor(GAPreviewColorBackground);
-}
-
 @implementation GAPreviewColors {
     NSMutableDictionary<NSNumber *, NSColor *> *_overrides;
 }

@@ -6,9 +6,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface GARawScanResult : NSObject
 /// YES if substitution discovery reached its safety limit.
 @property (nonatomic) BOOL incomplete;
-/// Disjoint nominal component ranges after cmap/Unicode preparation. A source
-/// that cannot be edited independently remains one atomic range.
-@property(nonatomic, copy) NSArray<NSValue *> *sourceRanges;
 @end
 
 /// Builds source groups matching the complete scan's nominal component ranges.
@@ -61,12 +58,8 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
                 groups:(NSArray<GACharacterGroup *> *)groups
              cancelled:(BOOL (^_Nullable)(void))cancelled;
 
-- (nullable NSArray<GAGlyphVariant *> *)variantsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                           markComponents:(NSArray<NSNumber *> *)components
-                                            markLigatures:(NSArray<NSNumber *> *)ligatures
-                                       ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
-                                                  content:(NSString *)content
-                                                cancelled:(BOOL (^_Nullable)(void))cancelled;
+- (nullable NSArray<GAGlyphVariant *> *)variantsForSelection:(GAGlyphSelection *)selection
+                                                   cancelled:(BOOL (^_Nullable)(void))cancelled;
 
 /// Resolves a missing native glyph against existing rows at the same source
 /// range. Returns a decorated temporary row and its existing parent.
@@ -87,7 +80,7 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// if the font's programs produce one.
 - (nullable NSNumber *)verticalSubstituteForGlyph:(CGGlyph)glyph;
 
-/// Sum of raw horizontal advances in font units, excluding size-dependent trak.
+/// Horizontal advance in font units. Positioned sequences use their final pen.
 /// Shares the page-width calculation without measuring ink or vertical metrics.
 + (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant;
 

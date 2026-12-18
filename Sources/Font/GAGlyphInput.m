@@ -125,6 +125,14 @@ GAGlyphSelection *GAReuseUnchangedGlyphSelection(GAGlyphSelection *selection,
 NSString *GAActivationPayloadForVariant(GAGlyphVariant *variant, NSString *sourceText,
     GAGlyphSelection **outSelection) {
     NSArray<NSNumber *> *scalars = variant.unicodeScalars;
+    // A combining mark can share its GID with a spacing accent.
+    uint32_t scalar;
+    if (variant.isBase && !variant.isLigature && variant.glyphIDs.count == 1 && sourceText.length &&
+        GAUnicodeScalarRangeAtIndex(sourceText, 0, &scalar).length == sourceText.length &&
+        [NSCharacterSet.nonBaseCharacterSet longCharacterIsMember:scalar] && [scalars containsObject:@(scalar)]) {
+        *outSelection = nil;
+        return sourceText;
+    }
     if (variant.glyphIDs.count == 1 && scalars.count > 0) {
         NSString *replacement =
             GAStringFromUnicodeScalars(@[GAInputScalarForGlyph(scalars)]);
@@ -141,7 +149,6 @@ NSString *GAActivationPayloadForVariant(GAGlyphVariant *variant, NSString *sourc
     *outSelection = GAGlyphSelectionForVariant(variant, sourceText);
     return sourceText;
 }
-
 
 GASourceEdit GASourceEditBetween(NSString *before, NSString *after) {
     if (before == nil || after == nil || [before isEqualToString:after])

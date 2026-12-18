@@ -108,10 +108,7 @@ void Trace::changed(const Buffer &before, const Buffer &after, const std::string
         ++newTail;
     }
     if (!provenance && !sameBuffer) {
-        auto [lastOldReversed, lastNewReversed] = std::mismatch(
-            before.rbegin(), std::make_reverse_iterator(firstOld),
-            after.rbegin(), std::make_reverse_iterator(firstNew), sameGlyphAndSource);
-        auto lastOld = lastOldReversed.base(), lastNew = lastNewReversed.base();
+        auto lastOld = oldTail.base(), lastNew = newTail.base();
         Span scope{UINT32_MAX, 0};
         bool positive = true;
         auto include = [&](const Item &item) {

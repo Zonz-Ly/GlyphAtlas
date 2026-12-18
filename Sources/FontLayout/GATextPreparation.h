@@ -15,8 +15,15 @@ struct TextRun {
     Tag script = 0;
     uint8_t level = 0;
 };
+// Extra source data for browsing. Only spans changed by normalization need
+// separate original roots. Shaping and positioning keep using the prepared runs.
+struct TextSources {
+    std::vector<Cluster> originals;
+    std::vector<std::pair<Span, Glyph>> compositions;
+    std::vector<Span> unpairedSelectors;
+};
 std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
                                  NSArray<GAGlyphSelectionRun *> *selections = nil,
                                  int baseDirection = -1,
-                                 std::vector<Span> *unpairedSelectors = nullptr);
+                                 TextSources *sources = nullptr);
 } // namespace ga::layout

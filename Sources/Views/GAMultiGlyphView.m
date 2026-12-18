@@ -971,15 +971,6 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 // The caller excludes explicit seeds and inserted ligature groups.
 - (nullable NSNumber *)verticalQuoteGlyphForGroup:(GACharacterGroup *)group
                                              font:(NSFont *)font {
-    // A manually seeded quote must not override a native vertical-forms Off.
-    for (NSDictionary *setting in self.featureSettings) {
-        NSNumber *type = setting[(__bridge NSString *)kCTFontFeatureTypeIdentifierKey];
-        NSNumber *selector = setting[(__bridge NSString *)kCTFontFeatureSelectorIdentifierKey];
-        NSString *tag = setting[(__bridge NSString *)kCTFontOpenTypeFeatureTag];
-        NSNumber *value = setting[(__bridge NSString *)kCTFontOpenTypeFeatureValue];
-        if ((type && type.integerValue == kVerticalSubstitutionType && selector.integerValue == kSubstituteVerticalFormsOffSelector) ||
-            (([tag isEqualToString:@"vert"] || [tag isEqualToString:@"vrt2"]) && value && !value.boolValue)) return nil;
-    }
     if (!self.vertical || group.text.length != 1) {
         return nil;
     }
@@ -988,6 +979,15 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     BOOL closing = quote == 0x2019 || quote == 0x201D;
     if (!opening && !closing) {
         return nil;
+    }
+    // A manually seeded quote must not override a native vertical-forms Off.
+    for (NSDictionary *setting in self.featureSettings) {
+        NSNumber *type = setting[(__bridge NSString *)kCTFontFeatureTypeIdentifierKey];
+        NSNumber *selector = setting[(__bridge NSString *)kCTFontFeatureSelectorIdentifierKey];
+        NSString *tag = setting[(__bridge NSString *)kCTFontOpenTypeFeatureTag];
+        NSNumber *value = setting[(__bridge NSString *)kCTFontOpenTypeFeatureValue];
+        if ((type && type.integerValue == kVerticalSubstitutionType && selector.integerValue == kSubstituteVerticalFormsOffSelector) ||
+            (([tag isEqualToString:@"vert"] || [tag isEqualToString:@"vrt2"]) && value && !value.boolValue)) return nil;
     }
     GAGlyphVariant *variant = group.variants.firstObject;
     NSNumber *baseGlyph = variant.glyphIDs.firstObject;

@@ -1,4 +1,7 @@
 #include "GAAAT.h"
+#include <unordered_map>
+#include <climits>
+#include <map>
 #include <array>
 
 namespace ga::layout {
@@ -535,6 +538,250 @@ struct LigatureFootprint {
     }
 };
 
+// Discovery restarts the machine at every glyph. What a run does from a given point on is fixed
+// by the cursor, the state, the marks and whatever this run has rewritten from the marked slot's
+// source cluster onward; an earlier run that passed through the same configuration has already
+// recorded everything this run would go on to record.
+// Contextual (type 1): the rewritten glyphs are part of the configuration.
+// Rearrangement (type 0): configurations are only compared while nothing from the first mark's
+// source cluster onward has been rearranged by this run.
+// Insertion (type 5): configurations are only compared until this run inserts something. A
+// marked insertion reads the mark slot even when no mark was set, and that slot is then the
+// run's own start; a run that does so withdraws the unmarked configurations it left behind.
+struct ContextMemo {
+    struct Key {
+        size_t cursor, mark;
+        unsigned state, rewritten;
+        bool operator==(const Key &o) const {
+            return cursor == o.cursor && mark == o.mark && state == o.state && rewritten == o.rewritten;
+        }
+    };
+    struct Hash {
+        size_t operator()(const Key &k) const {
+            uint64_t h = k.cursor * 0x9e3779b97f4a7c15ULL;
+            h ^= (k.mark + 0x632be59bd9b4e019ULL) * 0xff51afd7ed558ccdULL + (h << 6) + (h >> 2);
+            h ^= ((uint64_t(k.state) << 32) | k.rewritten) * 0xc4ceb9fe1a85ec53ULL + (h << 6) + (h >> 2);
+            return size_t(h);
+        }
+    };
+    using Rewritten = std::vector<std::pair<size_t, Glyph>>;
+    std::unordered_map<Key, size_t, Hash> seen;      // configuration -> run that first reached it
+    std::map<Rewritten, unsigned> identities;        // rewritten glyphs -> small identity (0 is none)
+    std::vector<size_t> clusterStart;                // first slot of each slot's source cluster
+    Rewritten rewritten;
+    struct ArrayHash {
+        size_t operator()(const std::array<size_t, 4> &k) const {
+            uint64_t h = 1469598103934665603ULL;
+            for (size_t v : k)
+                h = (h ^ (v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2))) * 1099511628211ULL;
+            return size_t(h);
+        }
+    };
+    std::unordered_map<std::array<size_t, 4>, size_t, ArrayHash> rearrangements;
+    size_t rearrangedThrough = 0;                    // one past the last slot this run rearranged
+    bool inserted = false;
+    std::vector<std::array<size_t, 4>> unmarked;     // unmarked insertion configurations of this run
+    unsigned identity = 0;
+    size_t run = 0;
+    // What one discovery may keep: one for each configuration, and for each identity one plus the
+    // glyphs behind it. Past the limit nothing new is remembered; a run still ends where it meets
+    // what is already known, and otherwise goes on as it would without this.
+    static constexpr size_t limit = size_t(1) << 20;
+    size_t kept = 0;
+    template <class Map, class Key> bool earlier(Map &map, const Key &key, bool *added = nullptr) {
+        if (kept < limit) {
+            auto [entry, inserted] = map.try_emplace(key, run);
+            if (inserted) {
+                kept++;
+                if (added) *added = true;
+                return false;
+            }
+            return entry->second < run;
+        }
+        auto entry = map.find(key);
+        return entry != map.end() && entry->second < run;
+    }
+    explicit ContextMemo(const Buffer &buffer) : clusterStart(buffer.size()) {
+        for (size_t i = 0; i < buffer.size(); i++)
+            clusterStart[i] = i && buffer[i - 1].source.intersects(buffer[i].source) ? clusterStart[i - 1] : i;
+    }
+    void begin(size_t index) {
+        run = index;
+        rewritten.clear();
+        identity = 0;
+        rearrangedThrough = 0;
+        inserted = false;
+        unmarked.clear();
+    }
+    bool reachedInsertion(size_t cursor, unsigned state, bool marked, size_t mark) {
+        if (inserted)
+            return false;
+        std::array<size_t, 4> key{cursor, size_t(state) * 2 + marked, marked ? mark : SIZE_MAX, SIZE_MAX};
+        bool added = false;
+        bool met = earlier(rearrangements, key, &added);
+        if (added && !marked)
+            unmarked.push_back(key);
+        return met;
+    }
+    void readUnsetMark() {
+        for (const auto &key : unmarked)
+            kept -= rearrangements.erase(key);
+        unmarked.clear();
+        inserted = true;
+    }
+    bool reachedRearrangement(const Buffer &buffer, size_t cursor, unsigned state, size_t first, size_t last) {
+        if (rearrangedThrough) {
+            if (first < rearrangedThrough)
+                return false;
+            for (size_t p = first; p < buffer.size() && p > 0 &&
+                                   buffer[p - 1].source.intersects(buffer[p].source);)
+                if (--p < rearrangedThrough)
+                    return false;
+        }
+        return earlier(rearrangements, std::array<size_t, 4>{cursor, size_t(state), first, last});
+    }
+    void note(size_t position, Glyph glyph) {
+        auto at = std::lower_bound(rewritten.begin(), rewritten.end(), position,
+                                   [](const auto &entry, size_t p) { return entry.first < p; });
+        if (at != rewritten.end() && at->first == position)
+            at->second = glyph;
+        else
+            rewritten.insert(at, {position, glyph});
+        identity = UINT_MAX;
+    }
+    // True when an earlier run already continued from this configuration.
+    bool reached(size_t cursor, unsigned state, bool marked, size_t mark) {
+        if (!rewritten.empty()) {
+            size_t anchor = marked ? std::min(mark, cursor) : cursor;
+            size_t from = anchor < clusterStart.size() ? clusterStart[anchor] : clusterStart.size();
+            auto keep = std::lower_bound(rewritten.begin(), rewritten.end(), from,
+                                         [](const auto &entry, size_t p) { return entry.first < p; });
+            if (keep != rewritten.begin()) {
+                rewritten.erase(rewritten.begin(), keep);
+                identity = UINT_MAX;
+            }
+        }
+        if (identity == UINT_MAX && rewritten.empty())
+            identity = 0;
+        if (identity == UINT_MAX) {
+            auto known = identities.lower_bound(rewritten);
+            if (known == identities.end() || known->first != rewritten) {
+                if (kept >= limit || rewritten.size() >= limit - kept)
+                    return false;
+                kept += rewritten.size() + 1;
+                known = identities.emplace_hint(known, rewritten, unsigned(identities.size() + 1));
+            }
+            identity = known->second;
+        }
+        return earlier(seen, Key{cursor, marked ? mark : SIZE_MAX, state, identity});
+    }
+};
+// Ligature (type 2): a run also carries the stack of marked components. How deep the rest of a
+// run looks into that stack is only known once the run is over, so each run leaves its
+// configurations behind when it ends: cursor, state, and the top of the stack down to the lowest
+// entry the rest of the run read. A later run that arrives with the same cursor, state and stack
+// top has nothing new to record, provided neither run had rewritten anything from the source
+// cluster of that lowest entry onward. Finding the stack empty counts as reading all of it.
+struct LigatureMemo {
+    struct Node {
+        uint32_t parent;
+        size_t position;
+    };
+    struct Target {
+        uint32_t node;
+        size_t height, depth, clean;
+        bool whole;
+        unsigned state;
+    };
+    struct Point {
+        size_t cursor;
+        unsigned state;
+        uint32_t node;
+        size_t height, rewritten;
+        long lowest;
+    };
+    static constexpr long unread = LONG_MAX;
+    static constexpr size_t deepest = 32, perCursor = 8;
+    // What one discovery may keep of stacks, and of one run's steps. Past either limit this is
+    // switched off for the rest of the discovery, and runs go on as they would without it.
+    static constexpr size_t limit = size_t(1) << 20;
+    bool off = false;
+    std::vector<Node> nodes{{0, 0}};                 // every stack that occurred, as a tree
+    std::unordered_map<size_t, std::vector<Target>> targets;
+    std::vector<Point> points;                       // this run
+    std::vector<size_t> clusterStart;
+    uint32_t node = 0;
+    size_t height = 0, rewritten = 0;                // rewritten: one past the last slot this run changed
+    explicit LigatureMemo(const Buffer &buffer) : clusterStart(buffer.size()) {
+        for (size_t i = 0; i < buffer.size(); i++)
+            clusterStart[i] = i && buffer[i - 1].source.intersects(buffer[i].source) ? clusterStart[i - 1] : i;
+    }
+    void begin() {
+        points.clear();
+        node = 0;
+        height = rewritten = 0;
+    }
+    void push(size_t position) {
+        if (off || (off = nodes.size() >= limit)) return;
+        nodes.push_back({node, position});
+        node = uint32_t(nodes.size() - 1);
+        height++;
+    }
+    void pop() {
+        if (off) return;
+        node = nodes[node].parent;
+        height--;
+    }
+    // The stack was tested or its top entry read while it held "size" entries.
+    void read(size_t size) {
+        if (off || points.empty()) return;
+        long &lowest = points.back().lowest;
+        lowest = size ? std::min(lowest, long(size) - 1) : -1;
+    }
+    bool sameTop(uint32_t a, uint32_t b, size_t count) const {
+        for (; count && a != b; count--) {
+            if (nodes[a].position != nodes[b].position) return false;
+            a = nodes[a].parent;
+            b = nodes[b].parent;
+        }
+        return true;
+    }
+    const Target *reached(size_t cursor, unsigned state) {
+        if (off || (off = points.size() >= limit)) return nullptr;
+        auto found = targets.find(cursor);
+        if (found != targets.end())
+            for (const auto &target : found->second) {
+                if (target.state != state || rewritten > target.clean) continue;
+                if (target.whole ? height != target.height : height < target.depth) continue;
+                if (sameTop(node, target.node, target.depth)) return &target;
+            }
+        points.push_back({cursor, state, node, height, rewritten, unread});
+        return nullptr;
+    }
+    void finish(const Target *cut) {
+        if (off) return;
+        long lowest = unread;
+        if (cut) lowest = cut->whole ? -1 : cut->depth ? long(height - cut->depth) : unread;
+        for (size_t i = points.size(); i-- > 0;) {
+            const Point &point = points[i];
+            lowest = std::min(lowest, point.lowest);
+            bool whole = lowest < 0;
+            size_t depth = whole ? point.height : lowest >= long(point.height) ? 0 : point.height - size_t(lowest);
+            if (depth > deepest) continue;
+            size_t anchor = point.cursor;
+            uint32_t entry = point.node;
+            for (size_t d = 0; d < depth; d++) {
+                anchor = std::min(anchor, nodes[entry].position);
+                entry = nodes[entry].parent;
+            }
+            size_t clean = anchor < clusterStart.size() ? clusterStart[anchor] : clusterStart.size();
+            if (point.rewritten > clean) continue;
+            auto &list = targets[point.cursor];
+            if (list.size() < perCursor)
+                list.push_back({point.node, point.height, depth, clean, whole, point.state});
+        }
+    }
+};
 class Runner {
     Buffer &buffer_;
     Trace *trace_;
@@ -545,6 +792,8 @@ class Runner {
     std::vector<size_t> stack_;
     LigatureWindow *window_ = nullptr;
     LigatureFootprint *footprint_ = nullptr;
+    ContextMemo *memo_ = nullptr;
+    LigatureMemo *ligatures_ = nullptr;
     void rearrange(unsigned verb) {
         if (first_ >= last_ || last_ > buffer_.size())
             return;
@@ -560,6 +809,8 @@ class Runner {
             span = unite(span, buffer_[i].source);
         for (size_t i = first_; i < last_; i++)
             buffer_[i].source = span;
+        if (memo_)
+            memo_->rearrangedThrough = std::max(memo_->rearrangedThrough, last_);
         Buffer head(buffer_.begin() + first_, buffer_.begin() + first_ + h),
             tail(buffer_.begin() + last_ - t, buffer_.begin() + last_);
         bool flipHead = verb == 5 || verb == 11 || verb == 13 || verb == 15,
@@ -579,10 +830,13 @@ class Runner {
         if (marked_ && mark_ < buffer_.size())
             if (auto g = machine.contextual(entry.first, buffer_[mark_].glyph)) {
                 buffer_[mark_].glyph = *g;
+                if (memo_) memo_->note(mark_, *g);
             }
         if (cursor < buffer_.size())
-            if (auto g = machine.contextual(entry.second, buffer_[cursor].glyph))
+            if (auto g = machine.contextual(entry.second, buffer_[cursor].glyph)) {
                 buffer_[cursor].glyph = *g;
+                if (memo_) memo_->note(cursor, *g);
+            }
         if (entry.flags & 0x8000) {
             mark_ = cursor;
             marked_ = true;
@@ -590,8 +844,11 @@ class Runner {
     }
     void ligate(const AATMachine &machine, const Entry &entry, size_t cursor, bool extended) {
         if ((entry.flags & 0x8000) && cursor < buffer_.size()) {
-            if (stack_.empty() || stack_.back() != cursor)
+            if (ligatures_) ligatures_->read(stack_.size());
+            if (stack_.empty() || stack_.back() != cursor) {
                 stack_.push_back(cursor);
+                if (ligatures_) ligatures_->push(cursor);
+            }
         }
         bool action = extended ? (entry.flags & 0x2000) : (entry.flags & 0x3fff);
         if (!action)
@@ -599,9 +856,14 @@ class Runner {
         size_t actionAt = extended ? entry.first : (entry.flags & 0x3fff);
         unsigned accumulated = 0;
         std::vector<size_t> pending;
+        bool finished = false;
         while (!stack_.empty()) {
             budget_.step();
             size_t pos = stack_.back();
+            if (ligatures_) {
+                ligatures_->read(stack_.size());
+                ligatures_->pop();
+            }
             stack_.pop_back();
             if (pos >= buffer_.size())
                 continue;
@@ -625,6 +887,8 @@ class Runner {
                     window_->capture(buffer_, low, high);
                 if (footprint_)
                     footprint_->include(low, high);
+                if (ligatures_)
+                    ligatures_->rewritten = std::max(ligatures_->rewritten, high + 1);
                 for (size_t p : pending)
                     if (p != pos)
                         buffer_[p].glyph = 0xffff;
@@ -646,9 +910,13 @@ class Runner {
             }
             if (value & 0x80000000) {
                 stack_.push_back(pending.back());
+                if (ligatures_) ligatures_->push(pending.back());
+                finished = true;
                 break;
             }
         }
+        if (ligatures_ && !finished)
+            ligatures_->read(0);
     }
     size_t insert(const AATMachine &machine, unsigned index, unsigned count, size_t position,
                   bool before, Span owner) {
@@ -672,6 +940,8 @@ class Runner {
             added.push_back(std::move(item));
         }
         budget_.growth(buffer_.size() + added.size());
+        if (memo_)
+            memo_->inserted = true;
         size_t at = position + (before ? 0 : 1);
         buffer_.insert(buffer_.begin() + at, added.begin(), added.end());
         if (mark_ >= at)
@@ -690,6 +960,8 @@ class Runner {
         bool setMark = entry.flags & 0x8000;
         unsigned markedCount = entry.flags & 31, currentCount = (entry.flags >> 5) & 31;
         if (markedCount && originalMark < buffer_.size()) {
+            if (memo_ && !marked_)
+                memo_->readUnsetMark();
             Span source = (entry.flags & 0x1000) ? buffer_[originalMark].source : currentSource;
             bool before = entry.flags & 0x400;
             size_t count = insert(machine, entry.second, markedCount, originalMark, before, source);
@@ -725,6 +997,32 @@ class Runner {
                 nextIdentity_ = std::max(nextIdentity_, item.identity + 1);
         }
     }
+    // Types 0 and 1 rewrite known slots and never change the buffer's length.
+    void captureStep(const Entry &entry, size_t cursor, unsigned type, LigatureWindow &window) {
+        size_t low = SIZE_MAX, high = 0;
+        auto touch = [&](size_t position) {
+            low = std::min(low, position);
+            high = std::max(high, position);
+        };
+        if (type == 1) {
+            if (marked_ && mark_ < buffer_.size())
+                touch(mark_);
+            if (cursor < buffer_.size())
+                touch(cursor);
+        } else {
+            size_t first = (entry.flags & 0x8000) ? cursor : first_;
+            size_t last = (entry.flags & 0x2000) ? std::min(cursor + 1, buffer_.size()) : last_;
+            if ((entry.flags & 15) && first < last && last <= buffer_.size()) {
+                touch(first);
+                touch(last - 1);
+            }
+        }
+        if (low > high)
+            return;
+        window.capture(buffer_, low, high);
+        if (footprint_)
+            footprint_->include(low, high);
+    }
     void action(const AATMachine &machine, const Entry &entry, size_t &cursor, unsigned type,
                 bool extended) {
         if (type == 0) {
@@ -754,6 +1052,9 @@ class Runner {
         if (!machine.actionable(ending))
             return;
         budget_.step();
+        // The trial below works on a copy of the stack; count it as reading all of it.
+        if (ligatures_)
+            ligatures_->read(0);
         Buffer prefix(buffer_.begin(), buffer_.begin() + cursor), before = prefix;
         Runner trial(prefix, nullptr, budget_);
         trial.mark_ = mark_;
@@ -768,7 +1069,15 @@ class Runner {
     void runMachine(const AATMachine &machine, unsigned type, bool extended, size_t start = 0,
                     const std::string *label = nullptr, bool windowed = false,
                     LigatureSkips *skips = nullptr, std::vector<bool> *visitedRoots = nullptr,
-                    LigatureFootprint *footprint = nullptr) {
+                    LigatureFootprint *footprint = nullptr, ContextMemo *memo = nullptr,
+                    LigatureMemo *ligatures = nullptr) {
+        ligatures_ = ligatures;
+        if (ligatures)
+            ligatures->begin();
+        const LigatureMemo::Target *met = nullptr;
+        memo_ = memo;
+        if (memo)
+            memo->begin(start + 1);
         unsigned state = 0;
         size_t cursor = start;
         mark_ = first_ = last_ = start;
@@ -777,7 +1086,15 @@ class Runner {
         stack_.clear();
         while (cursor <= buffer_.size()) {
             budget_.step();
+            if (memo && (type == 1   ? memo->reached(cursor, state, marked_, mark_)
+                         : type == 0 ? memo->reachedRearrangement(buffer_, cursor, state, first_, last_)
+                                     : memo->reachedInsertion(cursor, state, marked_, mark_)))
+                break;
+            if (ligatures && (met = ligatures->reached(cursor, state)))
+                break;
             bool end = cursor == buffer_.size();
+            if (ligatures && visitedRoots && !end && state == 0)
+                ligatures->read(stack_.size());
             if (visitedRoots && !end && state == 0 && stack_.empty()) {
                 // With an empty stack, no action can read the old prefix.
                 // Source clusters must also be disjoint across the boundary.
@@ -797,6 +1114,8 @@ class Runner {
             Buffer before = label && !windowed && machine.actionable(entry) ? buffer_ : Buffer{};
             LigatureWindow window;
             window_ = windowed ? &window : nullptr;
+            if (windowed && label && type != 2 && machine.actionable(entry))
+                captureStep(entry, cursor, type, window);
             action(machine, entry, cursor, type, extended);
             window_ = nullptr;
             if (!before.empty())
@@ -811,6 +1130,8 @@ class Runner {
             if (!(entry.flags & 0x4000))
                 cursor++;
         }
+        if (ligatures)
+            ligatures->finish(met);
     }
     void run(View data, unsigned type, bool extended, const AATMachine *compiled = nullptr) {
         if (type == 4) {
@@ -841,13 +1162,30 @@ class Runner {
             compiled = &*local;
         }
         const AATMachine &machine = *compiled;
-        bool windowed = type == 2 && !trace_->provenance && orderedSources(buffer_);
+        // With ordered sources a step's change is confined to the source clusters of the slots it
+        // rewrites, so comparing those clusters records what comparing the whole buffer would.
+        bool windowed = type <= 2 && !trace_->provenance && orderedSources(buffer_);
         std::optional<LigatureSkips> skips;
         if (type == 2) skips.emplace(machine, buffer_, budget_);
-        std::vector<bool> visitedRoots(windowed ? buffer_.size() : 0);
+        std::vector<bool> visitedRoots(type == 2 && windowed ? buffer_.size() : 0);
         Buffer ligatureCandidate;
         std::optional<Runner> ligatureRunner;
-        if (type == 2) {
+        std::optional<ContextMemo> memo;
+        if ((type <= 1 && windowed) || (type == 5 && !trace_->provenance))
+            memo.emplace(buffer_);
+        std::optional<LigatureMemo> ligatures;
+        if (type == 2 && windowed)
+            ligatures.emplace(buffer_);
+        // Insertion runs share one candidate; it is copied afresh only after a run that inserted.
+        Buffer insertionCandidate;
+        std::optional<Runner> insertionRunner;
+        uint64_t insertionIdentity = 0;
+        if (type == 5 && memo) {
+            insertionCandidate = buffer_;
+            insertionRunner.emplace(insertionCandidate, trace_, budget_);
+            insertionIdentity = insertionRunner->nextIdentity_;
+        }
+        if (type == 2 || windowed) {
             ligatureCandidate = buffer_;
             ligatureRunner.emplace(ligatureCandidate, trace_, budget_);
         }
@@ -860,9 +1198,16 @@ class Runner {
             if (ligatureRunner) {
                 LigatureFootprint footprint;
                 ligatureRunner->runMachine(machine, type, extended, start, &label, windowed,
-                                           &*skips, visitedRoots.empty() ? nullptr : &visitedRoots,
-                                           &footprint);
+                                           skips ? &*skips : nullptr,
+                                           visitedRoots.empty() ? nullptr : &visitedRoots, &footprint,
+                                           memo ? &*memo : nullptr, ligatures ? &*ligatures : nullptr);
                 footprint.restore(buffer_, ligatureCandidate);
+            } else if (insertionRunner) {
+                insertionRunner->nextIdentity_ = insertionIdentity;
+                insertionRunner->runMachine(machine, type, extended, start, &label, false, nullptr,
+                                            nullptr, nullptr, &*memo);
+                if (memo->inserted)
+                    insertionCandidate = buffer_;
             } else {
                 Buffer candidate = buffer_;
                 Runner(candidate, trace_, budget_).runMachine(machine, type, extended, start, &label);
@@ -1046,6 +1391,9 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
         Buffer before = trace ? buffer : Buffer{};
         if (reverse)
             std::reverse(buffer.begin(), buffer.end());
+        auto located = [&](const InvalidTable &error) {
+            return InvalidTable(name() + " type " + std::to_string(sub.type) + ": " + error.what());
+        };
         try {
             if (inventory && !trace->incomplete) {
                 // Match this parsed rule against the supplied input and
@@ -1161,7 +1509,7 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
         } catch (const DiscoveryLimit &) {
             trace->incomplete = true;
         } catch (const InvalidTable &error) {
-            throw InvalidTable(name() + " type " + std::to_string(sub.type) + ": " + error.what());
+            throw located(error);
         }
         try {
             Budget executionBudget(buffer.size(), cancellation, inventory);
@@ -1171,8 +1519,7 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
             if (reverse) std::reverse(buffer.begin(), buffer.end());
             return;
         } catch (const InvalidTable &error) {
-            throw InvalidTable(name() + " type " + std::to_string(sub.type) + ": " +
-                               error.what());
+            throw located(error);
         }
         if (reverse)
             std::reverse(buffer.begin(), buffer.end());

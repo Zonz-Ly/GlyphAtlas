@@ -1,5 +1,6 @@
 #pragma once
 #include "GAGlyphBuffer.h"
+#include <memory>
 #include <optional>
 #include <mutex>
 #include <unordered_map>
@@ -84,10 +85,24 @@ struct LookupStep {
     unsigned lookup = 0, value = 1;
     Tag feature = 0;
     bool explicitValue = false;
+    // A joining form left at its default applies only to items of that form. This is all that
+    // `explicitValue` changes once the plan is built.
+    bool joiningForm() const {
+        return feature == tag('i', 's', 'o', 'l') || feature == tag('i', 'n', 'i', 't') ||
+               feature == tag('m', 'e', 'd', 'i') || feature == tag('f', 'i', 'n', 'a');
+    }
+    bool ownFormOnly() const { return !explicitValue && joiningForm(); }
 };
 std::string featureLabel(Tag feature, unsigned value);
 class Kerning;
+// For each glyph asked about so far, the lookups it cannot be a separator for (filled on demand;
+// see separatorBlockers in GASubstitution.cpp).
+struct SeparatorCache {
+    std::mutex lock;
+    std::unordered_map<Glyph, std::shared_ptr<const std::vector<unsigned>>> blockers;
+};
 class OpenType {
+    std::shared_ptr<SeparatorCache> separators_ = std::make_shared<SeparatorCache>();
     bool positioning_;
     View data_;
     std::vector<Lookup> lookups_;
@@ -111,6 +126,14 @@ class OpenType {
     /// All named language systems, deduplicated across scripts.
     std::vector<Tag> languageTags() const;
     std::vector<LookupStep> plan(const Settings &settings, size_t branch = 0) const;
+    bool alternatePlan(std::vector<LookupStep> &steps, Tag feature) const;
+    /// Whether a rule of the lookup can start at the glyph; true for a lookup outside the list.
+    bool startsRule(unsigned lookup, Glyph glyph) const;
+    /// Whether a lookup of alternates makes `to` of `from` at a place in the list where each of
+    /// `others` it covers, and it covers one, has nothing: taking that alternate leaves them as they are.
+    bool alternatePasses(Glyph from, Glyph to, const std::vector<Glyph> &others) const;
+    /// Whether a single or alternate substitution makes `to` of `from`.
+    bool makes(Glyph from, Glyph to) const;
     std::vector<RelatedSubstitution> relatedSubstitutions(Glyph seed, const GDEF &gdef,
                                                          const Cancellation *cancellation = nullptr) const;
     void collectFeatureOutputs(Tag feature, size_t branch, const GDEF &gdef,
@@ -128,16 +151,29 @@ class OpenType {
                   const Metrics &metrics, size_t branch = 0, const Kerning *fallback = nullptr,
                   const Cancellation *cancellation = nullptr) const;
 };
-// Legacy pair/class kerning supplements positioning only when GPOS/kerx does
-// not own the relevant kern feature. Table offsets include the subtable header.
+// Legacy pair/class kerning supplements positioning only when GPOS does not
+// own the kern feature; kerx is read before kern. Table offsets include the
+// subtable header.
 class Kerning {
-    View kern_, kerx_;
+    View kern_, kerx_, gvar_;
 
   public:
     explicit Kerning(View kern = {}, View kerx = {}) : kern_(kern), kerx_(kerx) {}
-    void position(Buffer &buffer, const Settings &settings, const GDEF &gdef,
+    /// An Apple kern table whose variation subtables scale by gvar's shared tuples.
+    bool needsSharedTuples() const;
+    void setSharedTuples(View gvar) { gvar_ = gvar; }
+    /// A kerx table whose every subtable this reader can apply (formats 0 and 2,
+    /// no variation tuples).
+    bool readsWholeKerx() const;
+    void position(Buffer &buffer, const Settings &settings, const GDEF &gdef, const Metrics &metrics,
                   const Cancellation *cancellation = nullptr) const;
 };
+
+// CoreText leaves a GDEF mark no advance of its own: after GPOS in every script
+// but the Indic ones and Khmer, and without GPOS only in the scripts its own
+// fallback covers. A GPOS change to the mark's own advance is discarded with it.
+void zeroMarkAdvances(Buffer &buffer, const GDEF &gdef, Tag script, bool gpos,
+                      const Cancellation *cancellation = nullptr);
 
 class SubstitutionBuffer;
 

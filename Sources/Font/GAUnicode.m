@@ -1,12 +1,5 @@
 #import "GAUnicode.h"
-#include <stdint.h>
-
-// Use the system ICU data without requiring external headers.
-extern int32_t u_charName(int32_t code, int32_t nameChoice, char *buffer,
-                         int32_t bufferLength, int32_t *errorCode);
-extern int32_t u_getPropertyEnum(const char *alias);
-extern int32_t u_getPropertyValueEnum(int32_t property, const char *alias);
-extern int32_t u_getIntPropertyValue(int32_t code, int32_t property);
+#import "GAICU.h"
 
 NSRange GAUnicodeScalarRangeAtIndex(NSString *text, NSUInteger index, uint32_t *scalar) {
     unichar first = [text characterAtIndex:index];
@@ -34,16 +27,15 @@ NSString *GAUnicodeNameForScalar(uint32_t scalar) {
 }
 
 BOOL GAVerticalScalarRotates(uint32_t scalar) {
-    static int32_t property = -2;
-    static int32_t rotated = -1;
-    static int32_t transformedRotated = -1;
-    if (property == -2) {
+    static int32_t property, rotated, transformedRotated;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
         property = u_getPropertyEnum("Vertical_Orientation");
         if (property >= 0) {
             rotated = u_getPropertyValueEnum(property, "R");
             transformedRotated = u_getPropertyValueEnum(property, "Tr");
         }
-    }
+    });
     if (property < 0) {
         return NO;
     }
@@ -64,7 +56,6 @@ NSString *GAStringFromUnicodeScalars(NSArray<NSNumber *> *scalars) {
     }
     return result;
 }
-
 
 BOOL GAIsTextLayoutControl(unichar character) {
     switch (character) {

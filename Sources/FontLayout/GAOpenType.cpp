@@ -202,7 +202,6 @@ static std::optional<std::vector<size_t>> matchSequence(const Pattern &pattern, 
     if (!pattern.input.front().matches(buffer[start].glyph))
         return {};
     Span range = buffer[start].source;
-    std::vector<size_t> input{start};
     size_t cursor = start;
     for (const auto &predicate : pattern.backtrack) {
         bool found = false;
@@ -218,6 +217,7 @@ static std::optional<std::vector<size_t>> matchSequence(const Pattern &pattern, 
             return {};
         range = unite(range, buffer[cursor].source);
     }
+    std::vector<size_t> input{start};
     cursor = start;
     auto advance = [&](const Predicate &predicate) {
         do {
@@ -249,7 +249,6 @@ std::optional<std::vector<size_t>> match(const Pattern &pattern, const Substitut
                                          size_t start, const GDEF &gdef, LookupFlags flags, Span *scope, Budget *budget) {
     return matchSequence(pattern, buffer, start, gdef, flags, scope, budget);
 }
-
 
 static std::vector<Feature> readFeatures(View list, DecodeBudget &budget) {
     if (!list)
@@ -680,9 +679,16 @@ std::vector<LookupStep> OpenType::buildPlan(const Settings &settings, size_t bra
                 enabled[li] = step;
         }
     }
-    // Composition and localization establish the input for the remaining features.
-    for (Tag stage : {tag('c', 'c', 'm', 'p'), tag('l', 'o', 'c', 'l')})
+    // Composition and localization, then each joining form, establish the input for the remaining
+    // features, whatever position their lookups have in the font's lookup list. CoreText gives
+    // Latin and Thai text no such first two stages: there ccmp and locl run in lookup order.
+    const bool listOrder = settings.script == tag('l', 'a', 't', 'n') || settings.script == tag('t', 'h', 'a', 'i');
+    for (Tag stage : {tag('c', 'c', 'm', 'p'), tag('l', 'o', 'c', 'l'), tag('i', 's', 'o', 'l'),
+                      tag('f', 'i', 'n', 'a'), tag('f', 'i', 'n', '2'), tag('f', 'i', 'n', '3'),
+                      tag('m', 'e', 'd', 'i'), tag('m', 'e', 'd', '2'), tag('i', 'n', 'i', 't')})
         for (auto it = enabled.begin(); it != enabled.end();) {
+            if (listOrder && (stage == tag('c', 'c', 'm', 'p') || stage == tag('l', 'o', 'c', 'l')))
+                break;
             if (it->second.feature == stage) {
                 result.push_back(it->second);
                 it = enabled.erase(it);
@@ -692,6 +698,33 @@ std::vector<LookupStep> OpenType::buildPlan(const Settings &settings, size_t bra
     for (const auto &entry : enabled)
         result.push_back(entry.second);
     return result;
+}
+// Discovery only. An earlier feature can consume the input of the one being explored.
+bool OpenType::alternatePlan(std::vector<LookupStep> &steps, Tag feature) const {
+    if (feature == tag('i', 'n', 'i', 't') || feature == tag('m', 'e', 'd', 'i')) {
+        auto first = std::find_if(steps.begin(), steps.end(), [](auto step) { return step.joiningForm(); });
+        auto last = std::find_if(first, steps.end(), [](auto step) { return !step.joiningForm(); });
+        if (std::none_of(first, last, [=](auto step) { return step.feature == feature; })) return false;
+        auto order = [](auto a, auto b) { return a.lookup < b.lookup; };
+        if (std::is_sorted(first, last, order)) return false;
+        std::sort(first, last, order);
+        return true;
+    }
+    if (feature != tag('d', 'l', 'i', 'g') && feature != tag('c', 'a', 'l', 't') &&
+        feature != tag('f', 'r', 'a', 'c')) return false;
+    Tag earlier = feature == tag('f', 'r', 'a', 'c') ? tag('l', 'o', 'c', 'l') : tag('l', 'i', 'g', 'a');
+    // Try the feature's own ligatures on the original letters or digits. Do not
+    // replay unrelated contextual rules with localization or ligatures disabled.
+    auto first = std::find_if(steps.begin(), steps.end(), [=](auto step) { return step.feature == earlier; });
+    if (first == steps.end()) return false;
+    steps.erase(steps.begin(), first);
+    auto end = std::remove_if(steps.begin(), steps.end(), [&](auto step) {
+        if (step.feature != feature) return true;
+        const auto &subs = lookups_[step.lookup].subtables;
+        return subs.empty() || std::any_of(subs.begin(), subs.end(), [](const auto &s) { return s.type != 4; });
+    });
+    steps.erase(end, steps.end());
+    return !steps.empty();
 }
 size_t OpenType::variationBranch(const std::vector<double> &normalized) const {
     if (!data_ || data_.u32(0) != 0x10001)

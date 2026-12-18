@@ -439,7 +439,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     return grid.entries[(NSUInteger)target];
 }
 
-
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {

@@ -296,6 +296,7 @@ static NSFont *GABadgeFont(void) {
 #pragma mark - Variant row
 
 @interface GAVariantCellView ()
+@property (nonatomic) BOOL showsGlyphThumbnail;
 @property (nonatomic, strong) GAGlyphView *glyphView;
 @property (nonatomic, strong) NSTextField *nameLabel;
 @property (nonatomic, strong) NSTextField *sourceLabel;

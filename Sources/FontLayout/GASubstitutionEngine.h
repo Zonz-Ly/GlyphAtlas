@@ -43,6 +43,7 @@ NS_ASSUME_NONNULL_BEGIN
                                             markComponents:(NSArray<NSNumber *> *)components
                                              markLigatures:(NSArray<NSNumber *> *)ligatures
                                         ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
+                                                   content:(nullable NSString *)content
                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
 - (NSArray<NSString *> *)languageTags;
 - (NSArray<NSString *> *)glyphFeatureTags;
@@ -62,11 +63,10 @@ NS_ASSUME_NONNULL_BEGIN
                                 baseWritingDirection:(NSInteger)direction
                                          languageTag:(NSString *)languageTag
                                            cancelled:(BOOL (^)(void))cancelled;
-- (nullable NSArray<NSValue *> *)positionsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                     markComponents:(NSArray<NSNumber *> *)components
-                                      markLigatures:(NSArray<NSNumber *> *)ligatures
-                                            content:(NSString *)content
-                                          cancelled:(BOOL (^ _Nullable)(void))cancelled;
+- (nullable NSArray<NSValue *> *)positionsForSequence:(id<GAGlyphIdentityFields>)sequence
+                                             content:(NSString *)content
+                                             metrics:(GASequenceMetrics *)metrics
+                                           cancelled:(BOOL (^_Nullable)(void))cancelled;
 
 - (nullable NSNumber *)verticalGlyph:(uint16_t)glyph;
 /// OS/2 sTypo ascender/descender in font units for this coordinate instance,

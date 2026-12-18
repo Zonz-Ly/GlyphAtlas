@@ -117,9 +117,7 @@ static CTFontRef GANormalizedFont(CTFontDescriptorRef descriptor,
     return font;
 }
 
-@implementation GAFontResource {
-    CTFontDescriptorRef _defaultDescriptor;
-}
+@implementation GAFontResource
 
 + (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors {
     NSMutableArray *remaining = [descriptors mutableCopy];
@@ -220,8 +218,6 @@ static CTFontRef GANormalizedFont(CTFontDescriptorRef descriptor,
     }
     return resources;
 }
-
-- (CTFontDescriptorRef)defaultDescriptor { return _defaultDescriptor; }
 
 - (CTFontDescriptorRef)copyDescriptorWithCoordinates:(NSDictionary<NSNumber *,NSNumber *> *)coordinates {
     return CTFontDescriptorCreateCopyWithAttributes(_defaultDescriptor,

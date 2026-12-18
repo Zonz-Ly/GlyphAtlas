@@ -54,9 +54,7 @@ void GADrawGlyphVariant(GAGlyphVariant *variant, CGContextRef context) {
               hasTypoMetrics:(BOOL)hasTypoMetrics;
 @end
 
-@implementation GAFontBox {
-    CTFontRef _font;
-}
+@implementation GAFontBox
 
 static BOOL GAHasVerticalMetrics(CTFontRef font) {
     NSData *vmtx = CFBridgingRelease(CTFontCopyTable(font, kCTFontTableVmtx, 0));
@@ -80,10 +78,6 @@ static BOOL GAHasVerticalMetrics(CTFontRef font) {
     return self;
 }
 
-- (CTFontRef)font {
-    return _font;
-}
-
 - (void)dealloc {
     if (_font) CFRelease(_font);
     CGFontRelease(_graphicsFont);
@@ -97,6 +91,7 @@ static BOOL GAHasVerticalMetrics(CTFontRef font) {
 @interface GAScanCandidate : NSObject
 @property(nonatomic, strong) GASubstitutionMatch *match;
 @property(nonatomic, copy) NSArray<NSValue *> *positions;
+@property(nonatomic) GASequenceMetrics sequenceMetrics;
 @property(nonatomic) NSUInteger targetGroupIndex;
 @property(nonatomic) BOOL ligature;
 @end
@@ -104,6 +99,9 @@ static BOOL GAHasVerticalMetrics(CTFontRef font) {
 @end
 
 @interface GARawScanResult ()
+/// Disjoint nominal component ranges after cmap/Unicode preparation. A source
+/// that cannot be edited independently remains one atomic range.
+@property(nonatomic, copy) NSArray<NSValue *> *sourceRanges;
 @property(nonatomic, copy) NSArray<GAScanCandidate *> *candidates;
 @property(nonatomic) BOOL fromGlyphSeed;
 @end
@@ -210,10 +208,12 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
 - (GAFontDocument *)documentWithDescriptor:(CTFontDescriptorRef)descriptor {
     return [[GAFontDocument alloc] initWithDescriptor:descriptor URL:_fontURL sourceDocument:self];
 }
-- (NSArray<NSValue *> *)positionsForMatch:(GASubstitutionMatch *)match content:(NSString *)content
-                               cancelled:(BOOL (^)(void))cancelled {
-    return [_substitutionEngine positionsForGlyphIDs:match.glyphIDs markComponents:match.markComponents
-        markLigatures:match.markLigatures content:content cancelled:cancelled];
+- (BOOL)positionCandidate:(GAScanCandidate *)candidate content:(NSString *)content cancelled:(BOOL (^)(void))cancelled {
+    GASequenceMetrics metrics;
+    candidate.positions = [_substitutionEngine positionsForSequence:candidate.match content:content
+                                                            metrics:&metrics cancelled:cancelled];
+    candidate.sequenceMetrics = metrics;
+    return candidate.positions != nil;
 }
 
 - (GARawScanResult *)rebindResult:(GARawScanResult *)result content:(NSString *)content
@@ -226,8 +226,7 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
         c.match = old.match;
         NSRange range = old.match.sourceRange;
         NSString *source = NSMaxRange(range) <= content.length ? [content substringWithRange:range] : content;
-        c.positions = [self positionsForMatch:old.match content:source cancelled:cancelled];
-        if (!c.positions) return nil;
+        if (![self positionCandidate:c content:source cancelled:cancelled]) return nil;
         c.ligature = old.ligature;
         c.targetGroupIndex = old.targetGroupIndex;
         [candidates addObject:c];
@@ -239,14 +238,19 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
     rebound.sourceRanges = result.sourceRanges;
     return cancelled && cancelled() ? nil : rebound;
 }
+- (BOOL)positionVariant:(GAGlyphVariant *)variant content:(NSString *)content cancelled:(BOOL (^)(void))cancelled {
+    variant.fontBox = _fontBox;
+    GASequenceMetrics metrics;
+    variant.positions = [_substitutionEngine positionsForSequence:variant content:content
+                                                          metrics:&metrics cancelled:cancelled];
+    variant.sequenceMetrics = metrics;
+    return variant.positions != nil;
+}
+
 - (GAGlyphVariant *)rebindVariant:(GAGlyphVariant *)old content:(NSString *)content
-                      cancelled:(BOOL (^)(void))cancelled {
-    GAGlyphVariant *v = [old copy];
-    v.fontBox = _fontBox;
-    v.positions = [_substitutionEngine positionsForGlyphIDs:v.glyphIDs
-        markComponents:v.markComponents markLigatures:v.markLigatures content:content cancelled:cancelled];
-    if (!v.positions) return nil;
-    return v;
+                       cancelled:(BOOL (^)(void))cancelled {
+    GAGlyphVariant *variant = [old copy];
+    return [self positionVariant:variant content:content cancelled:cancelled] ? variant : nil;
 }
 
 - (NSDictionary<NSNumber *, NSArray<NSNumber *> *> *)unicodeMap {
@@ -326,7 +330,7 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
 
 - (NSNumber *)unicodeScalarForReplacementOfGlyph:(NSNumber *)glyph {
     NSArray<GASubstitutionMatch *> *matches = [_substitutionEngine discoverGlyphIDs:@[glyph]
-        markComponents:@[] markLigatures:@[] ligatureStructures:@[] cancelled:nil];
+        markComponents:@[] markLigatures:@[] ligatureStructures:@[] content:nil cancelled:nil];
     for (GASubstitutionMatch *match in matches) {
         NSNumber *scalar = [self unicodeScalarsForGlyphIDs:match.glyphIDs].firstObject;
         if (scalar) return scalar;
@@ -392,15 +396,11 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
     if (!source || cancelled()) return nil;
     GAGlyphVariant *parent = parents[source.sourceIndex];
     GAGlyphVariant *variant = [[GAGlyphVariant alloc] init];
-    variant.fontBox = _fontBox;
     variant.glyphIDs = glyphIDs;
     variant.markComponents = source.markComponents;
     variant.markLigatures = source.markLigatures;
     variant.ligatureStructures = source.ligatureStructures;
-    variant.positions = [_substitutionEngine positionsForGlyphIDs:glyphIDs
-        markComponents:variant.markComponents markLigatures:variant.markLigatures
-        content:[text substringWithRange:range] cancelled:cancelled];
-    if (!variant.positions) return nil;
+    if (![self positionVariant:variant content:[text substringWithRange:range] cancelled:cancelled]) return nil;
     [variant addFeatureSources:source.sources];
     variant.sourceTextRange = range;
     variant.ligature = parent.isLigature;
@@ -505,8 +505,7 @@ static NSRange GATargetGroups(NSArray<NSValue *> *sourceRanges, NSRange range) {
         }
         GAScanCandidate *c = [[GAScanCandidate alloc] init];
         c.match = match;
-        c.positions = [self positionsForMatch:match content:source cancelled:cancelled];
-        if (!c.positions) return nil;
+        if (![self positionCandidate:c content:source cancelled:cancelled]) return nil;
         c.targetGroupIndex = target;
         c.ligature = ligature;
         [candidates addObject:c];
@@ -530,18 +529,19 @@ static void GAPublishVariantBuilders(NSMapTable *builders) {
         group.variants = [builders objectForKey:group];
 }
 
-- (GAGlyphVariant *)variantForMatch:(GASubstitutionMatch *)match positions:(NSArray<NSValue *> *)positions
-                          ligature:(BOOL)ligature {
+- (GAGlyphVariant *)variantForCandidate:(GAScanCandidate *)candidate {
+    GASubstitutionMatch *match = candidate.match;
     GAGlyphVariant *variant = [[GAGlyphVariant alloc] init];
     variant.fontBox = _fontBox;
     variant.glyphIDs = match.glyphIDs;
     variant.markComponents = match.markComponents;
     variant.markLigatures = match.markLigatures;
     variant.ligatureStructures = match.ligatureStructures;
-    variant.positions = positions;
+    variant.positions = candidate.positions;
+    variant.sequenceMetrics = candidate.sequenceMetrics;
     [variant addFeatureSources:match.sources];
-    variant.ligature = ligature;
-    variant.base = match.base && !ligature;
+    variant.ligature = candidate.ligature;
+    variant.base = match.base && !candidate.ligature;
     [self decorateVariant:variant];
     return variant;
 }
@@ -607,8 +607,7 @@ static void GAPublishVariantBuilders(NSMapTable *builders) {
             [existing addFeatureSources:match.sources];
             continue;
         }
-        GAGlyphVariant *variant = [self variantForMatch:match positions:candidate.positions
-                                             ligature:candidate.ligature];
+        GAGlyphVariant *variant = [self variantForCandidate:candidate];
         variant.fromGlyphSeed = result.fromGlyphSeed;
         variant.sourceTextRange = match.sourceRange;
         if (variant.isBase && variant.unicodeScalars.count == 0) {
@@ -657,27 +656,22 @@ static void GAPublishVariantBuilders(NSMapTable *builders) {
 - (NSNumber *)verticalSubstituteForGlyph:(CGGlyph)glyph {
     return [_substitutionEngine verticalGlyph:glyph];
 }
-- (NSArray<GAGlyphVariant *> *)variantsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                 markComponents:(NSArray<NSNumber *> *)components
-                                  markLigatures:(NSArray<NSNumber *> *)ligatures
-                             ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
-                                        content:(NSString *)content
-                                      cancelled:(BOOL (^)(void))cancelled {
-    if (!glyphIDs.count)
-        return @[];
-    NSArray<GASubstitutionMatch *> *matches = [_substitutionEngine discoverGlyphIDs:glyphIDs
-                                                                  markComponents:components
-                                                                   markLigatures:ligatures ligatureStructures:structures
-                                                                             cancelled:cancelled];
+- (NSArray<GAGlyphVariant *> *)variantsForSelection:(GAGlyphSelection *)selection
+                                          cancelled:(BOOL (^)(void))cancelled {
+    if (!selection.glyphIDs.count) return @[];
+    NSArray<GASubstitutionMatch *> *matches = [_substitutionEngine discoverGlyphIDs:selection.glyphIDs
+        markComponents:selection.markComponents markLigatures:selection.markLigatures
+        ligatureStructures:selection.ligatureStructures content:selection.sourceText cancelled:cancelled];
     if (!matches)
         return nil;
     NSMutableArray *variants = [NSMutableArray array];
     for (GASubstitutionMatch *match in matches) {
         if (cancelled && cancelled())
             return nil;
-        NSArray *positions = [self positionsForMatch:match content:content cancelled:cancelled];
-        if (!positions) return nil;
-        [variants addObject:[self variantForMatch:match positions:positions ligature:NO]];
+        GAScanCandidate *candidate = [GAScanCandidate new];
+        candidate.match = match;
+        if (![self positionCandidate:candidate content:selection.sourceText cancelled:cancelled]) return nil;
+        [variants addObject:[self variantForCandidate:candidate]];
     }
     return [variants copy];
 }
@@ -729,24 +723,11 @@ static CGFloat GAAdvanceWidthInFontUnits(GAFontBox *fontBox, const CGGlyph *glyp
     return width;
 }
 
-/// Sum of the vertical advances in shaping points. Requires vmtx/vhea.
-static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteger count) {
-    CGSize singleAdvance = CGSizeZero;
-    CGSize *advances = count == 1 ? &singleAdvance : calloc(count, sizeof(CGSize));
-    CTFontGetAdvancesForGlyphs(font, kCTFontOrientationVertical, glyphs, advances, (CFIndex)count);
-    CGFloat height = 0;
-    for (NSUInteger index = 0; index < count; index++) {
-        // CoreText puts the vertical advance in CGSize.width.
-        height += MAX(advances[index].width, advances[index].height);
-    }
-    if (count != 1) free(advances);
-    return height;
-}
-
 + (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant {
     NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
     NSUInteger count = glyphIDs.count;
     if (!count) return 0;
+    if (count > 1 && variant.positions.count == count) return variant.sequenceMetrics.advance;
     CGGlyph singleGlyph;
     CGGlyph *glyphs = GAGlyphsForIDs(glyphIDs, count, &singleGlyph);
     CGFloat width = GAAdvanceWidthInFontUnits(variant.fontBox, glyphs, count);
@@ -774,22 +755,27 @@ static CGFloat GAVerticalAdvance(CTFontRef font, const CGGlyph *glyphs, NSUInteg
                      CGRectGetWidth(ink) * shapeToUnits,
                      CGRectGetHeight(ink) * shapeToUnits);
     BOOL hasVertical = usesVerticalMetrics && variant.fontBox.hasVerticalMetrics;
+    BOOL positioned = count > 1 && variant.positions.count == count;
+    CGGlyph base = glyphs[positioned ? variant.sequenceMetrics.baseIndex : 0];
     CGFloat originUnits = 0;
     if (hasVertical) {
         // CoreText exposes the per-glyph vertical origin (VORG for CFF, a
         // font-wide origin for TrueType). It is stable across variation axes
         // when the font defines no origin variation.
         CGSize translation = CGSizeZero;
-        CTFontGetVerticalTranslationsForGlyphs(font, glyphs, &translation, 1);
+        CTFontGetVerticalTranslationsForGlyphs(font, &base, &translation, 1);
         originUnits = -translation.height * shapeToUnits;
     }
-    CGFloat width = GAAdvanceWidthInFontUnits(variant.fontBox, glyphs, count);
+    CGFloat width = positioned ? variant.sequenceMetrics.advance : GAAdvanceWidthInFontUnits(variant.fontBox, glyphs, count);
     CGFloat height;
     BOOL hasTypoMetrics = variant.fontBox.hasTypoMetrics;
     CGFloat typoDescender = fabs(variant.fontBox.typoDescender);
     CGFloat baseline;
     if (hasVertical) {
-        height = GAVerticalAdvance(font, glyphs, count) * shapeToUnits;
+        // A horizontal sequence uses the base glyph's vertical cell only once.
+        CGSize advance = CGSizeZero;
+        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationVertical, &base, &advance, 1);
+        height = MAX(advance.width, advance.height) * shapeToUnits;
         baseline = height - originUnits;
     } else if (hasTypoMetrics) {
         // The horizontal page ignores vmtx and prefers OS/2 typo metrics.

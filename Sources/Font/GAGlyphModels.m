@@ -111,6 +111,7 @@ static NSString *GAFeatureSourceTag(NSString *source) {
     copy.markLigatures = self.markLigatures;
     copy.ligatureStructures = self.ligatureStructures;
     copy.positions = self.positions;
+    copy.sequenceMetrics = self.sequenceMetrics;
     copy->_featureSources = _featureSources;
     copy.base = self.base;
     copy.unicodeScalars = self.unicodeScalars;

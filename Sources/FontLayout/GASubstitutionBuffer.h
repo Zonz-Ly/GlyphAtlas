@@ -29,6 +29,7 @@ class SubstitutionBuffer {
     std::vector<Slot> pieces_;
     size_t size_ = 0;
     mutable size_t current_ = 0;
+    uint64_t identityFloor_ = 1;
 
     size_t slotAt(size_t at) const;
     Buffer window(size_t first, size_t end) const;
@@ -45,6 +46,8 @@ class SubstitutionBuffer {
     size_t hash() const;
     bool equivalent(const SubstitutionBuffer &other) const;
     uint64_t nextIdentity() const;
+    /// A stretch cut out of a longer text numbers new glyphs and ligatures as the whole text would.
+    void identityFloor(uint64_t floor) { identityFloor_ = std::max(identityFloor_, floor); }
     size_t storageBytes(std::unordered_set<const void *> &seen) const;
     void recordChanges(const SubstitutionBuffer &after, Trace &trace, const std::string &feature) const;
 };

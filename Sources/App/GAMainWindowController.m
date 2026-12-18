@@ -520,10 +520,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self;
 }
 
-- (void)dealloc {
-    [NSNotificationCenter.defaultCenter removeObserver:self];
-}
-
 - (void)initializeSidebarWithWidth:(CGFloat)width {
     NSWindow *window = self.window;
     [self.sidebarViewController prepareInputLayout];
@@ -542,7 +538,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController.viewMode = _viewMode;
 
     NSSplitViewController *split = [[NSSplitViewController alloc] init];
-    split.splitView.dividerStyle = NSSplitViewDividerStyleThin;
     self.splitViewController = split;
 
     NSSplitViewItem *sidebarItem =

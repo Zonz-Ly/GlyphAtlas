@@ -1,23 +1,14 @@
 #import "GATextPreparation.h"
 #import "Font/GAGlyphSelection.h"
+#import "Font/GAICU.h"
 #import "Font/GAUnicode.h"
 #include "GACmap.h"
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <deque>
 #include <iterator>
 #include <memory>
-extern "C" {
-int32_t uscript_getScript(int32_t, int32_t *);
-const char *uscript_getShortName(int32_t);
-int32_t u_getPropertyEnum(const char *);
-int32_t u_getPropertyValueEnum(int32_t, const char *);
-int32_t u_getIntPropertyValue(int32_t, int32_t);
-void *ubidi_openSized(int32_t, int32_t, int32_t *);
-void ubidi_setPara(void *, const uint16_t *, int32_t, uint8_t, const uint8_t *, int32_t *);
-uint8_t ubidi_getLevelAt(const void *, int32_t);
-void ubidi_close(void *);
-}
 namespace ga::layout {
 static Tag scriptTag(const char *name) {
     if (std::strlen(name) != 4) return tag('D', 'F', 'L', 'T');
@@ -49,29 +40,24 @@ static std::vector<uint32_t> scalars(NSString *text) {
 // Canonical normalization may compose several original scalars into one
 // nominal glyph, or decompose one scalar into several. Match their canonical
 // decompositions to retain the actual UTF-16 source of each prepared scalar.
-// Overlapping sources remain atomic (for example, an unencoded precomposed
-// character decomposed for this font); they must never be split for activation.
-static std::vector<Span> scalarSources(NSString *source, NSRange range,
+static std::vector<Span> scalarSources(NSString *text, const std::vector<Span> &original,
                                        const std::vector<uint32_t> &values) {
+    Span whole{original.front().start, original.back().end};
     if (values.size() == 1)
-        return {{uint32_t(range.location), uint32_t(NSMaxRange(range))}};
+        return {whole};
     std::map<uint32_t, std::deque<Span>> origins;
-    for (NSUInteger i = 0; i < source.length;) {
-        uint32_t scalar;
-        NSRange scalarRange = GAUnicodeScalarRangeAtIndex(source, i, &scalar);
-        NSUInteger length = scalarRange.length;
-        NSString *part = [source substringWithRange:NSMakeRange(i, length)];
-        Span span{uint32_t(range.location + i), uint32_t(range.location + i + length)};
+    for (Span span : original) {
+        NSString *part = [text substringWithRange:NSMakeRange(span.start, span.end - span.start)];
         for (uint32_t scalar : scalars(part.decomposedStringWithCanonicalMapping))
             origins[scalar].push_back(span);
-        i += length;
     }
     std::vector<Span> result;
+    result.reserve(values.size());
     for (uint32_t value : values) {
         unichar units[2];
         NSUInteger length = CFStringGetSurrogatePairForLongCharacter(value, units) ? 2 : 1;
         NSString *part = [NSString stringWithCharacters:units length:length];
-        Span span{uint32_t(NSMaxRange(range)), uint32_t(range.location)};
+        Span span{whole.end, whole.start};
         for (uint32_t scalar : scalars(part.decomposedStringWithCanonicalMapping)) {
             auto &queue = origins[scalar];
             if (queue.empty()) throw InvalidTable("canonical source mapping failed");
@@ -81,6 +67,30 @@ static std::vector<Span> scalarSources(NSString *source, NSRange range,
         result.push_back(span);
     }
     return result;
+}
+// Every substring of NFC text is already normalized. For changed text,
+// try contiguous spans only, including intermediate forms and overlapping
+// combinations. A single Unicode scalar decomposes to at most four in NFD.
+static void collectCompositions(TextSources &sources, NSString *text,
+                                const std::vector<Span> &spans, const std::vector<uint32_t> &nfc,
+                                const Cmap &cmap) {
+    constexpr size_t maxDecomposition = 4;
+    for (size_t i = 0; i + 1 < spans.size(); ++i) {
+        for (size_t j = i + 1; j < spans.size() && j < i + maxDecomposition; ++j) {
+            Span span{spans[i].start, spans[j].end};
+            uint32_t scalar;
+            if (i == 0 && j + 1 == spans.size()) {
+                if (nfc.size() != 1) continue;
+                scalar = nfc.front();
+            } else {
+                NSRange part = NSMakeRange(span.start, span.end - span.start);
+                NSString *composed = [text substringWithRange:part].precomposedStringWithCanonicalMapping;
+                if (GAUnicodeScalarRangeAtIndex(composed, 0, &scalar).length != composed.length) continue;
+            }
+            if (Glyph glyph = cmap.nominal(scalar))
+                sources.compositions.emplace_back(span, glyph);
+        }
+    }
 }
 static bool variationSelector(uint32_t scalar) {
     return (scalar >= 0xfe00 && scalar <= 0xfe0f) || (scalar >= 0xe0100 && scalar <= 0xe01ef);
@@ -125,7 +135,7 @@ void restoreLigatureStructures(Buffer &buffer, NSArray<NSNumber *> *components,
 }
 std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
                                  NSArray<GAGlyphSelectionRun *> *selections, int baseDirection,
-                                 std::vector<Span> *unpairedSelectors) {
+                                 TextSources *sources) {
     std::vector<TextRun> groups;
     if (!text.length)
         return {};
@@ -159,7 +169,7 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
     if (status > 0) {
         throw InvalidTable("Unicode bidi analysis failed");
     }
-    const int32_t ignorableProperty = u_getPropertyEnum("Default_Ignorable_Code_Point");
+    static const int32_t ignorableProperty = u_getPropertyEnum("Default_Ignorable_Code_Point");
     uint64_t identity = 1;
     for (NSUInteger start = 0; start < text.length;) {
         NSUInteger end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:start]);
@@ -193,51 +203,62 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
             NSUInteger partEnd = boundary != seedBoundaries.end() && *boundary < NSMaxRange(range)
                                    ? *boundary : NSMaxRange(range);
             NSRange partRange = NSMakeRange(partStart, partEnd - partStart);
+            // Each selection contributes a start and an end, including adjacent runs.
+            bool seeded = (boundary - seedBoundaries.begin()) % 2 != 0;
             partStart = partEnd;
             while (boundary != seedBoundaries.end() && *boundary <= partStart) ++boundary;
-            // A single encoded scalar already keeps its original form and source span.
+            // Preserve a single input scalar, including a missing glyph.
             if (partRange.length == 1) {
                 uint32_t scalar = units[partRange.location];
                 if ((scalar < 0xD800 || scalar > 0xDFFF) && !variationSelector(scalar)) {
-                    if (Glyph glyph = cmap.nominal(scalar)) {
-                        appendItem(scalar, glyph, {uint32_t(partRange.location), uint32_t(partEnd)});
-                        continue;
+                    appendItem(scalar, cmap.nominal(scalar), {uint32_t(partRange.location), uint32_t(partEnd)});
+                    continue;
+                }
+            }
+            NSString *part = [text substringWithRange:partRange];
+            auto values = scalars(part);
+            std::vector<Span> spans;
+            spans.reserve(values.size());
+            uint32_t offset = uint32_t(partRange.location);
+            for (uint32_t scalar : values) {
+                uint32_t end = offset + (scalar > 0xffff ? 2 : 1);
+                spans.push_back({offset, end});
+                offset = end;
+            }
+            // Keep a variation selector with its own base. Literal choices are
+            // replaced below and must never produce automatic compositions.
+            if (!seeded && values.size() > 1 &&
+                std::none_of(values.begin(), values.end(), variationSelector)) {
+                auto nfc = scalars(part.precomposedStringWithCanonicalMapping);
+                if (nfc != values) {
+                    if (sources) collectCompositions(*sources, text, spans, nfc, cmap);
+                    // Font lookups may require the normalized input even when
+                    // the user wants to inspect the original scalars separately.
+                    bool supported = std::all_of(nfc.begin(), nfc.end(), [&](uint32_t scalar) {
+                        return u_getIntPropertyValue(scalar, ignorableProperty) || cmap.nominal(scalar);
+                    });
+                    if (supported) {
+                        if (sources)
+                            for (size_t i = 0; i < values.size(); ++i)
+                                sources->originals.push_back({spans[i], {cmap.nominal(values[i])}});
+                        spans = scalarSources(text, spans, nfc);
+                        values = std::move(nfc);
                     }
                 }
             }
-            NSString *source = [text substringWithRange:partRange];
-            NSString *composed = source.precomposedStringWithCanonicalMapping;
-            auto original = scalars(source);
-            // Preserve encoded compatibility characters and UVS bases. Canonical
-            // composition is useful for combining sequences, but must not erase an
-            // explicitly selected glyph that the font can represent.
-            if (!original.empty() && cmap.nominal(original.front()) &&
-                (original.size() == 1 || variationSelector(original[1])))
-                composed = source;
-            auto values = scalars(composed);
-            bool supported = true;
-            for (uint32_t scalar : values)
-                if (!variationSelector(scalar) && !u_getIntPropertyValue(scalar, ignorableProperty) &&
-                    !cmap.nominal(scalar)) {
-                    supported = false;
-                    break;
-                }
-            if (!supported)
-                values = scalars(source.decomposedStringWithCanonicalMapping);
-            auto sources = scalarSources(source, partRange, values);
             for (size_t i = 0; i < values.size(); i++) {
                 uint32_t scalar = values[i];
                 if (variationSelector(scalar)) {
-                    if (unpairedSelectors) unpairedSelectors->push_back(sources[i]);
+                    if (sources) sources->unpairedSelectors.push_back(spans[i]);
                     continue;
                 }
-                Span source = sources[i];
+                Span source = spans[i];
                 Glyph glyph = cmap.nominal(scalar);
                 if (i + 1 < values.size() && variationSelector(values[i + 1]) &&
                     !isControlOrLineBreak(scalar)) {
                     if (auto variant = cmap.variation(scalar, values[i + 1]))
                         glyph = *variant;
-                    source = unite(source, sources[++i]);
+                    source = unite(source, spans[++i]);
                 }
                 appendItem(scalar, glyph, source);
             }
@@ -299,6 +320,9 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
             }
             restoreLigatureStructures(replacement.glyphs, selection.selection.markComponents,
                 selection.selection.markLigatures, selection.selection.ligatureStructures, identity);
+            // Selections store visual order. Lookups consume logical order.
+            if (replacement.level & 1)
+                std::reverse(replacement.glyphs.begin(), replacement.glyphs.end());
             if (!prefix.glyphs.empty()) selected.push_back(std::move(prefix));
             selected.push_back(std::move(replacement));
             if (!suffix.glyphs.empty()) tail = std::move(suffix);
@@ -322,8 +346,9 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
                         break;
                     }
         }
+        // Text with no script of its own (digits, punctuation): CoreText shapes it as Latin.
         if (!groups[i].script)
-            groups[i].script = tag('D', 'F', 'L', 'T');
+            groups[i].script = tag('l', 'a', 't', 'n');
         previous = groups[i].script;
     }
     std::vector<TextRun> runs;
@@ -350,12 +375,12 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
     }
     // Joining forms are feature masks on nominal glyphs, not substitutions made
     // with presentation-form Unicode characters. Transparent marks do not break joins.
-    int32_t joining = u_getPropertyEnum("Joining_Type"),
-            dual = u_getPropertyValueEnum(joining, "D"),
-            right = u_getPropertyValueEnum(joining, "R"),
-            left = u_getPropertyValueEnum(joining, "L"),
-            causing = u_getPropertyValueEnum(joining, "C"),
-            transparent = u_getPropertyValueEnum(joining, "T");
+    static const int32_t joining = u_getPropertyEnum("Joining_Type"),
+                         dual = u_getPropertyValueEnum(joining, "D"),
+                         right = u_getPropertyValueEnum(joining, "R"),
+                         left = u_getPropertyValueEnum(joining, "L"),
+                         causing = u_getPropertyValueEnum(joining, "C"),
+                         transparent = u_getPropertyValueEnum(joining, "T");
     for (auto &run : runs) {
         auto &items = run.glyphs;
         for (size_t i = 0; i < items.size(); i++) {

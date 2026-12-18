@@ -81,7 +81,7 @@
     self.multiScrollView.hasVerticalScroller = YES;
     self.multiScrollView.hasHorizontalScroller = YES;
     self.multiScrollView.autohidesScrollers = YES;
-    self.multiScrollView.backgroundColor = GABoundingBoxBackgroundColor();
+    self.multiScrollView.backgroundColor = [self.previewColors colorForRole:GAPreviewColorBackground];
     self.multiScrollView.automaticallyAdjustsContentInsets = NO;
     [self.view addSubview:self.multiScrollView];
 

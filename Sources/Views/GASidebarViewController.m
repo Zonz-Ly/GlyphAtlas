@@ -651,6 +651,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
     BOOL registersUndo = undoManager.undoRegistrationEnabled;
     [editor breakUndoCoalescing];
     if (registersUndo) [undoManager beginUndoGrouping];
+    BOOL wasSuppressed = self.suppressTextChangeCallback;
     self.suppressTextChangeCallback = YES;
     BOOL applied = [editor shouldChangeTextInRange:all
                                replacementString:changesCharacters ? replacement.string : nil];
@@ -674,7 +675,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
         }
         if (registersUndo) [undoManager setActionName:actionName];
     }
-    self.suppressTextChangeCallback = NO;
+    self.suppressTextChangeCallback = wasSuppressed;
     if (registersUndo) [undoManager endUndoGrouping];
     if (applied) {
         [self clearPendingGlyphSelection];
@@ -1349,7 +1350,6 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
     if (row == NSNotFound) {
         return NO;
     }
-    [self.tableView rectOfRow:row];
     GASelectGlyphRow(self.tableView, (NSUInteger)row);
     if (self.pendingSelectionScroll == GAPendingSelectionScrollSelectedToTopIfNeeded) {
         [self scrollSelectedRowToTopIfNeeded:row];

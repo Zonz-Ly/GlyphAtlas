@@ -59,18 +59,21 @@ class View {
     }
     uint16_t u16(size_t at) const {
         require(at, 2);
-        return uint16_t((u8(at) << 8) | u8(at + 1));
+        const uint8_t *p = owner_->data() + begin_ + at;
+        return uint16_t((p[0] << 8) | p[1]);
     }
     int16_t s16(size_t at) const {
         return int16_t(u16(at));
     }
     uint32_t u24(size_t at) const {
         require(at, 3);
-        return (uint32_t(u16(at)) << 8) | u8(at + 2);
+        const uint8_t *p = owner_->data() + begin_ + at;
+        return (uint32_t(p[0]) << 16) | (uint32_t(p[1]) << 8) | p[2];
     }
     uint32_t u32(size_t at) const {
         require(at, 4);
-        return (uint32_t(u16(at)) << 16) | u16(at + 2);
+        const uint8_t *p = owner_->data() + begin_ + at;
+        return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3];
     }
     int32_t s32(size_t at) const {
         return int32_t(u32(at));
@@ -125,7 +128,8 @@ class Coverage {
         for (unsigned i = 0; i < count; i++) {
             size_t p = 4 + size_t(i) * (format == 1 ? 2 : 6);
             unsigned first = data_.u16(p), last = format == 1 ? first : data_.u16(p + 2);
-            if (first > last || (i && first <= previous))
+            // Shipping fonts repeat a glyph; only a glyph below the previous one is out of order.
+            if (first > last || (i && first < previous))
                 throw InvalidTable("unordered coverage ranges");
             if (format == 2 && data_.u16(p + 4) != index)
                 throw InvalidTable("noncontiguous coverage indices");
@@ -205,13 +209,16 @@ class ClassDef {
         else if (format == 2) {
             unsigned count = data_.u16(2);
             data_.array(4, count, 6);
-            unsigned previous;
+            unsigned previous, previousClass;
             for (unsigned i = 0; i < count; i++) {
                 size_t p = 4 + size_t(i) * 6;
-                unsigned first = data_.u16(p), last = data_.u16(p + 2);
-                if (first > last || (i && first <= previous))
+                unsigned first = data_.u16(p), last = data_.u16(p + 2), value = data_.u16(p + 4);
+                // Shipping fonts start a range on the last glyph of the previous one, in the same class.
+                if (first > last ||
+                    (i && (first < previous || (first == previous && value != previousClass))))
                     throw InvalidTable("unordered class ranges");
                 previous = last;
+                previousClass = value;
             }
         } else
             throw InvalidTable("unknown class definition format");
