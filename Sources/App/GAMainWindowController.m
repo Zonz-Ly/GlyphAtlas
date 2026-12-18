@@ -1919,16 +1919,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (_glyphNavigationEnabled == enabled) return;
     _glyphNavigationEnabled = enabled;
     [self clearNavigationHistory];
-    NSToolbar *toolbar = self.window.toolbar;
-    if (enabled) {
-        [toolbar insertItemWithItemIdentifier:GABackItem atIndex:self.sidebarHidden ? 0 : 2];
-    } else {
-        NSUInteger index = [toolbar.items indexOfObject:self.backToolbarItem];
-        if (index != NSNotFound) [toolbar removeItemAtIndex:index];
+    [self updateToolbarButton:GABackItem visible:enabled];
+    if (!enabled) {
         [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
         self.backToolbarItem = nil;
     }
-    if (self.sidebarHidden) [self updateToolbarVariationItem];
 }
 
 - (NSArray<GAGlyphNavigationStep *> *)navigationStepsWithPendingOrigins {
@@ -2677,7 +2672,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [toolbar insertItemWithItemIdentifier:NSToolbarSidebarTrackingSeparatorItemIdentifier atIndex:1];
     }
     if (self.glyphNavigationEnabled)
-        [toolbar insertItemWithItemIdentifier:GABackItem atIndex:hidden ? 0 : 2];
+        [self updateToolbarButton:GABackItem visible:YES];
     if (hidden) [self updateToolbarVariationItem];
     window.initialFirstResponder = hidden ? self.sidebarViewController.toolbarInputField : nil;
 }
@@ -2692,25 +2687,31 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)updateToolbarVariationItem {
-    NSToolbar *toolbar = self.window.toolbar;
-    NSUInteger index = GAIndexOfToolbarItem(toolbar, GAVariationItem);
-    NSUInteger position = self.backToolbarItem ? 1 : 0;
-    BOOL needsItem = self.fontResource.axes.count > 0;
-    if (needsItem && index == NSNotFound)
-        [toolbar insertItemWithItemIdentifier:GAVariationItem atIndex:position];
-    else if (!needsItem && index != NSNotFound)
-        [toolbar removeItemAtIndex:index];
+    [self updateToolbarButton:GAVariationItem visible:self.fontResource.axes.count > 0];
+}
 
-    if (@available(macOS 26.0, *)) {
-        // Only the space before VF yields first. Trailing spaces follow the text field.
-        BOOL needsSpace = self.backToolbarItem && needsItem;
-        BOOL hasSpace = [toolbar.items[position].itemIdentifier isEqualToString:NSToolbarSpaceItemIdentifier];
-        if (needsSpace && !hasSpace) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:position];
-            toolbar.items[position].visibilityPriority = NSToolbarItemVisibilityPriorityLow;
-        } else if (!needsSpace && hasSpace) {
-            [toolbar removeItemAtIndex:position];
+- (void)updateToolbarButton:(NSToolbarItemIdentifier)identifier visible:(BOOL)visible {
+    NSToolbar *toolbar = self.window.toolbar;
+    NSUInteger index = GAIndexOfToolbarItem(toolbar, identifier);
+    if (visible == (index != NSNotFound)) return;
+
+    // The toolbar is rebuilt before the sidebar's collapsed state changes.
+    NSUInteger inputIndex = GAIndexOfToolbarItem(toolbar, GATextInputItem);
+    BOOL hasInput = inputIndex != NSNotFound;
+    BOOL includeSpace = NO;
+    if (@available(macOS 26.0, *)) includeSpace = hasInput;
+    if (visible) {
+        BOOL back = [identifier isEqualToString:GABackItem];
+        index = back ? (hasInput ? 0 : 2) : inputIndex;
+        [toolbar insertItemWithItemIdentifier:identifier atIndex:index];
+        // Each button owns its following space. The gap after Back yields before the one after VF.
+        if (includeSpace) {
+            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:index + 1];
+            toolbar.items[index + 1].visibilityPriority = NSToolbarItemVisibilityPriorityLow + (back ? 0 : 1);
         }
+    } else {
+        if (includeSpace) [toolbar removeItemAtIndex:index + 1];
+        [toolbar removeItemAtIndex:index];
     }
 }
 
@@ -2765,8 +2766,22 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
     if ([itemIdentifier isEqualToString:GATextInputItem]) {
         item.label = NSLocalizedString(@"Enter text", @"Enter text");
-        item.view = self.sidebarViewController.toolbarInputField;
-        if (@available(macOS 26.0, *)) item.bordered = YES;
+        NSTextField *field = self.sidebarViewController.toolbarInputField;
+        if (@available(macOS 26.0, *)) {
+            // A bare text field always gets separate glass, even without a space.
+            NSView *host = [NSView new];
+            [host addSubview:field];
+            [NSLayoutConstraint activateConstraints:@[
+                [field.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+                [field.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+                [field.topAnchor constraintEqualToAnchor:host.topAnchor],
+                [field.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+            ]];
+            item.view = host;
+            item.bordered = YES;
+        } else {
+            item.view = field;
+        }
         item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
         return item;
     }
