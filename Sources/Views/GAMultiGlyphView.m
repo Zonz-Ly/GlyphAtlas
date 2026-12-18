@@ -1195,6 +1195,31 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     return stride > 0 ? stride : height;
 }
 
+- (NSUInteger)fullyVisibleLineCount {
+    if (self.textView.hidden) return 0;
+    NSClipView *clip = self.enclosingScrollView.contentView;
+    // TextKit's container y follows rows horizontally and columns in vertical text.
+    NSRect visible = [self.textView convertRect:clip.safeAreaRect fromView:clip];
+    visible.origin.y -= self.textView.textContainerOrigin.y;
+    __block NSUInteger count = 0;
+    NSTextLayoutManager *layout = self.textView.textLayoutManager;
+    NSTextLayoutFragment *first = [layout textLayoutFragmentForPosition:NSMakePoint(0, NSMinY(visible))];
+    [layout enumerateTextLayoutFragmentsFromLocation:first.rangeInElement.location options:0
+        usingBlock:^BOOL(NSTextLayoutFragment *fragment) {
+            CGRect frame = fragment.layoutFragmentFrame;
+            if (NSMaxY(frame) < NSMinY(visible)) return YES;
+            for (NSTextLineFragment *line in fragment.textLineFragments) {
+                if (!line.characterRange.length) continue;
+                CGRect box = line.typographicBounds;
+                CGFloat top = NSMinY(frame) + NSMinY(box);
+                if (top > NSMaxY(visible)) return NO;
+                if (top >= NSMinY(visible) && top + NSHeight(box) <= NSMaxY(visible)) count++;
+            }
+            return YES;
+        }];
+    return count;
+}
+
 - (void)updateFirstBaselineOffsetForFont:(NSFont *)font {
     CGFloat baseline = 0;
     NSTextLineFragment *line = GAFirstLineBaseline(self.textView.textLayoutManager, &baseline);

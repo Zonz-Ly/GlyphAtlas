@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
 - (void)selectGlyphGalleryItemAtIndex:(NSUInteger)index;
+- (void)revealGlyphListSelection;
 @end
 
 /// One published candidate and its source group, shared by list presentations.

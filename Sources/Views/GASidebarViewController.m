@@ -76,7 +76,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic, strong) NSTableView *tableView;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSScrollView *glyphGalleryView;
-@property (nonatomic, strong) GAGlyphGalleryView *galleryCollectionView;
 @property (nonatomic) BOOL synchronizingGallerySelection;
 @property (nonatomic) NSRange galleryRows;
 @property (nonatomic) BOOL galleryDataInvalid;
@@ -846,6 +845,10 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
             GAModifiersAre(NSApp.currentEvent.modifierFlags, NSEventModifierFlagShift));
 }
 
+static NSRange GASelectionAfterInput(NSRange inserted) {
+    return inserted.length ? NSMakeRange(NSMaxRange(inserted) - 1, 1) : NSMakeRange(0, 0);
+}
+
 - (BOOL)appendInputString:(NSString *)string
                selection:(GAGlyphSelection *)selection
        selectingGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
@@ -860,7 +863,9 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
         [text addAttribute:GAGlyphSelectionAttributeName value:selection range:range];
     }
     if (![self commitGlyphInput:text replacingRange:NSMakeRange(range.location, 0) actionName:actionName]) return NO;
-    [self inputDidChangeSelectingGlyphIDs:glyphIDs textRange:range];
+    // Plain text follows native paste: select the last source, or its complete shaped suffix.
+    [self inputDidChangeSelectingGlyphIDs:glyphIDs textRange:glyphIDs.count ? range : GASelectionAfterInput(range)];
+    if (!glyphIDs.count) self.inputEditor.inputCommitRange = range;
     return YES;
 }
 
@@ -1021,8 +1026,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
     NSRange changed = storage.editedRange;
     if (!replaying) {
         if (changed.length) [storage removeAttribute:GANavigationSourceIDAttributeName range:changed];
-        self.inputAutoSelectionRange = changed.length
-            ? NSMakeRange(NSMaxRange(changed) - 1, 1) : NSMakeRange(0, 0);
+        self.inputAutoSelectionRange = GASelectionAfterInput(changed);
     } else {
         // Each whole-field restore has its own range, even within a single undo group.
         GASourceEdit edit = self.pendingUndoSourceEdit;
@@ -1769,7 +1773,7 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
         collection.commandTarget = self;
         collection.dataSource = self;
         collection.delegate = self;
-        self.galleryCollectionView = collection;
+        _galleryCollectionView = collection;
         _glyphGalleryView = [[GAGlyphGalleryScrollView alloc] initWithFrame:NSZeroRect];
         _glyphGalleryView.hasHorizontalScroller = YES;
         _glyphGalleryView.horizontalScrollElasticity = NSScrollElasticityAllowed;

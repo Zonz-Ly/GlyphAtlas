@@ -12,6 +12,10 @@ static const CGFloat GAAllGlyphsBaseCell = 44.0;
 static const CGFloat GAAllGlyphsGlyphRatio = 0.85;
 static const CGFloat GAAllGlyphsInkOutset = 2.0;
 
+static CGFloat GAAllGlyphsRowStride(CGFloat cellSide) {
+    return cellSide + GAAllGlyphsVerticalGap;
+}
+
 /// Drawing-space ink bounds, including the antialiased fringe.
 static NSRect GAAllGlyphsInkRect(GAGlyphPage page, CGPoint origin, CGFloat unitScale) {
     NSRect ink = NSMakeRect(origin.x + CGRectGetMinX(page.ink) * unitScale,
@@ -163,7 +167,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     CGFloat extra = self.horizontalExtraSpacing;
     return NSMakeRect(GAAllGlyphsSideMargin + 2 * extra +
                           (index % self.columns) * (cell + GAAllGlyphsHorizontalGap + extra),
-                      self.topInset + (index / self.columns) * (cell + GAAllGlyphsVerticalGap),
+                      self.topInset + (index / self.columns) * GAAllGlyphsRowStride(cell),
                       cell, cell);
 }
 
@@ -210,7 +214,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     CGFloat cell = self.cellSide;
     CGFloat extra = self.horizontalExtraSpacing;
     CGFloat horizontalStride = cell + GAAllGlyphsHorizontalGap + extra;
-    CGFloat verticalStride = cell + GAAllGlyphsVerticalGap;
+    CGFloat verticalStride = GAAllGlyphsRowStride(cell);
     CGFloat x = point.x - GAAllGlyphsSideMargin - 2 * extra;
     CGFloat y = point.y - self.topInset;
     if (x < 0 || y < 0) {
@@ -360,7 +364,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     CGFloat unitScale = cell * GAAllGlyphsGlyphRatio / upem;
     CGFloat glyphScale = cell * GAAllGlyphsGlyphRatio / GAFontShapingSize;
     NSRect drawingRect = NSIntersectionRect(dirtyRect, self.bounds);
-    CGFloat stride = cell + GAAllGlyphsVerticalGap;
+    CGFloat stride = GAAllGlyphsRowStride(cell);
     CGFloat contentTop = self.topInset;
     // A glyph can paint beyond its row. Include every row whose font bounds
     // can reach the dirty area, including the antialiased fringe.
@@ -599,7 +603,22 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (CGFloat)rowStride {
-    return self.grid.cellSide + GAAllGlyphsVerticalGap;
+    return GAAllGlyphsRowStride(self.grid.cellSide);
+}
+
+- (NSUInteger)fullyVisibleRowCount {
+    GAAllGlyphsGrid *grid = self.grid;
+    if (!grid.columns || !grid.entries.count) return 0;
+    NSClipView *clip = self.scrollView.contentView;
+    NSRect visible = [grid convertRect:clip.safeAreaRect fromView:clip];
+    // Count the em square inside each cell. Only the step includes padding and the gap.
+    CGFloat side = grid.cellSide;
+    CGFloat padding = side * (1 - GAAllGlyphsGlyphRatio) * 0.5;
+    CGFloat stride = self.rowStride;
+    NSInteger first = MAX(0, (NSInteger)ceil((NSMinY(visible) - grid.topInset - padding) / stride));
+    NSInteger last = (NSInteger)floor((NSMaxY(visible) - grid.topInset - side + padding) / stride);
+    NSInteger finalRow = (grid.entries.count - 1) / grid.columns;
+    return MAX(0, MIN(last, finalRow) - first + 1);
 }
 
 - (void)setCellScale:(CGFloat)cellScale {

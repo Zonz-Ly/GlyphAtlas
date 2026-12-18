@@ -249,7 +249,8 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)keyDown:(NSEvent *)event {
-    if (!GAIsGlyphNavigationKey(event, YES)) [self closeNamePopover];
+    if (GAIsGlyphActivationKey(event)) [self prepareKeyboardSelection];
+    else if (!GAIsGlyphNavigationKey(event, YES)) [self closeNamePopover];
     if (![self.commandTarget performGlyphListKeyEvent:event horizontal:YES])
         [super keyDown:event];
 }
@@ -487,7 +488,11 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         return;
     }
     [self layoutSubtreeIfNeeded];
-    _namePopover.animates = NO;
+    // Shift-Return can restore a scroll anchor far from the selected glyph.
+    if (![self itemAtIndexPath:_hoveredIndexPath]) {
+        [self.commandTarget revealGlyphListSelection];
+        [self layoutSubtreeIfNeeded];
+    }
     [self showInformationAtIndexPath:_hoveredIndexPath];
 }
 

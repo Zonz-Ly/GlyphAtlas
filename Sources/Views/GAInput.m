@@ -250,10 +250,14 @@ static void GAInsertLineBreakMarkers(NSMutableAttributedString *field, NSString 
   }
 }
 
+NSString *GANormalizeInputLineBreaks(NSString *string) {
+  return [[string stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
+          stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+}
+
 static NSAttributedString *GAMarkerTextFromString(NSString *string,
                                                   NSDictionary *attributes) {
-  NSString *normalized = [[string stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
-                          stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+  NSString *normalized = GANormalizeInputLineBreaks(string);
   NSMutableAttributedString *field = [[NSMutableAttributedString alloc] initWithString:normalized
                                                                            attributes:attributes];
   GAInsertLineBreakMarkers(field, normalized);
@@ -692,6 +696,15 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 
 @implementation GAGlyphInputField
 + (Class)cellClass { return GAGlyphInputCell.class; }
+
+- (void)viewDidMoveToWindow {
+  [super viewDidMoveToWindow];
+  if (@available(macOS 26.0, *)) {
+    // Regrouping toolbar glass can clear the Tab entry point. Leave focus alone.
+    NSWindow *window = self.window;
+    if (window && !window.initialFirstResponder) window.initialFirstResponder = self;
+  }
+}
 @end
 
 static void GACopyInputAttribute(NSAttributedString *source, NSMutableAttributedString *copy,

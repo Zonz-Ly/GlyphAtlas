@@ -56,6 +56,59 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
     }];
 }
 
+// Number of glass groups when Back, VF and the input are all present.
+static NSUInteger GAToolbarGroupCount(CGFloat width) {
+    return width >= 324 ? 3 : width >= 316 ? 2 : 1;
+}
+
+// AppKit separates a text field automatically. Only wrap it to share glass.
+API_AVAILABLE(macos(26.0))
+static void GASetToolbarInputWrapped(NSWindow *window, NSToolbarItem *input, BOOL wrap) {
+    BOOL wrapped = ![input.view isKindOfClass:NSTextField.class];
+    if (wrap == wrapped) return;
+    // Refresh the group before AppKit decides which items overflow on a direct resize.
+    input.hidden = YES;
+    if (wrap) {
+        NSView *field = input.view;
+        input.view = nil;
+        NSView *host = [NSView new];
+        [host addSubview:field];
+        [NSLayoutConstraint activateConstraints:@[
+            [field.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+            [field.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+            [field.topAnchor constraintEqualToAnchor:host.topAnchor],
+            [field.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+        ]];
+        input.view = host;
+    } else {
+        NSView *field = input.view.subviews.firstObject;
+        [field removeFromSuperview];
+        input.view = field;
+    }
+    input.bordered = YES;
+    input.hidden = NO;
+    [window.contentView.superview layoutSubtreeIfNeeded];
+}
+
+static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
+    if (@available(macOS 26.0, *)) {
+        NSToolbar *toolbar = window.toolbar;
+        if (!toolbar) return;
+        NSUInteger inputIndex = GAIndexOfToolbarItem(toolbar, GATextInputItem);
+        if (inputIndex == NSNotFound) return;
+
+        // Only Back and VF can precede the input.
+        BOOL bothButtons = inputIndex == 2;
+        NSToolbarItem *back = toolbar.items.firstObject;
+        if ([back.itemIdentifier isEqualToString:GABackItem]) {
+            BOOL separate = bothButtons && groups == 3;
+            if (back.isNavigational != separate) back.navigational = separate;
+        }
+
+        GASetToolbarInputWrapped(window, toolbar.items[inputIndex], bothButtons && groups == 1);
+    }
+}
+
 #pragma mark - Font title
 
 @interface GAFontTitleField : NSTextField
@@ -128,6 +181,12 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
 @end
 
 @implementation GADropWindow
+
+- (void)setFrame:(NSRect)frame display:(BOOL)display {
+    NSUInteger groups = GAToolbarGroupCount(NSWidth(frame));
+    if (groups != GAToolbarGroupCount(NSWidth(self.frame))) GAUpdateToolbarGrouping(self, groups);
+    [super setFrame:frame display:display];
+}
 
 - (nullable NSView *)viewAtWindowPoint:(NSPoint)point {
     NSView *root = self.contentView.superview;
@@ -292,6 +351,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, copy) NSArray<NSEvent *> *candidateNavigationEvents;
 @property (nonatomic, strong) GAInputSourceAnchor *candidateSource;
 @property (nonatomic, strong) GAAllGlyphEntry *entry;
+@property (nonatomic, copy) NSString *pastedText;
 @property (nonatomic) BOOL insert;
 @property (nonatomic) BOOL applied;
 @property (nonatomic) NSUInteger selectionRevision;
@@ -1246,8 +1306,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if ([self installPendingFontIfReady]) return;
     [self recordReadyGlyphDepartures];
     GAGlyphOperation *operation = self.glyphOperations.firstObject;
-    // An append writes a known glyph at the end of the live input. Consecutive
-    // appends can share the final scan; other commands still get the resolved row.
+    // Consecutive appends can share the final scan. Other commands need the resolved row.
     BOOL appendCanProceed = operation.kind == GAGlyphOperationAppend &&
         (!operation.applied || (self.glyphOperations.count > 1 &&
          self.glyphOperations[1].kind == GAGlyphOperationAppend));
@@ -1303,6 +1362,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [self applyGlyphVariant:variant sourceRange:editedSource insert:operation.insert];
             break;
         case GAGlyphOperationAppend: {
+            if (operation.pastedText) {
+                operation.result.inputSelection = [self.sidebarViewController appendInputString:operation.pastedText selection:nil
+                    selectingGlyphIDs:@[] actionName:NSLocalizedString(@"Paste", @"Paste")];
+                break;
+            }
             GAGlyphNavigationStep *departure = operation.departure;
             operation.departure = nil;
             [self applyAllGlyphEntry:operation.entry navigationOrigin:departure];
@@ -1511,7 +1575,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [self closeGlyphPopover];
             return YES;
         }
-        GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+        GAGlyphGalleryView *gallery = self.sidebarViewController.galleryCollectionView;
         if (gallery.informationPopoverShown) {
             [gallery closeNamePopover];
             return YES;
@@ -1737,6 +1801,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return [self nextNavigationStepForward:YES] != nil;
 }
 
+- (void)invalidateBackToolbarItem {
+    [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
+    self.backToolbarItem = nil;
+}
+
 - (void)updateNavigationButton {
     GABackToolbarHostView *host = (GABackToolbarHostView *)self.backToolbarItem.view;
     if (!host) return;
@@ -1914,15 +1983,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (_glyphNavigationEnabled == enabled) return;
     _glyphNavigationEnabled = enabled;
     [self clearNavigationHistory];
-    NSToolbar *toolbar = self.window.toolbar;
-    if (enabled) {
-        [toolbar insertItemWithItemIdentifier:GABackItem atIndex:self.sidebarHidden ? 0 : 2];
-    } else {
-        NSUInteger index = [toolbar.items indexOfObject:self.backToolbarItem];
-        if (index != NSNotFound) [toolbar removeItemAtIndex:index];
-        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
-        self.backToolbarItem = nil;
-    }
+    [self updateToolbarButton:GABackItem visible:enabled];
+    if (!enabled) [self invalidateBackToolbarItem];
 }
 
 - (NSArray<GAGlyphNavigationStep *> *)navigationStepsWithPendingOrigins {
@@ -2137,9 +2199,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)appendAllGlyphEntry:(GAAllGlyphEntry *)entry {
     GAGlyphOperation *operation = [GAGlyphOperation new];
-    operation.kind = GAGlyphOperationAppend;
     operation.entry = entry;
     if (self.glyphNavigationEnabled) operation.departure = [self currentNavigationStep];
+    [self enqueueAppend:operation];
+}
+
+- (void)enqueueAppend:(GAGlyphOperation *)operation {
+    operation.kind = GAGlyphOperationAppend;
     [self enqueueGlyphOperation:operation];
     if (self.glyphOperations.firstObject.kind == GAGlyphOperationAppend) [self drainGlyphOperations];
 }
@@ -2271,14 +2337,15 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
     if (GAIsGlyphDeletionKey(event)) [self requestGlyphEdit:NO insert:NO];
     else if (GAIsGlyphActivationKey(event) &&
-             (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph))
+             (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph)) {
+        [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
         [self requestGlyphEdit:YES insert:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
-    else if (GAIsGlyphNavigationKey(event, YES)) {
+    } else if (GAIsGlyphNavigationKey(event, YES)) {
         BOOL preview = self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph;
         BOOL verticalPage = preview && self.viewMode == GAViewModeMultiCharacter && self.verticalWriting;
         if (preview && (command || (verticalPage ? sideways : vertical))) return NO;
         BOOL gallery = self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph && self.glyphGalleryOpen;
-        [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView prepareKeyboardSelection];
+        [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
         GAGlyphTarget *previousEdit = self.glyphEditTarget;
         [self.sidebarViewController navigateGlyphForward:event.keyCode == 124 || event.keyCode == 125
             byGroup:plain && ((gallery || verticalPage) ? vertical : sideways) toEdge:command];
@@ -2302,7 +2369,24 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.sidebarViewController copy:sender];
 }
 
+- (BOOL)canAppendPastedText {
+    return self.fontDocument && ![self.window.firstResponder isKindOfClass:NSText.class];
+}
+
+- (void)paste:(id)sender {
+    if (!self.canAppendPastedText) return;
+    NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+    if (!text.length) return;
+    [self discardPendingGlyphSelection];
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.pastedText = GANormalizeInputLineBreaks(text);
+    [self enqueueAppend:operation];
+}
+
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(paste:))
+        return self.canAppendPastedText &&
+            [NSPasteboard.generalPasteboard availableTypeFromArray:@[NSPasteboardTypeString]] != nil;
     if (item.action == @selector(copy:)) {
         return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph &&
             [self.sidebarViewController validateUserInterfaceItem:item];
@@ -2324,8 +2408,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)windowWillClose:(NSNotification *)notification {
     [self cancelLayoutNavigation];
     if (notification.object == self.window) {
-        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
-        self.backToolbarItem = nil;
+        [self invalidateBackToolbarItem];
         self.sidebarTransitionInProgress = NO;
         [self cancelGlyphFilterRequest];
         self.pendingFontInstallation = nil;
@@ -2396,7 +2479,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)closeGalleryNamePopoverOutsideView:(NSView *)hit {
     NSScrollView *gallery = self.detailViewController.glyphGalleryView;
     if (gallery && ![hit isDescendantOf:gallery])
-        [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
+        [self.sidebarViewController.galleryCollectionView closeNamePopover];
 }
 
 #pragma mark - Toolbar
@@ -2635,8 +2718,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         self.toolbarInputWidthLimit.constant = NSWidth(window.frame);
         [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
     }
-    [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
-    self.backToolbarItem = nil;
+    [self invalidateBackToolbarItem];
     while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
     if (hidden) {
         [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
@@ -2648,13 +2730,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
         } else {
             [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:1];
         }
-        [self updateToolbarVariationItem];
     } else {
         [toolbar insertItemWithItemIdentifier:GAFontNameItem atIndex:0];
         [toolbar insertItemWithItemIdentifier:NSToolbarSidebarTrackingSeparatorItemIdentifier atIndex:1];
     }
     if (self.glyphNavigationEnabled)
-        [toolbar insertItemWithItemIdentifier:GABackItem atIndex:hidden ? 0 : 2];
+        [self updateToolbarButton:GABackItem visible:YES];
+    if (hidden) [self updateToolbarVariationItem];
     window.initialFirstResponder = hidden ? self.sidebarViewController.toolbarInputField : nil;
 }
 
@@ -2668,22 +2750,25 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)updateToolbarVariationItem {
-    NSToolbar *toolbar = self.window.toolbar;
-    NSUInteger index = GAIndexOfToolbarItem(toolbar, GAVariationItem);
-    BOOL hasItem = index != NSNotFound;
-    BOOL needsItem = self.fontResource.axes.count > 0;
-    if (hasItem == needsItem) return;
+    [self updateToolbarButton:GAVariationItem visible:self.fontResource.axes.count > 0];
+}
 
-    NSToolbarItem *leadingItem = toolbar.items.firstObject;
-    BOOL hasBack = [leadingItem.itemIdentifier isEqualToString:GABackItem];
-    if (@available(macOS 26.0, *)) {
-        if (hasBack) leadingItem.navigational = needsItem;
-    }
-    if (needsItem) {
-        [toolbar insertItemWithItemIdentifier:GAVariationItem atIndex:hasBack ? 1 : 0];
+- (void)updateToolbarButton:(NSToolbarItemIdentifier)identifier visible:(BOOL)visible {
+    NSToolbar *toolbar = self.window.toolbar;
+    NSUInteger index = GAIndexOfToolbarItem(toolbar, identifier);
+    if (visible == (index != NSNotFound)) return;
+
+    // The toolbar is rebuilt before the sidebar's collapsed state changes.
+    NSUInteger inputIndex = GAIndexOfToolbarItem(toolbar, GATextInputItem);
+    BOOL hasInput = inputIndex != NSNotFound;
+    if (visible) {
+        BOOL back = [identifier isEqualToString:GABackItem];
+        index = back ? (hasInput ? 0 : 2) : inputIndex;
+        [toolbar insertItemWithItemIdentifier:identifier atIndex:index];
     } else {
         [toolbar removeItemAtIndex:index];
     }
+    if (hasInput) GAUpdateToolbarGrouping(self.window, GAToolbarGroupCount(NSWidth(self.window.frame)));
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
@@ -2710,15 +2795,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                           dividerIndex:0];
     }
 
+    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
     if ([itemIdentifier isEqualToString:GABackItem]) {
-        // The toolbar is rebuilt before the sidebar's collapsed state changes.
-        BOOL hasToolbarInput = GAIndexOfToolbarItem(toolbar, GATextInputItem) != NSNotFound;
-
-        NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
         item.label = NSLocalizedString(@"Back", @"Return to the previous glyph or view");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"chevron.backward" accessibilityDescription:item.label];
         if (@available(macOS 27.0, *)) {
-            if (!hasToolbarInput) {
+            // The toolbar is rebuilt before the sidebar's collapsed state changes.
+            if (GAIndexOfToolbarItem(toolbar, GATextInputItem) == NSNotFound) {
                 image = [image imageWithSymbolConfiguration:
                     [NSImageSymbolConfiguration configurationWithScale:NSImageSymbolScaleMedium]];
             }
@@ -2726,14 +2809,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         NSMenu *history = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Navigation", @"Toggle navigation")];
         history.autoenablesItems = NO;
         history.delegate = self;
-        GABackToolbarHostView *host = [[GABackToolbarHostView alloc] initWithImage:image
+        item.view = [[GABackToolbarHostView alloc] initWithImage:image
             history:history target:self action:@selector(navigateBack:)];
-        if (@available(macOS 26.0, *)) {
-            item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (hasToolbarInput) {
-            [host.control setWidth:21 forSegment:0];
-        }
-        item.view = host;
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
         overflow.submenu = history;
         item.menuFormRepresentation = overflow;
@@ -2742,7 +2819,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self updateNavigationButton];
         return item;
     }
-    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
     if ([itemIdentifier isEqualToString:GATextInputItem]) {
         item.label = NSLocalizedString(@"Enter text", @"Enter text");
         item.view = self.sidebarViewController.toolbarInputField;
@@ -3303,8 +3379,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
             // Only a command still tied to this input should follow the resolved ligature.
             GAGlyphIdentity *identity = variant.glyphIdentity;
             GAGlyphOperation *operation = self.glyphOperations.firstObject;
-            if (operation.target.inputSelection && operation.selectionRevision == self.glyphSelectionRevision)
-                [self bindGlyphTarget:operation.target source:group.textRange glyphIDs:identity.glyphIDs identity:identity automatic:NO];
+            GAGlyphTarget *target = operation.result.inputSelection ? operation.result : operation.target;
+            if (target.inputSelection && operation.selectionRevision == self.glyphSelectionRevision)
+                [self bindGlyphTarget:target source:group.textRange glyphIDs:identity.glyphIDs identity:identity automatic:NO];
             [self.sidebarViewController selectGlyphIdentityAfterNextReload:identity
                 textRange:group.textRange scroll:GAPendingSelectionScrollGroup];
             return YES;
@@ -3336,8 +3413,15 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.historyResolutionContext = nil;
     self.historyResolutions = nil;
     BOOL didSetMultiText = [self prepareCommittedGlyphSelectionInSnapshot:snapshot];
-    [self.sidebarViewController updateGroups:snapshot.display sourceText:snapshot.text
-                                  fontDocument:self.fontDocument];
+    void (^publishRows)(void) = ^{
+        [self.sidebarViewController updateGroups:snapshot.display sourceText:snapshot.text
+                                   fontDocument:self.fontDocument];
+    };
+    // Return and Shift-Return publish their final selection after analysis.
+    GAGlyphGalleryView *gallery = self.sidebarViewController.galleryCollectionView;
+    if (operation.kind == GAGlyphOperationActivate && gallery.informationPopoverShown)
+        [gallery performSelectionChange:publishRows];
+    else publishRows();
     if (!didSetMultiText)
         [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
     GAPendingNavigation *pending = self.pendingNavigation;

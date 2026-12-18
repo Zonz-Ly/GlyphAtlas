@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class GAGlyphChoicesController, GAGlyphListRow;
+@class GAGlyphChoicesController, GAGlyphGalleryView, GAGlyphListRow;
 
 typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollGroup,
@@ -178,6 +178,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 /// A second presentation of the same rows and selection, hosted in the detail pane.
 @property (nonatomic, strong, readonly) NSScrollView *glyphGalleryView;
+@property (nonatomic, strong, readonly, nullable) GAGlyphGalleryView *galleryCollectionView;
 
 /// Created when first selected for use directly in the toolbar item.
 @property (nonatomic, strong, readonly, nullable) NSTextField *toolbarInputField;

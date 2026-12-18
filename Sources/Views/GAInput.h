@@ -48,6 +48,7 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 FOUNDATION_EXPORT NSString *const GALineBreakAttributeName;
 /// Returns the visible symbol for a separator, or 0 for ordinary text.
 FOUNDATION_EXPORT unichar GAInputSeparatorMarker(unichar separator);
+FOUNDATION_EXPORT NSString *GANormalizeInputLineBreaks(NSString *string);
 NS_INLINE NSDictionary<NSAttributedStringKey, id> *GAInputTextAttributes(NSFont *font, NSColor *color) {
     return @{NSFontAttributeName: font, NSForegroundColorAttributeName: color};
 }

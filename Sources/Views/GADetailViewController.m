@@ -203,23 +203,24 @@
         BOOL grid = self.viewMode == GAViewModeAllGlyphs;
         BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
         BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
-        BOOL pageUp = command == @selector(pageUp:) || command == @selector(scrollPageUp:) || (grid && left);
-        BOOL pageDown = command == @selector(pageDown:) || command == @selector(scrollPageDown:) || (grid && right);
+        BOOL pageUp = command == @selector(pageUp:) || command == @selector(scrollPageUp:);
+        BOOL pageDown = command == @selector(pageDown:) || command == @selector(scrollPageDown:);
         BOOL down = command == @selector(moveDown:) || command == @selector(scrollLineDown:);
-        if (pageUp || pageDown) {
-            NSRect page = clip.safeAreaRect;
-            if (!grid && self.multiView.vertical)
-                bounds.origin.x += NSWidth(page) * (pageDown ? -1 : 1);
-            else
-                bounds.origin.y += NSHeight(page) * (clip.flipped == pageDown ? 1 : -1);
-        } else if (down || command == @selector(moveUp:) || command == @selector(scrollLineUp:)) {
-            CGFloat line = grid ? self.allGlyphsView.rowStride : self.multiView.lineStride;
-            if (line <= 0) line = scrollView.verticalLineScroll;
-            bounds.origin.y += line * (clip.flipped == down ? 1 : -1);
-        } else if (left || right) {
-            CGFloat line = self.multiView.vertical ? self.multiView.lineStride : scrollView.horizontalLineScroll;
-            if (line <= 0) line = scrollView.horizontalLineScroll;
-            bounds.origin.x += line * (right ? 1 : -1);
+        BOOL up = command == @selector(moveUp:) || command == @selector(scrollLineUp:);
+        if (grid && (left || right)) {
+            bounds.origin.y += NSHeight(clip.safeAreaRect) * (clip.flipped == right ? 1 : -1);
+        } else if (pageUp || pageDown || up || down || left || right) {
+            BOOL page = pageUp || pageDown;
+            BOOL horizontal = page ? !grid && self.multiView.vertical : left || right;
+            CGFloat line = grid ? self.allGlyphsView.rowStride :
+                (horizontal && !self.multiView.vertical ? 0 : self.multiView.lineStride);
+            if (line <= 0) line = horizontal ? scrollView.horizontalLineScroll : scrollView.verticalLineScroll;
+            if (page) {
+                NSUInteger count = grid ? self.allGlyphsView.fullyVisibleRowCount : self.multiView.fullyVisibleLineCount;
+                line *= MAX(1, count);
+            }
+            if (horizontal) bounds.origin.x += line * (right || pageUp ? 1 : -1);
+            else bounds.origin.y += line * (clip.flipped == (down || pageDown) ? 1 : -1);
         } else return NO;
         GAScrollToProposedBounds(scrollView, bounds);
     }
