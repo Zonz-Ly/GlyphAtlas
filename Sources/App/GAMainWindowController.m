@@ -61,6 +61,35 @@ static NSUInteger GAToolbarGroupCount(CGFloat width) {
     return width >= 324 ? 3 : width >= 316 ? 2 : 1;
 }
 
+// AppKit separates a text field automatically. Only wrap it to share glass.
+API_AVAILABLE(macos(26.0))
+static void GASetToolbarInputWrapped(NSWindow *window, NSToolbarItem *input, BOOL wrap) {
+    BOOL wrapped = ![input.view isKindOfClass:NSTextField.class];
+    if (wrap == wrapped) return;
+    // Refresh the group before AppKit decides which items overflow on a direct resize.
+    input.hidden = YES;
+    if (wrap) {
+        NSView *field = input.view;
+        input.view = nil;
+        NSView *host = [NSView new];
+        [host addSubview:field];
+        [NSLayoutConstraint activateConstraints:@[
+            [field.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+            [field.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+            [field.topAnchor constraintEqualToAnchor:host.topAnchor],
+            [field.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+        ]];
+        input.view = host;
+    } else {
+        NSView *field = input.view.subviews.firstObject;
+        [field removeFromSuperview];
+        input.view = field;
+    }
+    input.bordered = YES;
+    input.hidden = NO;
+    [window.contentView.superview layoutSubtreeIfNeeded];
+}
+
 static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
     if (@available(macOS 26.0, *)) {
         NSToolbar *toolbar = window.toolbar;
@@ -76,33 +105,7 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
             if (back.isNavigational != separate) back.navigational = separate;
         }
 
-        // AppKit separates a text field automatically. Only wrap it to share glass.
-        NSToolbarItem *input = toolbar.items[inputIndex];
-        BOOL compact = bothButtons && groups == 1;
-        BOOL wrapped = ![input.view isKindOfClass:NSTextField.class];
-        if (compact == wrapped) return;
-        // Refresh the group before AppKit decides which items overflow on a direct resize.
-        input.hidden = YES;
-        if (compact) {
-            NSView *field = input.view;
-            input.view = nil;
-            NSView *host = [NSView new];
-            [host addSubview:field];
-            [NSLayoutConstraint activateConstraints:@[
-                [field.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
-                [field.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
-                [field.topAnchor constraintEqualToAnchor:host.topAnchor],
-                [field.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
-            ]];
-            input.view = host;
-        } else {
-            NSView *field = input.view.subviews.firstObject;
-            [field removeFromSuperview];
-            input.view = field;
-        }
-        input.bordered = YES;
-        input.hidden = NO;
-        [window.contentView.superview layoutSubtreeIfNeeded];
+        GASetToolbarInputWrapped(window, toolbar.items[inputIndex], bothButtons && groups == 1);
     }
 }
 
@@ -1798,6 +1801,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return [self nextNavigationStepForward:YES] != nil;
 }
 
+- (void)invalidateBackToolbarItem {
+    [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
+    self.backToolbarItem = nil;
+}
+
 - (void)updateNavigationButton {
     GABackToolbarHostView *host = (GABackToolbarHostView *)self.backToolbarItem.view;
     if (!host) return;
@@ -1976,10 +1984,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     _glyphNavigationEnabled = enabled;
     [self clearNavigationHistory];
     [self updateToolbarButton:GABackItem visible:enabled];
-    if (!enabled) {
-        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
-        self.backToolbarItem = nil;
-    }
+    if (!enabled) [self invalidateBackToolbarItem];
 }
 
 - (NSArray<GAGlyphNavigationStep *> *)navigationStepsWithPendingOrigins {
@@ -2403,8 +2408,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)windowWillClose:(NSNotification *)notification {
     [self cancelLayoutNavigation];
     if (notification.object == self.window) {
-        [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
-        self.backToolbarItem = nil;
+        [self invalidateBackToolbarItem];
         self.sidebarTransitionInProgress = NO;
         [self cancelGlyphFilterRequest];
         self.pendingFontInstallation = nil;
@@ -2714,8 +2718,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         self.toolbarInputWidthLimit.constant = NSWidth(window.frame);
         [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
     }
-    [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
-    self.backToolbarItem = nil;
+    [self invalidateBackToolbarItem];
     while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
     if (hidden) {
         [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
@@ -2792,8 +2795,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                           dividerIndex:0];
     }
 
+    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
     if ([itemIdentifier isEqualToString:GABackItem]) {
-        NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
         item.label = NSLocalizedString(@"Back", @"Return to the previous glyph or view");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"chevron.backward" accessibilityDescription:item.label];
         if (@available(macOS 27.0, *)) {
@@ -2816,7 +2819,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self updateNavigationButton];
         return item;
     }
-    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
     if ([itemIdentifier isEqualToString:GATextInputItem]) {
         item.label = NSLocalizedString(@"Enter text", @"Enter text");
         item.view = self.sidebarViewController.toolbarInputField;
