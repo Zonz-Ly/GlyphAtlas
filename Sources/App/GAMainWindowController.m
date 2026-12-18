@@ -56,14 +56,48 @@ static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifi
     }];
 }
 
-static void GAUpdateBackGrouping(NSToolbar *toolbar, CGFloat width) {
+static void GAUpdateToolbarGrouping(NSWindow *window, CGFloat width) {
     if (@available(macOS 26.0, *)) {
-        // Back leads the toolbar only when the sidebar is hidden.
+        NSToolbar *toolbar = window.toolbar;
+        if (!toolbar) return;
+        NSUInteger inputIndex = GAIndexOfToolbarItem(toolbar, GATextInputItem);
+        if (inputIndex == NSNotFound) return;
+
+        // Only Back and VF can precede the input. Keep its 120 pt minimum in both groups.
+        BOOL bothButtons = inputIndex == 2;
         NSToolbarItem *back = toolbar.items.firstObject;
-        if (![back.itemIdentifier isEqualToString:GABackItem]) return;
-        // 324 pt fits both separate buttons and the 120 pt input in the unified toolbar.
-        BOOL separate = width >= 324 || GAIndexOfToolbarItem(toolbar, GAVariationItem) == NSNotFound;
-        if (back.isNavigational != separate) back.navigational = separate;
+        if ([back.itemIdentifier isEqualToString:GABackItem]) {
+            BOOL separate = bothButtons && width >= 324;
+            if (back.isNavigational != separate) back.navigational = separate;
+        }
+
+        // AppKit separates a text field automatically. Only wrap it to share glass.
+        NSToolbarItem *input = toolbar.items[inputIndex];
+        BOOL compact = bothButtons && width < 316;
+        BOOL wrapped = ![input.view isKindOfClass:NSTextField.class];
+        if (compact == wrapped) return;
+        // Refresh the group before AppKit decides which items overflow on a direct resize.
+        input.hidden = YES;
+        if (compact) {
+            NSView *field = input.view;
+            input.view = nil;
+            NSView *host = [NSView new];
+            [host addSubview:field];
+            [NSLayoutConstraint activateConstraints:@[
+                [field.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+                [field.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+                [field.topAnchor constraintEqualToAnchor:host.topAnchor],
+                [field.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+            ]];
+            input.view = host;
+        } else {
+            NSView *field = input.view.subviews.firstObject;
+            [field removeFromSuperview];
+            input.view = field;
+        }
+        input.bordered = YES;
+        input.hidden = NO;
+        [window.contentView.superview layoutSubtreeIfNeeded];
     }
 }
 
@@ -141,8 +175,7 @@ static void GAUpdateBackGrouping(NSToolbar *toolbar, CGFloat width) {
 @implementation GADropWindow
 
 - (void)setFrame:(NSRect)frame display:(BOOL)display {
-    // Let Back join VF before AppKit decides which items overflow on a large resize.
-    if (NSWidth(frame) != NSWidth(self.frame)) GAUpdateBackGrouping(self.toolbar, NSWidth(frame));
+    if (NSWidth(frame) != NSWidth(self.frame)) GAUpdateToolbarGrouping(self, NSWidth(frame));
     [super setFrame:frame display:display];
 }
 
@@ -2719,22 +2752,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
     // The toolbar is rebuilt before the sidebar's collapsed state changes.
     NSUInteger inputIndex = GAIndexOfToolbarItem(toolbar, GATextInputItem);
     BOOL hasInput = inputIndex != NSNotFound;
-    BOOL back = [identifier isEqualToString:GABackItem];
-    BOOL includeSpace = NO;
-    if (@available(macOS 26.0, *)) includeSpace = hasInput && !back;
     if (visible) {
+        BOOL back = [identifier isEqualToString:GABackItem];
         index = back ? (hasInput ? 0 : 2) : inputIndex;
         [toolbar insertItemWithItemIdentifier:identifier atIndex:index];
-        // Only the gap between VF and the input is a collapsible spacer.
-        if (includeSpace) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:index + 1];
-            toolbar.items[index + 1].visibilityPriority = NSToolbarItemVisibilityPriorityLow;
-        }
     } else {
-        if (includeSpace) [toolbar removeItemAtIndex:index + 1];
         [toolbar removeItemAtIndex:index];
     }
-    if (hasInput) GAUpdateBackGrouping(toolbar, NSWidth(self.window.frame));
+    if (hasInput) GAUpdateToolbarGrouping(self.window, NSWidth(self.window.frame));
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
@@ -2788,22 +2813,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
     if ([itemIdentifier isEqualToString:GATextInputItem]) {
         item.label = NSLocalizedString(@"Enter text", @"Enter text");
-        NSTextField *field = self.sidebarViewController.toolbarInputField;
-        if (@available(macOS 26.0, *)) {
-            // A bare text field always gets separate glass, even without a space.
-            NSView *host = [NSView new];
-            [host addSubview:field];
-            [NSLayoutConstraint activateConstraints:@[
-                [field.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
-                [field.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
-                [field.topAnchor constraintEqualToAnchor:host.topAnchor],
-                [field.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
-            ]];
-            item.view = host;
-            item.bordered = YES;
-        } else {
-            item.view = field;
-        }
+        item.view = self.sidebarViewController.toolbarInputField;
+        if (@available(macOS 26.0, *)) item.bordered = YES;
         item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
         return item;
     }
