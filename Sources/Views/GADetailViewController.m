@@ -192,38 +192,38 @@
     NSWindow *window = self.view.window;
     BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView;
     if (!previewFocused) return NO;
+
+    BOOL beginning = command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:);
+    BOOL end = command == @selector(moveToEndOfDocument:) || command == @selector(scrollToEndOfDocument:);
+    BOOL pageUp = command == @selector(pageUp:) || command == @selector(scrollPageUp:);
+    BOOL pageDown = command == @selector(pageDown:) || command == @selector(scrollPageDown:);
+    BOOL page = pageUp || pageDown;
+    BOOL up = command == @selector(moveUp:) || command == @selector(scrollLineUp:);
+    BOOL down = command == @selector(moveDown:) || command == @selector(scrollLineDown:);
+    BOOL grid = self.viewMode == GAViewModeAllGlyphs;
+    BOOL right = command == @selector(moveRight:);
+    BOOL sideways = !grid && (command == @selector(moveLeft:) || right);
+    if (!(beginning || end || page || up || down || sideways)) return NO;
+
     [scrollView layoutSubtreeIfNeeded];
-    if (command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:))
-        GAScrollToVerticalEdge(scrollView, NO);
-    else if (command == @selector(moveToEndOfDocument:) || command == @selector(scrollToEndOfDocument:))
-        GAScrollToVerticalEdge(scrollView, YES);
-    else {
-        NSClipView *clip = scrollView.contentView;
-        NSRect bounds = clip.bounds;
-        BOOL grid = self.viewMode == GAViewModeAllGlyphs;
-        BOOL left = command == @selector(moveLeft:) || command == @selector(moveBackward:);
-        BOOL right = command == @selector(moveRight:) || command == @selector(moveForward:);
-        BOOL pageUp = command == @selector(pageUp:) || command == @selector(scrollPageUp:);
-        BOOL pageDown = command == @selector(pageDown:) || command == @selector(scrollPageDown:);
-        BOOL down = command == @selector(moveDown:) || command == @selector(scrollLineDown:);
-        BOOL up = command == @selector(moveUp:) || command == @selector(scrollLineUp:);
-        if (grid && (left || right)) {
-            bounds.origin.y += NSHeight(clip.safeAreaRect) * (clip.flipped == right ? 1 : -1);
-        } else if (pageUp || pageDown || up || down || left || right) {
-            BOOL page = pageUp || pageDown;
-            BOOL horizontal = page ? !grid && self.multiView.vertical : left || right;
-            CGFloat line = grid ? self.allGlyphsView.rowStride :
-                (horizontal && !self.multiView.vertical ? 0 : self.multiView.lineStride);
-            if (line <= 0) line = horizontal ? scrollView.horizontalLineScroll : scrollView.verticalLineScroll;
-            if (page) {
-                NSUInteger count = grid ? self.allGlyphsView.fullyVisibleRowCount : self.multiView.fullyVisibleLineCount;
-                line *= MAX(1, count);
-            }
-            if (horizontal) bounds.origin.x += line * (right || pageUp ? 1 : -1);
-            else bounds.origin.y += line * (clip.flipped == (down || pageDown) ? 1 : -1);
-        } else return NO;
-        GAScrollToProposedBounds(scrollView, bounds);
+    if (beginning || end) {
+        GAScrollToVerticalEdge(scrollView, end);
+        return YES;
     }
+
+    NSClipView *clip = scrollView.contentView;
+    NSRect bounds = clip.bounds;
+    BOOL horizontal = sideways || (page && !grid && self.multiView.vertical);
+    CGFloat line = grid ? self.allGlyphsView.rowStride :
+        (horizontal && !self.multiView.vertical ? 0 : self.multiView.lineStride);
+    if (line <= 0) line = horizontal ? scrollView.horizontalLineScroll : scrollView.verticalLineScroll;
+    if (page) {
+        NSUInteger count = grid ? self.allGlyphsView.fullyVisibleRowCount : self.multiView.fullyVisibleLineCount;
+        line *= MAX(1, count);
+    }
+    if (horizontal) bounds.origin.x += line * (right || pageUp ? 1 : -1);
+    else bounds.origin.y += line * (clip.flipped == (down || pageDown) ? 1 : -1);
+    GAScrollToProposedBounds(scrollView, bounds);
     return YES;
 }
 
