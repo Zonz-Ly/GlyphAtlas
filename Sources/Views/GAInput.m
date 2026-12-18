@@ -696,6 +696,15 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 
 @implementation GAGlyphInputField
 + (Class)cellClass { return GAGlyphInputCell.class; }
+
+- (void)viewDidMoveToWindow {
+  [super viewDidMoveToWindow];
+  if (@available(macOS 26.0, *)) {
+    // Regrouping toolbar glass can clear the Tab entry point. Leave focus alone.
+    NSWindow *window = self.window;
+    if (window && !window.initialFirstResponder) window.initialFirstResponder = self;
+  }
+}
 @end
 
 static void GACopyInputAttribute(NSAttributedString *source, NSMutableAttributedString *copy,

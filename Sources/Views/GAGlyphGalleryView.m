@@ -493,7 +493,6 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         [self.commandTarget revealGlyphListSelection];
         [self layoutSubtreeIfNeeded];
     }
-    _namePopover.animates = NO;
     [self showInformationAtIndexPath:_hoveredIndexPath];
 }
 

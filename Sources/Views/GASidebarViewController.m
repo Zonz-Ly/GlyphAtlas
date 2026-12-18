@@ -76,7 +76,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic, strong) NSTableView *tableView;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSScrollView *glyphGalleryView;
-@property (nonatomic, strong) GAGlyphGalleryView *galleryCollectionView;
 @property (nonatomic) BOOL synchronizingGallerySelection;
 @property (nonatomic) NSRange galleryRows;
 @property (nonatomic) BOOL galleryDataInvalid;
@@ -1774,7 +1773,7 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
         collection.commandTarget = self;
         collection.dataSource = self;
         collection.delegate = self;
-        self.galleryCollectionView = collection;
+        _galleryCollectionView = collection;
         _glyphGalleryView = [[GAGlyphGalleryScrollView alloc] initWithFrame:NSZeroRect];
         _glyphGalleryView.hasHorizontalScroller = YES;
         _glyphGalleryView.horizontalScrollElasticity = NSScrollElasticityAllowed;

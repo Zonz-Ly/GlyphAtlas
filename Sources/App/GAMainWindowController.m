@@ -1516,7 +1516,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [self closeGlyphPopover];
             return YES;
         }
-        GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+        GAGlyphGalleryView *gallery = self.sidebarViewController.galleryCollectionView;
         if (gallery.informationPopoverShown) {
             [gallery closeNamePopover];
             return YES;
@@ -2277,14 +2277,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (GAIsGlyphDeletionKey(event)) [self requestGlyphEdit:NO insert:NO];
     else if (GAIsGlyphActivationKey(event) &&
              (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph)) {
-        [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView prepareKeyboardSelection];
+        [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
         [self requestGlyphEdit:YES insert:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
     } else if (GAIsGlyphNavigationKey(event, YES)) {
         BOOL preview = self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph;
         BOOL verticalPage = preview && self.viewMode == GAViewModeMultiCharacter && self.verticalWriting;
         if (preview && (command || (verticalPage ? sideways : vertical))) return NO;
         BOOL gallery = self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph && self.glyphGalleryOpen;
-        [(GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView prepareKeyboardSelection];
+        [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
         GAGlyphTarget *previousEdit = self.glyphEditTarget;
         [self.sidebarViewController navigateGlyphForward:event.keyCode == 124 || event.keyCode == 125
             byGroup:plain && ((gallery || verticalPage) ? vertical : sideways) toEdge:command];
@@ -2308,8 +2308,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.sidebarViewController copy:sender];
 }
 
+- (BOOL)canAppendPastedText {
+    return self.fontDocument && ![self.window.firstResponder isKindOfClass:NSText.class];
+}
+
 - (void)paste:(id)sender {
-    if (!self.fontDocument || [self.window.firstResponder isKindOfClass:NSText.class]) return;
+    if (!self.canAppendPastedText) return;
     NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
     if (!text.length) return;
     [self discardPendingGlyphSelection];
@@ -2320,7 +2324,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
     if (item.action == @selector(paste:))
-        return self.fontDocument && ![self.window.firstResponder isKindOfClass:NSText.class] &&
+        return self.canAppendPastedText &&
             [NSPasteboard.generalPasteboard availableTypeFromArray:@[NSPasteboardTypeString]] != nil;
     if (item.action == @selector(copy:)) {
         return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph &&
@@ -2415,7 +2419,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)closeGalleryNamePopoverOutsideView:(NSView *)hit {
     NSScrollView *gallery = self.detailViewController.glyphGalleryView;
     if (gallery && ![hit isDescendantOf:gallery])
-        [(GAGlyphGalleryView *)gallery.documentView closeNamePopover];
+        [self.sidebarViewController.galleryCollectionView closeNamePopover];
 }
 
 #pragma mark - Toolbar
@@ -3377,7 +3381,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                    fontDocument:self.fontDocument];
     };
     // Return and Shift-Return publish their final selection after analysis.
-    GAGlyphGalleryView *gallery = (GAGlyphGalleryView *)self.detailViewController.glyphGalleryView.documentView;
+    GAGlyphGalleryView *gallery = self.sidebarViewController.galleryCollectionView;
     if (operation.kind == GAGlyphOperationActivate && gallery.informationPopoverShown)
         [gallery performSelectionChange:publishRows];
     else publishRows();
