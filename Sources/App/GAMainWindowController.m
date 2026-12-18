@@ -1928,6 +1928,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [(GABackToolbarHostView *)self.backToolbarItem.view invalidate];
         self.backToolbarItem = nil;
     }
+    if (self.sidebarHidden) [self updateToolbarVariationItem];
 }
 
 - (NSArray<GAGlyphNavigationStep *> *)navigationStepsWithPendingOrigins {
@@ -2671,13 +2672,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
         } else {
             [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:1];
         }
-        [self updateToolbarVariationItem];
     } else {
         [toolbar insertItemWithItemIdentifier:GAFontNameItem atIndex:0];
         [toolbar insertItemWithItemIdentifier:NSToolbarSidebarTrackingSeparatorItemIdentifier atIndex:1];
     }
     if (self.glyphNavigationEnabled)
         [toolbar insertItemWithItemIdentifier:GABackItem atIndex:hidden ? 0 : 2];
+    if (hidden) [self updateToolbarVariationItem];
     window.initialFirstResponder = hidden ? self.sidebarViewController.toolbarInputField : nil;
 }
 
@@ -2693,19 +2694,23 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)updateToolbarVariationItem {
     NSToolbar *toolbar = self.window.toolbar;
     NSUInteger index = GAIndexOfToolbarItem(toolbar, GAVariationItem);
-    BOOL hasItem = index != NSNotFound;
+    NSUInteger position = self.backToolbarItem ? 1 : 0;
     BOOL needsItem = self.fontResource.axes.count > 0;
-    if (hasItem == needsItem) return;
-
-    NSToolbarItem *leadingItem = toolbar.items.firstObject;
-    BOOL hasBack = [leadingItem.itemIdentifier isEqualToString:GABackItem];
-    if (@available(macOS 26.0, *)) {
-        if (hasBack) leadingItem.navigational = needsItem;
-    }
-    if (needsItem) {
-        [toolbar insertItemWithItemIdentifier:GAVariationItem atIndex:hasBack ? 1 : 0];
-    } else {
+    if (needsItem && index == NSNotFound)
+        [toolbar insertItemWithItemIdentifier:GAVariationItem atIndex:position];
+    else if (!needsItem && index != NSNotFound)
         [toolbar removeItemAtIndex:index];
+
+    if (@available(macOS 26.0, *)) {
+        // Only the space before VF yields first. Trailing spaces follow the text field.
+        BOOL needsSpace = self.backToolbarItem && needsItem;
+        BOOL hasSpace = [toolbar.items[position].itemIdentifier isEqualToString:NSToolbarSpaceItemIdentifier];
+        if (needsSpace && !hasSpace) {
+            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:position];
+            toolbar.items[position].visibilityPriority = NSToolbarItemVisibilityPriorityLow;
+        } else if (!needsSpace && hasSpace) {
+            [toolbar removeItemAtIndex:position];
+        }
     }
 }
 
@@ -2734,14 +2739,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     }
 
     if ([itemIdentifier isEqualToString:GABackItem]) {
-        // The toolbar is rebuilt before the sidebar's collapsed state changes.
-        BOOL hasToolbarInput = GAIndexOfToolbarItem(toolbar, GATextInputItem) != NSNotFound;
-
         NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
         item.label = NSLocalizedString(@"Back", @"Return to the previous glyph or view");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"chevron.backward" accessibilityDescription:item.label];
         if (@available(macOS 27.0, *)) {
-            if (!hasToolbarInput) {
+            // The toolbar is rebuilt before the sidebar's collapsed state changes.
+            if (GAIndexOfToolbarItem(toolbar, GATextInputItem) == NSNotFound) {
                 image = [image imageWithSymbolConfiguration:
                     [NSImageSymbolConfiguration configurationWithScale:NSImageSymbolScaleMedium]];
             }
@@ -2749,14 +2752,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         NSMenu *history = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Navigation", @"Toggle navigation")];
         history.autoenablesItems = NO;
         history.delegate = self;
-        GABackToolbarHostView *host = [[GABackToolbarHostView alloc] initWithImage:image
+        item.view = [[GABackToolbarHostView alloc] initWithImage:image
             history:history target:self action:@selector(navigateBack:)];
-        if (@available(macOS 26.0, *)) {
-            item.navigational = hasToolbarInput && self.fontResource.axes.count > 0;
-        } else if (hasToolbarInput) {
-            [host.control setWidth:21 forSegment:0];
-        }
-        item.view = host;
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
         overflow.submenu = history;
         item.menuFormRepresentation = overflow;
