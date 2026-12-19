@@ -12,7 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface GAComparisonTextView : GATextKit2View
 - (CGFloat)fittingSizeForSample:(GAComparisonSample *)sample text:(NSString *)text
                       vertical:(BOOL)vertical area:(NSSize)area
-                       maximum:(CGFloat)maximum limit:(CGFloat)limit;
+                     preferred:(CGFloat)preferred limit:(CGFloat)limit;
 @end
 
 @interface GAComparisonItem : NSCollectionViewItem

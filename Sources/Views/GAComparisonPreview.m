@@ -1,6 +1,14 @@
 #import "GAComparisonPreview.h"
 #import "GAMultiGlyphView.h"
 
+// Zoom changes the space across lines, but the length of each line stays fixed.
+@interface GAComparisonSample ()
+@property (nonatomic, copy) NSString *measuredText;
+@property (nonatomic) CGFloat lineLength;
+@property (nonatomic) BOOL measuredVertical;
+@property (nonatomic) CGFloat singleLineSize;
+@end
+
 @implementation GAComparisonSample {
     NSFont *_font;
 }
@@ -41,7 +49,7 @@
 }
 
 - (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text vertical:(BOOL)vertical
-                   area:(NSSize)area pointSize:(CGFloat)size singleLine:(BOOL)single {
+                   area:(NSSize)area pointSize:(CGFloat)size {
     NSFont *font = [sample fontAtSize:size];
     NSTextLayoutOrientation orientation = vertical ? NSTextLayoutOrientationVertical : NSTextLayoutOrientationHorizontal;
     if (self.layoutOrientation != orientation) [self setLayoutOrientation:orientation];
@@ -55,26 +63,62 @@
             attributes:GAInputTextAttributes(font, NSColor.textColor)];
         [layout ensureLayoutForRange:layout.documentRange];
     }
-    if (single) {
-        NSTextLayoutFragment *first = [layout textLayoutFragmentForLocation:layout.documentRange.location];
-        if (first.textLineFragments.count > 1) return CGFLOAT_MAX;
-    }
     return ceil(NSHeight(layout.usageBoundsForTextContainer));
+}
+
+// Hard breaks in the input are intentional. Only soft wraps limit the single-line size.
+- (BOOL)hasWrappedLines {
+    NSTextLayoutManager *layout = self.textLayoutManager;
+    __block BOOL wrapped = NO;
+    [layout enumerateTextLayoutFragmentsFromLocation:layout.documentRange.location options:0
+        usingBlock:^BOOL(NSTextLayoutFragment *fragment) {
+            wrapped = fragment.textLineFragments.count > 1;
+            return !wrapped;
+        }];
+    return wrapped;
+}
+
+static CGFloat GALargestFittingSize(CGFloat upper, BOOL (^fits)(CGFloat)) {
+    CGFloat low = 9;
+    while (upper > low) {
+        CGFloat size = ceil((low + upper) / 2);
+        if (fits(size)) low = size;
+        else upper = size - 1;
+    }
+    return low;
 }
 
 - (CGFloat)fittingSizeForSample:(GAComparisonSample *)sample text:(NSString *)text
                       vertical:(BOOL)vertical area:(NSSize)area
-                       maximum:(CGFloat)maximum limit:(CGFloat)limit {
+                     preferred:(CGFloat)preferred limit:(CGFloat)limit {
     CGFloat span = vertical ? area.width : area.height;
-    CGFloat low = MIN(9, limit), high = limit;
-    while (high > low) {
-        CGFloat size = high == limit ? high : ceil((low + high) / 2);
-        CGFloat extent = [self layoutSample:sample text:text vertical:vertical area:area
-                                   pointSize:size singleLine:size > maximum * 0.5];
-        if (extent <= span) low = size;
-        else high = size - 1;
+    CGFloat length = vertical ? area.height : area.width;
+    CGFloat (^extent)(CGFloat) = ^CGFloat(CGFloat size) {
+        return [self layoutSample:sample text:text vertical:vertical area:area pointSize:size];
+    };
+
+    if (sample.lineLength != length || sample.measuredVertical != vertical ||
+        ![sample.measuredText isEqualToString:text]) {
+        CGFloat height = extent(limit);
+        if (![self hasWrappedLines]) {
+            if (height <= span) return limit;
+            return GALargestFittingSize(limit - 1, ^BOOL(CGFloat size) { return extent(size) <= span; });
+        }
+        // Cache only an actual wrap boundary, never a cap inherited from another font.
+        sample.singleLineSize = GALargestFittingSize(limit - 1, ^BOOL(CGFloat size) {
+            extent(size);
+            return ![self hasWrappedLines];
+        });
+        sample.measuredText = text;
+        sample.lineLength = length;
+        sample.measuredVertical = vertical;
     }
-    return low;
+
+    // The geometric mean lets longer samples grow as more lines become available.
+    // Taking the minimum across samples also enforces the common single-line limit.
+    CGFloat target = MIN(limit, round(sqrt(preferred * sample.singleLineSize)));
+    if (extent(target) <= span) return target;
+    return GALargestFittingSize(target - 1, ^BOOL(CGFloat size) { return extent(size) <= span; });
 }
 @end
 
@@ -124,7 +168,7 @@
     _label.stringValue = sample.choice.title;
     _label.frame = NSMakeRect(15, 7, MAX(1, size.width-30), 18);
     NSSize area = [GAComparisonItem previewAreaForSize:size];
-    CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize singleLine:NO];
+    CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize];
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, floor((across - extent) / 2));
     _preview.frame = vertical

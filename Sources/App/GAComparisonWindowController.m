@@ -452,19 +452,21 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)fitText {
     NSUInteger generation = ++self.generation;
     if (!self.samples.count) return;
-    [self measureFrom:0 limit:round(self.depth * 0.6) generation:generation];
+    CGFloat preferred = self.depth * 0.6;
+    [self measureFrom:0 preferred:preferred limit:round(preferred) generation:generation];
 }
 
 // Give large folders a bounded slice of the main loop. Commit one common size
 // only after measuring every entry, including rows outside the viewport.
-- (void)measureFrom:(NSUInteger)start limit:(CGFloat)limit generation:(NSUInteger)generation {
+- (void)measureFrom:(NSUInteger)start preferred:(CGFloat)preferred limit:(CGFloat)limit
+          generation:(NSUInteger)generation {
     if (self.generation != generation) return;
     CFTimeInterval deadline = CACurrentMediaTime() + 0.006;
     NSSize area = [GAComparisonItem previewAreaForSize:self.flow.itemSize];
     for (NSUInteger i=start; i<self.samples.count && limit>9; i++) {
         @autoreleasepool {
             limit = [self.measure fittingSizeForSample:self.samples[i] text:self.inputText vertical:self.vertical
-                area:area maximum:round(self.depth * 0.6) limit:limit];
+                area:area preferred:preferred limit:limit];
         }
         if (CACurrentMediaTime() >= deadline && i+1<self.samples.count) {
             // Keep typing and changes of orientation responsive while the remaining
@@ -472,7 +474,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
             if (start == 0) [self updateVisibleItems];
             __weak typeof(self) weakSelf = self;
             dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf measureFrom:i+1 limit:limit generation:generation];
+                [weakSelf measureFrom:i+1 preferred:preferred limit:limit generation:generation];
             });
             return;
         }
