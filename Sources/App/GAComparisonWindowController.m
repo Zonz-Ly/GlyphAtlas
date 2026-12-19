@@ -39,7 +39,9 @@ static const CGFloat GADefaultPreviewDepth = 120;
 @property (nonatomic, copy) NSIndexSet *dragSlots;
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
+@property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (void)restoreDragPreview;
+- (void)prepareLanding:(id<NSDraggingInfo>)info;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (void)openSelection;
 - (void)removeSelection;
@@ -106,6 +108,12 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
     [super draggingExited:sender];
     [self.owner restoreDragPreview];
+}
+
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
+    if (![super prepareForDragOperation:sender]) return NO;
+    if (sender.draggingSource == self) [self.owner prepareLanding:sender];
+    return YES;
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -305,7 +313,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)removeSelection {
     NSIndexSet *indexes = self.dragPreview ? self.dragSources : self.list.selectionIndexes;
     if (!indexes.count) return;
-    if (self.dragSlots) [self finishReordering];
+    if (self.dragSlots) [self finishReordering:NO];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     [self.samples removeObjectsAtIndexes:indexes];
     [self.list reloadData];
@@ -399,7 +407,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)clipBoundsDidChange:(NSNotification *)notification {
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
     // Edge scrolling can move rows beneath a stationary pointer.
-    if (self.dragPreview) [self updateDragSlots];
+    if (self.dragPreview && !self.pendingLandings) [self updateDragSlots];
     [self updateToolbarAppearance];
 }
 
@@ -550,7 +558,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
         item.representedObject = sample;
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize size:self.flow.itemSize];
     }
-    item.view.hidden = [self.dragSlots containsIndex:index];
+    item.view.hidden = !self.pendingLandings && [self.dragSlots containsIndex:index];
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section {
@@ -615,6 +623,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 - (void)restoreDragPreview {
     if (!self.dragPreview) return;
+    [self finishLanding:NO];
     [self moveDragSlotsTo:self.dragSources];
     self.dragPreview = nil;
 }
@@ -633,29 +642,33 @@ static const CGFloat GADefaultPreviewDepth = 120;
     return NSDragOperationMove;
 }
 
-// Replace any unfinished position animation on the hidden slot before
-// revealing the row. Its layout frame stays at the destination throughout.
-static void GALandComparisonRow(NSView *row, NSPoint release) {
+// Pin the actual row under its drag image before AppKit removes the image.
+// The position animation replaces any unfinished slot move, leaving layout intact.
+- (void)prepareRow:(NSView *)row atReleasePoint:(NSPoint)release {
     CALayer *layer = row.layer;
-    if (!layer) return;
     NSPoint destination = row.frame.origin;
-    if (NSEqualPoints(release, destination) || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    if (!layer || NSEqualPoints(release, destination)) {
         [layer removeAnimationForKey:@"position"];
-        return;
+    } else {
+        NSPoint start = layer.position;
+        start.x += release.x - destination.x;
+        start.y += release.y - destination.y;
+        CABasicAnimation *landing = [CABasicAnimation animationWithKeyPath:@"position"];
+        landing.fromValue = [NSValue valueWithPoint:start];
+        landing.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionDefault];
+        // CALayer copies the paused animation. Keep the original for acceptance.
+        landing.speed = 0;
+        [layer addAnimation:landing forKey:landing.keyPath];
+        landing.speed = 1;
+        [self.pendingLandings setObject:landing forKey:layer];
     }
-
-    NSPoint start = layer.position;
-    start.x += release.x - destination.x;
-    start.y += release.y - destination.y;
-    CABasicAnimation *landing = [CABasicAnimation animationWithKeyPath:@"position"];
-    landing.fromValue = [NSValue valueWithPoint:start];
-    landing.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionDefault];
-    [layer addAnimation:landing forKey:landing.keyPath];
+    row.hidden = NO;
 }
 
-- (BOOL)collectionView:(NSCollectionView *)view acceptDrop:(id<NSDraggingInfo>)info
-             indexPath:(NSIndexPath *)path dropOperation:(NSCollectionViewDropOperation)operation {
-    if (info.draggingSource != view || !self.dragPreview) return NO;
+- (void)prepareLanding:(id<NSDraggingInfo>)info {
+    if (!self.dragPreview || self.pendingLandings) return;
+    self.pendingLandings = [NSMapTable strongToStrongObjectsMapTable];
+    NSCollectionView *view = self.list;
     NSIndexSet *slots = self.dragSlots;
     BOOL moved = ![slots isEqualToIndexSet:self.dragSources];
     [info enumerateDraggingItemsWithOptions:0 forView:view classes:@[NSPasteboardItem.class] searchOptions:@{}
@@ -666,10 +679,21 @@ static void GALandComparisonRow(NSView *row, NSPoint release) {
             NSUInteger rank = [self.dragSources countOfIndexesInRange:NSMakeRange(0, source)];
             NSUInteger slot = moved ? slots.firstIndex + rank : source;
             NSIndexPath *target = [NSIndexPath indexPathForItem:slot inSection:0];
-            GALandComparisonRow([view itemAtIndexPath:target].view, item.draggingFrame.origin);
+            NSView *row = [view itemAtIndexPath:target].view;
+            if (row) [self prepareRow:row atReleasePoint:item.draggingFrame.origin];
         }];
+    // Waiting for the next run loop can leave one blank frame at handoff.
+    [view displayIfNeeded];
+    [CATransaction flush];
+}
+
+- (BOOL)collectionView:(NSCollectionView *)view acceptDrop:(id<NSDraggingInfo>)info
+             indexPath:(NSIndexPath *)path dropOperation:(NSCollectionViewDropOperation)operation {
+    if (info.draggingSource != view || !self.dragPreview) return NO;
+    NSIndexSet *slots = self.dragSlots;
+    BOOL moved = ![slots isEqualToIndexSet:self.dragSources];
     if (moved) self.samples = self.dragPreview;
-    [self finishReordering];
+    [self finishReordering:YES];
     if (![view.selectionIndexes isEqualToIndexSet:slots]) view.selectionIndexes = slots;
     return YES;
 }
@@ -679,11 +703,22 @@ static void GALandComparisonRow(NSView *row, NSPoint release) {
     if (operation == NSDragOperationNone && self.dragSources) {
         [self restoreDragPreview];
         view.selectionIndexes = self.dragSources;
-        [self finishReordering];
+        [self finishReordering:NO];
     }
 }
 
-- (void)finishReordering {
+- (void)finishLanding:(BOOL)accepted {
+    for (CALayer *layer in self.pendingLandings) {
+        if (accepted && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion)
+            [layer addAnimation:[self.pendingLandings objectForKey:layer] forKey:@"position"];
+        else
+            [layer removeAnimationForKey:@"position"];
+    }
+    self.pendingLandings = nil;
+}
+
+- (void)finishReordering:(BOOL)accepted {
+    [self finishLanding:accepted];
     self.dragPreview = nil;
     self.dragSlots = nil;
     self.dragSources = nil;
