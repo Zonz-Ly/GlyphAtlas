@@ -177,10 +177,11 @@
     [self.view addSubview:_preview];
 }
 
-static const CGFloat GALabelHeight = 16, GAPreviewPadding = 8, GAPreviewSide = 16;
+static const CGFloat GALabelHeight = 32, GALabelGap = -24;
+static const CGFloat GAPreviewEnd = 8, GAPreviewSide = 16;
 
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
-    CGFloat across = GALabelHeight + 2 * GAPreviewPadding + depth;
+    CGFloat across = GALabelHeight + GALabelGap + GAPreviewEnd + depth;
     return vertical ? NSMakeSize(across, length) : NSMakeSize(length, across);
 }
 
@@ -200,16 +201,17 @@ static const CGFloat GALabelHeight = 16, GAPreviewPadding = 8, GAPreviewSide = 1
         _label.string = sample.choice.title;
     }
     [_label setVertical:vertical length:length];
-    // The 14 pt line sits in a 16 pt band. TextKit starts vertical lines at the right edge.
+    // Keep the 14 pt line optically centered in the title band.
+    CGFloat inset = (GALabelHeight - 14) / 2;
     _label.frame = vertical
-        ? NSMakeRect(size.width - GALabelHeight, GAPreviewSide, GALabelHeight - 2, length)
-        : NSMakeRect(GAPreviewSide, 1, length, GALabelHeight - 2);
+        ? NSMakeRect(size.width - inset - 15, GAPreviewSide, 14, length)
+        : NSMakeRect(GAPreviewSide, inset, length, 14);
     CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize];
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, floor((across - extent) / 2));
     _preview.frame = vertical
-        ? NSMakeRect(GAPreviewPadding + offset, GAPreviewSide, area.width - 2 * offset, area.height)
-        : NSMakeRect(GAPreviewSide, GALabelHeight + GAPreviewPadding + offset,
+        ? NSMakeRect(GAPreviewEnd + offset, GAPreviewSide, area.width - 2 * offset, area.height)
+        : NSMakeRect(GAPreviewSide, GALabelHeight + GALabelGap + offset,
                      area.width, area.height - 2 * offset);
     _preview.needsDisplay = YES;
 }
