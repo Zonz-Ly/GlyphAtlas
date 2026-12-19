@@ -233,8 +233,8 @@
     [self.view addSubview:_preview];
 }
 
-static const CGFloat GALabelHeight = 32, GALabelGap = 0;
-static const CGFloat GAPreviewEnd = 32, GAPreviewSide = 16;
+static const CGFloat GALabelHeight = 32, GALabelGap = -8;
+static const CGFloat GAPreviewEnd = 24, GAPreviewSide = 16;
 
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
     CGFloat across = GALabelHeight + GALabelGap + GAPreviewEnd + depth;
