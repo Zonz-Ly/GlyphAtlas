@@ -355,11 +355,11 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 #pragma mark - Windows
 
 - (void)openURLs:(NSArray<NSURL *> *)urls {
-    [self readURLs:urls saved:nil addingTo:nil];
+    [self readURLs:urls saved:nil addingTo:nil before:nil];
 }
 
 - (void)readURLs:(NSArray<NSURL *> *)urls saved:(NSDictionary *)saved
-        addingTo:(GAComparisonWindowController *)target {
+        addingTo:(GAComparisonWindowController *)target before:(GAComparisonSample *)sample {
     BOOL reuseWindow = target != nil;
     // Capture the originating window before the background read can change focus.
     NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
@@ -373,7 +373,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
             if (reuseWindow && ![self.comparisons containsObject:destination]) return;
             if (batch.choices.count) {
                 if (reuseWindow && saved) [destination replaceChoices:batch.choices settings:saved];
-                else if (reuseWindow) [destination appendChoices:batch.choices];
+                else if (reuseWindow) [destination insertChoices:batch.choices before:sample];
                 else if (batch.compare) {
                     destination = [self openComparison:batch.choices settings:saved colors:colors];
                     if (!saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
@@ -412,8 +412,8 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         name:NSWindowWillCloseNotification object:controller.window];
     __weak typeof(self) weakSelf = self;
     __weak GAComparisonWindowController *weakController = controller;
-    controller.addFonts = ^(NSArray<NSURL *> *urls) {
-        if (urls.count) [weakSelf readURLs:urls saved:nil addingTo:weakController];
+    controller.addFonts = ^(NSArray<NSURL *> *urls, GAComparisonSample *before) {
+        if (urls.count) [weakSelf readURLs:urls saved:nil addingTo:weakController before:before];
         else if (!weakSelf.openPanel) {
             weakSelf.panelDestination = weakController;
             [weakSelf openFont:nil];
@@ -551,7 +551,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         GAComparisonWindowController *destination = self.panelDestination;
         self.panelDestination = nil;
         if (result == NSModalResponseOK)
-            [self readURLs:[panel.URLs copy] saved:nil addingTo:destination];
+            [self readURLs:[panel.URLs copy] saved:nil addingTo:destination before:nil];
     }];
 }
 
@@ -740,7 +740,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     if (!self.panelDestination) [self.openPanel cancel:nil];
     saved[@"name"] = sender.representedObject;
     GAComparisonMenu *menu = (id)sender.menu;
-    [self readURLs:nil saved:saved addingTo:menu.owner ?: self.activeComparison];
+    [self readURLs:nil saved:saved addingTo:menu.owner ?: self.activeComparison before:nil];
 }
 
 - (void)deleteComparison:(NSMenuItem *)sender {

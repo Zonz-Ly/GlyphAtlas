@@ -5,6 +5,7 @@
 NS_ASSUME_NONNULL_BEGIN
 @interface GAComparisonSample : NSObject
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
++ (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples;
 @property (nonatomic, readonly) GAFontChoice *choice;
 @end
 

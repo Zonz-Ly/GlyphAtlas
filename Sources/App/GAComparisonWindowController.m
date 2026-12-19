@@ -46,12 +46,17 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, copy) NSIndexSet *dragSlots;
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
+@property (nonatomic) NSRect insertionLine;
+@property (nonatomic, strong) GAComparisonSample *dropBefore;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (void)restoreDragPreview;
+- (void)updateFileDrop:(id<NSDraggingInfo>)info;
 - (void)prepareLanding:(id<NSDraggingInfo>)info;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (void)openSelection;
 - (void)removeSelection;
+- (void)removeSample:(GAComparisonSample *)sample;
+- (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (void)pasteText;
 @end
 
@@ -84,9 +89,37 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @end
 
 @interface GAComparisonWindow : GAFontDropWindow
+@property (nonatomic) BOOL receivingFiles;
 @end
 
 @implementation GAComparisonWindow
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    self.receivingFiles = [super draggingEntered:sender] == NSDragOperationCopy;
+    return [self draggingUpdated:sender];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    if (!self.receivingFiles) return NSDragOperationNone;
+    [(GAComparisonWindowController *)self.windowController updateFileDrop:sender];
+    return NSDragOperationCopy;
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    self.receivingFiles = NO;
+    [(GAComparisonWindowController *)self.windowController updateFileDrop:nil];
+}
+
+- (void)draggingEnded:(id<NSDraggingInfo>)sender {
+    if (self.receivingFiles) [self draggingExited:sender];
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    [self draggingUpdated:sender];
+    BOOL accepted = [super performDragOperation:sender];
+    [self draggingExited:sender];
+    return accepted;
+}
+
 - (void)sendEvent:(NSEvent *)event {
     GAComparisonWindowController *owner = (id)self.windowController;
     if (GAEventIsContextClick(event)) {
@@ -137,6 +170,10 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
         else { line.origin.y = NSMaxY(line) - pixel; line.size.height = pixel; }
         NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
     }
+    if (!NSIsEmptyRect(self.owner.insertionLine)) {
+        [NSColor.controlAccentColor setFill];
+        NSRectFill(self.owner.insertionLine);
+    }
 }
 @end
 
@@ -170,6 +207,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 }
 
 - (void)delete:(id)sender { [self.owner removeSelection]; }
+- (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject]; }
 - (void)paste:(id)sender { [self.owner pasteText]; }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -191,16 +229,18 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
             if (NSPointInRect(point, item.view.frame)) { path = [self indexPathForItem:item]; break; }
         }
     }
-    if (path && ![self.selectionIndexPaths containsObject:path]) self.selectionIndexPaths = [NSSet setWithObject:path];
+    GAComparisonSample *sample = path ? self.owner.samples[[self.owner oppositeIndex:path.item]] : nil;
     NSMenu *menu = [NSMenu new];
     if (path) {
         NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Delete", @"Remove from list")
-            action:@selector(delete:) keyEquivalent:@""];
+            action:@selector(removeClickedSample:) keyEquivalent:@""];
         remove.target = self;
+        remove.representedObject = sample;
         remove.identifier = @"RemoveComparisonFont";
         [menu addItem:NSMenuItem.separatorItem];
     }
     NSMenuItem *vertical = GAAddVerticalLayoutItem(menu, self.owner);
+    vertical.representedObject = sample;
     vertical.state = self.owner.vertical ? NSControlStateValueOn : NSControlStateValueOff;
     GAApplyMenuItemImages(menu);
     return menu;
@@ -329,7 +369,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 }
 
 - (void)chooseFonts:(id)sender { [self addURLs:nil]; }
-- (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls); }
+- (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls, urls ? self.dropBefore : nil); }
 
 - (BOOL)hasFonts { return self.samples.count > 0; }
 
@@ -395,6 +435,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
         [[NSSet setWithArray:self.samples] isEqualToSet:[NSSet setWithArray:samples]];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     self.samples = [samples mutableCopy];
+    if (!reordered) [GAComparisonSample updateSourceLabels:self.samples];
     [self updateColumnInset:self.scroll.contentSize.width];
     [self.list reloadData];
     self.list.backgroundView.needsDisplay = YES;
@@ -444,12 +485,18 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     [self loadSamples:[self samplesForChoices:choices] selection:0];
 }
 
-- (void)appendChoices:(NSArray<GAFontChoice *> *)choices {
+- (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(GAComparisonSample *)sample {
     if (!choices.count) return;
     if (self.dragSources) [self finishReordering:NO];
     [self recordListChange:NO];
-    [self loadSamples:[self.samples arrayByAddingObjectsFromArray:[self samplesForChoices:choices]]
-            selection:self.samples.count];
+    // A background read can finish after a reorder. Keep the intended neighbor,
+    // including its identity among duplicates, or append if it was removed.
+    NSUInteger index = sample ? [self.samples indexOfObjectIdenticalTo:sample] : NSNotFound;
+    if (index == NSNotFound) index = self.samples.count;
+    NSMutableArray *samples = self.samples.mutableCopy;
+    [samples insertObjects:[self samplesForChoices:choices]
+                 atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
+    [self loadSamples:samples selection:index];
 }
 
 - (void)openSelection {
@@ -458,8 +505,13 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 }
 
 - (void)removeSelection {
-    if (self.dragSources) [self finishReordering:NO];
     NSUInteger index = self.selectedSample;
+    if (index < self.samples.count) [self removeSample:self.samples[index]];
+}
+
+- (void)removeSample:(GAComparisonSample *)sample {
+    if (self.dragSources) [self finishReordering:NO];
+    NSUInteger index = [self.samples indexOfObjectIdenticalTo:sample];
     if (index >= self.samples.count) return;
     [self recordListChange:NO];
     NSMutableArray *samples = self.samples.mutableCopy;
@@ -472,6 +524,32 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     [self.list layoutSubtreeIfNeeded];
     [self.list scrollToItemsAtIndexPaths:self.list.selectionIndexPaths scrollPosition:self.vertical
         ? NSCollectionViewScrollPositionNearestVerticalEdge : NSCollectionViewScrollPositionNearestHorizontalEdge];
+}
+
+// Exclude the part of the collection that scrolls under the toolbar.
+- (NSRect)viewport {
+    return NSIntersectionRect(self.list.visibleRect, [self.list convertRect:self.window.contentLayoutRect fromView:nil]);
+}
+
+- (NSUInteger)centralSample {
+    NSRect rect = self.viewport;
+    if (!self.samples.count || NSIsEmptyRect(rect)) return NSNotFound;
+    NSPoint center = NSMakePoint(NSMidX(rect), NSMidY(rect));
+    // A short list can put the center in blank space below or to the left.
+    CGFloat position = [self positionInList:center];
+    return [self oppositeIndex:MIN(self.samples.count - 1, (NSUInteger)MAX(0, position))];
+}
+
+- (void)selectVisibleSample {
+    NSRect rect = self.viewport;
+    NSUInteger first = NSNotFound;
+    for (NSCollectionViewLayoutAttributes *item in [self.flow layoutAttributesForElementsInRect:rect]) {
+        if (!NSContainsRect(rect, item.frame)) continue;
+        if ([self.list.selectionIndexes containsIndex:item.indexPath.item]) return;
+        first = MIN(first, [self oppositeIndex:item.indexPath.item]);
+    }
+    if (first == NSNotFound) first = self.centralSample;
+    if (first != NSNotFound) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
 }
 
 #pragma mark - Input
@@ -540,8 +618,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     if (command != @selector(insertNewline:) && command != @selector(moveDown:) &&
         command != @selector(cancelOperation:)) return NO;
     [self.window makeFirstResponder:self.list];
-    if (!self.list.selectionIndexes.count && self.samples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:0]];
-    [self revealSelection];
+    if (command != @selector(cancelOperation:)) [self selectVisibleSample];
     return YES;
 }
 
@@ -602,6 +679,9 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 }
 
 - (void)toggleWritingDirection:(id)sender {
+    id clicked = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
+    NSUInteger anchor = clicked ? [self.samples indexOfObjectIdenticalTo:clicked] : NSNotFound;
+    if (anchor == NSNotFound) anchor = self.centralSample;
     NSUInteger selected = self.selectedSample;
     GAComparisonFit *previous = self.fits[@(round(self.depth))];
     self.vertical = !self.vertical;
@@ -610,7 +690,15 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     self.otherDirectionFit = previous;
     [self.list reloadData];
     if (selected < self.samples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:selected]];
-    [self revealSelection];
+    if (anchor < self.samples.count) {
+        [self.list layoutSubtreeIfNeeded];
+        NSIndexPath *path = [NSIndexPath indexPathForItem:[self oppositeIndex:anchor] inSection:0];
+        NSRect row = [self.flow layoutAttributesForItemAtIndexPath:path].frame;
+        NSRect bounds = self.scroll.contentView.bounds;
+        if (self.vertical) bounds.origin.x += NSMidX(row) - NSMidX(self.viewport);
+        else bounds.origin.y += NSMidY(row) - NSMidY(self.viewport);
+        GAScrollToProposedBounds(self.scroll, bounds);
+    }
     [self updateToolbarAppearance];
 }
 
@@ -850,12 +938,39 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     [self updateVisibleItemsRefreshingText:NO];
 }
 
+- (CGFloat)positionInList:(NSPoint)point {
+    return self.vertical ? (point.x - self.flow.sectionInset.left) / self.flow.itemSize.width
+                         : point.y / self.flow.itemSize.height;
+}
+
+- (void)updateFileDrop:(id<NSDraggingInfo>)info {
+    NSRect line = NSZeroRect;
+    self.dropBefore = nil;
+    if (info && self.samples.count && NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
+        NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
+        CGFloat position = [self positionInList:point];
+        if (NSPointInRect(point, self.list.visibleRect) && position >= 0 && position <= self.samples.count) {
+            NSUInteger slot = lround(position);
+            NSUInteger index = self.vertical ? self.samples.count - slot : slot;
+            if (index < self.samples.count) self.dropBefore = self.samples[index];
+            NSSize size = self.flow.itemSize;
+            // Draw the first and last boundary inside the list as well.
+            CGFloat edge = slot == 0 ? 0 : slot == self.samples.count ? 2 : 1;
+            line = self.vertical
+                ? NSMakeRect(self.flow.sectionInset.left + slot * size.width - edge, 0, 2, size.height)
+                : NSMakeRect(0, slot * size.height - edge, size.width, 2);
+        }
+    }
+    if (NSEqualRects(line, self.insertionLine)) return;
+    [self.list.backgroundView setNeedsDisplayInRect:self.insertionLine];
+    self.insertionLine = line;
+    [self.list.backgroundView setNeedsDisplayInRect:line];
+}
+
 - (void)updateDragSlots {
     NSPoint point = [self.list convertPoint:self.dragLocation fromView:nil];
-    CGFloat position = self.vertical ? (point.x - self.flow.sectionInset.left) / self.flow.itemSize.width
-                                     : point.y / self.flow.itemSize.height;
     // Always hit-test against the original slots, even while neighbors are moving.
-    NSUInteger insertion = MIN((NSInteger)self.samples.count, MAX(0, lround(position)));
+    NSUInteger insertion = MIN((NSInteger)self.samples.count, MAX(0, lround([self positionInList:point])));
     if (insertion > self.dragSources.firstIndex) insertion--;
     [self moveDragSlotsTo:[NSIndexSet indexSetWithIndex:insertion]];
 }

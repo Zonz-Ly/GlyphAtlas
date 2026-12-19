@@ -2,6 +2,10 @@
 #import "GAMultiGlyphView.h"
 #import "FontLayout/GASubstitutionEngine.h"
 
+@interface GAComparisonSample ()
+@property (nonatomic, copy) NSString *sourceLabel;
+@end
+
 @implementation GAComparisonSample {
     NSFont *_font;
     NSSize _horizontalMetrics, _verticalMetrics;
@@ -10,6 +14,37 @@
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
     if ((self = [super init])) _choice = choice;
     return self;
+}
+
+// Count distinct paths, not rows. Repeating one file never creates a collision.
++ (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples {
+    NSMutableDictionary<NSString *, NSMutableArray *> *groups = [NSMutableDictionary dictionary];
+    for (GAComparisonSample *sample in samples) {
+        sample.sourceLabel = nil;
+        NSString *title = sample.choice.title;
+        if (!groups[title]) groups[title] = [NSMutableArray array];
+        [groups[title] addObject:sample];
+    }
+    for (NSArray<GAComparisonSample *> *group in groups.allValues) {
+        if (group.count < 2) continue;
+        NSMutableSet *paths = [NSMutableSet set];
+        for (GAComparisonSample *sample in group) [paths addObject:sample.choice.url.path];
+        if (paths.count < 2) continue;
+        // Extend only matching suffixes by one parent directory at a time.
+        NSMutableDictionary *labels = [NSMutableDictionary dictionary];
+        for (NSString *path in paths) labels[path] = path.lastPathComponent;
+        while (YES) {
+            NSCountedSet *counts = [[NSCountedSet alloc] initWithArray:labels.allValues];
+            if (counts.count == paths.count) break;
+            for (NSString *path in paths) {
+                NSString *suffix = labels[path];
+                if ([counts countForObject:suffix] == 1) continue;
+                NSString *parent = [path substringToIndex:path.length - suffix.length];
+                labels[path] = [parent.lastPathComponent stringByAppendingPathComponent:suffix];
+            }
+        }
+        for (GAComparisonSample *sample in group) sample.sourceLabel = labels[sample.choice.url.path];
+    }
 }
 
 - (NSFont *)fontAtSize:(CGFloat)size {
@@ -221,17 +256,56 @@
 @implementation GAComparisonItem {
     GAComparisonTextView *_label;
     GAComparisonTextView *_preview;
+    NSString *_fullLabel;
 }
 - (void)loadView {
     self.view = [[GAComparisonRow alloc] initWithFrame:NSZeroRect];
     _label = [[GAComparisonTextView alloc] initWithTextKit2];
-    _label.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize weight:NSFontWeightMedium];
-    _label.textColor = NSColor.secondaryLabelColor;
     _label.textContainer.maximumNumberOfLines = 1;
     _label.textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
     _preview = [[GAComparisonTextView alloc] initWithTextKit2];
     [self.view addSubview:_label];
     [self.view addSubview:_preview];
+}
+
+- (void)showLabelForSample:(GAComparisonSample *)sample vertical:(BOOL)vertical length:(CGFloat)length {
+    GAFontChoice *choice = sample.choice;
+    NSString *source = sample.sourceLabel;
+    NSString *title = source ? [choice.title stringByAppendingFormat:@" · %@", source] : choice.title;
+    if ([_fullLabel isEqual:title] && _label.textContainer.containerSize.width == length &&
+        (_label.layoutOrientation == NSTextLayoutOrientationVertical) == vertical) return;
+    _fullLabel = title;
+    [self.view setAccessibilityLabel:title];
+    NSFont *font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize weight:NSFontWeightMedium];
+    NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:title
+        attributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:NSColor.secondaryLabelColor}];
+    if (source) [label addAttribute:NSForegroundColorAttributeName value:NSColor.tertiaryLabelColor
+                             range:NSMakeRange(choice.title.length, title.length - choice.title.length)];
+    // Measure the actual writing direction before the single-line container
+    // truncates it. Shorten the family first, leaving the instance and file intact.
+    [_label setVertical:vertical length:0];
+    _label.textStorage.attributedString = label;
+    if (choice.instance || source) {
+        NSTextLayoutManager *layout = _label.textLayoutManager;
+        [layout ensureLayoutForRange:layout.documentRange];
+        if (NSWidth(layout.usageBoundsForTextContainer) > length) {
+            NSString *family = choice.resource.name;
+            NSUInteger low = 0, high = family.length;
+            while (low < high) {
+                NSRange cluster = [family rangeOfComposedCharacterSequenceAtIndex:(low + high) / 2];
+                NSMutableAttributedString *candidate = label.mutableCopy;
+                [candidate replaceCharactersInRange:NSMakeRange(NSMaxRange(cluster), family.length - NSMaxRange(cluster))
+                                         withString:@"…"];
+                _label.textStorage.attributedString = candidate;
+                [layout ensureLayoutForRange:layout.documentRange];
+                if (NSWidth(layout.usageBoundsForTextContainer) <= length) low = NSMaxRange(cluster);
+                else high = cluster.location;
+            }
+            [label replaceCharactersInRange:NSMakeRange(low, family.length - low) withString:@"…"];
+            _label.textStorage.attributedString = label;
+        }
+    }
+    [_label setVertical:vertical length:length];
 }
 
 static const CGFloat GALabelHeight = 32, GALabelGap = -2;
@@ -250,14 +324,9 @@ static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color {
     _preview.glyphColor = color;
-    NSView *row = self.view;
     NSSize area = [GAComparisonItem previewAreaForSize:size vertical:vertical];
     CGFloat length = vertical ? area.height : area.width;
-    if (![_label.string isEqualToString:sample.choice.title]) {
-        [row setAccessibilityLabel:sample.choice.title];
-        _label.string = sample.choice.title;
-    }
-    [_label setVertical:vertical length:length];
+    [self showLabelForSample:sample vertical:vertical length:length];
     // Keep the 14 pt line optically centered in the title band.
     CGFloat inset = (GALabelHeight - 14) / 2;
     _label.frame = vertical
