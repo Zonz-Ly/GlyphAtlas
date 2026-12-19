@@ -2404,7 +2404,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return;
     }
     self.didFocusInitialField = YES;
-    if (self.sidebarHidden) [self.window.contentView.superview layoutSubtreeIfNeeded];
     [self.sidebarViewController focusInput];
 }
 
@@ -2831,12 +2830,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.fontResource = resource;
     self.variationCoordinates = (useInstance ? choice.instance.coordinates : nil) ?: resource.defaultCoordinates;
     self.variationButton.hidden = resource.axes.count == 0;
-    if (self.sidebarHidden) {
-        // Adding the VF button can regroup the toolbar after initial focus.
-        BOOL focused = self.sidebarViewController.inputFocused;
-        [self updateToolbarVariationItem];
-        if (focused && !self.sidebarViewController.inputFocused) [self.sidebarViewController focusInput];
-    }
+    if (self.sidebarHidden) [self updateToolbarVariationItem];
     CTFontDescriptorRef descriptor = useInstance ? [choice copyDescriptor] : (CTFontDescriptorRef)CFRetain(resource.defaultDescriptor);
     [self loadDescriptor:descriptor url:choice.url preservingSelection:NO];
     CFRelease(descriptor);
