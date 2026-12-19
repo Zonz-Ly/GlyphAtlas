@@ -8,11 +8,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) GAFontChoice *choice;
 @end
 
-/// The same TextKit 2 layout is used for measuring the whole list and drawing visible rows.
+/// Use one TextKit 2 view for all the measurements in a window.
 @interface GAComparisonTextView : GATextKit2View
-- (CGFloat)fittingSizeForSample:(GAComparisonSample *)sample text:(NSString *)text
-                      vertical:(BOOL)vertical area:(NSSize)area
-                     preferred:(CGFloat)preferred limit:(CGFloat)limit;
+@end
+
+/// Shared limits for all fonts at one preview depth.
+@interface GAComparisonFit : NSObject
+- (instancetype)initWithArea:(NSSize)area vertical:(BOOL)vertical;
+- (void)includeSample:(GAComparisonSample *)sample text:(NSString *)text usingView:(GAComparisonTextView *)view;
+@property (nonatomic, readonly) CGFloat pointSize;
+@property (nonatomic, readonly) NSArray<GAComparisonSample *> *limitingSamples;
 @end
 
 @interface GAComparisonItem : NSCollectionViewItem

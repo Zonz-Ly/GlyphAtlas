@@ -32,7 +32,8 @@ static const CGFloat GADefaultPreviewDepth = 120;
 @property (nonatomic) CGFloat depth;
 @property (nonatomic) CGFloat pointSize;
 @property (nonatomic) BOOL vertical;
-@property (nonatomic) NSUInteger generation;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
+@property (nonatomic, strong) GAComparisonFit *currentFit;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (void)openSelection;
 - (void)removeSelection;
@@ -157,7 +158,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     window.title = settings[@"name"] ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
-    GASetToolbarContentOverlap(window, NO);
+    if (!@available(macOS 26.0, *)) GASetToolbarContentOverlap(window, NO);
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _listsMenu = menu;
     _samples = [NSMutableArray array];
@@ -166,6 +167,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     _inputText = settings[@"text"] ?: @"";
     _pointSize = 36;
     _measure = [[GAComparisonTextView alloc] initWithTextKit2];
+    _fits = [NSMutableDictionary dictionary];
 
     _input = [GAGlyphInputField toolbarInputWithDelegate:self];
     _input.placeholderString = NSLocalizedString(@"Enter text", @"Comparison text");
@@ -379,13 +381,14 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 #pragma mark - Preview layout
 
-- (void)windowWillClose:(NSNotification *)notification { self.generation++; }
+- (void)windowWillClose:(NSNotification *)notification { self.currentFit = nil; }
 - (void)clipBoundsDidChange:(NSNotification *)notification {
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
     [self updateToolbarAppearance];
 }
 
 - (void)updateToolbarAppearance {
+    if (@available(macOS 26.0, *)) return;
     NSClipView *clip = self.scroll.contentView;
     BOOL overlap = !self.vertical && NSMinY([clip constrainBoundsRect:clip.bounds]) + clip.contentInsets.top > 0.5;
     GASetToolbarContentOverlap(self.window, overlap);
@@ -414,7 +417,12 @@ static const CGFloat GADefaultPreviewDepth = 120;
     self.depth = MIN(720, MAX(60, self.depth * factor));
     [self updateItemSizeForViewport:self.scroll.contentSize];
     NSSize size = self.flow.itemSize;
-    if (NSEqualSizes(size, old) || !self.samples.count) return;
+    if (!self.samples.count) return;
+    if (NSEqualSizes(size, old)) {
+        // A small pinch can change the preferred size before the row rounds up.
+        [self showCurrentFitRefreshingLayout:NO];
+        return;
+    }
     [self.list layoutSubtreeIfNeeded];
     if (self.vertical) bounds.origin.x += anchor.x * (size.width / old.width - 1);
     else bounds.origin.y += anchor.y * (size.height / old.height - 1);
@@ -423,6 +431,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 - (void)toggleWritingDirection:(id)sender {
     self.vertical = !self.vertical;
+    self.currentFit = nil;
     [self updateDirection];
     [self revealSelection];
     [self updateToolbarAppearance];
@@ -443,48 +452,70 @@ static const CGFloat GADefaultPreviewDepth = 120;
     CGFloat depth = round(self.depth);
     NSSize size = self.vertical ? NSMakeSize(depth + 32, floor(viewport.height))
                                 : NSMakeSize(floor(viewport.width), depth + 40);
-    if (size.width < 1 || size.height < 1 || NSEqualSizes(self.flow.itemSize, size)) return;
+    if (size.width < 1 || size.height < 1) return;
+    NSSize old = self.flow.itemSize;
+    if (NSEqualSizes(old, size) && (self.currentFit || !self.samples.count)) return;
     self.flow.itemSize = size;
     [self.flow invalidateLayout];
-    [self fitText];
+    BOOL sameLength = self.vertical ? old.height == size.height : old.width == size.width;
+    if (!self.currentFit || !sameLength) [self fitText];
+    else [self fitDepth];
 }
 
 - (void)fitText {
-    NSUInteger generation = ++self.generation;
-    if (!self.samples.count) return;
-    CGFloat preferred = self.depth * 0.6;
-    [self measureFrom:0 preferred:preferred limit:round(preferred) generation:generation];
+    [self.fits removeAllObjects];
+    self.currentFit = nil;
+    [self fitDepth];
 }
 
-// Give large folders a bounded slice of the main loop. Commit one common size
-// only after measuring every entry, including rows outside the viewport.
-- (void)measureFrom:(NSUInteger)start preferred:(CGFloat)preferred limit:(CGFloat)limit
-          generation:(NSUInteger)generation {
-    if (self.generation != generation) return;
-    CFTimeInterval deadline = CACurrentMediaTime() + 0.006;
+// Only depth changes while zooming. Reuse completed measurements, or start
+// with the fonts that constrained the last size before checking the whole list.
+- (void)fitDepth {
+    if (!self.samples.count) return;
     NSSize area = [GAComparisonItem previewAreaForSize:self.flow.itemSize];
-    for (NSUInteger i=start; i<self.samples.count && limit>9; i++) {
+    NSNumber *depth = @(self.vertical ? area.width : area.height);
+    GAComparisonFit *cached = self.fits[depth];
+    if (cached) {
+        self.currentFit = cached;
+        [self showCurrentFitRefreshingLayout:YES];
+        return;
+    }
+    NSArray *first = self.currentFit.limitingSamples;
+    GAComparisonFit *fit = [[GAComparisonFit alloc] initWithArea:area vertical:self.vertical];
+    self.currentFit = fit;
+    for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
+    // The snapshot also keeps a reorder during a measurement from skipping a font.
+    [self measureSamples:[self.samples copy] from:0 skipping:first fit:fit depth:depth];
+}
+
+- (void)measureSamples:(NSArray<GAComparisonSample *> *)samples from:(NSUInteger)start
+              skipping:(NSArray *)first fit:(GAComparisonFit *)fit depth:(NSNumber *)depth {
+    if (self.currentFit != fit) return;
+    CFTimeInterval deadline = CACurrentMediaTime() + 0.006;
+    for (NSUInteger i = start; i < samples.count; i++) {
+        GAComparisonSample *sample = samples[i];
+        if ([first containsObject:sample]) continue;
         @autoreleasepool {
-            limit = [self.measure fittingSizeForSample:self.samples[i] text:self.inputText vertical:self.vertical
-                area:area preferred:preferred limit:limit];
+            [fit includeSample:sample text:self.inputText usingView:self.measure];
         }
-        if (CACurrentMediaTime() >= deadline && i+1<self.samples.count) {
-            // Keep typing and changes of orientation responsive while the remaining
-            // fonts are measured. Do not resize the rows on every slice.
-            if (start == 0) [self updateVisibleItems];
+        if (fit.pointSize == 9) break;
+        if (CACurrentMediaTime() >= deadline && i+1 < samples.count) {
+            if (start == 0) [self showCurrentFitRefreshingLayout:YES];
             __weak typeof(self) weakSelf = self;
             dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf measureFrom:i+1 preferred:preferred limit:limit generation:generation];
+                [weakSelf measureSamples:samples from:i+1 skipping:first fit:fit depth:depth];
             });
             return;
         }
     }
-    if (start > 0 && self.pointSize == limit) return;
-    self.pointSize = limit;
-    [self updateVisibleItems];
+    self.fits[depth] = fit;
+    [self showCurrentFitRefreshingLayout:start == 0];
 }
 
-- (void)updateVisibleItems {
+- (void)showCurrentFitRefreshingLayout:(BOOL)refresh {
+    CGFloat size = MIN(self.depth * 0.6, self.currentFit.pointSize);
+    if (!refresh && self.pointSize == size) return;
+    self.pointSize = size;
     for (GAComparisonItem *item in self.list.visibleItems) {
         NSIndexPath *path = [self.list indexPathForItem:item];
         if (path && (NSUInteger)path.item < self.samples.count) [self configureItem:item index:path.item];
@@ -519,6 +550,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     NSInteger insertion = MIN((NSInteger)self.samples.count, MAX(0, lround(position)));
     *path = [NSIndexPath indexPathForItem:insertion inSection:0];
     *operation = NSCollectionViewDropBefore;
+    info.animatesToDestination = YES;
     return NSDragOperationMove;
 }
 
@@ -531,15 +563,36 @@ static const CGFloat GADefaultPreviewDepth = 120;
         if (value && (NSUInteger)value.integerValue < self.samples.count) [indexes addIndex:value.integerValue];
     }
     if (!indexes.count) return NO;
-    NSArray *moving = [self.samples objectsAtIndexes:indexes];
     NSUInteger insertion = MIN((NSUInteger)path.item, self.samples.count);
     insertion -= [indexes countOfIndexesInRange:NSMakeRange(0, insertion)];
-    [self.samples removeObjectsAtIndexes:indexes];
-    NSIndexSet *destination = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(insertion, moving.count)];
-    [self.samples insertObjects:moving atIndexes:destination];
-    [view reloadData];
+    NSIndexSet *destination = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(insertion, indexes.count)];
+
+    // The slots stay fixed. Give each drag image the frame of its final slot,
+    // including when the collection itself has nothing to move.
+    [info enumerateDraggingItemsWithOptions:0 forView:view classes:@[NSPasteboardItem.class] searchOptions:@{}
+        usingBlock:^(NSDraggingItem *item, NSInteger idx, BOOL *stop) {
+            (void)idx; (void)stop;
+            NSPasteboardItem *writer = item.item;
+            NSUInteger source = [writer stringForType:GAComparisonDragType].integerValue;
+            NSUInteger rank = [indexes countOfIndexesInRange:NSMakeRange(0, source)];
+            NSIndexPath *target = [NSIndexPath indexPathForItem:insertion + rank inSection:0];
+            item.draggingFrame = [view layoutAttributesForItemAtIndexPath:target].frame;
+        }];
+    if ([indexes isEqualToIndexSet:destination]) return YES;
+
+    [view.animator performBatchUpdates:^{
+        NSArray *moving = [self.samples objectsAtIndexes:indexes];
+        [self.samples removeObjectsAtIndexes:indexes];
+        [self.samples insertObjects:moving atIndexes:destination];
+        __block NSUInteger next = insertion;
+        [indexes enumerateIndexesUsingBlock:^(NSUInteger source, BOOL *stop) {
+            (void)stop;
+            NSIndexPath *from = [NSIndexPath indexPathForItem:source inSection:0];
+            NSIndexPath *to = [NSIndexPath indexPathForItem:next++ inSection:0];
+            [view moveItemAtIndexPath:from toIndexPath:to];
+        }];
+    } completionHandler:nil];
     view.selectionIndexes = destination;
-    [self fitText];
     return YES;
 }
 @end
