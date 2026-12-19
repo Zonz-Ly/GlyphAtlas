@@ -75,12 +75,6 @@ typedef NS_ENUM(NSUInteger, GAMagnificationControl) {
     [super touchesCancelledWithEvent:event];
 }
 @end
-/// Twenty zoom-outs and twenty zoom-ins: `1 / GAGlyphZoomStep^20` to `GAGlyphZoomStep^20`.
-static CGFloat GAMultiClampTextScale(CGFloat scale) {
-    CGFloat maximum = GAGlyphZoomStep10 * GAGlyphZoomStep10;
-    return MIN(maximum, MAX(1.0 / maximum, scale));
-}
-
 #pragma mark - Display-only text view
 
 /// The text view exists to lay out and draw the text. Clicks and drags belong
@@ -692,7 +686,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 }
 
 - (void)setTextScale:(CGFloat)textScale {
-    CGFloat clamped = GAMultiClampTextScale(textScale);
+    CGFloat clamped = GAClampTextZoom(textScale, 1);
     if (fabs(clamped - _textScale) < 1e-9) return;
     GAPreserveScrollPosition(self.enclosingScrollView, ^{
         self->_textScale = clamped;

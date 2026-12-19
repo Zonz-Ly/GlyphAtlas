@@ -3,6 +3,8 @@
 #import "GAInput.h"
 
 NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT const CGFloat GADefaultPreviewDepth;
+
 @interface GAComparisonSample : NSObject
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
 @property (nonatomic, readonly) GAFontChoice *choice;
@@ -22,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
                   pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view;
 @property (nonatomic, readonly) CGFloat measuredPointSize;
 @property (nonatomic, readonly) CGFloat usedDepth;
+@property (nonatomic, readonly) CGFloat minimumPointSize;
 @property (nonatomic, readonly) CGFloat pointSize;
 @property (nonatomic, readonly) NSArray<GAComparisonSample *> *limitingSamples;
 @end

@@ -2,6 +2,8 @@
 #import "GAMultiGlyphView.h"
 #import "FontLayout/GASubstitutionEngine.h"
 
+const CGFloat GADefaultPreviewDepth = 72;
+
 @implementation GAComparisonSample {
     NSFont *_font;
     NSSize _horizontalMetrics, _verticalMetrics;
@@ -134,7 +136,10 @@
     if ((self = [super init])) {
         _area = area;
         _vertical = vertical;
-        _limits[0] = _limits[1] = _limits[2] = vertical ? area.width : area.height;
+        CGFloat depth = vertical ? area.width : area.height;
+        _limits[0] = _limits[1] = _limits[2] = depth;
+        // Keep multiline text shrinking when the entire preview gets smaller than 9 pt.
+        _minimumPointSize = 9 * MIN(1, depth / GADefaultPreviewDepth);
     }
     return self;
 }
@@ -163,7 +168,7 @@
         if (height > span) {
             // Search on a fixed grid so measuring the limiting fonts first
             // gives the same result as measuring in list order.
-            CGFloat low = 9;
+            CGFloat low = _minimumPointSize;
             high -= step;
             while (high > low) {
                 CGFloat size = ceil((low + high) / (2 * step)) * step;

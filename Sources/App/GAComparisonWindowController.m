@@ -12,7 +12,10 @@ static NSString *const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-r
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
-static const CGFloat GADefaultPreviewDepth = 80;
+
+static CGFloat GAComparisonDepth(CGFloat depth) {
+    return GAClampTextZoom(depth ?: GADefaultPreviewDepth, GADefaultPreviewDepth);
+}
 
 @interface GAComparisonList : NSCollectionView
 @property (nonatomic, weak) GAComparisonWindowController *owner;
@@ -223,7 +226,7 @@ static const CGFloat GADefaultPreviewDepth = 80;
     _listsMenu = menu;
     _samples = [NSMutableArray array];
     NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
-    _depth = [(settings[@"depth"] ?: defaults[@"depth"]) doubleValue] ?: GADefaultPreviewDepth;
+    _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue]);
     _vertical = [(settings[@"vertical"] ?: defaults[@"vertical"]) boolValue];
     _previewColors = [[GAPreviewColors alloc] initWithRepresentation:settings[@"colors"]];
     _inputText = settings[@"text"] ?: @"";
@@ -427,7 +430,7 @@ static const CGFloat GADefaultPreviewDepth = 80;
     self.inputEditor.selectedRange = NSMakeRange(text.length, 0);
     self.currentFit = nil;
     self.vertical = [settings[@"vertical"] boolValue];
-    self.depth = [settings[@"depth"] doubleValue] ?: GADefaultPreviewDepth;
+    self.depth = GAComparisonDepth([settings[@"depth"] doubleValue]);
     [self updateDirection];
     [self updateToolbarAppearance];
 }
@@ -580,8 +583,9 @@ static const CGFloat GADefaultPreviewDepth = 80;
     NSSize old = self.flow.itemSize;
     CGFloat oldInset = self.flow.sectionInset.left;
     CGFloat previous = self.depth;
-    self.depth = MIN(720, MAX(60, previous * factor));
-    if (self.depth == previous) return;
+    CGFloat depth = GAClampTextZoom(previous * factor, GADefaultPreviewDepth);
+    if (fabs(depth - previous) < 1e-9) return;
+    self.depth = depth;
     if (round(previous) == round(self.depth)) {
         // The point-size cap can change before the available area rounds up.
         if (self.fits[@(round(self.depth))]) [self fitDepth];
@@ -734,7 +738,7 @@ static const CGFloat GADefaultPreviewDepth = 80;
             if (fitting) {
                 if ([first containsObject:sample]) continue;
                 [fit includeSample:sample text:self.inputText usingView:self.measure];
-                if (fit.pointSize == 9) break;
+                if (fit.pointSize == fit.minimumPointSize) break;
             } else {
                 [fit measureDepthOfSample:sample text:self.inputText pointSize:size usingView:self.measure];
                 if (fit.usedDepth >= depth.doubleValue) break;
