@@ -12,7 +12,7 @@ static NSString *const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-r
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
-static const CGFloat GADefaultPreviewDepth = 120;
+static const CGFloat GADefaultPreviewDepth = 80;
 
 @interface GAComparisonList : NSCollectionView
 @property (nonatomic, weak) GAComparisonWindowController *owner;
