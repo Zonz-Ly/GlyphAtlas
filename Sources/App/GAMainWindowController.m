@@ -2908,7 +2908,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.fontResource = resource;
     self.variationCoordinates = resource.defaultCoordinates;
     self.variationButton.hidden = resource.axes.count == 0;
-    if (self.sidebarHidden) [self updateToolbarVariationItem];
+    if (self.sidebarHidden) {
+        [self updateToolbarVariationItem];
+        // Opening a font can reattach the toolbar field after the window became key.
+        [self.window.contentView.superview layoutSubtreeIfNeeded];
+        if (!self.sidebarViewController.inputFocused) [self.sidebarViewController focusInput];
+    }
     [self loadDescriptor:resource.defaultDescriptor url:url preservingSelection:NO];
 }
 
