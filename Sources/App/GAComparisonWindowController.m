@@ -313,7 +313,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)removeSelection {
     NSIndexSet *indexes = self.dragPreview ? self.dragSources : self.list.selectionIndexes;
     if (!indexes.count) return;
-    if (self.dragSlots) [self finishReordering:NO];
+    if (self.dragSources) [self finishReordering:NO];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     [self.samples removeObjectsAtIndexes:indexes];
     [self.list reloadData];
@@ -584,8 +584,6 @@ static const CGFloat GADefaultPreviewDepth = 120;
     NSMutableIndexSet *sources = [NSMutableIndexSet indexSet];
     for (NSIndexPath *path in paths) [sources addIndex:path.item];
     self.dragSources = sources;
-    self.dragSlots = self.dragSources;
-    [self updateVisibleItemsRefreshingText:NO];
 }
 
 // Move empty slots, never a second copy of the glyphs riding under the pointer.
@@ -632,6 +630,11 @@ static const CGFloat GADefaultPreviewDepth = 120;
                 proposedIndexPath:(NSIndexPath **)path dropOperation:(NSCollectionViewDropOperation *)operation {
     if (info.draggingSource != view || !self.dragSources) return NSDragOperationNone;
     if (!self.dragPreview) self.dragPreview = [self.samples mutableCopy];
+    // Keep the source visible through drag setup, until the first live drag update.
+    if (!self.dragSlots) {
+        self.dragSlots = self.dragSources;
+        [self updateVisibleItemsRefreshingText:NO];
+    }
     self.dragLocation = info.draggingLocation;
     [self updateDragSlots];
     *path = [NSIndexPath indexPathForItem:self.dragSlots.firstIndex inSection:0];
