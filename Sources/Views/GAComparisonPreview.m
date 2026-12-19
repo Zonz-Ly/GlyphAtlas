@@ -1,8 +1,10 @@
 #import "GAComparisonPreview.h"
 #import "GAMultiGlyphView.h"
+#import "FontLayout/GASubstitutionEngine.h"
 
 @implementation GAComparisonSample {
     NSFont *_font;
+    NSSize _horizontalMetrics, _verticalMetrics;
 }
 
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
@@ -20,9 +22,45 @@
     return CFBridgingRelease(CTFontCreateCopyWithAttributes((__bridge CTFontRef)_font, size, NULL, NULL));
 }
 
+// Distances before and after the baseline, cached in em units per instance.
+- (NSSize)metricsForFont:(NSFont *)font vertical:(BOOL)vertical {
+    NSSize *metrics = vertical ? &_verticalMetrics : &_horizontalMetrics;
+    CTFontRef face = (__bridge CTFontRef)font;
+    if (NSEqualSizes(*metrics, NSZeroSize)) {
+        CGFloat before, after;
+        CGFloat units = font.pointSize;
+        NSData *vhea = vertical ? CFBridgingRelease(CTFontCopyTable(face, kCTFontTableVhea, 0)) : nil;
+        if (vertical && vhea.length < 36) {
+            // Without vhea Core Text may synthesize a column from the entire
+            // font bounding box. Center the horizontal metric span instead.
+            NSSize horizontal = [self metricsForFont:font vertical:NO];
+            before = after = (horizontal.width + horizontal.height) / 2;
+        } else if (vertical) {
+            NSDictionary *attributes = @{(__bridge NSString *)kCTFontOrientationAttribute:
+                @(kCTFontOrientationVertical)};
+            CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attributes);
+            CTFontRef column = CTFontCreateCopyWithAttributes(face, 0, NULL, descriptor);
+            before = CTFontGetAscent(column);
+            after = CTFontGetDescent(column);
+            CFRelease(column);
+            CFRelease(descriptor);
+        } else if (GAReadTypoMetrics(face, self.choice.instance.coordinates, &before, &after)) {
+            units = CTFontGetUnitsPerEm(face);
+        } else {
+            before = CTFontGetAscent(face);
+            after = CTFontGetDescent(face);
+        }
+        *metrics = NSMakeSize(before / units, fabs(after) / units);
+    }
+    return NSMakeSize(metrics->width * font.pointSize, metrics->height * font.pointSize);
+}
 @end
 
-@implementation GAComparisonTextView
+@implementation GAComparisonTextView {
+    CGFloat _metricStart;
+}
+- (CGFloat)metricStart { return _metricStart; }
+
 - (instancetype)initWithTextKit2 {
     if ((self = [super initWithTextKit2])) {
         _glyphColor = NSColor.textColor;
@@ -62,7 +100,25 @@
             attributes:GAInputTextAttributes(font, self.glyphColor)];
         [layout ensureLayoutForRange:layout.documentRange];
     }
-    return ceil(NSHeight(layout.usageBoundsForTextContainer));
+    // TextKit reports both writing directions in line coordinates. Include
+    // the final empty paragraph and keep every native baseline gap intact.
+    __block CGFloat first = 0, last = 0;
+    __block BOOL found = NO;
+    [layout enumerateTextLayoutFragmentsFromLocation:nil
+        options:NSTextLayoutFragmentEnumerationOptionsEnsuresLayout |
+                NSTextLayoutFragmentEnumerationOptionsEnsuresExtraLineFragment
+        usingBlock:^BOOL(NSTextLayoutFragment *fragment) {
+            NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
+            if (lines.count) {
+                if (!found) first = GALineBaseline(fragment, lines.firstObject);
+                last = GALineBaseline(fragment, lines.lastObject);
+                found = YES;
+            }
+            return YES;
+        }];
+    NSSize metrics = [sample metricsForFont:font vertical:vertical];
+    _metricStart = first - metrics.width;
+    return last + metrics.height - _metricStart;
 }
 
 @end
@@ -140,7 +196,7 @@
         _usedDepth = 0;
     }
     CGFloat extent = [view layoutSample:sample text:text vertical:_vertical area:_area pointSize:size];
-    _usedDepth = MAX(_usedDepth, extent);
+    _usedDepth = MAX(_usedDepth, ceil(extent));
 }
 
 - (NSArray<GAComparisonSample *> *)limitingSamples {
@@ -208,11 +264,12 @@ static const CGFloat GAPreviewEnd = 16, GAPreviewSide = 16;
         : NSMakeRect(GAPreviewSide, inset, length, 14);
     CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize];
     CGFloat across = vertical ? area.width : area.height;
-    CGFloat offset = MAX(0, floor((across - extent) / 2));
+    CGFloat offset = MAX(0, (across - extent) / 2) - _preview.metricStart;
+    // Leave room for the native line box even when it exceeds the metric box.
+    CGFloat span = MAX(1, across + GAPreviewEnd - offset);
     _preview.frame = vertical
-        ? NSMakeRect(GAPreviewEnd + offset, GAPreviewSide, area.width - 2 * offset, area.height)
-        : NSMakeRect(GAPreviewSide, GALabelHeight + GALabelGap + offset,
-                     area.width, area.height - 2 * offset);
+        ? NSMakeRect(0, GAPreviewSide, span, area.height)
+        : NSMakeRect(GAPreviewSide, GALabelHeight + GALabelGap + offset, area.width, span);
     _preview.needsDisplay = YES;
 }
 @end

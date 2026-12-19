@@ -7,6 +7,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Comparison previews use the same TextKit fallback repair without a query model or hit map.
+FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 FOUNDATION_EXPORT void GAEnableGlyphReadback(NSTextLayoutManager *layout);
 FOUNDATION_EXPORT void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color);
 

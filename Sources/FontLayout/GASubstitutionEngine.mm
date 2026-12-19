@@ -55,78 +55,32 @@ struct Domain {
     size_t sharedSchedule = 0;
     bool lastUseOfSchedule = false;
 };
-struct Resource {
-    Cmap cmap;
-    GDEF gdef;
-    OpenType gsub, gpos{{}, true};
-    AAT aat;
-    Kerning kerning;
-    View fvar, avar;
+static std::optional<std::vector<double>> normalizedAxes(View fvar, View avar, NSDictionary *coordinates) {
+    std::map<Tag, double> values;
+    for (NSNumber *axis in coordinates)
+        values[axis.unsignedIntValue] = [coordinates[axis] doubleValue];
+    try {
+        return normalizeCoordinates(fvar, avar, values);
+    } catch (const InvalidTable &) {
+        // Static layout remains usable when the variation coordinates are unknown.
+    }
+    return std::nullopt;
+}
+
+struct TypoMetrics {
     View os2, variationStore, head;
     struct VariationIndex {
         bool present = false;
         unsigned outer = 0, inner = 0;
     } ascenderVariation, descenderVariation;
-    bool verticalAAT, preferKerx;
-    double unitsPerEm;
-    std::vector<Domain> domains;
-    std::vector<std::pair<Tag, unsigned>> featureSpecs;
-    std::map<std::string, AATSelector, std::less<>> outputSelectors;
-    Resource(CTFontRef font)
-        : unitsPerEm(CTFontGetUnitsPerEm(font)) {
-        auto read = [&](Tag name, auto &&assign) {
-            View data = tableBytes(font, name);
-            try {
-                assign(data);
-            } catch (const InvalidTable &) {
-                // Keep the default program when a table is invalid.
-            }
-            return bool(data);
-        };
-        read(tag('c', 'm', 'a', 'p'), [&](View data) { cmap = Cmap(data); });
-        read(tag('G', 'D', 'E', 'F'), [&](View data) { gdef = GDEF(data); });
-        bool hasGSUB = read(tag('G', 'S', 'U', 'B'), [&](View data) { gsub = OpenType(data); });
-        bool hasMorx = read(tag('m', 'o', 'r', 'x'), [&](View data) { aat = AAT(data); });
-        if (aat.empty())
-            read(tag('m', 'o', 'r', 't'), [&](View data) { aat = AAT(data, false); });
-        kerning = Kerning(tableBytes(font, tag('k', 'e', 'r', 'n')),
-                          tableBytes(font, tag('k', 'e', 'r', 'x')));
-        if (kerning.needsSharedTuples())
-            kerning.setSharedTuples(tableBytes(font, tag('g', 'v', 'a', 'r')));
-        // Keep GPOS available until the preferred Apple program has actually run.
-        preferKerx = kerning.readsWholeKerx() && (hasMorx || !hasGSUB);
-        read(tag('G', 'P', 'O', 'S'), [&](View data) { gpos = OpenType(data, true); });
-        fvar = tableBytes(font, tag('f', 'v', 'a', 'r'));
-        avar = tableBytes(font, tag('a', 'v', 'a', 'r'));
+    explicit TypoMetrics(CTFontRef font) {
         os2 = tableBytes(font, tag('O', 'S', '/', '2'));
         head = tableBytes(font, tag('h', 'e', 'a', 'd'));
-        read(tag('M', 'V', 'A', 'R'), [&](View data) { readVariationMetrics(data); });
-        if (!aat.empty()) {
-            aat.compileMachines(CTFontGetGlyphCount(font));
-            domains.push_back({true, 0, {}});
-            for (auto selector : aat.selectors())
-                domains.push_back({true, 0, selector});
-            if (aat.canIndexHorizontalSchedules()) {
-                std::map<std::vector<size_t>, std::vector<size_t>> schedules;
-                for (size_t i = 0; i < domains.size(); ++i)
-                    schedules[aat.horizontalSchedule(domains[i].selector)].push_back(i);
-                for (const auto &entry : schedules) {
-                    const auto &indices = entry.second;
-                    if (indices.size() < 2)
-                        continue;
-                    for (size_t index : indices)
-                        domains[index].sharedSchedule = indices.front() + 1;
-                    domains[indices.back()].lastUseOfSchedule = true;
-                }
-            }
+        try {
+            readVariationMetrics(tableBytes(font, tag('M', 'V', 'A', 'R')));
+        } catch (const InvalidTable &) {
+            // Keep the static OS/2 metrics.
         }
-        if (aat.empty() || !gsub.features().empty())
-            for (size_t i = 0; i < gsub.branchCount(); i++)
-                domains.push_back({false, i, {}});
-        featureSpecs = collectFeatures();
-        for (auto selector : aat.outputSelectors())
-            outputSelectors.emplace(aat.featureLabel(selector), selector);
-        verticalAAT = aat.hasVerticalSubstitutions();
     }
     void readVariationMetrics(View mvar) {
         if (!mvar)
@@ -160,6 +114,107 @@ struct Resource {
         variationStore = store;
         ascenderVariation = ascender;
         descenderVariation = descender;
+    }
+    BOOL read(const std::optional<std::vector<double>> &axes, CGFloat *ascender, CGFloat *descender) const {
+        // OS/2 typographic values are design units and need the head table's em
+        // scale. Bitmap-only fonts (no head) can store pixel metrics there; use
+        // CoreText's ascent/descent fallback instead.
+        if (head.size() < 54 || head.u16(18) == 0 || os2.size() < 72)
+            return NO;
+        double top = os2.s16(68);
+        double bottom = os2.s16(70);
+        try {
+            if (variationStore && axes) {
+                const auto &normalized = *axes;
+                if (ascenderVariation.present)
+                    top += variationDelta(variationStore, ascenderVariation.outer,
+                                          ascenderVariation.inner, normalized);
+                if (descenderVariation.present)
+                    bottom += variationDelta(variationStore, descenderVariation.outer,
+                                             descenderVariation.inner, normalized);
+            }
+        } catch (const InvalidTable &) {
+            // Malformed variation data leaves the static OS/2 values in place.
+            top = os2.s16(68);
+            bottom = os2.s16(70);
+        }
+        if (!std::isfinite(top) || !std::isfinite(bottom))
+            return NO;
+        top = std::round(top);
+        bottom = std::round(bottom);
+        if (top + std::fabs(bottom) <= 0)
+            return NO;
+        *ascender = top;
+        *descender = bottom;
+        return YES;
+    }
+};
+
+struct Resource {
+    TypoMetrics typo;
+    Cmap cmap;
+    GDEF gdef;
+    OpenType gsub, gpos{{}, true};
+    AAT aat;
+    Kerning kerning;
+    View fvar, avar;
+    bool verticalAAT, preferKerx;
+    double unitsPerEm;
+    std::vector<Domain> domains;
+    std::vector<std::pair<Tag, unsigned>> featureSpecs;
+    std::map<std::string, AATSelector, std::less<>> outputSelectors;
+    Resource(CTFontRef font)
+        : typo(font), unitsPerEm(CTFontGetUnitsPerEm(font)) {
+        auto read = [&](Tag name, auto &&assign) {
+            View data = tableBytes(font, name);
+            try {
+                assign(data);
+            } catch (const InvalidTable &) {
+                // Keep the default program when a table is invalid.
+            }
+            return bool(data);
+        };
+        read(tag('c', 'm', 'a', 'p'), [&](View data) { cmap = Cmap(data); });
+        read(tag('G', 'D', 'E', 'F'), [&](View data) { gdef = GDEF(data); });
+        bool hasGSUB = read(tag('G', 'S', 'U', 'B'), [&](View data) { gsub = OpenType(data); });
+        bool hasMorx = read(tag('m', 'o', 'r', 'x'), [&](View data) { aat = AAT(data); });
+        if (aat.empty())
+            read(tag('m', 'o', 'r', 't'), [&](View data) { aat = AAT(data, false); });
+        kerning = Kerning(tableBytes(font, tag('k', 'e', 'r', 'n')),
+                          tableBytes(font, tag('k', 'e', 'r', 'x')));
+        if (kerning.needsSharedTuples())
+            kerning.setSharedTuples(tableBytes(font, tag('g', 'v', 'a', 'r')));
+        // Keep GPOS available until the preferred Apple program has actually run.
+        preferKerx = kerning.readsWholeKerx() && (hasMorx || !hasGSUB);
+        read(tag('G', 'P', 'O', 'S'), [&](View data) { gpos = OpenType(data, true); });
+        fvar = tableBytes(font, tag('f', 'v', 'a', 'r'));
+        avar = tableBytes(font, tag('a', 'v', 'a', 'r'));
+        if (!aat.empty()) {
+            aat.compileMachines(CTFontGetGlyphCount(font));
+            domains.push_back({true, 0, {}});
+            for (auto selector : aat.selectors())
+                domains.push_back({true, 0, selector});
+            if (aat.canIndexHorizontalSchedules()) {
+                std::map<std::vector<size_t>, std::vector<size_t>> schedules;
+                for (size_t i = 0; i < domains.size(); ++i)
+                    schedules[aat.horizontalSchedule(domains[i].selector)].push_back(i);
+                for (const auto &entry : schedules) {
+                    const auto &indices = entry.second;
+                    if (indices.size() < 2)
+                        continue;
+                    for (size_t index : indices)
+                        domains[index].sharedSchedule = indices.front() + 1;
+                    domains[indices.back()].lastUseOfSchedule = true;
+                }
+            }
+        }
+        if (aat.empty() || !gsub.features().empty())
+            for (size_t i = 0; i < gsub.branchCount(); i++)
+                domains.push_back({false, i, {}});
+        featureSpecs = collectFeatures();
+        for (auto selector : aat.outputSelectors())
+            outputSelectors.emplace(aat.featureLabel(selector), selector);
+        verticalAAT = aat.hasVerticalSubstitutions();
     }
     Tag verticalFeature(size_t branch) const {
         // Select by feature presence, never by whether this glyph is covered.
@@ -893,6 +948,14 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
 }
 } // namespace
 
+BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascender, CGFloat *descender) {
+    TypoMetrics typo(font);
+    std::optional<std::vector<double>> axes;
+    if (typo.variationStore)
+        axes = normalizedAxes(tableBytes(font, kCTFontTableFvar), tableBytes(font, kCTFontTableAvar), coordinates);
+    return typo.read(axes, ascender, descender);
+}
+
 // The resource program owns only immutable table bytes. Coordinate-specific
 // fonts and layout state belong to an engine instance, outside the shared cache.
 @interface GAFontProgram : NSObject {
@@ -958,14 +1021,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
             @synchronized (source) { _paragraphCache = source->_paragraphCache; }
         }
         const auto &resource = *_program->resource;
-        std::map<Tag, double> values;
-        for (NSNumber *axis in coordinates)
-            values[axis.unsignedIntValue] = [coordinates[axis] doubleValue];
-        try {
-            _normalizedCoordinates = normalizeCoordinates(resource.fvar, resource.avar, values);
-        } catch (const InvalidTable &) {
-            // Static layout remains usable when the variation coordinates are unknown.
-        }
+        _normalizedCoordinates = normalizedAxes(resource.fvar, resource.avar, coordinates);
     }
     return self;
 }
@@ -1639,38 +1695,7 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
         ? self.program->resource->gsub.variationBranch(*_normalizedCoordinates) : 0;
 }
 - (BOOL)typoMetricsAscender:(CGFloat *)ascender descender:(CGFloat *)descender {
-    const auto &r = *self.program->resource;
-    // OS/2 typographic values are design units and need the head table's em
-    // scale. Bitmap-only fonts (no head) can store pixel metrics there; use
-    // CoreText's ascent/descent fallback instead.
-    if (r.head.size() < 54 || r.head.u16(18) == 0 || r.os2.size() < 72)
-        return NO;
-    double top = r.os2.s16(68);
-    double bottom = r.os2.s16(70);
-    try {
-        if (r.variationStore && _normalizedCoordinates) {
-            const auto &normalized = *_normalizedCoordinates;
-            if (r.ascenderVariation.present)
-                top += variationDelta(r.variationStore, r.ascenderVariation.outer,
-                                      r.ascenderVariation.inner, normalized);
-            if (r.descenderVariation.present)
-                bottom += variationDelta(r.variationStore, r.descenderVariation.outer,
-                                         r.descenderVariation.inner, normalized);
-        }
-    } catch (const InvalidTable &) {
-        // Malformed variation data leaves the static OS/2 values in place.
-        top = r.os2.s16(68);
-        bottom = r.os2.s16(70);
-    }
-    if (!std::isfinite(top) || !std::isfinite(bottom))
-        return NO;
-    top = std::round(top);
-    bottom = std::round(bottom);
-    if (top + std::fabs(bottom) <= 0)
-        return NO;
-    *ascender = top;
-    *descender = bottom;
-    return YES;
+    return self.program->resource->typo.read(_normalizedCoordinates, ascender, descender);
 }
 - (double)cachedDeviceDelta:(const View &)device {
     if (device.u16(4) != 0x8000) return 0;

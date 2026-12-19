@@ -173,7 +173,7 @@ void GAEnableGlyphReadback(NSTextLayoutManager *layout) {
         layout.requiresCTLineRef = YES;
 }
 
-static CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
+CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
     return NSMinY(fragment.layoutFragmentFrame) + NSMinY(line.typographicBounds) + line.glyphOrigin.y;
 }
 
