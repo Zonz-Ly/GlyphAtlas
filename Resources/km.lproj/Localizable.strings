@@ -33,8 +33,10 @@
 "Font Name" = "ឈ្មោះពុម្ពអក្សរ";
 "Font File" = "ឯកសារពុម្ពអក្សរ";
 "Untitled Font" = "ពុម្ពអក្សរគ្មានឈ្មោះ";
-"Font Comparison" = "ការប្រៀបធៀបពុម្ពអក្សរ";
-"Font Comparisons" = "បញ្ជីប្រៀបធៀបពុម្ពអក្សរ";
+"Font Comparison" = "ប្រៀបធៀបពុម្ពអក្សរ";
+"Current Font" = "ពុម្ពអក្សរបច្ចុប្បន្ន";
+"Delete Comparisons" = "លុបបញ្ជីប្រៀបធៀប";
+"Clear All Comparisons" = "លុបបញ្ជីប្រៀបធៀបទាំងអស់";
 "Add Fonts…" = "បន្ថែមពុម្ពអក្សរ…";
 "Save Comparison…" = "រក្សាទុកបញ្ជីបច្ចុប្បន្ន…";
 "No Saved Comparisons" = "គ្មានបញ្ជីដែលបានរក្សាទុក";

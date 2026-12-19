@@ -18,10 +18,8 @@ NSString *GANextSavedText(NSString *currentText, BOOL backwards) {
     return texts[next];
 }
 
-NSArray<NSToolbarItemIdentifier> *GAToolbarInputTrailingSpaces(void) {
-    if (@available(macOS 27.0, *)) return @[NSToolbarSpaceItemIdentifier, NSToolbarSpaceItemIdentifier];
-    if (@available(macOS 26.0, *)) return @[NSToolbarSpaceItemIdentifier];
-    return @[NSToolbarFlexibleSpaceItemIdentifier];
+NSString *GAInputPlaceholder(void) {
+    return NSLocalizedString(@"Enter text", @"Enter text");
 }
 
 #pragma mark - Native input menus
@@ -726,7 +724,7 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
   // Keep separator markers through editing. The field editor accepts plain text.
   field.allowsEditingTextAttributes = YES;
   field.delegate = delegate;
-  field.accessibilityLabel = NSLocalizedString(@"Enter text", @"Enter text");
+  field.accessibilityLabel = GAInputPlaceholder();
   [field setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression
                    forOrientation:NSLayoutConstraintOrientationHorizontal];
   [field.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;

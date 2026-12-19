@@ -107,7 +107,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 
 @interface GASavedItemsMenu : NSMenu
 @property(nonatomic, weak) id<GASavedTextTarget> textTarget;
-@property(nonatomic, weak) GAMainWindowController *controller;
+@property(nonatomic, weak) NSWindowController<GAPreviewColorTarget> *controller;
 @property(nonatomic, readonly) BOOL paletteMenu;
 @property(nonatomic, readonly) BOOL deleting;
 - (instancetype)initWithTitle:(NSString *)title paletteMenu:(BOOL)paletteMenu deleting:(BOOL)deleting;
@@ -136,7 +136,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
         : (self.paletteMenu ? @selector(useSavedPalette:) : @selector(useSavedText:));
     NSMenuItem *item = GAAddMenuItem(self, title, action, @"", target);
     item.representedObject = value;
-    item.enabled = self.deleting || (self.paletteMenu ? self.controller.fontURL != nil : self.textTarget.canUseSavedText);
+    item.enabled = self.deleting || (self.paletteMenu ? self.controller.hasFonts : self.textTarget.canUseSavedText);
     return item;
 }
 @end
@@ -191,7 +191,6 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
                 @"openFont:": @"arrow.up.forward",
-                @"openRows:": @"arrow.up.forward",
                 @"RemoveComparisonFont": @"trash",
                 @"copyToFontBook:": @"character.book.closed",
                 @"clearRecentFonts:": @"trash",
@@ -249,7 +248,9 @@ NSMenuItem *GAAddVerticalLayoutItem(NSMenu *menu, id target) {
 }
 
 static NSString *const GAComparisonsKey = @"GAComparisons";
+static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 @interface GAComparisonMenu : NSMenu
+@property (nonatomic) BOOL deleting;
 @property (nonatomic, weak) GAComparisonWindowController *owner;
 @end
 @implementation GAComparisonMenu
@@ -274,7 +275,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 @property(nonatomic, strong) NSMenuItem *deletePalettesItem;
 @property(nonatomic, weak, nullable) NSMenu *trackedSavedItemsRootMenu;
 @property(nonatomic, strong) NSUserDefaults *preferences;
-@property(nonatomic, weak) GAMainWindowController *colorOwner;
+@property(nonatomic, weak) NSWindowController<GAPreviewColorTarget> *colorOwner;
 @property(nonatomic) GAPreviewColorRole editingColorRole;
 @property (nonatomic) BOOL launched;
 @property (nonatomic) BOOL handlingOpenFiles;
@@ -359,7 +360,9 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 
 - (void)readURLs:(NSArray<NSURL *> *)urls saved:(NSDictionary *)saved
         addingTo:(GAComparisonWindowController *)target {
-    BOOL append = target != nil;
+    BOOL reuseWindow = target != nil;
+    // Capture the originating window before the background read can change focus.
+    NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
     __weak GAComparisonWindowController *weakTarget = target;
     self.pendingBatches++;
     dispatch_async(self.fontOpenQueue, ^{
@@ -367,15 +370,16 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
         dispatch_async(dispatch_get_main_queue(), ^{
             self.pendingBatches--;
             GAComparisonWindowController *destination = weakTarget;
-            if (append && ![self.comparisons containsObject:destination]) return;
+            if (reuseWindow && ![self.comparisons containsObject:destination]) return;
             if (batch.choices.count) {
-                if (append) [destination appendChoices:batch.choices];
+                if (reuseWindow && saved) [destination replaceChoices:batch.choices settings:saved];
+                else if (reuseWindow) [destination appendChoices:batch.choices];
                 else if (batch.compare) {
-                    destination = [self openComparison:batch.choices settings:saved];
+                    destination = [self openComparison:batch.choices settings:saved colors:colors];
                     if (!saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
                         [self noteRecentFontURL:urls.firstObject];
                 } else {
-                    [self openChoice:batch.choices.firstObject text:nil vertical:NO];
+                    [self openChoice:batch.choices.firstObject text:nil];
                 }
             }
             if (batch.failures.count) {
@@ -393,11 +397,14 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     });
 }
 
-- (GAComparisonWindowController *)openComparison:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings {
+- (GAComparisonWindowController *)openComparison:(NSArray<GAFontChoice *> *)choices
+                                       settings:(NSDictionary *)settings colors:(NSDictionary *)colors {
+    NSMutableDictionary *initial = settings.mutableCopy ?: [NSMutableDictionary dictionary];
+    initial[@"colors"] = colors ?: GAMainWindowController.defaultPreviewColorRepresentation;
     GAComparisonMenu *menu = [GAComparisonMenu new];
     menu.delegate = self;
     GAComparisonWindowController *controller = [[GAComparisonWindowController alloc]
-        initWithChoices:choices settings:settings menu:menu];
+        initWithChoices:choices settings:initial menu:menu];
     menu.owner = controller;
     [self populateComparisonMenu:menu];
     [self.comparisons addObject:controller];
@@ -412,15 +419,17 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
             [weakSelf openFont:nil];
         } else [weakSelf.openPanel makeKeyAndOrderFront:nil];
     };
-    controller.openChoice = ^(GAFontChoice *choice, NSString *text, BOOL vertical) {
-        [weakSelf openChoice:choice text:text vertical:vertical];
+    controller.listChanged = ^{ [weakSelf updateComparisonName:weakController]; };
+    controller.listChanged();
+    controller.openChoice = ^(GAFontChoice *choice, NSString *text) {
+        [weakSelf openChoice:choice text:text];
     };
     [controller showWindow:nil];
     [controller.window makeKeyAndOrderFront:nil];
     return controller;
 }
 
-- (void)openChoice:(GAFontChoice *)choice text:(NSString *)text vertical:(BOOL)vertical {
+- (void)openChoice:(GAFontChoice *)choice text:(NSString *)text {
     GAMainWindowController *controller = [[GAMainWindowController alloc] init];
     [self.windowControllers addObject:controller];
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -445,12 +454,9 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
         [controller.window setFrame:frame display:NO];
     }
     [controller.window makeKeyAndOrderFront:nil];
-    if (text) {
-        [controller setVerticalWriting:vertical];
-        if (text.length) {
-            [controller setViewMode:GAViewModeMultiCharacter];
-            [controller replaceInputText:text];
-        }
+    if (text.length) {
+        [controller setViewMode:GAViewModeMultiCharacter];
+        [controller replaceInputText:text];
     }
     [controller loadChoice:choice usingInstance:text != nil];
 }
@@ -630,26 +636,72 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
 }
 
+// Older installations have only the dictionary. Preserve their former order
+// until a name is saved again, then put that name first like Saved Text.
+- (NSArray<NSString *> *)orderedComparisonNames:(NSDictionary *)saved {
+    NSMutableOrderedSet *names = [NSMutableOrderedSet orderedSet];
+    for (NSString *name in [self.preferences arrayForKey:GAComparisonOrderKey])
+        if (saved[name]) [names addObject:name];
+    if (names.count < saved.count)
+        [names addObjectsFromArray:[saved.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)]];
+    return names.array;
+}
+
+- (void)updateComparisonName:(GAComparisonWindowController *)owner {
+    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
+    NSArray *fonts = owner.snapshot[@"fonts"];
+    for (NSString *name in [self orderedComparisonNames:saved]) {
+        if ([fonts isEqual:saved[name][@"fonts"]]) {
+            [owner setMatchingName:name];
+            return;
+        }
+    }
+    [owner setMatchingName:nil];
+}
+
+- (void)storeComparisons:(NSDictionary *)lists newest:(NSString *)name {
+    NSMutableArray *order = [[self orderedComparisonNames:lists] mutableCopy];
+    if (name) {
+        [order removeObject:name];
+        [order insertObject:name atIndex:0];
+    }
+    [self.preferences setObject:lists forKey:GAComparisonsKey];
+    [self.preferences setObject:order forKey:GAComparisonOrderKey];
+    for (GAComparisonWindowController *owner in self.comparisons) [self updateComparisonName:owner];
+}
+
 - (void)populateComparisonMenu:(GAComparisonMenu *)menu {
     [menu removeAllItems];
     GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
-    if (owner) {
+    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
+    if (menu.deleting) {
+        if (saved.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Comparisons", @"Delete all lists"),
+            @selector(clearComparisons:), @"", self);
+    } else if (owner) {
         GAAddMenuItem(menu, NSLocalizedString(@"Save Comparison…", @"Save ordered fonts"),
             @selector(saveComparison:), @"", self);
+    } else if (self.activeMainWindowController) {
+        GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
+            @selector(compareCurrentFont:), @"", self);
     }
-    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
     if (!saved.count) {
-        if (!owner) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Comparisons", @"Empty list"));
+        if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Comparisons", @"Empty list"));
         return;
     }
-    if (owner) [menu addItem:NSMenuItem.separatorItem];
-    NSMenu *deleting = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Delete", @"Delete")];
-    for (NSString *name in [saved.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
-        GAAddMenuItem(menu, name, @selector(restoreComparison:), @"", self).representedObject = name;
-        GAAddMenuItem(deleting, name, @selector(deleteComparison:), @"", self).representedObject = name;
+    if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
+    NSArray *fonts = owner.snapshot[@"fonts"];
+    for (NSString *name in [self orderedComparisonNames:saved]) {
+        SEL action = menu.deleting ? @selector(deleteComparison:) : @selector(restoreComparison:);
+        NSMenuItem *item = GAAddMenuItem(menu, name, action, @"", self);
+        item.representedObject = name;
+        if (!menu.deleting && [fonts isEqual:saved[name][@"fonts"]]) item.state = NSControlStateValueOn;
     }
-    [menu addItem:NSMenuItem.separatorItem];
-    GAAddMenuItem(menu, deleting.title, nil, @"", nil).submenu = deleting;
+}
+
+- (void)compareCurrentFont:(id)sender {
+    GAMainWindowController *source = self.activeMainWindowController;
+    GAFontChoice *choice = source.currentFontChoice;
+    if (choice) [self openComparison:@[choice] settings:nil colors:source.previewColors.representation];
 }
 
 - (void)saveComparison:(NSMenuItem *)sender {
@@ -677,7 +729,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
             if ([replace runModal] != NSAlertFirstButtonReturn) return;
         }
         lists[name] = snapshot;
-        [self.preferences setObject:lists forKey:GAComparisonsKey];
+        [self storeComparisons:lists newest:name];
         owner.window.title = name;
     }];
 }
@@ -687,13 +739,18 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     if (!saved) return;
     if (!self.panelDestination) [self.openPanel cancel:nil];
     saved[@"name"] = sender.representedObject;
-    [self readURLs:nil saved:saved addingTo:nil];
+    GAComparisonMenu *menu = (id)sender.menu;
+    [self readURLs:nil saved:saved addingTo:menu.owner ?: self.activeComparison];
 }
 
 - (void)deleteComparison:(NSMenuItem *)sender {
     NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy];
     [lists removeObjectForKey:sender.representedObject];
-    [self.preferences setObject:lists forKey:GAComparisonsKey];
+    [self storeComparisons:lists newest:nil];
+}
+
+- (void)clearComparisons:(id)sender {
+    [self storeComparisons:@{} newest:nil];
 }
 
 #pragma mark - Saved text
@@ -834,8 +891,9 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
         items.textTarget = deleting.textTarget = target;
         apply.enabled = target.canUseSavedText;
     } else {
-        items.controller = deleting.controller = controller;
-        apply.enabled = controller.fontURL != nil;
+        NSWindowController<GAPreviewColorTarget> *target = self.activeComparison;
+        items.controller = deleting.controller = target ?: controller;
+        apply.enabled = items.controller.hasFonts;
     }
 }
 
@@ -986,10 +1044,6 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     NSMenuItem *open = GAAddMenuItem(fileMenu, NSLocalizedString(@"Open…", @"Open font"),
         @selector(openFont:), @"o", self);
     GAAddHiddenShortcut(open, @"n");
-    GAComparisonMenu *comparisons = [[GAComparisonMenu alloc] initWithTitle:NSLocalizedString(@"Font Comparisons", @"Saved lists")];
-    comparisons.delegate = self;
-    [self populateComparisonMenu:comparisons];
-    GAAddMenuItem(fileMenu, comparisons.title, nil, @"", nil).submenu = comparisons;
 
     NSString *recentTitle = NSLocalizedString(@"Open Recent", @"Open Recent");
     NSMenuItem *recentItem = [fileMenu addItemWithTitle:recentTitle
@@ -1001,6 +1055,21 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     recentItem.identifier = @"RecentFonts";
     self.recentMenu = recentMenu;
     [self rebuildRecentMenu];
+
+    for (NSNumber *deleting in @[@NO, @YES]) {
+        NSString *title = deleting.boolValue ? NSLocalizedString(@"Delete Comparisons", @"Delete saved lists")
+                                             : NSLocalizedString(@"Font Comparison", @"Comparison window");
+        GAComparisonMenu *menu = [[GAComparisonMenu alloc] initWithTitle:title];
+        menu.delegate = self;
+        menu.deleting = deleting.boolValue;
+        [self populateComparisonMenu:menu];
+        NSMenuItem *item = GAAddMenuItem(fileMenu, title, nil, @"", nil);
+        item.submenu = menu;
+        if (menu.deleting) {
+            item.alternate = YES;
+            item.keyEquivalentModifierMask = NSEventModifierFlagOption;
+        }
+    }
 
     GAAddMenuItem(fileMenu, NSLocalizedString(@"Copy to Font Book", @"Copy to Font Book"),
         @selector(copyToFontBook:), @"", self);
@@ -1115,7 +1184,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     [menu removeAllItems];
     NSArray *saved = [self.preferences arrayForKey:GASavedPalettesKey];
     GAPreviewColors *current = menu.controller.previewColors;
-    BOOL hasFont = menu.controller.fontURL != nil;
+    BOOL hasFont = menu.controller.hasFonts;
     NSAppearance *appearance = menu.controller.window.effectiveAppearance ?: NSApp.effectiveAppearance;
     if (menu.deleting) {
         menu.showsStateColumn = NO;
@@ -1149,6 +1218,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     [menu addItem:NSMenuItem.separatorItem];
     for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
         GAPreviewColorRole role = GAPaletteRoles[i];
+        if (role == GAPreviewColorBoundingBox && [menu.controller isKindOfClass:GAComparisonWindowController.class]) continue;
         NSMenuItem *item = GAAddMenuItem(menu, GAPaletteRoleTitle(role), @selector(choosePreviewColor:), @"", self);
         item.tag = role;
         item.enabled = hasFont;
@@ -1535,8 +1605,8 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 }
 
 - (void)saveCurrentPalette:(NSMenuItem *)sender {
-    GAMainWindowController *controller = ((GASavedItemsMenu *)sender.menu).controller;
-    if (!controller.fontURL) return;
+    NSWindowController<GAPreviewColorTarget> *controller = ((GASavedItemsMenu *)sender.menu).controller;
+    if (!controller.hasFonts) return;
     GAPreviewColors *current = controller.previewColors;
     NSDictionary *representation = current.representation;
     if (representation.count == 0) return;
@@ -1587,11 +1657,13 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 }
 
 - (void)saveOpeningSettings:(NSMenuItem *)sender {
-    [[self controllerForViewMenu:sender.menu] saveOpeningSettings];
+    if (self.activeComparison) [self.activeComparison saveOpeningSettings];
+    else [[self controllerForViewMenu:sender.menu] saveOpeningSettings];
 }
 
 - (void)restoreOpeningSettings:(id)sender {
-    [GAMainWindowController restoreOpeningSettings];
+    if (self.activeComparison) [GAComparisonWindowController restoreOpeningSettings];
+    else [GAMainWindowController restoreOpeningSettings];
 }
 
 - (void)togglePreviewUnderline:(NSMenuItem *)sender {
@@ -1681,6 +1753,8 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
+    if (action == @selector(compareCurrentFont:)) return self.activeMainWindowController.fontURL != nil;
+    if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:))
         return ([(GAComparisonMenu *)item.menu owner] ?: self.activeComparison).hasFonts;
@@ -1690,7 +1764,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
         return YES;
     }
     if (comparison && (action == @selector(zoomIn:) || action == @selector(zoomOut:) ||
-                       action == @selector(resetZoom:))) return YES;
+                       action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:))) return YES;
     // Application-level commands do not require an open font window.
     if (action == @selector(showHelp:) ||
         action == @selector(openFont:) ||

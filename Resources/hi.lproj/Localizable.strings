@@ -33,8 +33,10 @@
 "Font Name" = "फ़ॉन्ट का नाम";
 "Font File" = "फ़ॉन्ट फ़ाइल";
 "Untitled Font" = "बिना शीर्षक का फ़ॉन्ट";
-"Font Comparison" = "फ़ॉन्ट की तुलना";
-"Font Comparisons" = "फ़ॉन्ट तुलना सूचियाँ";
+"Font Comparison" = "फ़ॉन्ट की तुलना करें";
+"Current Font" = "वर्तमान फ़ॉन्ट";
+"Delete Comparisons" = "तुलनाएँ डिलीट करें";
+"Clear All Comparisons" = "सभी तुलनाएँ मिटाएँ";
 "Add Fonts…" = "फ़ॉन्ट जोड़ें…";
 "Save Comparison…" = "वर्तमान सूची सहेजें…";
 "No Saved Comparisons" = "कोई सहेजी गई सूची नहीं है";

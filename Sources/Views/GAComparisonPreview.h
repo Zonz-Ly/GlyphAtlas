@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Use one TextKit 2 view for all the measurements in a window.
 @interface GAComparisonTextView : GATextKit2View
+@property (nonatomic, strong) NSColor *glyphColor;
 @end
 
 /// Shared limits for all fonts at one preview depth.
@@ -22,7 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface GAComparisonItem : NSCollectionViewItem
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
-          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size;
+          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color;
 + (NSSize)previewAreaForSize:(NSSize)size;
 @end
 NS_ASSUME_NONNULL_END

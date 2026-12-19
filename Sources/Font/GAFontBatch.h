@@ -6,6 +6,8 @@ FOUNDATION_EXPORT BOOL GAIsFontFolder(NSURL *url);
 
 /// A file, collection member and, for variable fonts, a fixed set of coordinates.
 @interface GAFontChoice : NSObject
+- (instancetype)initWithURL:(NSURL *)url reference:(nullable NSURL *)fileReference
+                   resource:(GAFontResource *)resource instance:(nullable GAFontInstance *)instance;
 @property (nonatomic, readonly) NSURL *url;
 @property (nonatomic, readonly, nullable) NSURL *fileReference;
 @property (nonatomic, readonly) GAFontResource *resource;

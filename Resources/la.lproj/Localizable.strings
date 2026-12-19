@@ -33,8 +33,10 @@
 "Font Name" = "Nomen typi";
 "Font File" = "Fasciculus typi";
 "Untitled Font" = "Typus sine nomine";
-"Font Comparison" = "Comparatio typorum";
-"Font Comparisons" = "Comparationes typorum";
+"Font Comparison" = "Typos comparare";
+"Current Font" = "Typus praesens";
+"Delete Comparisons" = "Comparationes delere";
+"Clear All Comparisons" = "Omnes comparationes delere";
 "Add Fonts…" = "Typos addere…";
 "Save Comparison…" = "Comparationem servare…";
 "No Saved Comparisons" = "Nullae comparationes servatae";

@@ -33,8 +33,10 @@
 "Font Name" = "Nom de la police";
 "Font File" = "Fichier de police";
 "Untitled Font" = "Police sans titre";
-"Font Comparison" = "Comparaison de polices";
-"Font Comparisons" = "Comparaisons de polices";
+"Font Comparison" = "Comparer les polices";
+"Current Font" = "Police actuelle";
+"Delete Comparisons" = "Supprimer des comparaisons";
+"Clear All Comparisons" = "Effacer toutes les comparaisons";
 "Add Fonts…" = "Ajouter des polices…";
 "Save Comparison…" = "Enregistrer la comparaison…";
 "No Saved Comparisons" = "Aucune comparaison enregistrée";

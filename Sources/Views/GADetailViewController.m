@@ -105,8 +105,8 @@
     NSLayoutXAxisAnchor *contentLeading = GAUsesMacOS26Layout()
         ? self.view.safeAreaLayoutGuide.leadingAnchor : self.view.leadingAnchor;
     [NSLayoutConstraint activateConstraints:@[
-        [self.view.trailingAnchor constraintGreaterThanOrEqualToAnchor:contentLeading constant:300],
-        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:300],
+        [self.view.trailingAnchor constraintGreaterThanOrEqualToAnchor:contentLeading constant:GAMinimumPreviewDimension],
+        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:GAMinimumPreviewDimension],
     ]];
     for (NSView *view in @[self.boundingBoxView, self.allGlyphsView, self.multiScrollView]) {
         [NSLayoutConstraint activateConstraints:@[

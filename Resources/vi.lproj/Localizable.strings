@@ -34,7 +34,9 @@
 "Font File" = "Tệp phông chữ";
 "Untitled Font" = "Phông chữ chưa có tên";
 "Font Comparison" = "So sánh phông chữ";
-"Font Comparisons" = "Danh sách so sánh phông chữ";
+"Current Font" = "Phông chữ hiện tại";
+"Delete Comparisons" = "Xóa danh sách so sánh";
+"Clear All Comparisons" = "Xóa tất cả danh sách so sánh";
 "Add Fonts…" = "Thêm phông chữ…";
 "Save Comparison…" = "Lưu danh sách hiện tại…";
 "No Saved Comparisons" = "Không có danh sách đã lưu";

@@ -33,8 +33,10 @@
 "Font Name" = "Font Name";
 "Font File" = "Font File";
 "Untitled Font" = "Untitled Font";
-"Font Comparison" = "Font Comparison";
-"Font Comparisons" = "Font Comparisons";
+"Font Comparison" = "Compare Fonts";
+"Current Font" = "Current Font";
+"Delete Comparisons" = "Delete Comparisons";
+"Clear All Comparisons" = "Clear All Comparisons";
 "Add Fonts…" = "Add Fonts…";
 "Save Comparison…" = "Save Comparison…";
 "No Saved Comparisons" = "No Saved Comparisons";

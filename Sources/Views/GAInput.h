@@ -19,7 +19,7 @@ FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 @end
 
 FOUNDATION_EXPORT NSString * _Nullable GANextSavedText(NSString *currentText, BOOL backwards);
-FOUNDATION_EXPORT NSArray<NSToolbarItemIdentifier> *GAToolbarInputTrailingSpaces(void);
+FOUNDATION_EXPORT NSString *GAInputPlaceholder(void);
 
 /// Let AppKit validate and end field editing outside the clicked window.
 FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);

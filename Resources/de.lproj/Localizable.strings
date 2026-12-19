@@ -33,8 +33,10 @@
 "Font Name" = "Schriftname";
 "Font File" = "Schriftdatei";
 "Untitled Font" = "Unbenannte Schrift";
-"Font Comparison" = "Schriftvergleich";
-"Font Comparisons" = "Schriftvergleiche";
+"Font Comparison" = "Schriften vergleichen";
+"Current Font" = "Aktuelle Schrift";
+"Delete Comparisons" = "Vergleiche löschen";
+"Clear All Comparisons" = "Alle Vergleiche löschen";
 "Add Fonts…" = "Schriften hinzufügen …";
 "Save Comparison…" = "Vergleich sichern …";
 "No Saved Comparisons" = "Keine gesicherten Vergleiche";

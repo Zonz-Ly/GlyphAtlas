@@ -25,6 +25,7 @@
 @implementation GAComparisonTextView
 - (instancetype)initWithTextKit2 {
     if ((self = [super initWithTextKit2])) {
+        _glyphColor = NSColor.textColor;
         self.editable = NO;
         self.selectable = NO;
         self.drawsBackground = NO;
@@ -46,13 +47,15 @@
     NSTextLayoutOrientation orientation = vertical ? NSTextLayoutOrientationVertical : NSTextLayoutOrientationHorizontal;
     if (self.layoutOrientation != orientation) [self setLayoutOrientation:orientation];
     self.textContainer.containerSize = NSMakeSize(vertical ? area.height : area.width, 0);
+    // TextKit sizes the final empty paragraph using the typing font.
+    self.typingAttributes = GAInputTextAttributes(font, self.glyphColor);
     NSTextLayoutManager *layout = self.textLayoutManager;
     if (text.length) {
-        GALayoutFontSample(self, text, font);
+        GALayoutFontSample(self, text, font, self.glyphColor);
     } else {
         // Font names remain readable even when the localized name uses another script.
         self.textStorage.attributedString = [[NSAttributedString alloc] initWithString:sample.choice.title
-            attributes:GAInputTextAttributes(font, NSColor.textColor)];
+            attributes:GAInputTextAttributes(font, self.glyphColor)];
         [layout ensureLayoutForRange:layout.documentRange];
     }
     return ceil(NSHeight(layout.usageBoundsForTextContainer));
@@ -159,9 +162,9 @@
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
-          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size {
+          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color {
+    _preview.glyphColor = color;
     NSView *row = self.view;
-    row.toolTip = [NSString stringWithFormat:@"%@\n%@", sample.choice.title, sample.choice.url.path];
     [row setAccessibilityLabel:sample.choice.title];
     _label.stringValue = sample.choice.title;
     _label.frame = NSMakeRect(15, 7, MAX(1, size.width-30), 18);

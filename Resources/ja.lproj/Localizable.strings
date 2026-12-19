@@ -33,8 +33,10 @@
 "Font Name" = "フォント名";
 "Font File" = "フォントファイル";
 "Untitled Font" = "名称未設定のフォント";
-"Font Comparison" = "フォント比較";
-"Font Comparisons" = "フォント比較リスト";
+"Font Comparison" = "フォントを比較";
+"Current Font" = "現在のフォント";
+"Delete Comparisons" = "比較リストを削除";
+"Clear All Comparisons" = "すべての比較リストを消去";
 "Add Fonts…" = "フォントを追加…";
 "Save Comparison…" = "現在のリストを保存…";
 "No Saved Comparisons" = "保存済みのリストはありません";

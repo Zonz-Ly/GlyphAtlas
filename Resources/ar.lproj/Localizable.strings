@@ -34,7 +34,9 @@
 "Font File" = "ملف خط";
 "Untitled Font" = "خط بلا عنوان";
 "Font Comparison" = "مقارنة الخطوط";
-"Font Comparisons" = "مقارنات الخطوط";
+"Current Font" = "الخط الحالي";
+"Delete Comparisons" = "حذف قوائم المقارنة";
+"Clear All Comparisons" = "مسح جميع قوائم المقارنة";
 "Add Fonts…" = "إضافة خطوط…";
 "Save Comparison…" = "حفظ المقارنة…";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";

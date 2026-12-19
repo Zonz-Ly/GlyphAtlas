@@ -33,8 +33,10 @@
 "Font Name" = "Nomo de tiparo";
 "Font File" = "Tipardosiero";
 "Untitled Font" = "Sennoma tiparo";
-"Font Comparison" = "Komparo de tiparoj";
-"Font Comparisons" = "Komparoj de tiparoj";
+"Font Comparison" = "Kompari tiparojn";
+"Current Font" = "Nuna tiparo";
+"Delete Comparisons" = "Forigi komparojn";
+"Clear All Comparisons" = "Forigi ĉiujn komparojn";
 "Add Fonts…" = "Aldoni tiparojn…";
 "Save Comparison…" = "Konservi komparon…";
 "No Saved Comparisons" = "Neniuj konservitaj komparoj";

@@ -33,8 +33,10 @@
 "Font Name" = "Nome del font";
 "Font File" = "File di font";
 "Untitled Font" = "Font senza titolo";
-"Font Comparison" = "Confronto font";
-"Font Comparisons" = "Confronti tra font";
+"Font Comparison" = "Confronta font";
+"Current Font" = "Font attuale";
+"Delete Comparisons" = "Elimina confronti";
+"Clear All Comparisons" = "Cancella tutti i confronti";
 "Add Fonts…" = "Aggiungi font…";
 "Save Comparison…" = "Salva confronto…";
 "No Saved Comparisons" = "Nessun confronto salvato";

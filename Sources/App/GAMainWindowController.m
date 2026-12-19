@@ -2115,6 +2115,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self.detailViewController adjustLineHeight:steps];
 }
 
+- (BOOL)hasFonts { return self.fontURL != nil; }
+
 - (GAPreviewColors *)previewColors {
     return self.detailViewController.previewColors;
 }
@@ -2402,6 +2404,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return;
     }
     self.didFocusInitialField = YES;
+    if (self.sidebarHidden) [self.window.contentView.superview layoutSubtreeIfNeeded];
     [self.sidebarViewController focusInput];
 }
 
@@ -2677,8 +2680,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
     if (hidden) {
         [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
-        for (NSToolbarItemIdentifier space in GAToolbarInputTrailingSpaces())
-            [toolbar insertItemWithItemIdentifier:space atIndex:toolbar.items.count];
+        [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:toolbar.items.count];
     } else {
         [toolbar insertItemWithItemIdentifier:GAFontNameItem atIndex:0];
         [toolbar insertItemWithItemIdentifier:NSToolbarSidebarTrackingSeparatorItemIdentifier atIndex:1];
@@ -2727,7 +2729,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
     return @[GAFontNameItem, NSToolbarSidebarTrackingSeparatorItemIdentifier,
              GATextInputItem, GAVariationItem, GABackItem,
-             NSToolbarSpaceItemIdentifier, NSToolbarFlexibleSpaceItemIdentifier];
+             NSToolbarFlexibleSpaceItemIdentifier];
 }
 
 - (NSSet<NSToolbarItemIdentifier> *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
@@ -2808,6 +2810,16 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self.fontDocument.fontURL;
 }
 
++ (NSDictionary *)defaultPreviewColorRepresentation {
+    return [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey][@"colors"] ?: @{};
+}
+
+- (GAFontChoice *)currentFontChoice {
+    if (!self.fontFileURL || !self.fontResource) return nil;
+    return [[GAFontChoice alloc] initWithURL:self.fontFileURL reference:self.fontFileReference
+        resource:self.fontResource instance:[self.fontResource instanceAtCoordinates:self.variationCoordinates]];
+}
+
 - (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance {
     GAFontResource *resource = choice.resource;
     _fontFileURL = choice.url;
@@ -2819,7 +2831,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.fontResource = resource;
     self.variationCoordinates = (useInstance ? choice.instance.coordinates : nil) ?: resource.defaultCoordinates;
     self.variationButton.hidden = resource.axes.count == 0;
-    if (self.sidebarHidden) [self updateToolbarVariationItem];
+    if (self.sidebarHidden) {
+        // Adding the VF button can regroup the toolbar after initial focus.
+        BOOL focused = self.sidebarViewController.inputFocused;
+        [self updateToolbarVariationItem];
+        if (focused && !self.sidebarViewController.inputFocused) [self.sidebarViewController focusInput];
+    }
     CTFontDescriptorRef descriptor = useInstance ? [choice copyDescriptor] : (CTFontDescriptorRef)CFRetain(resource.defaultDescriptor);
     [self loadDescriptor:descriptor url:choice.url preservingSelection:NO];
     CFRelease(descriptor);

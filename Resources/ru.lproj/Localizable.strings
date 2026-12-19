@@ -33,8 +33,10 @@
 "Font Name" = "Название шрифта";
 "Font File" = "Файл шрифта";
 "Untitled Font" = "Шрифт без названия";
-"Font Comparison" = "Сравнение шрифтов";
-"Font Comparisons" = "Сравнения шрифтов";
+"Font Comparison" = "Сравнить шрифты";
+"Current Font" = "Текущий шрифт";
+"Delete Comparisons" = "Удалить сравнения";
+"Clear All Comparisons" = "Удалить все сравнения";
 "Add Fonts…" = "Добавить шрифты…";
 "Save Comparison…" = "Сохранить сравнение…";
 "No Saved Comparisons" = "Нет сохранённых сравнений";

@@ -1344,9 +1344,9 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
     }
 }
 
-void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font) {
+void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color) {
     NSMutableAttributedString *display = [[NSMutableAttributedString alloc]
-        initWithString:text attributes:GAInputTextAttributes(font, NSColor.textColor)];
+        initWithString:text attributes:GAInputTextAttributes(font, color)];
     if (GAUsesLegacyLineMarker())
         [display addAttribute:@"org.glyphatlas.nativeLine" value:@YES range:NSMakeRange(0, text.length)];
     BOOL vertical = view.layoutOrientation == NSTextLayoutOrientationVertical;

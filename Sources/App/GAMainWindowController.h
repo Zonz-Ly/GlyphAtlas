@@ -8,7 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class GAFontChoice;
 
-@interface GAMainWindowController : NSWindowController <GASavedTextTarget>
+@interface GAMainWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
 
 #pragma mark - Font and loading
 
@@ -20,6 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// An in-session reference to the opened file, resolved through any symlink.
 @property (nonatomic, readonly, nullable) NSURL *fontFileReference;
 
+@property (nonatomic, readonly, nullable) GAFontChoice *currentFontChoice;
++ (NSDictionary *)defaultPreviewColorRepresentation;
 - (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance;
 
 #pragma mark - Views and sidebar
@@ -110,16 +112,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applyFontFeatureChoices;
 
 - (void)adjustLineHeight:(NSInteger)steps;
-
-#pragma mark - Preview colors
-
-@property(nonatomic, readonly) GAPreviewColors *previewColors;
-
-- (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation;
-
-- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role;
-
-- (void)followSystemColors;
 
 #pragma mark - Opening settings
 

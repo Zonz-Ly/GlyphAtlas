@@ -34,8 +34,10 @@
 "Font Name" = "ngutlh tu'qom pong";
 "Font File" = "ngutlh tu'qom De'";
 "Untitled Font" = "pong Hutlhbogh ngutlh tu'qom";
-"Font Comparison" = "ngutlh tu'qom patlh";
-"Font Comparisons" = "ngutlh tu'qom tetlhmey";
+"Font Comparison" = "ngutlh tu'qommey tapatlhmoH";
+"Current Font" = "DaH ngutlh tu'qom";
+"Delete Comparisons" = "patlh tetlhmey yIteq";
+"Clear All Comparisons" = "Hoch patlh tetlhmey yIteq";
 "Add Fonts…" = "ngutlh tu'qommey chel…";
 "Save Comparison…" = "DaH tetlh pol…";
 "No Saved Comparisons" = "tetlh polbe'lu'";

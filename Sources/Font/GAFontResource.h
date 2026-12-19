@@ -31,6 +31,7 @@ FOUNDATION_EXPORT NSError * _Nullable GACopyFontFile(NSURL * _Nullable reference
 @property (nonatomic, copy, readonly) NSArray<GAFontInstance *> *instances;
 @property (nonatomic, readonly) NSUInteger namedInstanceCount;
 + (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors;
+- (nullable GAFontInstance *)instanceAtCoordinates:(NSDictionary<NSNumber *, NSNumber *> *)coordinates;
 - (CTFontDescriptorRef)copyDescriptorWithCoordinates:(NSDictionary<NSNumber *, NSNumber *> *)coordinates CF_RETURNS_RETAINED;
 @end
 

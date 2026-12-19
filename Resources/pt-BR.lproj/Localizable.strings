@@ -33,8 +33,10 @@
 "Font Name" = "Nome da Fonte";
 "Font File" = "Arquivo de Fonte";
 "Untitled Font" = "Fonte sem Título";
-"Font Comparison" = "Comparação de Fontes";
-"Font Comparisons" = "Comparações de Fontes";
+"Font Comparison" = "Comparar Fontes";
+"Current Font" = "Fonte Atual";
+"Delete Comparisons" = "Apagar Comparações";
+"Clear All Comparisons" = "Limpar Todas as Comparações";
 "Add Fonts…" = "Adicionar Fontes…";
 "Save Comparison…" = "Salvar Comparação…";
 "No Saved Comparisons" = "Nenhuma Comparação Salva";

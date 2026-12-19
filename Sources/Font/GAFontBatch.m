@@ -20,7 +20,9 @@ BOOL GAIsFontFolder(NSURL *url) {
         NSString *name = CFBridgingRelease(CTFontDescriptorCopyAttribute(resource.defaultDescriptor, kCTFontNameAttribute));
         NSMutableDictionary *axes = [NSMutableDictionary dictionary];
         for (NSNumber *key in instance.coordinates) axes[key.stringValue] = instance.coordinates[key];
-        _reference = @{@"file": url.path, @"face": name ?: resource.name, @"axes": axes};
+        NSMutableDictionary *ref = [@{@"file":url.path, @"face":name ?: resource.name, @"axes":axes} mutableCopy];
+        if (instance && ![resource.instances containsObject:instance]) ref[@"custom"] = @YES;
+        _reference = ref.copy;
     }
     return self;
 }
@@ -32,7 +34,7 @@ BOOL GAIsFontFolder(NSURL *url) {
 @end
 
 static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray *failures) {
-    NSMutableOrderedSet *files = [NSMutableOrderedSet orderedSet];
+    NSMutableArray *files = [NSMutableArray array];
     for (NSURL *url in urls) {
         if (!GAIsFontFolder(url)) {
             [files addObject:url.URLByStandardizingPath];
@@ -57,7 +59,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
         if (!found.count) [failures addObject:url.lastPathComponent];
         [files addObjectsFromArray:found];
     }
-    return files.array;
+    return files;
 }
 
 @implementation GAFontBatch
@@ -109,6 +111,24 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
     NSMutableArray *ordered = [NSMutableArray array];
     for (NSDictionary *ref in references) {
         GAFontChoice *choice = byID[ref];
+        // The current font can be a custom VF position with no named instance.
+        if (!choice && [ref[@"custom"] boolValue]) {
+            for (GAFontChoice *base in batch.choices) {
+                if (![base.reference[@"file"] isEqual:ref[@"file"]] || ![base.reference[@"face"] isEqual:ref[@"face"]]) continue;
+                NSMutableDictionary *coords = [NSMutableDictionary dictionary];
+                for (NSString *tag in ref[@"axes"]) coords[@(tag.longLongValue)] = ref[@"axes"][tag];
+                if (coords.count != base.resource.axes.count) break;
+                BOOL valid = YES;
+                for (NSDictionary *axis in base.resource.axes) {
+                    NSNumber *value = coords[axis[(__bridge NSString *)kCTFontVariationAxisIdentifierKey]];
+                    if (!value || value.doubleValue < [axis[(__bridge NSString *)kCTFontVariationAxisMinimumValueKey] doubleValue] ||
+                        value.doubleValue > [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue]) valid = NO;
+                }
+                if (valid) choice = [[GAFontChoice alloc] initWithURL:base.url reference:base.fileReference
+                    resource:base.resource instance:[base.resource instanceAtCoordinates:coords]];
+                break;
+            }
+        }
         if (choice) [ordered addObject:choice];
         else [missing addObject:[ref[@"file"] lastPathComponent]];
     }

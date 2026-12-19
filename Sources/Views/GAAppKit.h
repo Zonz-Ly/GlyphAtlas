@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 
+static const CGFloat GAMinimumPreviewDimension = 300;
+
 /// Views that handle primary activation and its navigation cleanup themselves.
 @protocol GAPrimaryClickOwner <NSObject>
 @end

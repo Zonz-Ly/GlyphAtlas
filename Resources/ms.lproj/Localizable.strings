@@ -33,8 +33,10 @@
 "Font Name" = "Nama Fon";
 "Font File" = "Fail Fon";
 "Untitled Font" = "Fon Tidak Bertajuk";
-"Font Comparison" = "Perbandingan Fon";
-"Font Comparisons" = "Senarai Perbandingan Fon";
+"Font Comparison" = "Bandingkan Fon";
+"Current Font" = "Fon Semasa";
+"Delete Comparisons" = "Padam Perbandingan";
+"Clear All Comparisons" = "Kosongkan Semua Perbandingan";
 "Add Fonts…" = "Tambah Fon…";
 "Save Comparison…" = "Simpan Senarai Semasa…";
 "No Saved Comparisons" = "Tiada Senarai Disimpan";

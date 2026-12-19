@@ -33,8 +33,10 @@
 "Font Name" = "Nombre del tipo de letra";
 "Font File" = "Archivo de tipo de letra";
 "Untitled Font" = "Tipo de letra sin título";
-"Font Comparison" = "Comparación de tipos de letra";
-"Font Comparisons" = "Comparaciones de tipos de letra";
+"Font Comparison" = "Comparar tipos de letra";
+"Current Font" = "Tipo de letra actual";
+"Delete Comparisons" = "Eliminar comparaciones";
+"Clear All Comparisons" = "Borrar todas las comparaciones";
 "Add Fonts…" = "Añadir tipos de letra…";
 "Save Comparison…" = "Guardar comparación…";
 "No Saved Comparisons" = "No hay comparaciones guardadas";

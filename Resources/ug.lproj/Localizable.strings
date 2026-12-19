@@ -33,8 +33,10 @@
 "Font Name" = "خەت نۇسخىسىنىڭ نامى";
 "Font File" = "خەت نۇسخىسى ھۆججىتى";
 "Untitled Font" = "نامسىز خەت نۇسخىسى";
-"Font Comparison" = "خەت نۇسخىسى سېلىشتۇرۇش";
-"Font Comparisons" = "خەت نۇسخىسى سېلىشتۇرۇش تىزىملىكى";
+"Font Comparison" = "خەت نۇسخىلىرىنى سېلىشتۇرۇش";
+"Current Font" = "نۆۋەتتىكى خەت نۇسخىسى";
+"Delete Comparisons" = "سېلىشتۇرۇش تىزىمىنى ئۆچۈرۈش";
+"Clear All Comparisons" = "بارلىق سېلىشتۇرۇش تىزىمىنى تازىلاش";
 "Add Fonts…" = "خەت نۇسخىسى قوشۇش…";
 "Save Comparison…" = "نۆۋەتتىكى تىزىملىكنى ساقلاش…";
 "No Saved Comparisons" = "ساقلانغان تىزىملىك يوق";

@@ -154,7 +154,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 - (GASearchField *)newSidebarInputField {
     GASearchField *field = [[GASearchField alloc] initWithFrame:NSZeroRect];
     field.translatesAutoresizingMaskIntoConstraints = NO;
-    field.placeholderString = NSLocalizedString(@"Enter text", @"Enter text");
+    field.placeholderString = GAInputPlaceholder();
     NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
     cell.searchButtonCell = nil;
     cell.cancelButtonCell = nil;

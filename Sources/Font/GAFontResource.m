@@ -222,6 +222,16 @@ static CTFontRef GANormalizedFont(CTFontDescriptorRef descriptor,
     return resources;
 }
 
+- (GAFontInstance *)instanceAtCoordinates:(NSDictionary<NSNumber *, NSNumber *> *)coordinates {
+    if (!self.axes.count) return nil;
+    for (GAFontInstance *instance in self.instances)
+        if ([instance.coordinates isEqual:coordinates]) return instance;
+    GAFontInstance *custom = [GAFontInstance new];
+    custom.coordinates = coordinates;
+    custom.name = NSLocalizedString(@"Custom", @"Custom variation coordinates");
+    return custom;
+}
+
 - (CTFontDescriptorRef)copyDescriptorWithCoordinates:(NSDictionary<NSNumber *,NSNumber *> *)coordinates {
     return CTFontDescriptorCreateCopyWithAttributes(_defaultDescriptor,
         (__bridge CFDictionaryRef)GAVariationAttributes(coordinates));

@@ -34,7 +34,9 @@
 "Font File" = "ཡིག་གཟུགས་ཡིག་ཆ";
 "Untitled Font" = "མིང་མེད་པའི་ཡིག་གཟུགས";
 "Font Comparison" = "ཡིག་གཟུགས་བསྡུར་བ།";
-"Font Comparisons" = "ཡིག་གཟུགས་བསྡུར་ཐོ།";
+"Current Font" = "ད་ལྟའི་ཡིག་གཟུགས།";
+"Delete Comparisons" = "བསྡུར་ཐོ་སུབ་པ།";
+"Clear All Comparisons" = "བསྡུར་ཐོ་ཚང་མ་སུབ་པ།";
 "Add Fonts…" = "ཡིག་གཟུགས་སྣོན།…";
 "Save Comparison…" = "ད་ལྟའི་ཐོ་གཞུང་ཉར།…";
 "No Saved Comparisons" = "ཉར་བའི་ཐོ་གཞུང་མེད།";
