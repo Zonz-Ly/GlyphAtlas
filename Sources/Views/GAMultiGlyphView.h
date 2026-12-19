@@ -6,6 +6,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Comparison previews use the same TextKit fallback repair without a query model or hit map.
+FOUNDATION_EXPORT void GAEnableGlyphReadback(NSTextLayoutManager *layout);
+FOUNDATION_EXPORT void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font);
+
 /// Multi-character view with a bounding box. The text is laid out by an
 /// NSTextView (TextKit 2): horizontal and vertical writing, line breaking,
 /// vertical forms, per-character orientation and the page size all come from

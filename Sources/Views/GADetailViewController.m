@@ -244,12 +244,7 @@
             overlapsToolbar = distance > 0.5;
         }
     }
-    NSWindow *window = self.view.window;
-    BOOL transparent = !overlapsToolbar;
-    NSTitlebarSeparatorStyle style = overlapsToolbar
-        ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone;
-    if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;
-    if (window.titlebarSeparatorStyle != style) window.titlebarSeparatorStyle = style;
+    GASetToolbarContentOverlap(self.view.window, overlapsToolbar);
 }
 
 - (void)setUsesToolbarSafeArea:(BOOL)enabled {

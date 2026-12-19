@@ -1,9 +1,8 @@
 #import "GAComparisonPreview.h"
+#import "GAMultiGlyphView.h"
 
 @implementation GAComparisonSample {
     NSFont *_font;
-    NSString *_source;
-    NSString *_display;
 }
 
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
@@ -21,39 +20,6 @@
     return CFBridgingRelease(CTFontCreateCopyWithAttributes((__bridge CTFontRef)_font, size, NULL, NULL));
 }
 
-// Keep names readable. In a user sample, mark fallback clusters so another font
-// cannot silently supply the very letters being compared.
-- (NSString *)displayText:(NSString *)text font:(NSFont *)font {
-    if (!text.length) return self.choice.title;
-    if ([_source isEqual:text]) return _display;
-    _source = [text copy];
-    NSAttributedString *string = [[NSAttributedString alloc] initWithString:text
-                                                               attributes:@{NSFontAttributeName:font}];
-    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)string);
-    NSMutableIndexSet *missing = [NSMutableIndexSet indexSet];
-    for (id value in (__bridge NSArray *)CTLineGetGlyphRuns(line)) {
-        CTRunRef run = (__bridge CTRunRef)value;
-        NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
-        NSFont *actual = attributes[NSFontAttributeName];
-        if (!actual || [actual.fontName isEqual:font.fontName]) continue;
-        CFRange range = CTRunGetStringRange(run);
-        [missing addIndexesInRange:NSMakeRange(range.location, range.length)];
-    }
-    CFRelease(line);
-    _display = _source;
-    if (missing.count) {
-        NSMutableString *marked = [text mutableCopy];
-        [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
-            options:NSStringEnumerationByComposedCharacterSequences | NSStringEnumerationReverse
-            usingBlock:^(NSString *substring, NSRange range, __unused NSRange enclosing, __unused BOOL *stop) {
-                if ([missing intersectsIndexesInRange:range] &&
-                    [substring rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location == NSNotFound)
-                    [marked replaceCharactersInRange:range withString:@"□"];
-            }];
-        _display = marked.copy;
-    }
-    return _display;
-}
 @end
 
 @implementation GAComparisonTextView
@@ -69,6 +35,7 @@
         self.horizontallyResizable = NO;
         self.textContainerInset = NSZeroSize;
         self.menu = nil;
+        GAEnableGlyphReadback(self.textLayoutManager);
     }
     return self;
 }
@@ -76,14 +43,18 @@
 - (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text vertical:(BOOL)vertical
                    area:(NSSize)area pointSize:(CGFloat)size singleLine:(BOOL)single {
     NSFont *font = [sample fontAtSize:size];
-    NSString *display = [sample displayText:text font:font];
     NSTextLayoutOrientation orientation = vertical ? NSTextLayoutOrientationVertical : NSTextLayoutOrientationHorizontal;
     if (self.layoutOrientation != orientation) [self setLayoutOrientation:orientation];
     self.textContainer.containerSize = NSMakeSize(vertical ? area.height : area.width, 0);
-    self.textStorage.attributedString = [[NSAttributedString alloc] initWithString:display
-        attributes:GAInputTextAttributes(font, NSColor.textColor)];
     NSTextLayoutManager *layout = self.textLayoutManager;
-    [layout ensureLayoutForRange:layout.documentRange];
+    if (text.length) {
+        GALayoutFontSample(self, text, font);
+    } else {
+        // Font names remain readable even when the localized name uses another script.
+        self.textStorage.attributedString = [[NSAttributedString alloc] initWithString:sample.choice.title
+            attributes:GAInputTextAttributes(font, NSColor.textColor)];
+        [layout ensureLayoutForRange:layout.documentRange];
+    }
     if (single) {
         NSTextLayoutFragment *first = [layout textLayoutFragmentForLocation:layout.documentRange.location];
         if (first.textLineFragments.count > 1) return CGFLOAT_MAX;
@@ -109,17 +80,12 @@
 
 @interface GAComparisonRow : NSView
 @property (nonatomic) BOOL vertical;
-@property (nonatomic) BOOL selected;
 @end
 @implementation GAComparisonRow
 - (BOOL)isFlipped { return YES; }
 // Let the collection locate the row without giving the text view the click.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 - (void)drawRect:(NSRect)dirtyRect {
-    if (self.selected) {
-        [[NSColor.selectedContentBackgroundColor colorWithAlphaComponent:0.16] setFill];
-        NSRectFillUsingOperation(self.bounds, NSCompositingOperationSourceOver);
-    }
     [NSColor.separatorColor setFill];
     NSRect line = self.bounds;
     CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);
@@ -144,12 +110,6 @@
     [self.view addSubview:_preview];
 }
 
-- (void)setSelected:(BOOL)selected {
-    [super setSelected:selected];
-    ((GAComparisonRow *)self.view).selected = selected;
-    self.view.needsDisplay = YES;
-}
-
 + (NSSize)previewAreaForSize:(NSSize)size {
     return NSMakeSize(MAX(1, size.width - 32), MAX(1, size.height - 40));
 }
@@ -158,7 +118,6 @@
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size {
     GAComparisonRow *row = (id)self.view;
     row.vertical = vertical;
-    row.selected = self.selected;
     row.needsDisplay = YES;
     row.toolTip = [NSString stringWithFormat:@"%@\n%@", sample.choice.title, sample.choice.url.path];
     [row setAccessibilityLabel:sample.choice.title];

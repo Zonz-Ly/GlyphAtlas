@@ -1,5 +1,6 @@
 #import "GAComparisonWindowController.h"
 #import "GAFontDropWindow.h"
+#import "GAAppDelegate.h"
 #import "Views/GAComparisonPreview.h"
 #import "Views/GAAppKit.h"
 #import "Views/GABoundingBoxView.h"
@@ -13,6 +14,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 @interface GAComparisonList : NSCollectionView
 @property (nonatomic, weak) GAComparisonWindowController *owner;
+- (NSMenu *)contextMenuForPath:(nullable NSIndexPath *)path;
 @end
 
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
@@ -66,14 +68,15 @@ static const CGFloat GADefaultPreviewDepth = 120;
         NSToolbarItem *first = self.toolbar.items.firstObject;
         NSView *add = [first.itemIdentifier isEqual:GAComparisonAdd] ? first.view : nil;
         if (add.window == self && NSPointInRect([add convertPoint:event.locationInWindow fromView:nil], add.visibleRect)) {
-            [NSMenu popUpContextMenu:add.menu withEvent:event forView:add];
+            [NSMenu popUpContextMenu:[owner.list contextMenuForPath:nil] withEvent:event forView:add];
             return;
         }
     } else if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2) {
         // Resolve the clicked row before collection selection or drag tracking consumes the event.
         GAComparisonList *list = owner.list;
         NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
-        NSIndexPath *path = NSPointInRect(point, list.visibleRect) ? [list indexPathForItemAtPoint:point] : nil;
+        NSIndexPath *path = NSPointInRect(event.locationInWindow, self.contentLayoutRect)
+            ? [list indexPathForItemAtPoint:point] : nil;
         if (path) {
             [self makeFirstResponder:list];
             list.selectionIndexPaths = [NSSet setWithObject:path];
@@ -117,17 +120,23 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     NSIndexPath *path = [self indexPathForItemAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    return [self contextMenuForPath:path];
+}
+
+- (NSMenu *)contextMenuForPath:(NSIndexPath *)path {
     if (path && ![self.selectionIndexPaths containsObject:path]) self.selectionIndexPaths = [NSSet setWithObject:path];
     NSMenu *menu = [NSMenu new];
     if (path) {
         [menu addItemWithTitle:NSLocalizedString(@"Open", @"Open") action:@selector(openRows:) keyEquivalent:@""].target = self;
-        [menu addItemWithTitle:NSLocalizedString(@"Delete", @"Remove from list") action:@selector(delete:) keyEquivalent:@""].target = self;
+        NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Delete", @"Remove from list")
+            action:@selector(delete:) keyEquivalent:@""];
+        remove.target = self;
+        remove.identifier = @"RemoveComparisonFont";
         [menu addItem:NSMenuItem.separatorItem];
     }
-    NSMenuItem *vertical = [menu addItemWithTitle:NSLocalizedString(@"Vertical Layout", @"Vertical layout")
-        action:@selector(toggleVertical:) keyEquivalent:@"5"];
-    vertical.target = self.owner;
+    NSMenuItem *vertical = GAAddVerticalLayoutItem(menu, self.owner);
     vertical.state = self.owner.vertical ? NSControlStateValueOn : NSControlStateValueOff;
+    GAApplyMenuItemImages(menu);
     return menu;
 }
 - (void)openRows:(id)sender { [self.owner openSelection]; }
@@ -137,7 +146,8 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings menu:(NSMenu *)menu {
     GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentRect:NSMakeRect(0, 0, 780, 575)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
-                  NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+                  NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
+        backing:NSBackingStoreBuffered defer:NO];
     if (!(self = [super initWithWindow:window])) return nil;
     __weak typeof(self) weakSelf = self;
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
@@ -147,6 +157,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     window.title = settings[@"name"] ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
+    GASetToolbarContentOverlap(window, NO);
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _listsMenu = menu;
     _samples = [NSMutableArray array];
@@ -179,7 +190,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     _scroll = [[NSScrollView alloc] initWithFrame:window.contentView.bounds];
     _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];
     _scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    _scroll.automaticallyAdjustsContentInsets = NO;
+    _scroll.automaticallyAdjustsContentInsets = YES;
     _scroll.drawsBackground = NO;
     _flow = [NSCollectionViewFlowLayout new];
     _flow.minimumLineSpacing = 0;
@@ -202,6 +213,11 @@ static const CGFloat GADefaultPreviewDepth = 120;
     pinch.allowedTouchTypes = NSTouchTypeMaskDirect;
     [_scroll addGestureRecognizer:pinch];
     [window.contentView addSubview:_scroll];
+    // Resolve the native toolbar inset before laying out a restored vertical list.
+    [window.contentView.superview layoutSubtreeIfNeeded];
+    _scroll.contentView.postsBoundsChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(clipBoundsDidChange:)
+        name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
     [self updateDirection];
     [self appendChoices:choices];
     window.initialFirstResponder = _input;
@@ -227,7 +243,6 @@ static const CGFloat GADefaultPreviewDepth = 120;
             trackingMode:NSSegmentSwitchTrackingMomentary target:self action:@selector(chooseFonts:)];
         [add setMenu:self.listsMenu forSegment:0];
         [add setShowsMenuIndicator:NO forSegment:0];
-        add.menu = self.listsMenu;
         add.toolTip = item.label;
         add.accessibilityLabel = item.label;
         item.view = add;
@@ -365,8 +380,20 @@ static const CGFloat GADefaultPreviewDepth = 120;
 #pragma mark - Preview layout
 
 - (void)windowWillClose:(NSNotification *)notification { self.generation++; }
+- (void)clipBoundsDidChange:(NSNotification *)notification {
+    if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
+    [self updateToolbarAppearance];
+}
+
+- (void)updateToolbarAppearance {
+    NSClipView *clip = self.scroll.contentView;
+    BOOL overlap = !self.vertical && NSMinY([clip constrainBoundsRect:clip.bounds]) + clip.contentInsets.top > 0.5;
+    GASetToolbarContentOverlap(self.window, overlap);
+}
+
 - (void)windowDidResize:(NSNotification *)notification {
     self.inputWidthLimit.constant = NSWidth(self.window.frame);
+    [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 - (void)zoomIn { [self resizeBy:GAGlyphZoomStep]; }
 - (void)zoomOut { [self resizeBy:1 / GAGlyphZoomStep]; }
@@ -394,10 +421,11 @@ static const CGFloat GADefaultPreviewDepth = 120;
     GAScrollToProposedBounds(self.scroll, bounds);
 }
 
-- (void)toggleVertical:(id)sender {
+- (void)toggleWritingDirection:(id)sender {
     self.vertical = !self.vertical;
     [self updateDirection];
     [self revealSelection];
+    [self updateToolbarAppearance];
 }
 
 - (void)updateDirection {
@@ -409,6 +437,9 @@ static const CGFloat GADefaultPreviewDepth = 120;
 }
 
 - (void)updateItemSizeForViewport:(NSSize)viewport {
+    NSEdgeInsets insets = self.scroll.contentInsets;
+    viewport.height -= insets.top + insets.bottom;
+    viewport.width -= insets.left + insets.right;
     CGFloat depth = round(self.depth);
     NSSize size = self.vertical ? NSMakeSize(depth + 32, floor(viewport.height))
                                 : NSMakeSize(floor(viewport.width), depth + 40);

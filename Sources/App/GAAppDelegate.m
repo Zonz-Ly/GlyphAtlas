@@ -191,6 +191,8 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
                 @"openFont:": @"arrow.up.forward",
+                @"openRows:": @"arrow.up.forward",
+                @"RemoveComparisonFont": @"trash",
                 @"copyToFontBook:": @"character.book.closed",
                 @"clearRecentFonts:": @"trash",
                 @"saveCurrentText:": @"square.and.arrow.down",
@@ -237,8 +239,13 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
     }
 }
 
-static void GAApplyMenuItemImages(NSMenu *menu) {
+void GAApplyMenuItemImages(NSMenu *menu) {
     for (NSMenuItem *item in menu.itemArray) GAApplyMenuItemImage(item);
+}
+
+NSMenuItem *GAAddVerticalLayoutItem(NSMenu *menu, id target) {
+    return GAAddMenuItem(menu, NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout"),
+        @selector(toggleWritingDirection:), @"5", target);
 }
 
 static NSString *const GAComparisonsKey = @"GAComparisons";
@@ -1264,8 +1271,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 }
 
 - (void)addViewAlignmentItemsToMenu:(NSMenu *)menu {
-    GAAddMenuItem(menu, NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout"),
-        @selector(toggleWritingDirection:), @"5", self);
+    GAAddVerticalLayoutItem(menu, self);
 
     NSMenuItem *alignmentItem = [menu addItemWithTitle:NSLocalizedString(@"Text Alignment", @"Text Alignment")
                                                 action:nil
@@ -1666,7 +1672,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 }
 
 - (void)toggleWritingDirection:(id)sender {
-    if (self.activeComparison) { [self.activeComparison toggleVertical:sender]; return; }
+    if (self.activeComparison) { [self.activeComparison toggleWritingDirection:sender]; return; }
     GAMainWindowController *controller = [self controllerForViewMenu:[sender menu]];
     [controller setVerticalWriting:!controller.verticalWriting];
 }

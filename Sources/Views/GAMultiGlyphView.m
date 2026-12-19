@@ -164,10 +164,13 @@ static GAMultiTextView *GACreateMultiTextView(void) {
     textView.textContainer.widthTracksTextView = NO;
     textView.verticallyResizable = NO;
     textView.menu = nil;
-    NSTextLayoutManager *layout = textView.textLayoutManager;
+    GAEnableGlyphReadback(textView.textLayoutManager);
+    return textView;
+}
+
+void GAEnableGlyphReadback(NSTextLayoutManager *layout) {
     if (!GAUsesLegacyLineMarker() && [layout respondsToSelector:@selector(setRequiresCTLineRef:)])
         layout.requiresCTLineRef = YES;
-    return textView;
 }
 
 static CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
@@ -276,7 +279,7 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 }
 
 /// Older TextKit versions reject GID 0. Keep native attachment layout, while
-/// the shared glyph renderer draws that GID from the current font instance.
+/// Core Text draws that GID from the current font instance.
 @interface GAMissingGlyphAttachment : NSTextAttachment
 - (instancetype)initWithFont:(NSFont *)font fontBox:(GAFontBox *)fontBox
                      upright:(BOOL)upright strokeWidth:(CGFloat)stroke;
@@ -284,7 +287,7 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 @end
 
 @implementation GAMissingGlyphAttachment {
-    GAGlyphVariant *_variant;
+    NSFont *_drawingFont;
     CGFloat _scale;
     CGFloat _advance;
     CGSize _translation;
@@ -297,10 +300,9 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
                      upright:(BOOL)upright strokeWidth:(CGFloat)stroke {
     self = [super initWithData:nil ofType:nil];
     if (!self) return nil;
-    _variant = [GAGlyphVariant new];
-    _variant.fontBox = fontBox;
-    _variant.glyphIDs = @[@0];
-    _scale = font.pointSize / CTFontGetSize(fontBox.font);
+    // Multi uses its original shaping size. Comparisons only retain the display font.
+    _drawingFont = fontBox ? (__bridge NSFont *)fontBox.font : font;
+    _scale = font.pointSize / _drawingFont.pointSize;
     _upright = upright;
     CTFontRef native = (__bridge CTFontRef)font;
     CGGlyph glyph = 0;
@@ -351,7 +353,7 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 
 - (NSImage *)imageForBounds:(CGRect)bounds attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes
                   location:(id<NSTextLocation>)location textContainer:(NSTextContainer *)textContainer {
-    GAGlyphVariant *variant = _variant;
+    NSFont *drawingFont = _drawingFont;
     CGFloat scale = _scale;
     BOOL upright = _upright;
     CGFloat x = -self.lineLayoutPadding;
@@ -373,8 +375,10 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
         CGContextSetFillColorWithColor(context, color.CGColor);
         CGContextSetStrokeColorWithColor(context, color.CGColor);
         CGContextSetTextDrawingMode(context, stroke > 0 ? kCGTextStroke : kCGTextFill);
-        CGContextSetLineWidth(context, CTFontGetSize(variant.fontBox.font) * fabs(stroke) / 100);
-        GADrawGlyphVariant(variant, context);
+        CGContextSetLineWidth(context, drawingFont.pointSize * fabs(stroke) / 100);
+        CGGlyph glyph = 0;
+        CGPoint origin = CGPointZero;
+        CTFontDrawGlyphs((__bridge CTFontRef)drawingFont, &glyph, &origin, 1, context);
         CGContextRestoreGState(context);
         return YES;
     }];
@@ -385,6 +389,10 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 static void GAReplaceSeedDisplayRange(NSMutableAttributedString *display,
                               NSMutableArray<NSNumber *> *sourceIndices,
                               NSRange sourceRange, NSAttributedString *replacement) {
+    if (!sourceIndices) {
+        [display replaceCharactersInRange:sourceRange withAttributedString:replacement];
+        return;
+    }
     NSCParameterAssert(sourceRange.length > 0);
     NSCParameterAssert(display.length == sourceIndices.count);
     NSCParameterAssert(NSMaxRange(sourceRange) <= display.length);
@@ -423,7 +431,9 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     BOOL *attachmentsChanged, NSRange displayRange) {
     NSTextContentManager *content = layout.textContentManager;
     id<NSTextLocation> start = content.documentRange.location;
-    NSMutableArray *result = [NSMutableArray array];
+    // Comparisons inspect run fonts and attachment offsets only.
+    NSUInteger displayLength = sourceIndices ? sourceIndices.count : sourceText.length;
+    NSMutableArray *result = sourceIndices ? [NSMutableArray array] : nil;
     id<NSTextLocation> location = displayRange.location == NSNotFound ? nil
         : [content locationFromLocation:start withOffset:displayRange.location];
     [layout enumerateTextLayoutFragmentsFromLocation:location
@@ -438,9 +448,9 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
             CTLineRef native = [line respondsToSelector:@selector(lineRef)] ? line.lineRef : NULL;
             if (!native || !line.characterRange.length)
                 continue;
-            NSMutableArray<GAGlyphLayoutRun *> *atoms = [NSMutableArray array];
-            NSMutableIndexSet *boundaries =
-                [NSMutableIndexSet indexSetWithIndex:NSMaxRange(line.characterRange)];
+            NSMutableArray<GAGlyphLayoutRun *> *atoms = sourceIndices ? [NSMutableArray array] : nil;
+            NSMutableIndexSet *boundaries = sourceIndices
+                ? [NSMutableIndexSet indexSetWithIndex:NSMaxRange(line.characterRange)] : nil;
             for (id object in (__bridge NSArray *)CTLineGetGlyphRuns(native)) {
                 CTRunRef run = (__bridge CTRunRef)object;
                 CFRange range = CTRunGetStringRange(run);
@@ -463,7 +473,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                         if (range.length > 0) {
                             NSRange foreignRange = NSIntersectionRange(
                                 NSMakeRange(range.location, range.length), line.characterRange);
-                            if (foreignRange.length && offset + NSMaxRange(foreignRange) <= sourceIndices.count) {
+                            if (foreignRange.length && offset + NSMaxRange(foreignRange) <= displayLength) {
                                 foreignRange.location += offset;
                                 [foreignCharacters addIndexesInRange:foreignRange];
                             }
@@ -471,6 +481,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                         continue;
                     }
                 }
+                if (!sourceIndices) continue;
                 NSMutableData *glyphData = [NSMutableData dataWithLength:count * sizeof(CGGlyph)];
                 NSMutableData *indexData = [NSMutableData dataWithLength:count * sizeof(CFIndex)];
                 CGGlyph *glyphs = glyphData.mutableBytes;
@@ -507,7 +518,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         }
         return YES;
     }];
-    return GAMapDisplayRunsToSource(result, sourceIndices, atomicRanges, sourceText);
+    return sourceIndices ? GAMapDisplayRunsToSource(result, sourceIndices, atomicRanges, sourceText) : nil;
 }
 
 #pragma mark - View
@@ -854,13 +865,13 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         ? NSZeroSize : NSMakeSize(inset.x, inset.y);
 }
 
-- (CGGlyph)glyphForCharacter:(unichar)character font:(NSFont *)font {
+static CGGlyph GAGlyphForCharacter(unichar character, NSFont *font) {
     CGGlyph glyph = 0;
     return CTFontGetGlyphsForCharacters((__bridge CTFontRef)font,
                                        &character, &glyph, 1) ? glyph : 0;
 }
 
-- (BOOL)glyphIsFullWidth:(CGGlyph)glyph font:(NSFont *)font {
+static BOOL GAGlyphIsFullWidth(CGGlyph glyph, NSFont *font) {
     CGFloat advance = GADisplayGlyphAdvance(font, glyph, kCTFontOrientationHorizontal);
     if (advance <= 0.01) {
         return NO;
@@ -868,7 +879,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     if (fabs(advance - font.pointSize) < 0.01) {
         return YES;
     }
-    CGGlyph ideographGlyph = [self glyphForCharacter:0x5B57 font:font];  // 字
+    CGGlyph ideographGlyph = GAGlyphForCharacter(0x5B57, font);  // 字
     if (ideographGlyph != 0) {
         CGFloat ideographAdvance =
             GADisplayGlyphAdvance(font, ideographGlyph, kCTFontOrientationHorizontal);
@@ -883,21 +894,19 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 /// full-width GID replaces a rotated character, use 字 as the base so the glyph
 /// turns upright; if a narrow GID replaces an upright character, use A as the
 /// base so the glyph turns. The GID itself never changes.
-- (nullable NSString *)replacementBaseForOriginal:(NSString *)original
-                                            glyph:(CGGlyph)glyph
-                                             font:(NSFont *)font {
+static NSString *GAReplacementBase(NSString *original, CGGlyph glyph, NSFont *font, BOOL vertical) {
     NSUInteger length = original.length;
-    if (!self.vertical || length == 0 || length > 2) return nil;
+    if (!vertical || length == 0 || length > 2) return nil;
 
     uint32_t scalar;
     NSRange scalarRange = GAUnicodeScalarRangeAtIndex(original, 0, &scalar);
     if (scalarRange.length != length || (scalar >= 0xD800 && scalar <= 0xDFFF)) return nil;
     BOOL rotated = GAVerticalScalarRotates(scalar);
-    BOOL fullWidth = [self glyphIsFullWidth:glyph font:font];
-    if (rotated && fullWidth && [self glyphForCharacter:0x5B57 font:font] != 0) {
+    BOOL fullWidth = GAGlyphIsFullWidth(glyph, font);
+    if (rotated && fullWidth && GAGlyphForCharacter(0x5B57, font) != 0) {
         return @"字";
     }
-    if (!rotated && !fullWidth && [self glyphForCharacter:0x41 font:font] != 0) {
+    if (!rotated && !fullWidth && GAGlyphForCharacter(0x41, font) != 0) {
         return @"A";
     }
     return nil;
@@ -929,13 +938,12 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 }
 
 /// Builds fixed-GID display text without changing the user's source text.
-- (nullable NSAttributedString *)displayStringForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                     baseString:(NSString *)baseString font:(NSFont *)font
-                                     attributes:(NSDictionary<NSAttributedStringKey, id> *)attributes {
+static NSAttributedString *GADisplayStringForGlyphIDs(NSArray<NSNumber *> *glyphIDs, NSString *baseString,
+    NSFont *font, NSDictionary<NSAttributedStringKey, id> *attributes, BOOL vertical, GAFontBox *fontBox) {
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] init];
     for (NSNumber *number in glyphIDs) {
         CGGlyph glyph = number.unsignedShortValue;
-        NSString *base = [self replacementBaseForOriginal:baseString glyph:glyph font:font] ?: baseString;
+        NSString *base = GAReplacementBase(baseString, glyph, font, vertical) ?: baseString;
         NSGlyphInfo *info;
         if (glyph != 0) {
             info = [NSGlyphInfo glyphInfoWithCGGlyph:glyph forFont:font baseString:base];
@@ -949,14 +957,14 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
             uint32_t scalar = 0;
             if (base.length) GAUnicodeScalarRangeAtIndex(base, 0, &scalar);
             GAMissingGlyphAttachment *attachment = [[GAMissingGlyphAttachment alloc]
-                initWithFont:font fontBox:self.document.fontBox
-                upright:self.vertical && !GAVerticalScalarRotates(scalar)
+                initWithFont:font fontBox:fontBox
+                upright:vertical && !GAVerticalScalarRotates(scalar)
                 strokeWidth:[attributes[NSStrokeWidthAttributeName] doubleValue]];
             NSMutableAttributedString *component = [[NSMutableAttributedString alloc] initWithString:@"\uFFFC" attributes:attributes];
             [component addAttribute:NSAttachmentAttributeName value:attachment range:NSMakeRange(0, 1)];
             // Otherwise old TextKit rotates the attachment run's position, but
             // draws its image without that transform, overlapping preceding text.
-            if (self.vertical) [component addAttribute:NSVerticalGlyphFormAttributeName value:@NO range:NSMakeRange(0, 1)];
+            if (vertical) [component addAttribute:NSVerticalGlyphFormAttributeName value:@NO range:NSMakeRange(0, 1)];
             [result appendAttributedString:component];
             continue;
         }
@@ -1005,8 +1013,8 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     unichar presentation = opening ? 0xFE41 : 0xFE42;
     unichar whitePresentation = opening ? 0xFE43 : 0xFE44;
     CGGlyph verticalGlyph = (CGGlyph)vertical.unsignedShortValue;
-    if ([self glyphForCharacter:presentation font:font] == verticalGlyph ||
-        [self glyphForCharacter:whitePresentation font:font] == verticalGlyph) {
+    if (GAGlyphForCharacter(presentation, font) == verticalGlyph ||
+        GAGlyphForCharacter(whitePresentation, font) == verticalGlyph) {
         return nil;
     }
     return vertical;
@@ -1021,6 +1029,16 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
            NSMaxRange(range) <= length;
 }
 
+static NSRegularExpression *GAVariationSelectors(void) {
+    static NSRegularExpression *selectors;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        selectors = [NSRegularExpression regularExpressionWithPattern:
+            @"\\p{Variation_Selector}+" options:0 error:NULL];
+    });
+    return selectors;
+}
+
 /// TextKit silently ignores a lone variation selector instead of producing a
 /// foreign run. The query already identifies its missing nominal glyph.
 static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *text) {
@@ -1029,13 +1047,8 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
         group.textRange.location >= text.length) return NO;
     NSString *cluster = [text substringWithRange:
         [text rangeOfComposedCharacterSequenceAtIndex:group.textRange.location]];
-    static NSRegularExpression *selectors;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        selectors = [NSRegularExpression regularExpressionWithPattern:
-            @"\\A\\p{Variation_Selector}+\\z" options:0 error:NULL];
-    });
-    return [selectors firstMatchInString:cluster options:0 range:NSMakeRange(0, cluster.length)] != nil;
+    NSRange range = NSMakeRange(0, cluster.length);
+    return NSEqualRanges([GAVariationSelectors() rangeOfFirstMatchInString:cluster options:0 range:range], range);
 }
 
 - (NSMutableAttributedString *)displayAttributedStringForFont:(NSFont *)font
@@ -1107,8 +1120,8 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
             glyphAttributes = sourceGlyphAttributes;
         }
         NSFont *glyphFont = glyphAttributes[NSFontAttributeName];
-        NSAttributedString *replacement = [self displayStringForGlyphIDs:glyphIDs baseString:base
-            font:glyphFont attributes:glyphAttributes];
+        NSAttributedString *replacement = GADisplayStringForGlyphIDs(glyphIDs, base, glyphFont,
+            glyphAttributes, self.vertical, self.document.fontBox);
         if (replacement)
             GAReplaceSeedDisplayRange(display, sourceIndices, group.textRange, replacement);
     }
@@ -1126,6 +1139,14 @@ static BOOL GAIsAttachedIgnorable(NSString *text, NSRange range) {
             @"\\A\\p{Default_Ignorable_Code_Point}+\\z" options:0 error:NULL];
     });
     return [pattern firstMatchInString:text options:0 range:range] != nil;
+}
+
+static CGGlyph GANominalGlyphForScalar(NSFont *font, NSString *text, NSRange source) {
+    unichar units[2];
+    CGGlyph glyphs[2] = {0};
+    [text getCharacters:units range:source];
+    CTFontGetGlyphsForCharacters((__bridge CTFontRef)font, units, glyphs, source.length);
+    return glyphs[0];
 }
 
 /// Retry selectors/joiners first, then repair only the missing components of a
@@ -1154,14 +1175,9 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
                 // GID 0 is the final repair, not another request to retry it.
                 if (fixed.glyphID == 0) continue;
             }
-            unichar units[2];
-            CGGlyph nominal[2] = {0, 0};
-            if (!fixed) {
-                [text getCharacters:units range:source];
-                CTFontGetGlyphsForCharacters((__bridge CTFontRef)font, units, nominal, source.length);
-            }
-            glyphs[[NSValue valueWithRange:source]] = @(nominal[0]);
-            hasMissing = hasMissing || nominal[0] == 0;
+            CGGlyph nominal = fixed ? 0 : GANominalGlyphForScalar(font, text, source);
+            glyphs[[NSValue valueWithRange:source]] = @(nominal);
+            hasMissing = hasMissing || nominal == 0;
         }
     }];
     if (hasMissing) {
@@ -1261,6 +1277,98 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     self.textView.firstBaselineOffset = baseline - self.naturalFirstBaseline;
 }
 
+/// Repair foreign runs in the actual TextKit layout. Only Multi needs mapped glyph hits.
+static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textView,
+    NSMutableAttributedString *display, NSFont *font, BOOL vertical, GAFontBox *fontBox,
+    NSMutableArray<NSNumber *> *sourceIndices, NSArray<NSValue *> *atomic, NSString *sourceText,
+    NSRange sourceRange) {
+    NSString *fontName = CFBridgingRelease(CTFontCopyPostScriptName((__bridge CTFontRef)font));
+    NSTextLayoutManager *layout = textView.textLayoutManager;
+    BOOL partial = sourceRange.location != NSNotFound;
+    NSUInteger attachmentBaselinePasses = 0;
+    while (YES) {
+        textView.textStorage.attributedString = display;
+        NSRange readRange = NSMakeRange(NSNotFound, 0);
+        NSTextRange *layoutRange = layout.documentRange;
+        if (partial) {
+            readRange = GADisplayRangeForSourceRange(sourceIndices, sourceRange);
+            if (readRange.location == NSNotFound) return @[];
+            layoutRange = GATextRangeForDisplayRange(layout.textContentManager, readRange);
+        }
+        [layout ensureLayoutForRange:layoutRange];
+        NSMutableIndexSet *foreign = [NSMutableIndexSet indexSet];
+        BOOL attachmentsChanged = NO;
+        NSArray *hits = GAReadDisplayGlyphRuns(layout,
+            sourceIndices, atomic, sourceIndices ? sourceText : display.string, fontName, foreign,
+            !partial && attachmentBaselinePasses < GAMaxAttachmentBaselinePasses,
+            &attachmentsChanged, readRange);
+        if (attachmentsChanged) {
+            attachmentBaselinePasses++;
+            continue;
+        }
+        NSMutableIndexSet *controls = [NSMutableIndexSet indexSet];
+        NSDictionary<NSValue *, NSNumber *> *replacements = foreign.count
+            ? GAForeignGlyphsToReplace(display, foreign, font, controls) : nil;
+        if (controls.count) {
+            [controls enumerateRangesWithOptions:NSEnumerationReverse usingBlock:^(NSRange range, BOOL *stop) {
+                (void)stop;
+                [sourceIndices removeObjectsInRange:range];
+                [display deleteCharactersInRange:range];
+            }];
+            attachmentBaselinePasses = 0;
+            continue;
+        }
+        if (!replacements.count) return hits;
+        NSArray<NSValue *> *ranges = [replacements.allKeys sortedArrayUsingComparator:
+            ^NSComparisonResult(NSValue *a, NSValue *b) {
+                return a.rangeValue.location > b.rangeValue.location ? NSOrderedAscending : NSOrderedDescending;
+            }];
+        BOOL displayChanged = NO;
+        for (NSValue *value in ranges) {
+            NSRange range = value.rangeValue;
+            NSString *base = [display.string substringWithRange:range];
+            NSDictionary *attributes = [display attributesAtIndex:range.location effectiveRange:NULL];
+            NSMutableDictionary *native = [attributes mutableCopy];
+            native[NSFontAttributeName] = font;
+            [native removeObjectForKey:NSGlyphInfoAttributeName];
+            NSAttributedString *replacement = GADisplayStringForGlyphIDs(@[replacements[value]],
+                base, font, native, vertical, fontBox);
+            if (replacement && ![replacement isEqualToAttributedString:
+                    [display attributedSubstringFromRange:range]]) {
+                GAReplaceSeedDisplayRange(display, sourceIndices, range, replacement);
+                displayChanged = YES;
+            }
+        }
+        if (!displayChanged) return hits;
+        attachmentBaselinePasses = 0;
+    }
+}
+
+void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font) {
+    NSMutableAttributedString *display = [[NSMutableAttributedString alloc]
+        initWithString:text attributes:GAInputTextAttributes(font, NSColor.textColor)];
+    if (GAUsesLegacyLineMarker())
+        [display addAttribute:@"org.glyphatlas.nativeLine" value:@YES range:NSMakeRange(0, text.length)];
+    BOOL vertical = view.layoutOrientation == NSTextLayoutOrientationVertical;
+    // A comparison has no query groups to seed unsupported, standalone selectors.
+    NSArray<NSTextCheckingResult *> *selectors = [GAVariationSelectors() matchesInString:text
+        options:0 range:NSMakeRange(0, text.length)];
+    for (NSTextCheckingResult *match in selectors.reverseObjectEnumerator) {
+        NSRange range = match.range;
+        if (!NSEqualRanges(range, [text rangeOfComposedCharacterSequenceAtIndex:range.location])) continue;
+        for (NSUInteger end = NSMaxRange(range); end > range.location;) {
+            uint32_t scalar;
+            NSRange source = GAUnicodeScalarRangeAtIndex(text, end - 1, &scalar);
+            end = source.location;
+            if (GANominalGlyphForScalar(font, text, source)) continue;
+            NSAttributedString *fixed = GADisplayStringForGlyphIDs(@[@0], [text substringWithRange:source],
+                font, [display attributesAtIndex:source.location effectiveRange:NULL], vertical, nil);
+            if (fixed) [display replaceCharactersInRange:source withAttributedString:fixed];
+        }
+    }
+    GALayoutAndRepairDisplay(view, display, font, vertical, nil, nil, nil, nil, NSMakeRange(NSNotFound, 0));
+}
+
 /// Rebuilds display text and source mapping, replaces native textStorage, and
 /// lays out and repairs native fragments before returning source-mapped runs.
 /// Retains full text context; sourceRange.location == NSNotFound requests full
@@ -1292,73 +1400,8 @@ static NSDictionary<NSValue *, NSNumber *> *GAForeignGlyphsToReplace(
     NSMutableAttributedString *display = [self displayAttributedStringForFont:font
                                                                sourceIndices:sourceIndices
                                                               hasFixedGroups:hasFixedGroups];
-    NSString *fontName = CFBridgingRelease(CTFontCopyPostScriptName((__bridge CTFontRef)font));
-    NSTextLayoutManager *layout = self.textView.textLayoutManager;
-    BOOL partial = sourceRange.location != NSNotFound;
-    NSArray<GAGlyphLayoutRun *> *result;
-    NSUInteger attachmentBaselinePasses = 0;
-    while (YES) {
-        self.textView.textStorage.attributedString = display;
-        NSRange readRange = NSMakeRange(NSNotFound, 0);
-        NSTextRange *layoutRange = layout.documentRange;
-        if (partial) {
-            readRange = GADisplayRangeForSourceRange(sourceIndices, sourceRange);
-            if (readRange.location == NSNotFound) return @[];
-            layoutRange = GATextRangeForDisplayRange(layout.textContentManager, readRange);
-        }
-        [layout ensureLayoutForRange:layoutRange];
-        NSMutableIndexSet *foreign = [NSMutableIndexSet indexSet];
-        BOOL attachmentsChanged = NO;
-        NSArray *hits = GAReadDisplayGlyphRuns(layout,
-            sourceIndices, atomic, self.text, fontName, foreign,
-            !partial && attachmentBaselinePasses < GAMaxAttachmentBaselinePasses,
-            &attachmentsChanged, readRange);
-        if (attachmentsChanged) {
-            attachmentBaselinePasses++;
-            continue;
-        }
-        NSMutableIndexSet *controls = [NSMutableIndexSet indexSet];
-        NSDictionary<NSValue *, NSNumber *> *replacements = foreign.count
-            ? GAForeignGlyphsToReplace(display, foreign, font, controls) : nil;
-        if (controls.count) {
-            [controls enumerateRangesWithOptions:NSEnumerationReverse usingBlock:^(NSRange range, BOOL *stop) {
-                (void)stop;
-                [sourceIndices removeObjectsInRange:range];
-                [display deleteCharactersInRange:range];
-            }];
-            attachmentBaselinePasses = 0;
-            continue;
-        }
-        if (!replacements.count) {
-            result = hits;
-            break;
-        }
-        NSArray<NSValue *> *ranges = [replacements.allKeys sortedArrayUsingComparator:
-            ^NSComparisonResult(NSValue *a, NSValue *b) {
-                return a.rangeValue.location > b.rangeValue.location ? NSOrderedAscending : NSOrderedDescending;
-            }];
-        BOOL displayChanged = NO;
-        for (NSValue *value in ranges) {
-            NSRange range = value.rangeValue;
-            NSString *base = [display.string substringWithRange:range];
-            NSDictionary *attributes = [display attributesAtIndex:range.location effectiveRange:NULL];
-            NSMutableDictionary *native = [attributes mutableCopy];
-            native[NSFontAttributeName] = font;
-            [native removeObjectForKey:NSGlyphInfoAttributeName];
-            NSAttributedString *replacement = [self displayStringForGlyphIDs:@[replacements[value]]
-                baseString:base font:font attributes:native];
-            if (replacement && ![replacement isEqualToAttributedString:
-                    [display attributedSubstringFromRange:range]]) {
-                GAReplaceSeedDisplayRange(display, sourceIndices, range, replacement);
-                displayChanged = YES;
-            }
-        }
-        if (!displayChanged) {
-            result = hits;
-            break;
-        }
-        attachmentBaselinePasses = 0;
-    }
+    NSArray *result = GALayoutAndRepairDisplay(self.textView, display, font, self.vertical,
+        self.document.fontBox, sourceIndices, atomic, self.text, sourceRange);
     if (displayIndices) *displayIndices = sourceIndices;
     return result;
 }

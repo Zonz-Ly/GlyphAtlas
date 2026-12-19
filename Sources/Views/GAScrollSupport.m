@@ -1,5 +1,13 @@
 #import "GAScrollSupport.h"
 
+void GASetToolbarContentOverlap(NSWindow *window, BOOL overlapsToolbar) {
+    BOOL transparent = !overlapsToolbar;
+    NSTitlebarSeparatorStyle style = overlapsToolbar
+        ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone;
+    if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;
+    if (window.titlebarSeparatorStyle != style) window.titlebarSeparatorStyle = style;
+}
+
 // Ask the clip view for its actual limits, including any content insets.
 // The views use custom content sizing rather than NSScrollView magnification.
 NSRect GAScrollPositionLimits(NSScrollView *scrollView) {

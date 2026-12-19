@@ -16,6 +16,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)resetZoom;
-- (void)toggleVertical:(nullable id)sender;
+- (void)toggleWritingDirection:(nullable id)sender;
 @end
 NS_ASSUME_NONNULL_END
