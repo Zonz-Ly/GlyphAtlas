@@ -34,6 +34,12 @@ static const CGFloat GADefaultPreviewDepth = 120;
 @property (nonatomic) BOOL vertical;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
 @property (nonatomic, strong) GAComparisonFit *currentFit;
+@property (nonatomic, copy) NSIndexSet *dragSources;
+@property (nonatomic, copy) NSIndexSet *dragSlots;
+@property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
+@property (nonatomic) NSPoint dragLocation;
+- (void)restoreDragPreview;
+- (void)finishReordering;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (void)openSelection;
 - (void)removeSelection;
@@ -95,6 +101,18 @@ static const CGFloat GADefaultPreviewDepth = 120;
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeFirstResponder:self];
     [super mouseDown:event];
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    [super draggingExited:sender];
+    [self.owner restoreDragPreview];
+}
+
+- (void)concludeDragOperation:(id<NSDraggingInfo>)sender {
+    [super concludeDragOperation:sender];
+    // AppKit still displays the drag images until this callback returns.
+    [self.owner finishReordering];
+    [self displayIfNeeded];
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -275,7 +293,9 @@ static const CGFloat GADefaultPreviewDepth = 120;
     for (GAFontChoice *choice in choices) {
         if ([known containsObject:choice.reference]) continue;
         [known addObject:choice.reference];
-        [self.samples addObject:[[GAComparisonSample alloc] initWithChoice:choice]];
+        GAComparisonSample *sample = [[GAComparisonSample alloc] initWithChoice:choice];
+        [self.samples addObject:sample];
+        [self.dragPreview addObject:sample];
     }
     if (start == self.samples.count) return;
     [self.list reloadData];
@@ -290,8 +310,9 @@ static const CGFloat GADefaultPreviewDepth = 120;
 }
 
 - (void)removeSelection {
-    NSIndexSet *indexes = self.list.selectionIndexes;
+    NSIndexSet *indexes = self.dragPreview ? self.dragSources : self.list.selectionIndexes;
     if (!indexes.count) return;
+    if (self.dragSlots) [self finishReordering];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     [self.samples removeObjectsAtIndexes:indexes];
     [self.list reloadData];
@@ -384,6 +405,8 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)windowWillClose:(NSNotification *)notification { self.currentFit = nil; }
 - (void)clipBoundsDidChange:(NSNotification *)notification {
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
+    // Edge scrolling can move rows beneath a stationary pointer.
+    if (self.dragPreview) [self updateDragSlots];
     [self updateToolbarAppearance];
 }
 
@@ -516,14 +539,25 @@ static const CGFloat GADefaultPreviewDepth = 120;
     CGFloat size = MIN(self.depth * 0.6, self.currentFit.pointSize);
     if (!refresh && self.pointSize == size) return;
     self.pointSize = size;
-    for (GAComparisonItem *item in self.list.visibleItems) {
-        NSIndexPath *path = [self.list indexPathForItem:item];
-        if (path && (NSUInteger)path.item < self.samples.count) [self configureItem:item index:path.item];
+    [self updateVisibleItemsRefreshingText:YES];
+}
+
+- (void)updateVisibleItemsRefreshingText:(BOOL)refresh {
+    for (NSIndexPath *path in self.list.indexPathsForVisibleItems) {
+        if ((NSUInteger)path.item >= self.samples.count) continue;
+        GAComparisonItem *item = (id)[self.list itemAtIndexPath:path];
+        [self configureItem:item index:path.item refresh:refresh];
     }
 }
 
-- (void)configureItem:(GAComparisonItem *)item index:(NSUInteger)index {
-    [item showSample:self.samples[index] text:self.inputText vertical:self.vertical pointSize:self.pointSize size:self.flow.itemSize];
+- (void)configureItem:(GAComparisonItem *)item index:(NSUInteger)index refresh:(BOOL)refresh {
+    GAComparisonSample *sample = (self.dragPreview ?: self.samples)[index];
+    // AppKit can retain a row at its old index after a move across the viewport.
+    if (refresh || item.representedObject != sample) {
+        item.representedObject = sample;
+        [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize size:self.flow.itemSize];
+    }
+    item.view.hidden = [self.dragSlots containsIndex:index];
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section {
@@ -532,9 +566,11 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 - (NSCollectionViewItem *)collectionView:(NSCollectionView *)view itemForRepresentedObjectAtIndexPath:(NSIndexPath *)path {
     GAComparisonItem *item = [view makeItemWithIdentifier:@"Sample" forIndexPath:path];
-    [self configureItem:item index:path.item];
+    [self configureItem:item index:path.item refresh:YES];
     return item;
 }
+
+#pragma mark - Reordering
 
 - (id<NSPasteboardWriting>)collectionView:(NSCollectionView *)view pasteboardWriterForItemAtIndexPath:(NSIndexPath *)path {
     NSPasteboardItem *writer = [NSPasteboardItem new];
@@ -542,57 +578,100 @@ static const CGFloat GADefaultPreviewDepth = 120;
     return writer;
 }
 
+- (void)collectionView:(NSCollectionView *)view draggingSession:(NSDraggingSession *)session
+      willBeginAtPoint:(NSPoint)point forItemsAtIndexPaths:(NSSet<NSIndexPath *> *)paths {
+    NSMutableIndexSet *sources = [NSMutableIndexSet indexSet];
+    for (NSIndexPath *path in paths) [sources addIndex:path.item];
+    self.dragSources = sources;
+    self.dragSlots = self.dragSources;
+    [self updateVisibleItemsRefreshingText:NO];
+}
+
+// Move empty slots, never a second copy of the glyphs riding under the pointer.
+// The saved order stays unchanged until the drop is accepted.
+- (void)moveDragSlotsTo:(NSIndexSet *)slots {
+    NSIndexSet *old = self.dragSlots;
+    if ([old isEqualToIndexSet:slots]) return;
+    NSCollectionView *view = self.list;
+    [view.animator performBatchUpdates:^{
+        NSArray *moving = [self.dragPreview objectsAtIndexes:old];
+        [self.dragPreview removeObjectsAtIndexes:old];
+        [self.dragPreview insertObjects:moving atIndexes:slots];
+        self.dragSlots = slots;
+        NSUInteger target = slots.firstIndex;
+        for (NSUInteger source = old.firstIndex; source != NSNotFound; source = [old indexGreaterThanIndex:source]) {
+            [view moveItemAtIndexPath:[NSIndexPath indexPathForItem:source inSection:0]
+                          toIndexPath:[NSIndexPath indexPathForItem:target inSection:0]];
+            target = [slots indexGreaterThanIndex:target];
+        }
+    } completionHandler:nil];
+    [self updateVisibleItemsRefreshingText:NO];
+}
+
+- (void)updateDragSlots {
+    NSPoint point = [self.list convertPoint:self.dragLocation fromView:nil];
+    CGFloat position = self.vertical ? point.x / self.flow.itemSize.width : point.y / self.flow.itemSize.height;
+    // Leave discontiguous selections in place until dragged off the source.
+    if ([self.dragSlots isEqualToIndexSet:self.dragSources] && position >= 0 &&
+        [self.dragSources containsIndex:(NSUInteger)position]) return;
+    // Always hit-test against the original slots, even while neighbors are moving.
+    NSUInteger insertion = MIN((NSInteger)self.samples.count, MAX(0, lround(position)));
+    insertion -= [self.dragSources countOfIndexesInRange:NSMakeRange(0, insertion)];
+    [self moveDragSlotsTo:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(insertion, self.dragSources.count)]];
+}
+
+- (void)restoreDragPreview {
+    if (!self.dragPreview) return;
+    [self moveDragSlotsTo:self.dragSources];
+    self.dragPreview = nil;
+}
+
 - (NSDragOperation)collectionView:(NSCollectionView *)view validateDrop:(id<NSDraggingInfo>)info
                 proposedIndexPath:(NSIndexPath **)path dropOperation:(NSCollectionViewDropOperation *)operation {
-    if (info.draggingSource != view) return NSDragOperationNone;
-    NSPoint point = [view convertPoint:info.draggingLocation fromView:nil];
-    CGFloat position = self.vertical ? point.x / self.flow.itemSize.width : point.y / self.flow.itemSize.height;
-    NSInteger insertion = MIN((NSInteger)self.samples.count, MAX(0, lround(position)));
-    *path = [NSIndexPath indexPathForItem:insertion inSection:0];
-    *operation = NSCollectionViewDropBefore;
+    if (info.draggingSource != view || !self.dragSources) return NSDragOperationNone;
+    if (!self.dragPreview) self.dragPreview = [self.samples mutableCopy];
+    self.dragLocation = info.draggingLocation;
+    [self updateDragSlots];
+    *path = [NSIndexPath indexPathForItem:self.dragSlots.firstIndex inSection:0];
+    *operation = NSCollectionViewDropOn;
+    info.draggingFormation = NSDraggingFormationNone;
     info.animatesToDestination = YES;
     return NSDragOperationMove;
 }
 
 - (BOOL)collectionView:(NSCollectionView *)view acceptDrop:(id<NSDraggingInfo>)info
              indexPath:(NSIndexPath *)path dropOperation:(NSCollectionViewDropOperation)operation {
-    NSPasteboard *board = info.draggingPasteboard;
-    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
-    for (NSPasteboardItem *item in board.pasteboardItems) {
-        NSString *value = [item stringForType:GAComparisonDragType];
-        if (value && (NSUInteger)value.integerValue < self.samples.count) [indexes addIndex:value.integerValue];
-    }
-    if (!indexes.count) return NO;
-    NSUInteger insertion = MIN((NSUInteger)path.item, self.samples.count);
-    insertion -= [indexes countOfIndexesInRange:NSMakeRange(0, insertion)];
-    NSIndexSet *destination = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(insertion, indexes.count)];
-
-    // The slots stay fixed. Give each drag image the frame of its final slot,
-    // including when the collection itself has nothing to move.
+    if (info.draggingSource != view || !self.dragPreview) return NO;
+    BOOL moved = ![self.dragSlots isEqualToIndexSet:self.dragSources];
     [info enumerateDraggingItemsWithOptions:0 forView:view classes:@[NSPasteboardItem.class] searchOptions:@{}
         usingBlock:^(NSDraggingItem *item, NSInteger idx, BOOL *stop) {
             (void)idx; (void)stop;
             NSPasteboardItem *writer = item.item;
             NSUInteger source = [writer stringForType:GAComparisonDragType].integerValue;
-            NSUInteger rank = [indexes countOfIndexesInRange:NSMakeRange(0, source)];
-            NSIndexPath *target = [NSIndexPath indexPathForItem:insertion + rank inSection:0];
+            NSUInteger rank = [self.dragSources countOfIndexesInRange:NSMakeRange(0, source)];
+            NSUInteger slot = moved ? self.dragSlots.firstIndex + rank : source;
+            NSIndexPath *target = [NSIndexPath indexPathForItem:slot inSection:0];
             item.draggingFrame = [view layoutAttributesForItemAtIndexPath:target].frame;
         }];
-    if ([indexes isEqualToIndexSet:destination]) return YES;
-
-    [view.animator performBatchUpdates:^{
-        NSArray *moving = [self.samples objectsAtIndexes:indexes];
-        [self.samples removeObjectsAtIndexes:indexes];
-        [self.samples insertObjects:moving atIndexes:destination];
-        __block NSUInteger next = insertion;
-        [indexes enumerateIndexesUsingBlock:^(NSUInteger source, BOOL *stop) {
-            (void)stop;
-            NSIndexPath *from = [NSIndexPath indexPathForItem:source inSection:0];
-            NSIndexPath *to = [NSIndexPath indexPathForItem:next++ inSection:0];
-            [view moveItemAtIndexPath:from toIndexPath:to];
-        }];
-    } completionHandler:nil];
-    view.selectionIndexes = destination;
+    if (moved) self.samples = self.dragPreview;
+    self.dragPreview = nil;
+    if (![view.selectionIndexes isEqualToIndexSet:self.dragSlots]) view.selectionIndexes = self.dragSlots;
     return YES;
+}
+
+- (void)collectionView:(NSCollectionView *)view draggingSession:(NSDraggingSession *)session
+          endedAtPoint:(NSPoint)point dragOperation:(NSDragOperation)operation {
+    if (operation == NSDragOperationNone && self.dragSources) {
+        [self restoreDragPreview];
+        view.selectionIndexes = self.dragSources;
+        [self finishReordering];
+    }
+}
+
+- (void)finishReordering {
+    self.dragPreview = nil;
+    self.dragSlots = nil;
+    self.dragSources = nil;
+    [self updateVisibleItemsRefreshingText:NO];
 }
 @end
