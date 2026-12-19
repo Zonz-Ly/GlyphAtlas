@@ -132,20 +132,11 @@
 @end
 
 @interface GAComparisonRow : NSView
-@property (nonatomic) BOOL vertical;
 @end
 @implementation GAComparisonRow
 - (BOOL)isFlipped { return YES; }
 // Let the collection locate the row without giving the text view the click.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
-- (void)drawRect:(NSRect)dirtyRect {
-    [NSColor.separatorColor setFill];
-    NSRect line = self.bounds;
-    CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);
-    if (self.vertical) { line.origin.x = NSMaxX(line) - pixel; line.size.width = pixel; }
-    else { line.origin.y = NSMaxY(line) - pixel; line.size.height = pixel; }
-    NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
-}
 @end
 
 @implementation GAComparisonItem {
@@ -169,9 +160,7 @@
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size {
-    GAComparisonRow *row = (id)self.view;
-    row.vertical = vertical;
-    row.needsDisplay = YES;
+    NSView *row = self.view;
     row.toolTip = [NSString stringWithFormat:@"%@\n%@", sample.choice.title, sample.choice.url.path];
     [row setAccessibilityLabel:sample.choice.title];
     _label.stringValue = sample.choice.title;

@@ -97,6 +97,26 @@ static const CGFloat GADefaultPreviewDepth = 120;
 }
 @end
 
+// Draw separators behind the rows so they stay put during reordering.
+@interface GAComparisonSeparators : NSView
+@property (nonatomic, weak) GAComparisonWindowController *owner;
+@end
+
+@implementation GAComparisonSeparators
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirtyRect {
+    BOOL vertical = self.owner.vertical;
+    CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);
+    [NSColor.separatorColor setFill];
+    for (NSCollectionViewLayoutAttributes *item in [self.owner.flow layoutAttributesForElementsInRect:dirtyRect]) {
+        NSRect line = item.frame;
+        if (vertical) { line.origin.x = NSMaxX(line) - pixel; line.size.width = pixel; }
+        else { line.origin.y = NSMaxY(line) - pixel; line.size.height = pixel; }
+        NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
+    }
+}
+@end
+
 @implementation GAComparisonList
 - (BOOL)acceptsFirstResponder { return YES; }
 - (void)mouseDown:(NSEvent *)event {
@@ -111,9 +131,11 @@ static const CGFloat GADefaultPreviewDepth = 120;
 }
 
 - (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
-    if (![super prepareForDragOperation:sender]) return NO;
-    if (sender.draggingSource == self) [self.owner prepareLanding:sender];
-    return YES;
+    if (sender.draggingSource != self) return [super prepareForDragOperation:sender];
+    [self.owner prepareLanding:sender];
+    if ([super prepareForDragOperation:sender]) return YES;
+    [self.owner restoreDragPreview];
+    return NO;
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -220,6 +242,10 @@ static const CGFloat GADefaultPreviewDepth = 120;
     _list.owner = self;
     _list.collectionViewLayout = _flow;
     _list.backgroundColors = @[NSColor.textBackgroundColor];
+    GAComparisonSeparators *separators = [GAComparisonSeparators new];
+    separators.owner = self;
+    _list.backgroundViewScrollsWithContent = YES;
+    _list.backgroundView = separators;
     _list.selectable = YES;
     _list.allowsEmptySelection = YES;
     _list.allowsMultipleSelection = YES;
@@ -300,6 +326,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     }
     if (start == self.samples.count) return;
     [self.list reloadData];
+    self.list.backgroundView.needsDisplay = YES;
     self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:start];
     [self revealSelection];
     [self fitText];
@@ -317,6 +344,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     self.list.selectionIndexes = NSIndexSet.indexSet;
     [self.samples removeObjectsAtIndexes:indexes];
     [self.list reloadData];
+    self.list.backgroundView.needsDisplay = YES;
     if (self.samples.count) {
         self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:MIN(indexes.firstIndex, self.samples.count - 1)];
         [self revealSelection];
@@ -481,6 +509,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     if (NSEqualSizes(old, size) && (self.currentFit || !self.samples.count)) return;
     self.flow.itemSize = size;
     [self.flow invalidateLayout];
+    self.list.backgroundView.needsDisplay = YES;
     BOOL sameLength = self.vertical ? old.height == size.height : old.width == size.width;
     if (!self.currentFit || !sameLength) [self fitText];
     else [self fitDepth];
@@ -630,10 +659,18 @@ static const CGFloat GADefaultPreviewDepth = 120;
                 proposedIndexPath:(NSIndexPath **)path dropOperation:(NSCollectionViewDropOperation *)operation {
     if (info.draggingSource != view || !self.dragSources) return NSDragOperationNone;
     if (!self.dragPreview) self.dragPreview = [self.samples mutableCopy];
-    // Keep the source visible through drag setup, until the first live drag update.
     if (!self.dragSlots) {
         self.dragSlots = self.dragSources;
-        [self updateVisibleItemsRefreshingText:NO];
+        // Keep the source painted for one refresh as AppKit picks up the drag.
+        CABasicAnimation *hold = [CABasicAnimation animationWithKeyPath:@"hidden"];
+        hold.fromValue = hold.toValue = @NO;
+        hold.duration = 1.0 / MAX(60, view.window.screen.maximumFramesPerSecond);
+        for (NSIndexPath *source in view.indexPathsForVisibleItems) {
+            if (![self.dragSources containsIndex:source.item]) continue;
+            NSView *row = [view itemAtIndexPath:source].view;
+            row.hidden = YES;
+            [row.layer addAnimation:hold forKey:@"lift"];
+        }
     }
     self.dragLocation = info.draggingLocation;
     [self updateDragSlots];
@@ -649,6 +686,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 // The position animation replaces any unfinished slot move, leaving layout intact.
 - (void)prepareRow:(NSView *)row atReleasePoint:(NSPoint)release {
     CALayer *layer = row.layer;
+    [layer removeAnimationForKey:@"lift"];
     NSPoint destination = row.frame.origin;
     if (!layer || NSEqualPoints(release, destination)) {
         [layer removeAnimationForKey:@"position"];
