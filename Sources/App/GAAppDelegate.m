@@ -106,6 +106,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 }
 
 @interface GASavedItemsMenu : NSMenu
+@property(nonatomic, weak) id<GASavedTextTarget> textTarget;
 @property(nonatomic, weak) GAMainWindowController *controller;
 @property(nonatomic, readonly) BOOL paletteMenu;
 @property(nonatomic, readonly) BOOL deleting;
@@ -135,7 +136,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
         : (self.paletteMenu ? @selector(useSavedPalette:) : @selector(useSavedText:));
     NSMenuItem *item = GAAddMenuItem(self, title, action, @"", target);
     item.representedObject = value;
-    item.enabled = self.deleting || self.controller.fontURL != nil;
+    item.enabled = self.deleting || (self.paletteMenu ? self.controller.fontURL != nil : self.textTarget.canUseSavedText);
     return item;
 }
 @end
@@ -695,7 +696,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
                                                action:nil keyEquivalent:@""];
     GASavedItemsMenu *menu = [[GASavedItemsMenu alloc] initWithTitle:item.title paletteMenu:NO deleting:NO];
     menu.delegate = self;
-    menu.controller = window ? (GAMainWindowController *)window.windowController : self.activeMainWindowController;
+    menu.textTarget = window ? (id<GASavedTextTarget>)window.windowController : self.activeMainWindowController;
     [self rebuildSavedTextMenu:menu];
     item.submenu = menu;
     GAApplyMenuItemImage(item);
@@ -727,8 +728,8 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 - (void)rebuildSavedTextMenu:(GASavedItemsMenu *)menu {
     [menu removeAllItems];
     NSArray<NSString *> *texts = [self.preferences arrayForKey:GASavedTextsKey];
-    NSString *current = menu.controller.inputText;
-    BOOL canSave = menu.controller.fontURL && current.length && ![texts containsObject:current];
+    NSString *current = menu.textTarget.inputText;
+    BOOL canSave = menu.textTarget.canUseSavedText && current.length && ![texts containsObject:current];
     NSMenuItem *command;
     if (menu.deleting ? texts.count > 0 : canSave) {
         NSString *title = menu.deleting
@@ -755,9 +756,9 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 }
 
 - (void)saveCurrentText:(NSMenuItem *)sender {
-    GAMainWindowController *controller = ((GASavedItemsMenu *)sender.menu).controller;
-    NSString *text = controller.inputText;
-    if (!controller.fontURL || !text.length) return;
+    id<GASavedTextTarget> target = ((GASavedItemsMenu *)sender.menu).textTarget;
+    NSString *text = target.inputText;
+    if (!target.canUseSavedText || !text.length) return;
     NSMutableArray *texts = [[self.preferences arrayForKey:GASavedTextsKey] mutableCopy]
         ?: [NSMutableArray array];
     if ([texts containsObject:text]) return;
@@ -766,7 +767,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
 }
 
 - (void)useSavedText:(NSMenuItem *)sender {
-    [((GASavedItemsMenu *)sender.menu).controller replaceInputText:sender.representedObject];
+    [((GASavedItemsMenu *)sender.menu).textTarget replaceInputText:sender.representedObject];
 }
 
 - (void)deleteSavedItem:(NSMenuItem *)sender {
@@ -794,6 +795,7 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
                                                             paletteMenu:applyMenu.paletteMenu deleting:YES];
     deleteMenu.delegate = self;
     deleteMenu.controller = applyMenu.controller;
+    deleteMenu.textTarget = applyMenu.textTarget;
     alternate.submenu = deleteMenu;
     [self rebuildSavedItemsMenu:deleteMenu];
     return alternate;
@@ -817,9 +819,17 @@ static NSString *const GAComparisonsKey = @"GAComparisons";
     BOOL isEditMenu = root == self.editMenu;
     NSMenuItem *apply = isEditMenu ? self.savedTextItem : self.colorsItem;
     NSMenuItem *alternate = isEditMenu ? self.deleteSavedTextItem : self.deletePalettesItem;
-    ((GASavedItemsMenu *)apply.submenu).controller = controller;
-    ((GASavedItemsMenu *)alternate.submenu).controller = controller;
-    apply.enabled = controller.fontURL != nil;
+    GASavedItemsMenu *items = (GASavedItemsMenu *)apply.submenu;
+    GASavedItemsMenu *deleting = (GASavedItemsMenu *)alternate.submenu;
+    if (isEditMenu) {
+        id<GASavedTextTarget> target = self.activeComparison;
+        if (!target) target = controller;
+        items.textTarget = deleting.textTarget = target;
+        apply.enabled = target.canUseSavedText;
+    } else {
+        items.controller = deleting.controller = controller;
+        apply.enabled = controller.fontURL != nil;
+    }
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {

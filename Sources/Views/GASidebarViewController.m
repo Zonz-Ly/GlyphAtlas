@@ -58,7 +58,7 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @implementation GAUndoGlyphSelection
 @end
 
-@interface GASidebarViewController () <NSTextFieldDelegate,
+@interface GASidebarViewController () <NSSearchFieldDelegate,
                                        NSTableViewDataSource,
                                        NSTableViewDelegate, GAGlyphGalleryDataSource,
                                        NSCollectionViewDelegate, GAGlyphListActions>
@@ -151,37 +151,27 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 280, 760)];
 }
 
-- (NSTextField *)newInputFieldForToolbar:(BOOL)toolbar {
-    NSTextField *field = toolbar
-        ? [[GAGlyphInputField alloc] initWithFrame:NSZeroRect]
-        : [[GASearchField alloc] initWithFrame:NSZeroRect];
+- (GASearchField *)newSidebarInputField {
+    GASearchField *field = [[GASearchField alloc] initWithFrame:NSZeroRect];
     field.translatesAutoresizingMaskIntoConstraints = NO;
-    NSControlSize controlSize = NSControlSizeLarge;
-    if (toolbar) {
-        if (@available(macOS 26.0, *)) controlSize = NSControlSizeExtraLarge;
-        field.bezelStyle = NSTextFieldRoundedBezel;
-    } else {
-        field.placeholderString = NSLocalizedString(@"Enter text", @"Enter text");
-        NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
-        cell.searchButtonCell = nil;
-        cell.cancelButtonCell = nil;
-        [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-            forOrientation:NSLayoutConstraintOrientationHorizontal];
-    }
-    field.controlSize = controlSize;
+    field.placeholderString = NSLocalizedString(@"Enter text", @"Enter text");
+    NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
+    cell.searchButtonCell = nil;
+    cell.cancelButtonCell = nil;
+    [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+        forOrientation:NSLayoutConstraintOrientationHorizontal];
+    field.controlSize = NSControlSizeLarge;
     field.font = [NSFont systemFontOfSize:0];
-    // Custom selection attributes live in the field's attributed string and
-    // must survive the field editor's edit cycle.
     field.allowsEditingTextAttributes = YES;
     field.delegate = self;
-    field.accessibilityLabel = NSLocalizedString(@"Enter text", @"Enter text");
+    field.accessibilityLabel = field.placeholderString;
     return field;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.sidebarInputField = (GASearchField *)[self newInputFieldForToolbar:NO];
+    self.sidebarInputField = [self newSidebarInputField];
     self.inputField = self.sidebarInputField;
     self.inputEditor = [[GAGlyphInputEditor alloc] initWithTextKit2];
     self.inputEditor.fieldEditor = YES;
@@ -354,13 +344,8 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)useInputInToolbar:(BOOL)toolbar {
-    if (toolbar && !self.toolbarInputField) {
-        GAGlyphInputField *field = (GAGlyphInputField *)[self newInputFieldForToolbar:YES];
-        self.toolbarInputField = field;
-        [field setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression
-                          forOrientation:NSLayoutConstraintOrientationHorizontal];
-        [field.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
-    }
+    if (toolbar && !self.toolbarInputField)
+        self.toolbarInputField = [GAGlyphInputField toolbarInputWithDelegate:self];
     NSTextField *input = toolbar ? self.toolbarInputField : self.sidebarInputField;
     if (input == self.inputField) return;
     // Both controls use the same editor and undo history, one at a time.
@@ -1136,16 +1121,8 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     BOOL backwards = commandSelector == @selector(insertBacktab:);
     if (control == self.inputField && (commandSelector == @selector(insertTab:) || backwards)) {
         if (textView.hasMarkedText) return NO;
-        NSArray<NSString *> *texts = [NSUserDefaults.standardUserDefaults arrayForKey:GASavedTextsKey];
-        if (!texts.count) {
-            NSBeep();
-            return YES;
-        }
-        NSUInteger current = [texts indexOfObject:self.text];
-        NSUInteger next = backwards
-            ? (current == NSNotFound || current == 0 ? texts.count - 1 : current - 1)
-            : (current == NSNotFound || current + 1 == texts.count ? 0 : current + 1);
-        [self replaceInputText:texts[next]];
+        NSString *next = GANextSavedText(self.text, backwards);
+        if (next) [self replaceInputText:next];
         return YES;
     }
     if (commandSelector == @selector(cancelOperation:) ||

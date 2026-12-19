@@ -12,6 +12,15 @@ FOUNDATION_EXPORT NSString *const GANavigationSourceIDAttributeName;
 FOUNDATION_EXPORT NSNotificationName const GAInputBlankClickNotification;
 FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 
+@protocol GASavedTextTarget <NSObject>
+@property (nonatomic, readonly) BOOL canUseSavedText;
+@property (nonatomic, readonly) NSString *inputText;
+- (void)replaceInputText:(NSString *)text;
+@end
+
+FOUNDATION_EXPORT NSString * _Nullable GANextSavedText(NSString *currentText, BOOL backwards);
+FOUNDATION_EXPORT NSArray<NSToolbarItemIdentifier> *GAToolbarInputTrailingSpaces(void);
+
 /// Let AppKit validate and end field editing outside the clicked window.
 FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 
@@ -22,6 +31,7 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @interface GASearchField : NSSearchField
 @end
 @interface GAGlyphInputField : NSTextField
++ (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate;
 @end
 /// Both the input editor and the multi-character preview require TextKit 2.
 @interface GATextKit2View : NSTextView

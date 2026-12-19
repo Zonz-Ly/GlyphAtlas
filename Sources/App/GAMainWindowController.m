@@ -725,6 +725,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Input
 
+- (BOOL)canUseSavedText { return self.fontURL != nil; }
+
 - (NSString *)inputText {
     return self.sidebarViewController.text;
 }
@@ -2675,14 +2677,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
     if (hidden) {
         [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
-        if (@available(macOS 27.0, *)) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:1];
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:2];
-        } else if (@available(macOS 26.0, *)) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:1];
-        } else {
-            [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:1];
-        }
+        for (NSToolbarItemIdentifier space in GAToolbarInputTrailingSpaces())
+            [toolbar insertItemWithItemIdentifier:space atIndex:toolbar.items.count];
     } else {
         [toolbar insertItemWithItemIdentifier:GAFontNameItem atIndex:0];
         [toolbar insertItemWithItemIdentifier:NSToolbarSidebarTrackingSeparatorItemIdentifier atIndex:1];

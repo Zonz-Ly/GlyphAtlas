@@ -5,6 +5,25 @@
 
 NSString *const GASavedTextsKey = @"GASavedTexts";
 
+NSString *GANextSavedText(NSString *currentText, BOOL backwards) {
+    NSArray<NSString *> *texts = [NSUserDefaults.standardUserDefaults arrayForKey:GASavedTextsKey];
+    if (!texts.count) {
+        NSBeep();
+        return nil;
+    }
+    NSUInteger current = [texts indexOfObject:currentText];
+    NSUInteger next = backwards
+        ? (current == NSNotFound || current == 0 ? texts.count - 1 : current - 1)
+        : (current == NSNotFound || current + 1 == texts.count ? 0 : current + 1);
+    return texts[next];
+}
+
+NSArray<NSToolbarItemIdentifier> *GAToolbarInputTrailingSpaces(void) {
+    if (@available(macOS 27.0, *)) return @[NSToolbarSpaceItemIdentifier, NSToolbarSpaceItemIdentifier];
+    if (@available(macOS 26.0, *)) return @[NSToolbarSpaceItemIdentifier];
+    return @[NSToolbarFlexibleSpaceItemIdentifier];
+}
+
 #pragma mark - Native input menus
 
 typedef NS_OPTIONS(NSUInteger, GAInputMenuOptions) {
@@ -696,6 +715,23 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 
 @implementation GAGlyphInputField
 + (Class)cellClass { return GAGlyphInputCell.class; }
+
++ (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate {
+  GAGlyphInputField *field = [[self alloc] initWithFrame:NSZeroRect];
+  field.translatesAutoresizingMaskIntoConstraints = NO;
+  field.bezelStyle = NSTextFieldRoundedBezel;
+  if (@available(macOS 26.0, *)) field.controlSize = NSControlSizeExtraLarge;
+  else field.controlSize = NSControlSizeLarge;
+  field.font = [NSFont systemFontOfSize:0];
+  // Keep separator markers through editing. The field editor accepts plain text.
+  field.allowsEditingTextAttributes = YES;
+  field.delegate = delegate;
+  field.accessibilityLabel = NSLocalizedString(@"Enter text", @"Enter text");
+  [field setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression
+                   forOrientation:NSLayoutConstraintOrientationHorizontal];
+  [field.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
+  return field;
+}
 
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];

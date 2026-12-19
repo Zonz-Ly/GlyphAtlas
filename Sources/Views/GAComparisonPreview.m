@@ -113,7 +113,8 @@
 @end
 @implementation GAComparisonRow
 - (BOOL)isFlipped { return YES; }
-- (NSView *)hitTest:(NSPoint)point { return nil; }
+// Let the collection locate the row without giving the text view the click.
+- (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 - (void)drawRect:(NSRect)dirtyRect {
     if (self.selected) {
         [[NSColor.selectedContentBackgroundColor colorWithAlphaComponent:0.16] setFill];

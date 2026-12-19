@@ -11,24 +11,6 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static const CGFloat GADefaultPreviewDepth = 120;
 
-// Toolbar ancestors can consume a context click before it reaches the segment.
-@interface GAComparisonWindow : GAFontDropWindow
-@end
-
-@implementation GAComparisonWindow
-- (void)sendEvent:(NSEvent *)event {
-    if (GAEventIsContextClick(event)) {
-        NSToolbarItem *first = self.toolbar.items.firstObject;
-        NSView *add = [first.itemIdentifier isEqual:GAComparisonAdd] ? first.view : nil;
-        if (add.window == self && NSPointInRect([add convertPoint:event.locationInWindow fromView:nil], add.visibleRect)) {
-            [NSMenu popUpContextMenu:add.menu withEvent:event forView:add];
-            return;
-        }
-    }
-    [super sendEvent:event];
-}
-@end
-
 @interface GAComparisonList : NSCollectionView
 @property (nonatomic, weak) GAComparisonWindowController *owner;
 @end
@@ -39,31 +21,75 @@ static const CGFloat GADefaultPreviewDepth = 120;
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) NSScrollView *scroll;
 @property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
-@property (nonatomic, strong) NSTextField *input;
+@property (nonatomic, strong) GAGlyphInputField *input;
+@property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
+@property (nonatomic, strong) NSLayoutConstraint *inputWidthLimit;
 @property (nonatomic, strong) NSMenu *listsMenu;
 @property (nonatomic, strong) GAComparisonTextView *measure;
-@property (nonatomic, copy) NSString *text;
+@property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) CGFloat depth;
 @property (nonatomic) CGFloat pointSize;
 @property (nonatomic) BOOL vertical;
 @property (nonatomic) NSUInteger generation;
+- (void)updateItemSizeForViewport:(NSSize)viewport;
 - (void)openSelection;
 - (void)removeSelection;
 - (void)pasteText;
 @end
 
-@implementation GAComparisonList
-- (BOOL)acceptsFirstResponder { return YES; }
-- (void)mouseDown:(NSEvent *)event {
-    [self.window makeFirstResponder:self];
-    if (event.clickCount == 2) {
-        NSIndexPath *path = [self indexPathForItemAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+@interface GAComparisonClipView : NSClipView
+@end
+
+@implementation GAComparisonClipView
+- (void)setFrameSize:(NSSize)size {
+    // Flow layout validates the old row width during the clip resize, before windowDidResize:.
+    GAComparisonList *list = self.documentView;
+    if (list && !NSEqualSizes(size, self.frame.size)) [list.owner updateItemSizeForViewport:size];
+    [super setFrameSize:size];
+}
+@end
+
+@interface GAComparisonWindow : GAFontDropWindow
+@end
+
+@implementation GAComparisonWindow
+- (void)sendEvent:(NSEvent *)event {
+    GAComparisonWindowController *owner = (id)self.windowController;
+    if (event.type == NSEventTypeKeyDown && event.keyCode == 48 &&
+        ![self.firstResponder isKindOfClass:NSText.class] &&
+        (GAModifiersAre(event.modifierFlags, 0) || GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))) {
+        if (GAEndInputEditingOutsideWindow(self)) [self makeFirstResponder:owner.input];
+        return;
+    }
+    if (GAEventIsContextClick(event)) {
+        // Toolbar ancestors can consume a context click before it reaches the segment.
+        NSToolbarItem *first = self.toolbar.items.firstObject;
+        NSView *add = [first.itemIdentifier isEqual:GAComparisonAdd] ? first.view : nil;
+        if (add.window == self && NSPointInRect([add convertPoint:event.locationInWindow fromView:nil], add.visibleRect)) {
+            [NSMenu popUpContextMenu:add.menu withEvent:event forView:add];
+            return;
+        }
+    } else if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2) {
+        // Resolve the clicked row before collection selection or drag tracking consumes the event.
+        GAComparisonList *list = owner.list;
+        NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
+        NSIndexPath *path = NSPointInRect(point, list.visibleRect) ? [list indexPathForItemAtPoint:point] : nil;
         if (path) {
-            if (![self.selectionIndexPaths containsObject:path]) self.selectionIndexPaths = [NSSet setWithObject:path];
-            [self.owner openSelection];
+            [self makeFirstResponder:list];
+            list.selectionIndexPaths = [NSSet setWithObject:path];
+            [owner openSelection];
             return;
         }
     }
+    [super sendEvent:event];
+}
+@end
+
+@implementation GAComparisonList
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)mouseDown:(NSEvent *)event {
+    if (!GAEndInputEditingOutsideWindow(self.window)) return;
+    [self.window makeFirstResponder:self];
     [super mouseDown:event];
 }
 
@@ -116,6 +142,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     __weak typeof(self) weakSelf = self;
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
     window.releasedWhenClosed = NO;
+    window.autorecalculatesKeyViewLoop = YES;
     window.contentMinSize = NSMakeSize(350, 220);
     window.title = settings[@"name"] ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
     window.titleVisibility = NSWindowTitleHidden;
@@ -125,31 +152,32 @@ static const CGFloat GADefaultPreviewDepth = 120;
     _samples = [NSMutableArray array];
     _depth = [settings[@"depth"] doubleValue] ?: GADefaultPreviewDepth;
     _vertical = [settings[@"vertical"] boolValue];
-    _text = settings[@"text"] ?: @"";
+    _inputText = settings[@"text"] ?: @"";
     _pointSize = 36;
     _measure = [[GAComparisonTextView alloc] initWithTextKit2];
 
-    _input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 420, 28)];
-    _input.translatesAutoresizingMaskIntoConstraints = NO;
-    _input.bezelStyle = NSTextFieldRoundedBezel;
-    _input.controlSize = NSControlSizeLarge;
-    _input.font = [NSFont systemFontOfSize:0];
-    _input.usesSingleLineMode = YES;
-    _input.allowsEditingTextAttributes = NO;
+    _input = [GAGlyphInputField toolbarInputWithDelegate:self];
     _input.placeholderString = NSLocalizedString(@"Enter text", @"Comparison text");
-    _input.accessibilityLabel = _input.placeholderString;
-    _input.stringValue = _text;
-    _input.delegate = self;
-    [_input setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [_input.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
-    [_input setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [_input.widthAnchor constraintLessThanOrEqualToConstant:10000].active = YES;
+    _inputWidthLimit = [_input.widthAnchor constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
+    _inputWidthLimit.active = YES;
+    _inputEditor = [[GAGlyphInputEditor alloc] initWithTextKit2];
+    _inputEditor.fieldEditor = YES;
+    _inputEditor.allowsUndo = YES;
+    _inputEditor.inputUndoManager = window.undoManager;
+    _input.attributedStringValue = GAFieldTextFromModelText([[NSAttributedString alloc] initWithString:_inputText],
+        _input.font, NSColor.controlTextColor);
+    for (NSNotificationName name in @[NSUndoManagerDidUndoChangeNotification, NSUndoManagerDidRedoChangeNotification])
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inputUndoDidChange:)
+            name:name object:window.undoManager];
+    window.delegate = self;
     NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:NSUUID.UUID.UUIDString];
     toolbar.delegate = self;
     toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+    if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
     window.toolbar = toolbar;
 
     _scroll = [[NSScrollView alloc] initWithFrame:window.contentView.bounds];
+    _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];
     _scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _scroll.automaticallyAdjustsContentInsets = NO;
     _scroll.drawsBackground = NO;
@@ -174,7 +202,6 @@ static const CGFloat GADefaultPreviewDepth = 120;
     pinch.allowedTouchTypes = NSTouchTypeMaskDirect;
     [_scroll addGestureRecognizer:pinch];
     [window.contentView addSubview:_scroll];
-    window.delegate = self;
     [self updateDirection];
     [self appendChoices:choices];
     window.initialFirstResponder = _input;
@@ -182,7 +209,12 @@ static const CGFloat GADefaultPreviewDepth = 120;
     return self;
 }
 
-- (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar { return @[GAComparisonAdd, GAComparisonInput]; }
+- (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
+    return [@[GAComparisonAdd, GAComparisonInput] arrayByAddingObjectsFromArray:GAToolbarInputTrailingSpaces()];
+}
+- (NSSet *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
+    return [NSSet setWithArray:[self toolbarAllowedItemIdentifiers:toolbar]];
+}
 - (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar { return [self toolbarDefaultItemIdentifiers:toolbar]; }
 
 - (NSToolbarItem *)toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier
@@ -202,7 +234,8 @@ static const CGFloat GADefaultPreviewDepth = 120;
     } else if ([identifier isEqual:GAComparisonInput]) {
         item.label = self.input.placeholderString;
         item.view = self.input;
-        item.bordered = YES;
+        if (@available(macOS 26.0, *)) item.bordered = YES;
+        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
     } else return nil;
     return item;
 }
@@ -215,7 +248,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (NSDictionary *)snapshot {
     NSMutableArray *refs = [NSMutableArray array];
     for (GAComparisonSample *sample in self.samples) [refs addObject:sample.choice.reference];
-    return @{@"fonts":refs, @"vertical":@(self.vertical), @"depth":@(self.depth), @"text":self.text};
+    return @{@"fonts":refs, @"vertical":@(self.vertical), @"depth":@(self.depth), @"text":self.inputText};
 }
 
 - (void)appendChoices:(NSArray<GAFontChoice *> *)choices {
@@ -236,7 +269,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 - (void)openSelection {
     for (GAComparisonSample *sample in [self.samples objectsAtIndexes:self.list.selectionIndexes])
-        self.openChoice(sample.choice, self.text, self.vertical);
+        self.openChoice(sample.choice, self.inputText, self.vertical);
 }
 
 - (void)removeSelection {
@@ -258,29 +291,83 @@ static const CGFloat GADefaultPreviewDepth = 120;
         ? NSCollectionViewScrollPositionNearestVerticalEdge : NSCollectionViewScrollPositionNearestHorizontalEdge];
 }
 
-- (void)controlTextDidChange:(NSNotification *)notification {
-    self.text = GANormalizeInputLineBreaks(self.input.stringValue);
+#pragma mark - Input
+
+- (NSText *)windowWillReturnFieldEditor:(NSWindow *)sender toObject:(id)client {
+    return client == self.input ? self.inputEditor : nil;
+}
+
+- (BOOL)canUseSavedText { return YES; }
+
+- (void)insertText:(NSString *)text range:(NSRange)range {
+    if (!GAEndInputEditingOutsideWindow(self.window)) return;
+    if (!self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
+    if (!self.input.currentEditor && ![self.window makeFirstResponder:self.input]) return;
+    [self prepareInputEditor];
+    [self.inputEditor insertText:text replacementRange:range];
+}
+
+- (void)replaceInputText:(NSString *)text {
+    [self insertText:text range:NSMakeRange(0, self.inputText.length)];
+}
+
+- (void)pasteText {
+    NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+    if (text.length) [self insertText:GANormalizeInputLineBreaks(text) range:NSMakeRange(self.inputText.length, 0)];
+}
+
+- (void)prepareInputEditor {
+    self.inputEditor.richText = NO;
+    self.inputEditor.usesFontPanel = NO;
+    self.inputEditor.typingAttributes = GAInputTextAttributes(self.input.font, NSColor.controlTextColor);
+}
+
+- (void)controlTextDidBeginEditing:(NSNotification *)notification {
+    [self prepareInputEditor];
+}
+
+- (void)inputUndoDidChange:(NSNotification *)notification {
+    if (!self.input.currentEditor) self.input.attributedStringValue = self.inputEditor.textStorage;
+    [self updateInputText];
+}
+
+- (void)updateInputText {
+    NSString *text = GAModelStringFromFieldText(self.inputEditor.textStorage);
+    if ([self.inputText isEqual:text]) return;
+    self.inputText = text;
     [self fitText];
 }
 
+- (void)controlTextDidChange:(NSNotification *)notification {
+    if (self.inputEditor.hasMarkedText) return;
+    [self updateInputText];
+}
+
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
-    if (command != @selector(insertNewline:) && command != @selector(moveDown:)) return NO;
+    if (textView.hasMarkedText) return NO;
+    if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
+        NSString *next = GANextSavedText(self.inputText, command == @selector(insertBacktab:));
+        if (next) [self replaceInputText:next];
+        return YES;
+    }
+    if (command == @selector(insertNewlineIgnoringFieldEditor:)) {
+        [textView insertText:@"\n" replacementRange:textView.selectedRange];
+        return YES;
+    }
+    if (command != @selector(insertNewline:) && command != @selector(moveDown:) &&
+        command != @selector(cancelOperation:)) return NO;
     [self.window makeFirstResponder:self.list];
     if (!self.list.selectionIndexes.count && self.samples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:0];
     [self revealSelection];
     return YES;
 }
 
-- (void)pasteText {
-    NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
-    if (!text.length) return;
-    self.text = [self.text stringByAppendingString:GANormalizeInputLineBreaks(text)];
-    self.input.stringValue = self.text;
-    [self fitText];
-}
+#pragma mark - Preview layout
 
 - (void)windowWillClose:(NSNotification *)notification { self.generation++; }
-- (void)windowDidResize:(NSNotification *)notification { [self updateItemSize]; }
+- (void)windowDidResize:(NSNotification *)notification {
+    self.inputWidthLimit.constant = NSWidth(self.window.frame);
+}
 - (void)zoomIn { [self resizeBy:GAGlyphZoomStep]; }
 - (void)zoomOut { [self resizeBy:1 / GAGlyphZoomStep]; }
 - (void)resetZoom { [self resizeBy:GADefaultPreviewDepth / self.depth]; }
@@ -298,7 +385,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     NSRect bounds = self.scroll.contentView.bounds;
     NSSize old = self.flow.itemSize;
     self.depth = MIN(720, MAX(60, self.depth * factor));
-    [self updateItemSize];
+    [self updateItemSizeForViewport:self.scroll.contentSize];
     NSSize size = self.flow.itemSize;
     if (NSEqualSizes(size, old) || !self.samples.count) return;
     [self.list layoutSubtreeIfNeeded];
@@ -318,11 +405,10 @@ static const CGFloat GADefaultPreviewDepth = 120;
     self.scroll.hasVerticalScroller = !self.vertical;
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
     [self.scroll tile];
-    [self updateItemSize];
+    [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 
-- (void)updateItemSize {
-    NSSize viewport = self.scroll.contentSize;
+- (void)updateItemSizeForViewport:(NSSize)viewport {
     CGFloat depth = round(self.depth);
     NSSize size = self.vertical ? NSMakeSize(depth + 32, floor(viewport.height))
                                 : NSMakeSize(floor(viewport.width), depth + 40);
@@ -346,7 +432,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     NSSize area = [GAComparisonItem previewAreaForSize:self.flow.itemSize];
     for (NSUInteger i=start; i<self.samples.count && limit>9; i++) {
         @autoreleasepool {
-            limit = [self.measure fittingSizeForSample:self.samples[i] text:self.text vertical:self.vertical
+            limit = [self.measure fittingSizeForSample:self.samples[i] text:self.inputText vertical:self.vertical
                 area:area maximum:round(self.depth * 0.6) limit:limit];
         }
         if (CACurrentMediaTime() >= deadline && i+1<self.samples.count) {
@@ -373,7 +459,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 }
 
 - (void)configureItem:(GAComparisonItem *)item index:(NSUInteger)index {
-    [item showSample:self.samples[index] text:self.text vertical:self.vertical pointSize:self.pointSize size:self.flow.itemSize];
+    [item showSample:self.samples[index] text:self.inputText vertical:self.vertical pointSize:self.pointSize size:self.flow.itemSize];
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section {

@@ -2,12 +2,13 @@
 #import "Views/GAAppKit.h"
 #import "Views/GAPreviewColors.h"
 #import "Font/GAFontFeatures.h"
+#import "Views/GAInput.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class GAFontChoice;
 
-@interface GAMainWindowController : NSWindowController
+@interface GAMainWindowController : NSWindowController <GASavedTextTarget>
 
 #pragma mark - Font and loading
 
@@ -20,12 +21,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) NSURL *fontFileReference;
 
 - (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance;
-
-#pragma mark - Input
-
-@property(nonatomic, readonly) NSString *inputText;
-
-- (void)replaceInputText:(NSString *)text;
 
 #pragma mark - Views and sidebar
 

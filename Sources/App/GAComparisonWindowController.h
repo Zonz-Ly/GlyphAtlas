@@ -1,8 +1,9 @@
 #import <Cocoa/Cocoa.h>
 #import "Font/GAFontBatch.h"
+#import "Views/GAInput.h"
 
 NS_ASSUME_NONNULL_BEGIN
-@interface GAComparisonWindowController : NSWindowController
+@interface GAComparisonWindowController : NSWindowController <GASavedTextTarget>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
                            menu:(NSMenu *)menu;
