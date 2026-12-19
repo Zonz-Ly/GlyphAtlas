@@ -37,6 +37,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 @property (nonatomic) BOOL vertical;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
 @property (nonatomic, strong) GAComparisonFit *currentFit;
+@property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
 @property (nonatomic, copy) NSIndexSet *dragSources;
 @property (nonatomic, copy) NSIndexSet *dragSlots;
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
@@ -597,9 +598,11 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 - (void)toggleWritingDirection:(id)sender {
     NSUInteger selected = self.selectedSample;
+    GAComparisonFit *previous = self.fits[@(round(self.depth))];
     self.vertical = !self.vertical;
     self.currentFit = nil;
     [self updateDirection];
+    self.otherDirectionFit = previous;
     [self.list reloadData];
     if (selected < self.samples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:selected]];
     [self revealSelection];
@@ -653,8 +656,39 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 - (void)fitText {
     [self.fits removeAllObjects];
+    self.otherDirectionFit = nil;
     self.currentFit = nil;
     [self fitDepth];
+}
+
+// Width variants may be grouped at the end of a large VF. Measure the widest
+// styles early, without changing display order or omitting any later checks.
+- (NSArray<GAComparisonSample *> *)initialSamples {
+    NSMutableArray<GAComparisonSample *> *wide = [NSMutableArray array];
+    CGFloat maxWidth = 0;
+    for (GAComparisonSample *sample in self.samples) {
+        CGFloat width = [sample.choice.instance.coordinates[@((uint32_t)'wdth')] doubleValue];
+        if (width <= 0 || width < maxWidth) continue;
+        if (width > maxWidth) {
+            maxWidth = width;
+            [wide removeAllObjects];
+        }
+        [wide addObject:sample];
+    }
+    if (!wide.count) return @[];
+    GAComparisonSample *largest = wide.firstObject;
+    CGFloat maximum = 0;
+    NSDictionary *attributes = @{NSFontAttributeName:[NSFont systemFontOfSize:self.depth * 0.6]};
+    for (GAComparisonSample *sample in wide) {
+        CGFloat value = self.inputText.length
+            ? [sample.choice.instance.coordinates[@((uint32_t)'wght')] doubleValue]
+            : [sample.choice.title sizeWithAttributes:attributes].width;
+        if (value > maximum) {
+            maximum = value;
+            largest = sample;
+        }
+    }
+    return [NSOrderedSet orderedSetWithArray:@[largest, wide.firstObject, wide.lastObject]].array;
 }
 
 // Only depth changes while zooming. Reuse completed measurements, or start
@@ -663,6 +697,8 @@ static const CGFloat GADefaultPreviewDepth = 120;
     if (!self.samples.count) return;
     NSSize area = [GAComparisonItem previewAreaForSize:self.maximumItemSize vertical:self.vertical];
     NSNumber *depth = @(self.vertical ? area.width : area.height);
+    if ([self.otherDirectionFit matchesArea:area vertical:self.vertical])
+        self.fits[depth] = self.otherDirectionFit;
     GAComparisonFit *cached = self.fits[depth];
     if (cached) {
         self.currentFit = cached;
@@ -674,7 +710,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
         }
         return;
     }
-    NSArray *first = self.currentFit.limitingSamples ?: @[];
+    NSArray *first = self.currentFit.limitingSamples ?: self.initialSamples;
     GAComparisonFit *fit = [[GAComparisonFit alloc] initWithArea:area vertical:self.vertical];
     self.currentFit = fit;
     for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
@@ -688,6 +724,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     // On the second pass no fonts are skipped. A font that didn't limit the
     // type size may still take the most lines at the final shared size.
     BOOL fitting = first != nil;
+    BOOL needsPreview = start == 0 && fit.measuredPointSize == 0;
     CGFloat size = MIN(self.depth * 0.6, fit.pointSize);
     if (!fitting && fit.measuredPointSize != size) start = 0;
     CFTimeInterval deadline = CACurrentMediaTime() + 0.006;
@@ -704,11 +741,12 @@ static const CGFloat GADefaultPreviewDepth = 120;
             }
         }
         if (CACurrentMediaTime() >= deadline && i+1 < samples.count) {
-            if (start == 0) {
-                if (fitting) {
-                    [fit measureDepthOfSample:fit.limitingSamples.lastObject ?: sample text:self.inputText
-                        pointSize:MIN(self.depth * 0.6, fit.pointSize) usingView:self.measure];
-                }
+            // Publish once on the first yield. The second pass can begin with
+            // much shorter lines than the ones that determined the shared size.
+            if (needsPreview) {
+                CGFloat previewSize = MIN(self.depth * 0.6, fit.pointSize);
+                for (GAComparisonSample *candidate in [fit.limitingSamples arrayByAddingObject:sample])
+                    [fit measureDepthOfSample:candidate text:self.inputText pointSize:previewSize usingView:self.measure];
                 [self showCurrentFitRefreshingLayout:YES];
             }
             __weak typeof(self) weakSelf = self;
@@ -723,7 +761,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
         return;
     }
     self.fits[depth] = fit;
-    [self showCurrentFitRefreshingLayout:start == 0];
+    [self showCurrentFitRefreshingLayout:needsPreview];
 }
 
 - (void)showCurrentFitRefreshingLayout:(BOOL)refresh {

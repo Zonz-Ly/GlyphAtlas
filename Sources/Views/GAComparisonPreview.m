@@ -41,12 +41,16 @@
     return self;
 }
 
+- (void)setVertical:(BOOL)vertical length:(CGFloat)length {
+    NSTextLayoutOrientation orientation = vertical ? NSTextLayoutOrientationVertical : NSTextLayoutOrientationHorizontal;
+    if (self.layoutOrientation != orientation) [self setLayoutOrientation:orientation];
+    self.textContainer.containerSize = NSMakeSize(length, 0);
+}
+
 - (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text vertical:(BOOL)vertical
                    area:(NSSize)area pointSize:(CGFloat)size {
     NSFont *font = [sample fontAtSize:size];
-    NSTextLayoutOrientation orientation = vertical ? NSTextLayoutOrientationVertical : NSTextLayoutOrientationHorizontal;
-    if (self.layoutOrientation != orientation) [self setLayoutOrientation:orientation];
-    self.textContainer.containerSize = NSMakeSize(vertical ? area.height : area.width, 0);
+    [self setVertical:vertical length:vertical ? area.height : area.width];
     // TextKit sizes the final empty paragraph using the typing font.
     self.typingAttributes = GAInputTextAttributes(font, self.glyphColor);
     NSTextLayoutManager *layout = self.textLayoutManager;
@@ -77,6 +81,10 @@
         _limits[0] = _limits[1] = _limits[2] = vertical ? area.width : area.height;
     }
     return self;
+}
+
+- (BOOL)matchesArea:(NSSize)area vertical:(BOOL)vertical {
+    return _vertical == vertical && NSEqualSizes(_area, area);
 }
 
 - (void)includeSample:(GAComparisonSample *)sample text:(NSString *)text usingView:(GAComparisonTextView *)view {
@@ -154,26 +162,25 @@
 @end
 
 @implementation GAComparisonItem {
-    NSTextField *_label;
+    GAComparisonTextView *_label;
     GAComparisonTextView *_preview;
 }
 - (void)loadView {
     self.view = [[GAComparisonRow alloc] initWithFrame:NSZeroRect];
-    _label = [NSTextField labelWithString:@""];
+    _label = [[GAComparisonTextView alloc] initWithTextKit2];
     _label.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize weight:NSFontWeightMedium];
     _label.textColor = NSColor.secondaryLabelColor;
-    _label.lineBreakMode = NSLineBreakByTruncatingTail;
+    _label.textContainer.maximumNumberOfLines = 1;
+    _label.textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
     _preview = [[GAComparisonTextView alloc] initWithTextKit2];
     [self.view addSubview:_label];
     [self.view addSubview:_preview];
 }
 
-// Work in horizontal coordinates. A vertical column is the same cell turned clockwise.
-static const CGFloat GALabelTop = 5, GALabelHeight = 18, GALabelGap = 1;
-static const CGFloat GAPreviewSide = 16, GAPreviewBottom = 6;
+static const CGFloat GALabelHeight = 16, GAPreviewPadding = 8, GAPreviewSide = 16;
 
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
-    CGFloat across = GALabelTop + GALabelHeight + GALabelGap + depth + GAPreviewBottom;
+    CGFloat across = GALabelHeight + 2 * GAPreviewPadding + depth;
     return vertical ? NSMakeSize(across, length) : NSMakeSize(length, across);
 }
 
@@ -186,19 +193,23 @@ static const CGFloat GAPreviewSide = 16, GAPreviewBottom = 6;
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color {
     _preview.glyphColor = color;
     NSView *row = self.view;
-    [row setAccessibilityLabel:sample.choice.title];
-    _label.stringValue = sample.choice.title;
-    CGFloat length = vertical ? size.height : size.width;
-    _label.frameRotation = vertical ? 90 : 0;
-    NSPoint origin = vertical ? NSMakePoint(size.width - GALabelTop, 15) : NSMakePoint(15, GALabelTop);
-    _label.frame = NSMakeRect(origin.x, origin.y, MAX(1, length - 30), GALabelHeight);
     NSSize area = [GAComparisonItem previewAreaForSize:size vertical:vertical];
+    CGFloat length = vertical ? area.height : area.width;
+    if (![_label.string isEqualToString:sample.choice.title]) {
+        [row setAccessibilityLabel:sample.choice.title];
+        _label.string = sample.choice.title;
+    }
+    [_label setVertical:vertical length:length];
+    // The 14 pt line sits in a 16 pt band. TextKit starts vertical lines at the right edge.
+    _label.frame = vertical
+        ? NSMakeRect(size.width - GALabelHeight, GAPreviewSide, GALabelHeight - 2, length)
+        : NSMakeRect(GAPreviewSide, 1, length, GALabelHeight - 2);
     CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize];
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, floor((across - extent) / 2));
     _preview.frame = vertical
-        ? NSMakeRect(GAPreviewBottom + offset, GAPreviewSide, area.width - 2 * offset, area.height)
-        : NSMakeRect(GAPreviewSide, GALabelTop + GALabelHeight + GALabelGap + offset,
+        ? NSMakeRect(GAPreviewPadding + offset, GAPreviewSide, area.width - 2 * offset, area.height)
+        : NSMakeRect(GAPreviewSide, GALabelHeight + GAPreviewPadding + offset,
                      area.width, area.height - 2 * offset);
     _preview.needsDisplay = YES;
 }

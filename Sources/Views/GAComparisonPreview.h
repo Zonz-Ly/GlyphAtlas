@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Shared limits for all fonts at one preview depth.
 @interface GAComparisonFit : NSObject
 - (instancetype)initWithArea:(NSSize)area vertical:(BOOL)vertical;
+- (BOOL)matchesArea:(NSSize)area vertical:(BOOL)vertical;
 - (void)includeSample:(GAComparisonSample *)sample text:(NSString *)text usingView:(GAComparisonTextView *)view;
 - (void)measureDepthOfSample:(GAComparisonSample *)sample text:(NSString *)text
                   pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view;
