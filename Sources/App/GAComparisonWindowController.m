@@ -6,6 +6,7 @@
 #import "Views/GABoundingBoxView.h"
 #import "Views/GAGlyphInteraction.h"
 #import "Views/GAScrollSupport.h"
+#import <QuartzCore/QuartzCore.h>
 
 static NSString *const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-row";
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
@@ -39,7 +40,6 @@ static const CGFloat GADefaultPreviewDepth = 120;
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
 - (void)restoreDragPreview;
-- (void)finishReordering;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (void)openSelection;
 - (void)removeSelection;
@@ -106,13 +106,6 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
     [super draggingExited:sender];
     [self.owner restoreDragPreview];
-}
-
-- (void)concludeDragOperation:(id<NSDraggingInfo>)sender {
-    [super concludeDragOperation:sender];
-    // AppKit still displays the drag images until this callback returns.
-    [self.owner finishReordering];
-    [self displayIfNeeded];
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -635,27 +628,49 @@ static const CGFloat GADefaultPreviewDepth = 120;
     *path = [NSIndexPath indexPathForItem:self.dragSlots.firstIndex inSection:0];
     *operation = NSCollectionViewDropOn;
     info.draggingFormation = NSDraggingFormationNone;
-    info.animatesToDestination = YES;
+    // Only the actual row animates after release.
+    info.animatesToDestination = NO;
     return NSDragOperationMove;
+}
+
+// Replace any unfinished position animation on the hidden slot before
+// revealing the row. Its layout frame stays at the destination throughout.
+static void GALandComparisonRow(NSView *row, NSPoint release) {
+    CALayer *layer = row.layer;
+    if (!layer) return;
+    NSPoint destination = row.frame.origin;
+    if (NSEqualPoints(release, destination) || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        [layer removeAnimationForKey:@"position"];
+        return;
+    }
+
+    NSPoint start = layer.position;
+    start.x += release.x - destination.x;
+    start.y += release.y - destination.y;
+    CABasicAnimation *landing = [CABasicAnimation animationWithKeyPath:@"position"];
+    landing.fromValue = [NSValue valueWithPoint:start];
+    landing.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionDefault];
+    [layer addAnimation:landing forKey:landing.keyPath];
 }
 
 - (BOOL)collectionView:(NSCollectionView *)view acceptDrop:(id<NSDraggingInfo>)info
              indexPath:(NSIndexPath *)path dropOperation:(NSCollectionViewDropOperation)operation {
     if (info.draggingSource != view || !self.dragPreview) return NO;
-    BOOL moved = ![self.dragSlots isEqualToIndexSet:self.dragSources];
+    NSIndexSet *slots = self.dragSlots;
+    BOOL moved = ![slots isEqualToIndexSet:self.dragSources];
     [info enumerateDraggingItemsWithOptions:0 forView:view classes:@[NSPasteboardItem.class] searchOptions:@{}
         usingBlock:^(NSDraggingItem *item, NSInteger idx, BOOL *stop) {
             (void)idx; (void)stop;
             NSPasteboardItem *writer = item.item;
             NSUInteger source = [writer stringForType:GAComparisonDragType].integerValue;
             NSUInteger rank = [self.dragSources countOfIndexesInRange:NSMakeRange(0, source)];
-            NSUInteger slot = moved ? self.dragSlots.firstIndex + rank : source;
+            NSUInteger slot = moved ? slots.firstIndex + rank : source;
             NSIndexPath *target = [NSIndexPath indexPathForItem:slot inSection:0];
-            item.draggingFrame = [view layoutAttributesForItemAtIndexPath:target].frame;
+            GALandComparisonRow([view itemAtIndexPath:target].view, item.draggingFrame.origin);
         }];
     if (moved) self.samples = self.dragPreview;
-    self.dragPreview = nil;
-    if (![view.selectionIndexes isEqualToIndexSet:self.dragSlots]) view.selectionIndexes = self.dragSlots;
+    [self finishReordering];
+    if (![view.selectionIndexes isEqualToIndexSet:slots]) view.selectionIndexes = slots;
     return YES;
 }
 
