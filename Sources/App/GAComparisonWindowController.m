@@ -12,6 +12,7 @@ static NSString *const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-r
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
+static const CGFloat GADefaultPreviewDepth = 72;
 
 static CGFloat GAComparisonDepth(CGFloat depth) {
     return GAClampTextZoom(depth ?: GADefaultPreviewDepth, GADefaultPreviewDepth);
@@ -738,7 +739,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
             if (fitting) {
                 if ([first containsObject:sample]) continue;
                 [fit includeSample:sample text:self.inputText usingView:self.measure];
-                if (fit.pointSize == fit.minimumPointSize) break;
             } else {
                 [fit measureDepthOfSample:sample text:self.inputText pointSize:size usingView:self.measure];
                 if (fit.usedDepth >= depth.doubleValue) break;
