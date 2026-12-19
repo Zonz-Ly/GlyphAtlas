@@ -17,6 +17,10 @@ NS_ASSUME_NONNULL_BEGIN
 @interface GAComparisonFit : NSObject
 - (instancetype)initWithArea:(NSSize)area vertical:(BOOL)vertical;
 - (void)includeSample:(GAComparisonSample *)sample text:(NSString *)text usingView:(GAComparisonTextView *)view;
+- (void)measureDepthOfSample:(GAComparisonSample *)sample text:(NSString *)text
+                  pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view;
+@property (nonatomic, readonly) CGFloat measuredPointSize;
+@property (nonatomic, readonly) CGFloat usedDepth;
 @property (nonatomic, readonly) CGFloat pointSize;
 @property (nonatomic, readonly) NSArray<GAComparisonSample *> *limitingSamples;
 @end
@@ -24,6 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface GAComparisonItem : NSCollectionViewItem
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color;
-+ (NSSize)previewAreaForSize:(NSSize)size;
++ (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical;
++ (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical;
 @end
 NS_ASSUME_NONNULL_END

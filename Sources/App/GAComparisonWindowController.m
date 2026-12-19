@@ -32,6 +32,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
 @property (nonatomic, strong) GAComparisonTextView *measure;
 @property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) CGFloat depth;
+@property (nonatomic) NSSize maximumItemSize;
 @property (nonatomic) CGFloat pointSize;
 @property (nonatomic) BOOL vertical;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
@@ -54,13 +55,26 @@ static const CGFloat GADefaultPreviewDepth = 120;
 
 @implementation GAComparisonClipView
 - (void)setFrameSize:(NSSize)size {
-    // Flow layout validates the old row width during the clip resize, before windowDidResize:.
     GAComparisonList *list = self.documentView;
-    BOOL keepRight = list.owner.vertical && self.frame.size.width != size.width;
+    if (!list || NSEqualSizes(size, self.frame.size)) { [super setFrameSize:size]; return; }
+    // Fit the cross axis before AppKit validates it. Reflow only after the new
+    // clip bounds are available for preserving the scroll position.
+    NSCollectionViewFlowLayout *flow = (id)list.collectionViewLayout;
+    NSSize item = flow.itemSize;
+    NSEdgeInsets insets = self.contentInsets;
+    if (list.owner.vertical) item.height = MAX(1, floor(size.height - insets.top - insets.bottom));
+    else item.width = MAX(1, floor(size.width - insets.left - insets.right));
+    if (!NSEqualSizes(item, flow.itemSize)) flow.itemSize = item;
     CGFloat right = NSMaxX(self.bounds);
-    if (list && !NSEqualSizes(size, self.frame.size)) [list.owner updateItemSizeForViewport:size];
+    CGFloat oldWidth = NSWidth(list.frame);
     [super setFrameSize:size];
-    if (keepRight) [self scrollToPoint:NSMakePoint(right - NSWidth(self.bounds), NSMinY(self.bounds))];
+    [list.owner updateItemSizeForViewport:size];
+    if (list.owner.vertical && oldWidth > 0) {
+        [list layoutSubtreeIfNeeded];
+        CGFloat x = right * NSWidth(list.frame) / oldWidth - NSWidth(self.bounds);
+        [self scrollToPoint:[self constrainBoundsRect:NSMakeRect(x, NSMinY(self.bounds),
+            NSWidth(self.bounds), NSHeight(self.bounds))].origin];
+    }
 }
 @end
 
@@ -74,7 +88,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
         // Toolbar ancestors can consume a context click before it reaches the segment.
         NSToolbarItem *first = self.toolbar.items.firstObject;
         NSView *add = [first.itemIdentifier isEqual:GAComparisonAdd] ? first.view : nil;
-        if (add.window == self && NSPointInRect([add convertPoint:event.locationInWindow fromView:nil], add.visibleRect)) {
+        if (add.window == self && [add hitTest:[add.superview convertPoint:event.locationInWindow fromView:nil]]) {
             [NSMenu popUpContextMenu:owner.listsMenu withEvent:event forView:add];
             return;
         }
@@ -114,7 +128,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     [NSColor.separatorColor setFill];
     for (NSCollectionViewLayoutAttributes *item in [self.owner.flow layoutAttributesForElementsInRect:dirtyRect]) {
         NSRect line = item.frame;
-        if (vertical) { line.origin.x = NSMaxX(line) - pixel; line.size.width = pixel; }
+        if (vertical) line.size.width = pixel;
         else { line.origin.y = NSMaxY(line) - pixel; line.size.height = pixel; }
         NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
     }
@@ -371,6 +385,9 @@ static const CGFloat GADefaultPreviewDepth = 120;
 }
 
 - (void)loadSamples:(NSArray *)samples selection:(NSUInteger)index {
+    // Undoing a move restores the same sample objects, including distinct duplicates.
+    BOOL reordered = self.samples.count == samples.count &&
+        [[NSSet setWithArray:self.samples] isEqualToSet:[NSSet setWithArray:samples]];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     self.samples = [samples mutableCopy];
     [self updateColumnInset:self.scroll.contentSize.width];
@@ -380,7 +397,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
         self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:index]];
         [self revealSelection];
     }
-    [self fitText];
+    if (!reordered) [self fitText];
     if (self.listChanged) self.listChanged();
 }
 
@@ -407,6 +424,7 @@ static const CGFloat GADefaultPreviewDepth = 120;
     if (!self.input.currentEditor) self.input.attributedStringValue = text;
     self.inputEditor.textStorage.attributedString = text;
     self.inputEditor.selectedRange = NSMakeRange(text.length, 0);
+    self.currentFit = nil;
     self.vertical = [settings[@"vertical"] boolValue];
     self.depth = [settings[@"depth"] doubleValue] ?: GADefaultPreviewDepth;
     [self updateDirection];
@@ -560,15 +578,16 @@ static const CGFloat GADefaultPreviewDepth = 120;
     NSRect bounds = self.scroll.contentView.bounds;
     NSSize old = self.flow.itemSize;
     CGFloat oldInset = self.flow.sectionInset.left;
-    self.depth = MIN(720, MAX(60, self.depth * factor));
-    [self updateItemSizeForViewport:self.scroll.contentSize];
+    CGFloat previous = self.depth;
+    self.depth = MIN(720, MAX(60, previous * factor));
+    if (self.depth == previous) return;
+    if (round(previous) == round(self.depth)) {
+        // The point-size cap can change before the available area rounds up.
+        if (self.fits[@(round(self.depth))]) [self fitDepth];
+    } else [self updateItemSizeForViewport:self.scroll.contentSize];
     NSSize size = self.flow.itemSize;
     if (!self.samples.count) return;
-    if (NSEqualSizes(size, old)) {
-        // A small pinch can change the preferred size before the row rounds up.
-        [self showCurrentFitRefreshingLayout:NO];
-        return;
-    }
+    if (NSEqualSizes(size, old)) return;
     [self.list layoutSubtreeIfNeeded];
     if (self.vertical) bounds.origin.x += self.flow.sectionInset.left - oldInset +
         (anchor.x - oldInset) * (size.width / old.width - 1);
@@ -607,14 +626,19 @@ static const CGFloat GADefaultPreviewDepth = 120;
     NSEdgeInsets insets = self.scroll.contentInsets;
     viewport.height -= insets.top + insets.bottom;
     viewport.width -= insets.left + insets.right;
-    CGFloat depth = round(self.depth);
-    NSSize size = self.vertical ? NSMakeSize(depth + 32, floor(viewport.height))
-                                : NSMakeSize(floor(viewport.width), depth + 40);
-    if (size.width < 1 || size.height < 1) return;
-    NSSize old = self.flow.itemSize;
+    CGFloat length = floor(self.vertical ? viewport.height : viewport.width);
+    if (length < 1) return;
+    NSSize size = [GAComparisonItem itemSizeForLength:length depth:round(self.depth) vertical:self.vertical];
+    NSSize old = self.maximumItemSize;
     if (NSEqualSizes(old, size) && (self.currentFit || !self.samples.count)) {
         [self updateColumnInset:viewport.width];
         return;
+    }
+    // The space used for fitting must not shrink with the displayed rows.
+    self.maximumItemSize = size;
+    if (self.currentFit) {
+        if (self.vertical) size.width = self.flow.itemSize.width;
+        else size.height = self.flow.itemSize.height;
     }
     self.flow.itemSize = size;
     [self updateColumnInset:viewport.width];
@@ -637,15 +661,20 @@ static const CGFloat GADefaultPreviewDepth = 120;
 // with the fonts that constrained the last size before checking the whole list.
 - (void)fitDepth {
     if (!self.samples.count) return;
-    NSSize area = [GAComparisonItem previewAreaForSize:self.flow.itemSize];
+    NSSize area = [GAComparisonItem previewAreaForSize:self.maximumItemSize vertical:self.vertical];
     NSNumber *depth = @(self.vertical ? area.width : area.height);
     GAComparisonFit *cached = self.fits[depth];
     if (cached) {
         self.currentFit = cached;
-        [self showCurrentFitRefreshingLayout:YES];
+        if (cached.measuredPointSize == MIN(self.depth * 0.6, cached.pointSize)) {
+            [self showCurrentFitRefreshingLayout:YES];
+        } else {
+            [self.fits removeObjectForKey:depth];
+            [self measureSamples:self.samples.copy from:0 skipping:nil fit:cached depth:depth];
+        }
         return;
     }
-    NSArray *first = self.currentFit.limitingSamples;
+    NSArray *first = self.currentFit.limitingSamples ?: @[];
     GAComparisonFit *fit = [[GAComparisonFit alloc] initWithArea:area vertical:self.vertical];
     self.currentFit = fit;
     for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
@@ -656,16 +685,32 @@ static const CGFloat GADefaultPreviewDepth = 120;
 - (void)measureSamples:(NSArray<GAComparisonSample *> *)samples from:(NSUInteger)start
               skipping:(NSArray *)first fit:(GAComparisonFit *)fit depth:(NSNumber *)depth {
     if (self.currentFit != fit) return;
+    // On the second pass no fonts are skipped. A font that didn't limit the
+    // type size may still take the most lines at the final shared size.
+    BOOL fitting = first != nil;
+    CGFloat size = MIN(self.depth * 0.6, fit.pointSize);
+    if (!fitting && fit.measuredPointSize != size) start = 0;
     CFTimeInterval deadline = CACurrentMediaTime() + 0.006;
     for (NSUInteger i = start; i < samples.count; i++) {
         GAComparisonSample *sample = samples[i];
-        if ([first containsObject:sample]) continue;
         @autoreleasepool {
-            [fit includeSample:sample text:self.inputText usingView:self.measure];
+            if (fitting) {
+                if ([first containsObject:sample]) continue;
+                [fit includeSample:sample text:self.inputText usingView:self.measure];
+                if (fit.pointSize == 9) break;
+            } else {
+                [fit measureDepthOfSample:sample text:self.inputText pointSize:size usingView:self.measure];
+                if (fit.usedDepth >= depth.doubleValue) break;
+            }
         }
-        if (fit.pointSize == 9) break;
         if (CACurrentMediaTime() >= deadline && i+1 < samples.count) {
-            if (start == 0) [self showCurrentFitRefreshingLayout:YES];
+            if (start == 0) {
+                if (fitting) {
+                    [fit measureDepthOfSample:fit.limitingSamples.lastObject ?: sample text:self.inputText
+                        pointSize:MIN(self.depth * 0.6, fit.pointSize) usingView:self.measure];
+                }
+                [self showCurrentFitRefreshingLayout:YES];
+            }
             __weak typeof(self) weakSelf = self;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf measureSamples:samples from:i+1 skipping:first fit:fit depth:depth];
@@ -673,14 +718,30 @@ static const CGFloat GADefaultPreviewDepth = 120;
             return;
         }
     }
+    if (fitting) {
+        [self measureSamples:samples from:0 skipping:nil fit:fit depth:depth];
+        return;
+    }
     self.fits[depth] = fit;
     [self showCurrentFitRefreshingLayout:start == 0];
 }
 
 - (void)showCurrentFitRefreshingLayout:(BOOL)refresh {
-    CGFloat size = MIN(self.depth * 0.6, self.currentFit.pointSize);
-    if (!refresh && self.pointSize == size) return;
-    self.pointSize = size;
+    GAComparisonFit *fit = self.currentFit;
+    CGFloat length = self.vertical ? self.maximumItemSize.height : self.maximumItemSize.width;
+    CGFloat depth = MAX(1, MIN(round(self.depth), fit.usedDepth));
+    NSSize size = [GAComparisonItem itemSizeForLength:length depth:depth vertical:self.vertical];
+    BOOL resized = !NSEqualSizes(size, self.flow.itemSize);
+    if (!refresh && !resized && self.pointSize == fit.measuredPointSize) return;
+    self.pointSize = fit.measuredPointSize;
+    if (resized) {
+        GAPreserveScrollPosition(self.scroll, ^{
+            self.flow.itemSize = size;
+            [self updateColumnInset:self.scroll.contentSize.width];
+            [self.flow invalidateLayout];
+            self.list.backgroundView.needsDisplay = YES;
+        });
+    }
     [self updateVisibleItemsRefreshingText:YES];
 }
 

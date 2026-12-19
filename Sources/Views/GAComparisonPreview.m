@@ -124,6 +124,17 @@
     return (_limits[0] + _limits[1] + 2 * _limits[2]) / 4;
 }
 
+// Different fonts can wrap differently at the final shared size.
+- (void)measureDepthOfSample:(GAComparisonSample *)sample text:(NSString *)text
+                  pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view {
+    if (_measuredPointSize != size) {
+        _measuredPointSize = size;
+        _usedDepth = 0;
+    }
+    CGFloat extent = [view layoutSample:sample text:text vertical:_vertical area:_area pointSize:size];
+    _usedDepth = MAX(_usedDepth, extent);
+}
+
 - (NSArray<GAComparisonSample *> *)limitingSamples {
     NSMutableArray *samples = [NSMutableArray arrayWithCapacity:3];
     for (NSUInteger i = 0; i < 3; i++) {
@@ -157,8 +168,18 @@
     [self.view addSubview:_preview];
 }
 
-+ (NSSize)previewAreaForSize:(NSSize)size {
-    return NSMakeSize(MAX(1, size.width - 32), MAX(1, size.height - 40));
+// Work in horizontal coordinates. A vertical column is the same cell turned clockwise.
+static const CGFloat GALabelTop = 5, GALabelHeight = 18, GALabelGap = 1;
+static const CGFloat GAPreviewSide = 16, GAPreviewBottom = 6;
+
++ (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
+    CGFloat across = GALabelTop + GALabelHeight + GALabelGap + depth + GAPreviewBottom;
+    return vertical ? NSMakeSize(across, length) : NSMakeSize(length, across);
+}
+
++ (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical {
+    NSSize padding = [self itemSizeForLength:2 * GAPreviewSide depth:0 vertical:vertical];
+    return NSMakeSize(MAX(1, size.width - padding.width), MAX(1, size.height - padding.height));
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
@@ -167,14 +188,18 @@
     NSView *row = self.view;
     [row setAccessibilityLabel:sample.choice.title];
     _label.stringValue = sample.choice.title;
-    _label.frame = NSMakeRect(15, 7, MAX(1, size.width-30), 18);
-    NSSize area = [GAComparisonItem previewAreaForSize:size];
+    CGFloat length = vertical ? size.height : size.width;
+    _label.frameRotation = vertical ? 90 : 0;
+    NSPoint origin = vertical ? NSMakePoint(size.width - GALabelTop, 15) : NSMakePoint(15, GALabelTop);
+    _label.frame = NSMakeRect(origin.x, origin.y, MAX(1, length - 30), GALabelHeight);
+    NSSize area = [GAComparisonItem previewAreaForSize:size vertical:vertical];
     CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize];
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, floor((across - extent) / 2));
     _preview.frame = vertical
-        ? NSMakeRect(16 + offset, 28, area.width - 2 * offset, area.height)
-        : NSMakeRect(16, 28 + offset, area.width, area.height - 2 * offset);
+        ? NSMakeRect(GAPreviewBottom + offset, GAPreviewSide, area.width - 2 * offset, area.height)
+        : NSMakeRect(GAPreviewSide, GALabelTop + GALabelHeight + GALabelGap + offset,
+                     area.width, area.height - 2 * offset);
     _preview.needsDisplay = YES;
 }
 @end
