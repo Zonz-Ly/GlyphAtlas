@@ -2897,6 +2897,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
             return;
         }
         [weakSelf loadResource:popup.selectedItem.representedObject url:url];
+        // AppKit keeps the toolbar disabled until the sheet completion returns.
+        if (weakSelf.sidebarHidden) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf.sidebarViewController focusInput];
+            });
+        }
     }];
 }
 
