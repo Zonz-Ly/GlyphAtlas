@@ -14,7 +14,7 @@
 "Enter Full Screen" = "換到全螢幕";
 "Help" = "哪能用";
 "Glyph Atlas Help" = "Glyph Atlas 哪能用";
-"Cancel" = "算脫";
+"Cancel" = "覅";
 "OK" = "好";
 
 /* File and font operations. */
@@ -41,7 +41,7 @@
 "An item named “%@” already exists in Font Book." = "字體簿裏向已經有一隻叫「%@」个物事了。";
 "“%@” is already in Font Book." = "「%@」已經辣字體簿裏向。";
 "Keep Both" = "兩個儕留牢";
-"Stop" = "覅拷貝";
+"Stop" = "停脫";
 "Replace" = "換脫舊个";
 
 /* Editing and saved text. */
