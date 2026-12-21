@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
+@property (nonatomic, readonly) BOOL hasListFonts;
 @property (nonatomic, readonly) NSDictionary *snapshot;
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(nullable GAComparisonSample *)sample;
 - (void)zoomIn;

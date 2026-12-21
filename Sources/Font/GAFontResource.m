@@ -117,6 +117,19 @@ static CTFontRef GANormalizedFont(CTFontDescriptorRef descriptor,
     return font;
 }
 
+NSNumberFormatter *GANewAxisValueFormatter(void) {
+    NSNumberFormatter *formatter = [NSNumberFormatter new];
+    formatter.numberStyle = NSNumberFormatterDecimalStyle;
+    formatter.usesGroupingSeparator = NO;
+    formatter.maximumFractionDigits = 4;
+    return formatter;
+}
+
+static NSString *GAAxisTag(NSNumber *identifier) {
+    uint32_t tag = CFSwapInt32HostToBig(identifier.unsignedIntValue);
+    return [[NSString alloc] initWithBytes:&tag length:sizeof(tag) encoding:NSASCIIStringEncoding];
+}
+
 @implementation GAFontResource
 
 + (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors {
@@ -136,9 +149,7 @@ static CTFontRef GANormalizedFont(CTFontDescriptorRef descriptor,
             NSNumber *identifier = axis[(__bridge NSString *)kCTFontVariationAxisIdentifierKey];
             if (![axis[(__bridge NSString *)kCTFontVariationAxisNameKey] length]) {
                 NSMutableDictionary *named = [axis mutableCopy];
-                uint32_t tag = CFSwapInt32HostToBig(identifier.unsignedIntValue);
-                named[(__bridge NSString *)kCTFontVariationAxisNameKey] =
-                    [[NSString alloc] initWithBytes:&tag length:sizeof(tag) encoding:NSASCIIStringEncoding];
+                named[(__bridge NSString *)kCTFontVariationAxisNameKey] = GAAxisTag(identifier);
                 axes[i] = named;
             }
             NSNumber *value = axis[(__bridge NSString *)kCTFontVariationAxisDefaultValueKey];
@@ -226,9 +237,20 @@ static CTFontRef GANormalizedFont(CTFontDescriptorRef descriptor,
     if (!self.axes.count) return nil;
     for (GAFontInstance *instance in self.instances)
         if ([instance.coordinates isEqual:coordinates]) return instance;
+    // Keep the axis order and precision of the VF controls. Only the name
+    // is formatted; the descriptor and saved reference retain the exact values.
+    NSNumberFormatter *formatter = GANewAxisValueFormatter();
+    NSMutableArray *values = [NSMutableArray array];
+    for (NSDictionary *axis in self.axes) {
+        NSNumber *key = axis[(__bridge NSString *)kCTFontVariationAxisIdentifierKey];
+        NSNumber *value = coordinates[key];
+        if (!value || [value isEqualToNumber:self.defaultCoordinates[key]]) continue;
+        [values addObject:[NSString stringWithFormat:@"%@ %@", GAAxisTag(key), [formatter stringFromNumber:value]]];
+    }
     GAFontInstance *custom = [GAFontInstance new];
     custom.coordinates = coordinates;
-    custom.name = NSLocalizedString(@"Custom", @"Custom variation coordinates");
+    custom.name = values.count ? [values componentsJoinedByString:@", "]
+                               : NSLocalizedString(@"Custom", @"Custom variation coordinates");
     return custom;
 }
 

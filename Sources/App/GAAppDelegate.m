@@ -1782,7 +1782,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:))
-        return ([(GAComparisonMenu *)item.menu owner] ?: self.activeComparison).hasFonts;
+        return ([(GAComparisonMenu *)item.menu owner] ?: self.activeComparison).hasListFonts;
     GAComparisonWindowController *comparison = self.activeComparison;
     if (comparison && action == @selector(toggleWritingDirection:)) {
         item.state = comparison.vertical ? NSControlStateValueOn : NSControlStateValueOff;

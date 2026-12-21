@@ -114,10 +114,7 @@
         value.cell.sendsActionOnEndEditing = YES;
         value.alignment = NSTextAlignmentRight;
         value.accessibilityLabel = name;
-        NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
-        formatter.numberStyle = NSNumberFormatterDecimalStyle;
-        formatter.usesGroupingSeparator = NO;
-        formatter.maximumFractionDigits = 4;
+        NSNumberFormatter *formatter = GANewAxisValueFormatter();
         formatter.minimum = @(minimum);
         formatter.maximum = @(maximum);
         value.formatter = formatter;

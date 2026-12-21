@@ -15,6 +15,8 @@ FOUNDATION_EXPORT NSURL * _Nullable GAResolveFontFileReference(NSURL * _Nullable
 FOUNDATION_EXPORT NSError * _Nullable GACopyFontFile(NSURL * _Nullable reference,
     NSURL *openedURL, NSURL *destination, BOOL replace);
 
+FOUNDATION_EXPORT NSNumberFormatter *GANewAxisValueFormatter(void);
+
 @interface GAFontInstance : NSObject
 @property (nonatomic, copy, readonly) NSString *name;
 @property (nonatomic, copy, readonly) NSDictionary<NSNumber *, NSNumber *> *coordinates;

@@ -389,7 +389,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!@available(macOS 26.0, *)) GASetToolbarContentOverlap(window, NO);
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _listsMenu = menu;
-    _samples = [NSMutableArray array];
+    _displaySamples = @[];
     NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
     _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue]);
     _vertical = [(settings[@"vertical"] ?: defaults[@"vertical"]) boolValue];
@@ -458,7 +458,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(clipBoundsDidChange:)
         name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
     [self updateDirection];
-    [self loadSamples:[self samplesForChoices:choices] selection:0];
+    [self loadChoices:choices];
     window.initialFirstResponder = _input;
     [window center];
     return self;
@@ -497,7 +497,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)chooseFonts:(id)sender { [self addURLs:nil]; }
 - (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls, urls ? self.dropBefore : nil); }
 
-- (BOOL)hasFonts { return self.samples.count > 0; }
+- (BOOL)hasFonts { return self.displaySamples.count > 0; }
+- (BOOL)hasListFonts { return self.samples.count > 0; }
 
 - (NSDictionary *)snapshot {
     NSMutableArray *refs = [NSMutableArray array];
@@ -541,27 +542,52 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 // Model order is stable across orientations. Only the physical columns reverse.
 - (NSUInteger)oppositeIndex:(NSUInteger)index {
-    return self.vertical && index < self.samples.count ? self.samples.count - 1 - index : index;
+    return self.vertical && index < self.displaySamples.count ? self.displaySamples.count - 1 - index : index;
 }
 
 - (NSUInteger)selectedSample {
     return [self oppositeIndex:self.list.selectionIndexes.firstIndex];
 }
 
-- (void)updateDisplayOrder {
-    [self endComparison];
-    // Pinning is transient. Snapshots, saved-list matching and undo use file order.
-    self.displaySamples = self.samples;
-    if (!self.pinnedSample) return;
+// A pin from another list stays visible without becoming a saved entry.
+// Prefer the exact row among duplicates, then the same font and instance.
+- (NSArray *)rowsForDisplay {
+    if (!self.pinnedSample) return self.samples;
     NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
     if (index == NSNotFound) {
-        self.pinnedSample = nil;
-    } else if (index) {
-        NSMutableArray *rows = self.samples.mutableCopy;
-        [rows removeObjectAtIndex:index];
-        [rows insertObject:self.pinnedSample atIndex:0];
-        self.displaySamples = rows;
+        NSDictionary *reference = self.pinnedSample.choice.reference;
+        index = [self.samples indexOfObjectPassingTest:^BOOL(GAComparisonSample *row, NSUInteger i, BOOL *stop) {
+            (void)i; (void)stop;
+            return [row.choice.reference isEqual:reference];
+        }];
+        if (index != NSNotFound) self.pinnedSample = self.samples[index];
     }
+    if (index == 0) return self.samples;
+    NSMutableArray *rows = self.samples.mutableCopy;
+    if (index != NSNotFound) [rows removeObjectAtIndex:index];
+    [rows insertObject:self.pinnedSample atIndex:0];
+    return rows;
+}
+
+- (void)reloadDisplaySelecting:(GAComparisonSample *)selection reveal:(BOOL)reveal {
+    [self endComparison];
+    self.list.selectionIndexes = NSIndexSet.indexSet;
+    NSArray *previous = self.displaySamples;
+    self.displaySamples = [self rowsForDisplay];
+    // Reordering the same rows doesn't change their labels or common size.
+    BOOL reordered = previous.count == self.displaySamples.count &&
+        [[NSSet setWithArray:previous] isEqualToSet:[NSSet setWithArray:self.displaySamples]];
+    if (!reordered) [GAComparisonSample updateSourceLabels:self.displaySamples];
+    [self updateColumnInset:self.scroll.contentSize.width];
+    [self.list reloadData];
+    self.list.backgroundView.needsDisplay = YES;
+    NSUInteger index = selection ? [self.displaySamples indexOfObjectIdenticalTo:selection] : NSNotFound;
+    if (index != NSNotFound) {
+        self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:index]];
+        if (reveal) [self revealSelection];
+    }
+    if (!reordered) [self fitText];
+    [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 
 - (void)compareAtPoint:(NSPoint)point {
@@ -581,18 +607,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)pinSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
-    if (![self.samples containsObject:sample]) return;
+    if (![self.displaySamples containsObject:sample]) return;
     // A context click alone leaves the toolbar editor focused. After pinning,
     // Space should work immediately without a second click in the list.
     if (sample != self.pinnedSample && ![self.window makeFirstResponder:self.list]) return;
     NSUInteger center = self.centralSample;
-    GAComparisonSample *anchor = center < self.samples.count ? self.displaySamples[center] : nil;
+    GAComparisonSample *anchor = center < self.displaySamples.count ? self.displaySamples[center] : nil;
     self.pinnedSample = self.pinnedSample == sample ? nil : sample;
-    [self updateDisplayOrder];
-    [self.list reloadData];
-    [self updateItemSizeForViewport:self.scroll.contentSize];
-    self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:
-        [self oppositeIndex:[self.displaySamples indexOfObjectIdenticalTo:sample]]];
+    GAComparisonSample *selection = [self.samples containsObject:sample] ? sample : anchor;
+    [self reloadDisplaySelecting:selection reveal:NO];
     if (anchor && anchor != self.pinnedSample)
         [self centerRow:[self.displaySamples indexOfObjectIdenticalTo:anchor]];
     else [self.list layoutSubtreeIfNeeded];
@@ -605,41 +628,31 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return samples;
 }
 
-- (void)loadSamples:(NSArray *)samples selection:(NSUInteger)index {
-    // Undoing a move restores the same sample objects, including distinct duplicates.
-    BOOL reordered = self.samples.count == samples.count &&
-        [[NSSet setWithArray:self.samples] isEqualToSet:[NSSet setWithArray:samples]];
-    self.list.selectionIndexes = NSIndexSet.indexSet;
-    self.samples = [samples mutableCopy];
-    [self updateDisplayOrder];
-    if (!reordered) [GAComparisonSample updateSourceLabels:self.samples];
-    [self updateColumnInset:self.scroll.contentSize.width];
-    [self.list reloadData];
-    self.list.backgroundView.needsDisplay = YES;
-    if (index < samples.count) {
-        if (self.pinnedSample) index = [self.displaySamples indexOfObjectIdenticalTo:samples[index]];
-        self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:index]];
-        [self revealSelection];
-    }
-    if (!reordered) [self fitText];
-    [self updateItemSizeForViewport:self.scroll.contentSize];
+- (void)loadSamples:(NSArray *)samples selecting:(GAComparisonSample *)selection {
+    self.samples = samples.mutableCopy;
+    [self reloadDisplaySelecting:selection reveal:YES];
     if (self.listChanged) self.listChanged();
+}
+
+- (void)loadChoices:(NSArray *)choices {
+    NSArray *samples = [self samplesForChoices:choices];
+    [self loadSamples:samples selecting:samples.firstObject];
 }
 
 // Keep the existing samples alive for undo, including duplicate rows and missing files.
 // A saved list restores its text and layout only when opening a new window.
 - (void)recordListChange:(BOOL)switching {
     NSArray *samples = self.samples.copy;
-    NSUInteger selection = self.selectedSample;
+    NSUInteger index = self.selectedSample;
+    GAComparisonSample *selection = index < self.displaySamples.count ? self.displaySamples[index] : nil;
     GAComparisonSample *pin = self.pinnedSample;
-    if (pin && selection < samples.count) selection = [samples indexOfObjectIdenticalTo:self.displaySamples[selection]];
     NSString *title = switching ? self.window.title : nil;
     [self.inputEditor breakUndoCoalescing];
     [self.window.undoManager registerUndoWithTarget:self handler:^(GAComparisonWindowController *target) {
         [target recordListChange:switching];
         if (title) target.window.title = title;
         target.pinnedSample = pin;
-        [target loadSamples:samples selection:selection];
+        [target loadSamples:samples selecting:selection];
     }];
 }
 
@@ -647,7 +660,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (self.dragSources) [self finishReordering:NO];
     [self recordListChange:YES];
     self.window.title = name;
-    [self loadSamples:[self samplesForChoices:choices] selection:0];
+    [self loadChoices:choices];
 }
 
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(GAComparisonSample *)sample {
@@ -661,27 +674,30 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSMutableArray *samples = self.samples.mutableCopy;
     [samples insertObjects:[self samplesForChoices:choices]
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
-    [self loadSamples:samples selection:index];
+    [self loadSamples:samples selecting:samples[index]];
 }
 
 - (void)openSelection {
     NSUInteger index = self.selectedSample;
-    if (index < self.samples.count) self.openChoice(self.displaySamples[index].choice, self.inputText);
+    if (index < self.displaySamples.count) self.openChoice(self.displaySamples[index].choice, self.inputText);
 }
 
 - (void)removeSelection {
     NSUInteger index = self.selectedSample;
-    if (index < self.samples.count) [self removeSample:self.displaySamples[index]];
+    if (index < self.displaySamples.count) [self removeSample:self.displaySamples[index]];
 }
 
 - (void)removeSample:(GAComparisonSample *)sample {
     if (self.dragSources) [self finishReordering:NO];
     NSUInteger index = [self.samples indexOfObjectIdenticalTo:sample];
-    if (index >= self.samples.count) return;
+    if (index == NSNotFound && sample != self.pinnedSample) return;
     [self recordListChange:NO];
+    if (sample == self.pinnedSample) self.pinnedSample = nil;
     NSMutableArray *samples = self.samples.mutableCopy;
-    [samples removeObjectAtIndex:index];
-    [self loadSamples:samples selection:samples.count ? MIN(index, samples.count - 1) : NSNotFound];
+    if (index != NSNotFound) [samples removeObjectAtIndex:index];
+    else index = 0;
+    GAComparisonSample *next = samples.count ? samples[MIN(index, samples.count - 1)] : self.pinnedSample;
+    [self loadSamples:samples selecting:next];
 }
 
 - (void)revealSelection {
@@ -719,11 +735,11 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (NSUInteger)centralSample {
     NSRect rect = self.viewport;
-    if (!self.samples.count || NSIsEmptyRect(rect)) return NSNotFound;
+    if (!self.displaySamples.count || NSIsEmptyRect(rect)) return NSNotFound;
     NSPoint center = NSMakePoint(NSMidX(rect), NSMidY(rect));
     // A short list can put the center in blank space below or to the left.
     CGFloat position = [self positionInList:center];
-    return [self oppositeIndex:MIN(self.samples.count - 1, (NSUInteger)MAX(0, position))];
+    return [self oppositeIndex:MIN(self.displaySamples.count - 1, (NSUInteger)MAX(0, position))];
 }
 
 - (void)selectVisibleSample {
@@ -882,7 +898,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         if (self.fits[@(round(self.fittingDepth))]) [self fitDepth];
     } else [self updateItemSizeForViewport:self.scroll.contentSize];
     NSSize size = self.flow.itemSize;
-    if (!self.samples.count) return;
+    if (!self.displaySamples.count) return;
     if (NSEqualSizes(size, old)) return;
     [self.list layoutSubtreeIfNeeded];
     if (self.vertical) bounds.origin.x += self.flow.sectionInset.left - oldInset +
@@ -903,13 +919,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self updateDirection];
     self.otherDirectionFit = previous;
     [self.list reloadData];
-    if (selected < self.samples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:selected]];
+    if (selected < self.displaySamples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:selected]];
     [self centerRow:anchor];
     [self updateToolbarAppearance];
 }
 
 - (void)centerRow:(NSUInteger)anchor {
-    if (anchor < self.samples.count) {
+    if (anchor < self.displaySamples.count) {
         [self.list layoutSubtreeIfNeeded];
         NSIndexPath *path = [NSIndexPath indexPathForItem:[self oppositeIndex:anchor] inSection:0];
         NSRect row = [self.flow layoutAttributesForItemAtIndexPath:path].frame;
@@ -929,7 +945,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)updateColumnInset:(CGFloat)width {
-    CGFloat gap = self.vertical ? MAX(0, floor(width) - self.flow.itemSize.width * self.samples.count) : 0;
+    CGFloat gap = self.vertical ? MAX(0, floor(width) - self.flow.itemSize.width * self.displaySamples.count) : 0;
     if (gap != self.flow.sectionInset.left) {
         self.flow.sectionInset = NSEdgeInsetsMake(0, gap, 0, 0);
         self.list.backgroundView.needsDisplay = YES;
@@ -944,7 +960,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (length < 1) return;
     NSSize size = [GAComparisonItem itemSizeForLength:length depth:round(self.fittingDepth) vertical:self.vertical];
     NSSize old = self.maximumItemSize;
-    if (NSEqualSizes(old, size) && (self.currentFit || !self.samples.count)) {
+    if (NSEqualSizes(old, size) && (self.currentFit || !self.displaySamples.count)) {
         [self updateColumnInset:viewport.width];
         return;
     }
@@ -977,7 +993,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSArray<GAComparisonSample *> *)initialSamples {
     NSMutableArray<GAComparisonSample *> *wide = [NSMutableArray array];
     CGFloat maxWidth = 0;
-    for (GAComparisonSample *sample in self.samples) {
+    for (GAComparisonSample *sample in self.displaySamples) {
         CGFloat width = [sample.choice.instance.coordinates[@((uint32_t)'wdth')] doubleValue];
         if (width <= 0 || width < maxWidth) continue;
         if (width > maxWidth) {
@@ -1005,7 +1021,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // Only depth changes while zooming. Reuse completed measurements, or start
 // with the fonts that constrained the last size before checking the whole list.
 - (void)fitDepth {
-    if (!self.samples.count) return;
+    if (!self.displaySamples.count) return;
     NSSize area = [GAComparisonItem previewAreaForSize:self.maximumItemSize vertical:self.vertical];
     NSNumber *depth = @(self.vertical ? area.width : area.height);
     if ([self.otherDirectionFit matchesArea:area vertical:self.vertical])
@@ -1017,7 +1033,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             [self showCurrentFitRefreshingLayout:YES];
         } else {
             [self.fits removeObjectForKey:depth];
-            [self measureSamples:self.samples.copy from:0 skipping:nil fit:cached depth:depth];
+            [self measureSamples:self.displaySamples.copy from:0 skipping:nil fit:cached depth:depth];
         }
         return;
     }
@@ -1026,7 +1042,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.currentFit = fit;
     for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
     // The snapshot also keeps a reorder during a measurement from skipping a font.
-    [self measureSamples:[self.samples copy] from:0 skipping:first fit:fit depth:depth];
+    [self measureSamples:self.displaySamples.copy from:0 skipping:first fit:fit depth:depth];
 }
 
 - (void)measureSamples:(NSArray<GAComparisonSample *> *)samples from:(NSUInteger)start
@@ -1095,7 +1111,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)updateVisibleItemsRefreshingText:(BOOL)refresh {
     for (NSIndexPath *path in self.list.indexPathsForVisibleItems) {
-        if ((NSUInteger)path.item >= self.samples.count) continue;
+        if ((NSUInteger)path.item >= self.displaySamples.count) continue;
         GAComparisonItem *item = (id)[self.list itemAtIndexPath:path];
         [self configureItem:item index:path.item refresh:refresh];
     }
@@ -1118,7 +1134,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section {
-    return self.samples.count;
+    return self.displaySamples.count;
 }
 
 - (NSCollectionViewItem *)collectionView:(NSCollectionView *)view itemForRepresentedObjectAtIndexPath:(NSIndexPath *)path {
@@ -1170,16 +1186,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateCopyDrop:(id<NSDraggingInfo>)info {
     NSRect line = NSZeroRect;
     self.dropBefore = nil;
-    if (info && self.samples.count && NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
+    if (info && self.displaySamples.count && NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
         NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
         CGFloat position = [self positionInList:point];
-        if (NSPointInRect(point, self.viewport) && position >= 0 && position <= self.samples.count) {
+        if (NSPointInRect(point, self.viewport) && position >= 0 && position <= self.displaySamples.count) {
             NSUInteger slot = lround(position);
-            NSUInteger index = self.vertical ? self.samples.count - slot : slot;
-            if (index < self.samples.count) self.dropBefore = self.displaySamples[index];
+            NSUInteger index = self.vertical ? self.displaySamples.count - slot : slot;
+            if (index < self.displaySamples.count) self.dropBefore = self.displaySamples[index];
             NSSize size = self.flow.itemSize;
             // Draw the first and last boundary inside the list as well.
-            CGFloat edge = slot == 0 ? 0 : slot == self.samples.count ? 2 : 1;
+            CGFloat edge = slot == 0 ? 0 : slot == self.displaySamples.count ? 2 : 1;
             line = self.vertical
                 ? NSMakeRect(self.flow.sectionInset.left + slot * size.width - edge, 0, 2, size.height)
                 : NSMakeRect(0, slot * size.height - edge, size.width, 2);
@@ -1194,9 +1210,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateDragSlots {
     NSPoint point = [self.list convertPoint:self.dragLocation fromView:nil];
     // Always hit-test against the original slots, even while neighbors are moving.
-    NSUInteger insertion = MIN((NSInteger)self.samples.count, MAX(0, lround([self positionInList:point])));
+    NSUInteger insertion = MIN((NSInteger)self.displaySamples.count, MAX(0, lround([self positionInList:point])));
     if (insertion > self.dragSources.firstIndex) insertion--;
-    if (self.pinnedSample) insertion = self.vertical ? MIN(insertion, self.samples.count - 2) : MAX(insertion, 1);
+    if (self.pinnedSample) insertion = self.vertical ? MIN(insertion, self.displaySamples.count - 2) : MAX(insertion, 1);
     [self moveDragSlotsTo:[NSIndexSet indexSetWithIndex:insertion]];
 }
 
@@ -1287,7 +1303,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             NSUInteger pin = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
             self.samples = self.dragPreview.mutableCopy;
             [self.samples removeObjectAtIndex:0];
-            [self.samples insertObject:self.pinnedSample atIndex:pin];
+            if (pin != NSNotFound) [self.samples insertObject:self.pinnedSample atIndex:pin];
         } else self.samples = self.dragPreview;
         if (self.listChanged) self.listChanged();
     }
