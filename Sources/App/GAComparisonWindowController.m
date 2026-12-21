@@ -615,8 +615,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
         [textView insertText:@"\n" replacementRange:textView.selectedRange];
         return YES;
     }
-    if (command != @selector(insertNewline:) && command != @selector(moveDown:) &&
-        command != @selector(cancelOperation:)) return NO;
+    if (command != @selector(insertNewline:) && command != @selector(cancelOperation:)) return NO;
     [self.window makeFirstResponder:self.list];
     if (command != @selector(cancelOperation:)) [self selectVisibleSample];
     return YES;
