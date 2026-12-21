@@ -31,6 +31,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setPinnedBackground:(nullable NSColor *)background vertical:(BOOL)vertical;
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color;
+- (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize;
+- (void)hideReference;
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical;
 + (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical;
 @end

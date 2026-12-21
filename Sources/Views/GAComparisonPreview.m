@@ -93,8 +93,10 @@
 
 @implementation GAComparisonTextView {
     CGFloat _metricStart;
+    CGFloat _firstLineBaseline;
 }
 - (CGFloat)metricStart { return _metricStart; }
+- (CGFloat)firstLineBaseline { return _firstLineBaseline; }
 
 - (instancetype)initWithTextKit2 {
     if ((self = [super initWithTextKit2])) {
@@ -152,6 +154,7 @@
             return YES;
         }];
     NSSize metrics = [sample metricsForFont:font vertical:vertical];
+    _firstLineBaseline = first;
     _metricStart = first - metrics.width;
     return last + metrics.height - _metricStart;
 }
@@ -269,6 +272,7 @@
 @implementation GAComparisonItem {
     GAComparisonTextView *_label;
     GAComparisonTextView *_preview;
+    GAComparisonTextView *_reference;
     NSString *_fullLabel;
 }
 - (void)setPinnedBackground:(NSColor *)background vertical:(BOOL)vertical {
@@ -343,6 +347,12 @@ static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color {
+    // Any change to the sample, text, color or geometry invalidates the alternate.
+    if (_reference) {
+        [_reference removeFromSuperview];
+        _reference = nil;
+        _preview.hidden = NO;
+    }
     _preview.glyphColor = color;
     NSSize area = [GAComparisonItem previewAreaForSize:size vertical:vertical];
     CGFloat length = vertical ? area.height : area.width;
@@ -361,5 +371,40 @@ static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
         ? NSMakeRect(0, GAPreviewSide, span, area.height)
         : NSMakeRect(GAPreviewSide, GALabelHeight + GALabelGap + offset, area.width, span);
     _preview.needsDisplay = YES;
+}
+
+- (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize {
+    if (!_reference) {
+        _reference = [[GAComparisonTextView alloc] initWithTextKit2];
+        // Let NSTextView create its backing layer before assigning the fractional
+        // baseline offset. Its first layer attachment can round the frame.
+        _reference.wantsLayer = YES;
+        _reference.clipsToBounds = YES;
+        [self.view addSubview:_reference positioned:NSWindowBelow relativeTo:_label];
+        _reference.glyphColor = _preview.glyphColor;
+        BOOL vertical = _preview.layoutOrientation == NSTextLayoutOrientationVertical;
+        NSSize area = [GAComparisonItem previewAreaForSize:self.view.bounds.size vertical:vertical];
+        // Keep the same characters even when the sample itself is the font name.
+        GAComparisonSample *sample = self.representedObject;
+        [_reference layoutSample:reference text:text.length ? text : sample.choice.title
+                        vertical:vertical area:area pointSize:pointSize];
+        // Line coordinates start at the top horizontally and the right vertically.
+        // Keep the target's first baseline and the far edge of its clipping frame.
+        CGFloat delta = _preview.firstLineBaseline - _reference.firstLineBaseline;
+        NSRect frame = _preview.frame;
+        if (vertical) frame.size.width = MAX(1, frame.size.width - delta);
+        else {
+            frame.origin.y += delta;
+            frame.size.height = MAX(1, frame.size.height - delta);
+        }
+        _reference.frame = frame;
+    }
+    _preview.hidden = YES;
+    _reference.hidden = NO;
+}
+
+- (void)hideReference {
+    _reference.hidden = YES;
+    _preview.hidden = NO;
 }
 @end

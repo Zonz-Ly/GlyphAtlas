@@ -32,6 +32,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *samples;
 @property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
+@property (nonatomic, weak) GAComparisonItem *comparisonItem;
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) NSScrollView *scroll;
@@ -65,6 +66,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)removeSelection;
 - (void)removeSample:(GAComparisonSample *)sample;
 - (void)pinSample:(NSMenuItem *)item;
+- (void)compareAtPoint:(NSPoint)point;
+- (void)endComparison;
 - (NSRect)visibleContent;
 - (void)revealSelection;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
@@ -178,6 +181,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)sendEvent:(NSEvent *)event {
     GAComparisonWindowController *owner = (id)self.windowController;
+    if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)
+        [owner endComparison];
     if (GAEventIsContextClick(event)) {
         // Toolbar ancestors can consume a context click before it reaches the segment.
         NSToolbarItem *first = self.toolbar.items.firstObject;
@@ -282,12 +287,28 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)keyDown:(NSEvent *)event {
+    if (event.keyCode == 49 && self.owner.pinnedSample && GAModifiersAre(event.modifierFlags, 0)) {
+        if (!event.isARepeat)
+            [self.owner compareAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
+        return;
+    }
+    [self.owner endComparison];
     switch (event.keyCode) {
         case 51: case 117: [self.owner removeSelection]; return;
         case 36: case 76: [self.owner openSelection]; return;
         default: [super keyDown:event]; break;
     }
     if (self.owner.pinnedSample && event.keyCode >= 123 && event.keyCode <= 126) [self.owner revealSelection];
+}
+
+- (void)keyUp:(NSEvent *)event {
+    if (event.keyCode == 49 && self.owner.comparisonItem) [self.owner endComparison];
+    else [super keyUp:event];
+}
+
+- (BOOL)resignFirstResponder {
+    [self.owner endComparison];
+    return [super resignFirstResponder];
 }
 
 - (void)delete:(id)sender { [self.owner removeSelection]; }
@@ -528,6 +549,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)updateDisplayOrder {
+    [self endComparison];
     // Pinning is transient. Snapshots, saved-list matching and undo use file order.
     self.displaySamples = self.samples;
     if (!self.pinnedSample) return;
@@ -542,9 +564,27 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
 }
 
+- (void)compareAtPoint:(NSPoint)point {
+    if (!self.pinnedSample || self.dragSources || !NSPointInRect(point, self.viewport)) return;
+    NSIndexPath *path = [self.list indexPathForItemAtPoint:point];
+    GAComparisonItem *item = path ? (id)[self.list itemAtIndexPath:path] : nil;
+    if (!item || item.representedObject == self.pinnedSample) return;
+    [self endComparison];
+    self.comparisonItem = item;
+    [item showReference:self.pinnedSample text:self.inputText pointSize:self.pointSize];
+}
+
+- (void)endComparison {
+    [self.comparisonItem hideReference];
+    self.comparisonItem = nil;
+}
+
 - (void)pinSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
     if (![self.samples containsObject:sample]) return;
+    // A context click alone leaves the toolbar editor focused. After pinning,
+    // Space should work immediately without a second click in the list.
+    if (sample != self.pinnedSample && ![self.window makeFirstResponder:self.list]) return;
     NSUInteger center = self.centralSample;
     GAComparisonSample *anchor = center < self.samples.count ? self.displaySamples[center] : nil;
     self.pinnedSample = self.pinnedSample == sample ? nil : sample;
@@ -776,8 +816,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 #pragma mark - Preview layout
 
-- (void)windowWillClose:(NSNotification *)notification { self.currentFit = nil; }
+- (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
+- (void)windowWillClose:(NSNotification *)notification {
+    [self endComparison];
+    self.currentFit = nil;
+}
 - (void)clipBoundsDidChange:(NSNotification *)notification {
+    [self endComparison];
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
     // Edge scrolling can move rows beneath a stationary pointer.
     if (self.dragPreview && !self.pendingLandings) [self updateDragSlots];
@@ -847,6 +892,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)toggleWritingDirection:(id)sender {
+    [self endComparison];
     id clicked = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
     NSUInteger anchor = clicked && clicked != self.pinnedSample ? [self.displaySamples indexOfObjectIdenticalTo:clicked] : NSNotFound;
     if (anchor == NSNotFound) anchor = self.centralSample;
@@ -1059,11 +1105,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonSample *sample = (self.dragPreview ?: self.displaySamples)[[self oppositeIndex:index]];
     // AppKit can retain a row at its old index after a move across the viewport.
     if (refresh || item.representedObject != sample) {
+        if (item == self.comparisonItem && item.representedObject != sample) [self endComparison];
         item.representedObject = sample;
         [item setPinnedBackground:sample == self.pinnedSample ?
             [self.previewColors colorForRole:GAPreviewColorBackground] : nil vertical:self.vertical];
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
                     size:self.flow.itemSize color:[self.previewColors colorForRole:GAPreviewColorGlyph]];
+        if (item == self.comparisonItem)
+            [item showReference:self.pinnedSample text:self.inputText pointSize:self.pointSize];
     }
     item.view.hidden = !self.pendingLandings && [self.dragSlots containsIndex:index];
 }
