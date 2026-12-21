@@ -35,6 +35,9 @@
 "Untitled Font" = "Шрифт без названия";
 "Font Comparison" = "Сравнить шрифты";
 "Current Font" = "Текущий шрифт";
+"Pin" = "Закрепить";
+"Unpin" = "Открепить";
+"Show in Finder" = "Показать в Finder";
 "Delete Comparisons" = "Удалить сравнения";
 "Clear All Comparisons" = "Удалить все сравнения";
 "Add Fonts…" = "Добавить шрифты…";

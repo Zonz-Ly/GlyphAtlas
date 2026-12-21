@@ -35,6 +35,9 @@
 "Untitled Font" = "ពុម្ពអក្សរគ្មានឈ្មោះ";
 "Font Comparison" = "ប្រៀបធៀបពុម្ពអក្សរ";
 "Current Font" = "ពុម្ពអក្សរបច្ចុប្បន្ន";
+"Pin" = "ខ្ទាស់";
+"Unpin" = "ដោះខ្ទាស់";
+"Show in Finder" = "បង្ហាញក្នុង Finder";
 "Delete Comparisons" = "លុបបញ្ជីប្រៀបធៀប";
 "Clear All Comparisons" = "លុបបញ្ជីប្រៀបធៀបទាំងអស់";
 "Add Fonts…" = "បន្ថែមពុម្ពអក្សរ…";

@@ -35,6 +35,9 @@
 "Untitled Font" = "Police sans titre";
 "Font Comparison" = "Comparer les polices";
 "Current Font" = "Police actuelle";
+"Pin" = "Épingler";
+"Unpin" = "Désépingler";
+"Show in Finder" = "Afficher dans le Finder";
 "Delete Comparisons" = "Supprimer des comparaisons";
 "Clear All Comparisons" = "Effacer toutes les comparaisons";
 "Add Fonts…" = "Ajouter des polices…";

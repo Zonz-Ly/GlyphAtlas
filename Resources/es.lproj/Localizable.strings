@@ -35,6 +35,9 @@
 "Untitled Font" = "Tipo de letra sin título";
 "Font Comparison" = "Comparar tipos de letra";
 "Current Font" = "Tipo de letra actual";
+"Pin" = "Fijar";
+"Unpin" = "Desfijar";
+"Show in Finder" = "Mostrar en el Finder";
 "Delete Comparisons" = "Eliminar comparaciones";
 "Clear All Comparisons" = "Borrar todas las comparaciones";
 "Add Fonts…" = "Añadir tipos de letra…";

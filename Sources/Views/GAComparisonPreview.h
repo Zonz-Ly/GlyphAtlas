@@ -28,6 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface GAComparisonItem : NSCollectionViewItem
+- (void)setPinnedBackground:(nullable NSColor *)background vertical:(BOOL)vertical;
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color;
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical;

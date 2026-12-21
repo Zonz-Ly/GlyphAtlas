@@ -35,6 +35,9 @@
 "Untitled Font" = "خط بلا عنوان";
 "Font Comparison" = "مقارنة الخطوط";
 "Current Font" = "الخط الحالي";
+"Pin" = "تثبيت";
+"Unpin" = "إلغاء التثبيت";
+"Show in Finder" = "إظهار في Finder";
 "Delete Comparisons" = "حذف قوائم المقارنة";
 "Clear All Comparisons" = "مسح جميع قوائم المقارنة";
 "Add Fonts…" = "إضافة خطوط…";

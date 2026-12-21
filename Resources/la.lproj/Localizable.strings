@@ -35,6 +35,9 @@
 "Untitled Font" = "Typus sine nomine";
 "Font Comparison" = "Typos comparare";
 "Current Font" = "Typus praesens";
+"Pin" = "Affige";
+"Unpin" = "Refige";
+"Show in Finder" = "In Finder ostende";
 "Delete Comparisons" = "Comparationes delere";
 "Clear All Comparisons" = "Omnes comparationes delere";
 "Add Fonts…" = "Typos addere…";

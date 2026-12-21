@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, copy) void (^listChanged)(void);
 - (void)setMatchingName:(nullable NSString *)name;
-- (void)replaceChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings;
+- (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
 @property (nonatomic, readonly) NSDictionary *snapshot;

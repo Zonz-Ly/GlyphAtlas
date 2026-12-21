@@ -192,6 +192,9 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveComparisonFont": @"trash",
+                @"pinSample:": @"pin",
+                @"UnpinComparisonFont": @"pin.slash",
+                @"revealSample:": @"folder",
                 @"copyToFontBook:": @"character.book.closed",
                 @"clearRecentFonts:": @"trash",
                 @"saveCurrentText:": @"square.and.arrow.down",
@@ -372,7 +375,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
             GAComparisonWindowController *destination = weakTarget;
             if (reuseWindow && ![self.comparisons containsObject:destination]) return;
             if (batch.choices.count) {
-                if (reuseWindow && saved) [destination replaceChoices:batch.choices settings:saved];
+                if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
                 else if (reuseWindow) [destination insertChoices:batch.choices before:sample];
                 else if (batch.compare) {
                     destination = [self openComparison:batch.choices settings:saved colors:colors];
@@ -504,6 +507,16 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         NSLocalizedString(@"System Fonts", @"Built-in Fonts folder button"),
     ];
     NSMutableArray<NSButton *> *buttons = [NSMutableArray array];
+    if (self.panelDestination) {
+        NSPopUpButton *recent = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+        NSString *label = NSLocalizedString(@"Open Recent", @"Open Recent");
+        [recent addItemWithTitle:@""];
+        recent.itemArray.firstObject.image = [NSImage imageWithSystemSymbolName:@"clock" accessibilityDescription:label];
+        recent.toolTip = label;
+        recent.accessibilityLabel = label;
+        recent.enabled = [self addRecentFontsToMenu:recent.menu action:@selector(addRecentFont:)];
+        [buttons addObject:recent];
+    }
     for (GAFontFolder folder = GAFontFolderCurrentUser; folder <= GAFontFolderSystem; folder++) {
         NSButton *button = [NSButton buttonWithTitle:folderTitles[folder]
             target:self action:@selector(selectFontFolder:)];
@@ -595,28 +608,38 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         [documents noteNewRecentDocumentURL:url];
 }
 
-- (void)rebuildRecentMenu {
+- (BOOL)addRecentFontsToMenu:(NSMenu *)menu action:(SEL)action {
     NSArray<NSURL *> *urls = [self recentFontURLs];
-    NSMenu *menu = self.recentMenu;
-    if (menu == nil) return;
-    [menu removeAllItems];
-
     if (urls.count == 0) {
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Recent Fonts", @"No Recent Fonts"));
-        return;
+        return NO;
     }
 
     for (NSURL *url in urls) {
         NSString *title = url.lastPathComponent.length > 0
             ? url.lastPathComponent
             : url.path;
-        NSMenuItem *item = GAAddMenuItem(menu, title, @selector(openRecentFont:), @"", self);
+        NSMenuItem *item = GAAddMenuItem(menu, title, action, @"", self);
         item.representedObject = url;
     }
+    return YES;
+}
 
+- (void)rebuildRecentMenu {
+    NSMenu *menu = self.recentMenu;
+    if (!menu) return;
+    [menu removeAllItems];
+    if (![self addRecentFontsToMenu:menu action:@selector(openRecentFont:)]) return;
     [menu addItem:[NSMenuItem separatorItem]];
     GAAddMenuItem(menu, NSLocalizedString(@"Clear Menu", @"Clear Menu"),
         @selector(clearRecentFonts:), @"", self);
+}
+
+- (void)addRecentFont:(NSMenuItem *)sender {
+    GAComparisonWindowController *destination = self.panelDestination;
+    if (!destination) return;
+    [self.openPanel cancel:nil];
+    [self readURLs:@[sender.representedObject] saved:nil addingTo:destination before:nil];
 }
 
 - (void)openRecentFont:(NSMenuItem *)sender {
@@ -700,8 +723,9 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 
 - (void)compareCurrentFont:(id)sender {
     GAMainWindowController *source = self.activeMainWindowController;
-    GAFontChoice *choice = source.currentFontChoice;
-    if (choice) [self openComparison:@[choice] settings:nil colors:source.previewColors.representation];
+    GAFontChoice *choice = [source fontChoiceForComparison];
+    if (choice) [self openComparison:@[choice] settings:@{@"text":source.inputText ?: @""}
+                              colors:source.previewColors.representation];
 }
 
 - (void)saveComparison:(NSMenuItem *)sender {
@@ -1754,6 +1778,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
     if (action == @selector(compareCurrentFont:)) return self.activeMainWindowController.fontURL != nil;
+    if (action == @selector(addRecentFont:)) return self.panelDestination != nil;
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:))

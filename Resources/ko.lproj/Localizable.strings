@@ -35,6 +35,9 @@
 "Untitled Font" = "이름 없는 서체";
 "Font Comparison" = "서체 비교";
 "Current Font" = "현재 서체";
+"Pin" = "고정";
+"Unpin" = "고정 해제";
+"Show in Finder" = "Finder에서 보기";
 "Delete Comparisons" = "비교 목록 삭제";
 "Clear All Comparisons" = "모든 비교 목록 지우기";
 "Add Fonts…" = "서체 추가…";

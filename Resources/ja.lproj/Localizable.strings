@@ -35,6 +35,9 @@
 "Untitled Font" = "名称未設定のフォント";
 "Font Comparison" = "フォントを比較";
 "Current Font" = "現在のフォント";
+"Pin" = "ピンで固定";
+"Unpin" = "ピン固定を解除";
+"Show in Finder" = "Finderに表示";
 "Delete Comparisons" = "比較リストを削除";
 "Clear All Comparisons" = "すべての比較リストを消去";
 "Add Fonts…" = "フォントを追加…";

@@ -35,6 +35,9 @@
 "Untitled Font" = "Unbenannte Schrift";
 "Font Comparison" = "Schriften vergleichen";
 "Current Font" = "Aktuelle Schrift";
+"Pin" = "Anheften";
+"Unpin" = "Loslösen";
+"Show in Finder" = "Im Finder anzeigen";
 "Delete Comparisons" = "Vergleiche löschen";
 "Clear All Comparisons" = "Alle Vergleiche löschen";
 "Add Fonts…" = "Schriften hinzufügen …";

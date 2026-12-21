@@ -35,6 +35,9 @@
 "Untitled Font" = "Sennoma tiparo";
 "Font Comparison" = "Kompari tiparojn";
 "Current Font" = "Nuna tiparo";
+"Pin" = "Fiksi";
+"Unpin" = "Malfiksi";
+"Show in Finder" = "Montri en Finder";
 "Delete Comparisons" = "Forigi komparojn";
 "Clear All Comparisons" = "Forigi ĉiujn komparojn";
 "Add Fonts…" = "Aldoni tiparojn…";

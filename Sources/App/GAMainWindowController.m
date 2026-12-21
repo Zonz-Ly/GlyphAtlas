@@ -2813,8 +2813,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey][@"colors"] ?: @{};
 }
 
-- (GAFontChoice *)currentFontChoice {
+- (GAFontChoice *)fontChoiceForComparison {
     if (!self.fontFileURL || !self.fontResource) return nil;
+    NSWindow *axes = self.variationPopover.contentViewController.view.window;
+    if ([axes.firstResponder isKindOfClass:NSTextView.class] && ![axes makeFirstResponder:nil]) return nil;
     return [[GAFontChoice alloc] initWithURL:self.fontFileURL reference:self.fontFileReference
         resource:self.fontResource instance:[self.fontResource instanceAtCoordinates:self.variationCoordinates]];
 }

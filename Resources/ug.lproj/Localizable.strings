@@ -35,6 +35,9 @@
 "Untitled Font" = "نامسىز خەت نۇسخىسى";
 "Font Comparison" = "خەت نۇسخىلىرىنى سېلىشتۇرۇش";
 "Current Font" = "نۆۋەتتىكى خەت نۇسخىسى";
+"Pin" = "مۇقىملا";
+"Unpin" = "مۇقىملاشنى بىكار قىل";
+"Show in Finder" = "Finder دا كۆرسەت";
 "Delete Comparisons" = "سېلىشتۇرۇش تىزىمىنى ئۆچۈرۈش";
 "Clear All Comparisons" = "بارلىق سېلىشتۇرۇش تىزىمىنى تازىلاش";
 "Add Fonts…" = "خەت نۇسخىسى قوشۇش…";

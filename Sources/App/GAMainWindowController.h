@@ -20,7 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// An in-session reference to the opened file, resolved through any symlink.
 @property (nonatomic, readonly, nullable) NSURL *fontFileReference;
 
-@property (nonatomic, readonly, nullable) GAFontChoice *currentFontChoice;
+/// Commit an active VF value editor before capturing the fixed coordinates.
+- (nullable GAFontChoice *)fontChoiceForComparison;
 + (NSDictionary *)defaultPreviewColorRepresentation;
 - (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance;
 

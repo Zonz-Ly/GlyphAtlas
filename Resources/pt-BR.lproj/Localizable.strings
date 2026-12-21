@@ -35,6 +35,9 @@
 "Untitled Font" = "Fonte sem Título";
 "Font Comparison" = "Comparar Fontes";
 "Current Font" = "Fonte Atual";
+"Pin" = "Fixar";
+"Unpin" = "Desafixar";
+"Show in Finder" = "Mostrar no Finder";
 "Delete Comparisons" = "Apagar Comparações";
 "Clear All Comparisons" = "Limpar Todas as Comparações";
 "Add Fonts…" = "Adicionar Fontes…";

@@ -246,9 +246,22 @@
 @end
 
 @interface GAComparisonRow : NSView
+@property (nonatomic, strong) NSColor *pinnedBackground;
+@property (nonatomic) BOOL vertical;
 @end
 @implementation GAComparisonRow
 - (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirtyRect {
+    if (!self.pinnedBackground) return;
+    [self.pinnedBackground setFill];
+    NSRectFill(self.bounds);
+    CGFloat pixel = 1 / MAX(1, self.window.backingScaleFactor);
+    NSRect line = self.bounds;
+    if (self.vertical) line.size.width = pixel;
+    else { line.origin.y = NSMaxY(line) - pixel; line.size.height = pixel; }
+    [NSColor.separatorColor setFill];
+    NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
+}
 // Let the collection locate the row without giving the text view the click.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 @end
@@ -257,6 +270,13 @@
     GAComparisonTextView *_label;
     GAComparisonTextView *_preview;
     NSString *_fullLabel;
+}
+- (void)setPinnedBackground:(NSColor *)background vertical:(BOOL)vertical {
+    GAComparisonRow *row = (id)self.view;
+    if (!background && !row.pinnedBackground) return;
+    row.pinnedBackground = background;
+    row.vertical = vertical;
+    row.needsDisplay = YES;
 }
 - (void)loadView {
     self.view = [[GAComparisonRow alloc] initWithFrame:NSZeroRect];

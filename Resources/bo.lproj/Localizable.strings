@@ -35,6 +35,9 @@
 "Untitled Font" = "མིང་མེད་པའི་ཡིག་གཟུགས";
 "Font Comparison" = "ཡིག་གཟུགས་བསྡུར་བ།";
 "Current Font" = "ད་ལྟའི་ཡིག་གཟུགས།";
+"Pin" = "གཏན་འཇགས།";
+"Unpin" = "གཏན་འཇགས་མེད་པར་བཟོ།";
+"Show in Finder" = "Finder ནང་སྟོན།";
 "Delete Comparisons" = "བསྡུར་ཐོ་སུབ་པ།";
 "Clear All Comparisons" = "བསྡུར་ཐོ་ཚང་མ་སུབ་པ།";
 "Add Fonts…" = "ཡིག་གཟུགས་སྣོན།…";
