@@ -379,14 +379,21 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 }
 @end
 
+// Visible previews only need a map once a repair changes the UTF-16 offsets.
+static void GASeedSourceIndices(NSMutableArray<NSNumber *> *indices, NSUInteger length) {
+    if (!indices || indices.count) return;
+    for (NSUInteger i = 0; i < length; i++) [indices addObject:@(i)];
+}
+
 /// Replaces a display range and updates its UTF-16 source map.
 static void GAReplaceSeedDisplayRange(NSMutableAttributedString *display,
                               NSMutableArray<NSNumber *> *sourceIndices,
                               NSRange sourceRange, NSAttributedString *replacement) {
-    if (!sourceIndices) {
+    if (!sourceIndices || (!sourceIndices.count && sourceRange.length == replacement.length)) {
         [display replaceCharactersInRange:sourceRange withAttributedString:replacement];
         return;
     }
+    GASeedSourceIndices(sourceIndices, display.length);
     NSCParameterAssert(sourceRange.length > 0);
     NSCParameterAssert(display.length == sourceIndices.count);
     NSCParameterAssert(NSMaxRange(sourceRange) <= display.length);
@@ -1068,8 +1075,7 @@ static BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *tex
 
     NSMutableAttributedString *display =
         [[NSMutableAttributedString alloc] initWithString:self.text attributes:attributes];
-    for (NSUInteger i = 0; i < self.text.length; i++)
-        [sourceIndices addObject:@(i)];
+    GASeedSourceIndices(sourceIndices, self.text.length);
     if (!self.vertical && !hasFixedGroups) return display;
 
     // Descending replacements leave earlier source ranges valid even when a
@@ -1292,8 +1298,9 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
         [layout ensureLayoutForRange:layoutRange];
         NSMutableIndexSet *foreign = [NSMutableIndexSet indexSet];
         BOOL attachmentsChanged = NO;
+        // A comparison tracks repaired offsets without building the full glyph hit list.
         NSArray *hits = GAReadDisplayGlyphRuns(layout,
-            sourceIndices, atomic, sourceIndices ? sourceText : display.string, fontName, foreign,
+            sourceText ? sourceIndices : nil, atomic, sourceText ?: display.string, fontName, foreign,
             !partial && attachmentBaselinePasses < GAMaxAttachmentBaselinePasses,
             &attachmentsChanged, readRange);
         if (attachmentsChanged) {
@@ -1304,6 +1311,7 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
         NSDictionary<NSValue *, NSNumber *> *replacements = foreign.count
             ? GAForeignGlyphsToReplace(display, foreign, font, controls) : nil;
         if (controls.count) {
+            GASeedSourceIndices(sourceIndices, display.length);
             [controls enumerateRangesWithOptions:NSEnumerationReverse usingBlock:^(NSRange range, BOOL *stop) {
                 (void)stop;
                 [sourceIndices removeObjectsInRange:range];
@@ -1338,7 +1346,8 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
     }
 }
 
-void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color) {
+void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
+    NSMutableArray<NSNumber *> *sourceIndices) {
     NSMutableAttributedString *display = [[NSMutableAttributedString alloc]
         initWithString:text attributes:GAInputTextAttributes(font, color)];
     if (GAUsesLegacyLineMarker())
@@ -1357,10 +1366,10 @@ void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor 
             if (GANominalGlyphForScalar(font, text, source)) continue;
             NSAttributedString *fixed = GADisplayStringForGlyphIDs(@[@0], [text substringWithRange:source],
                 font, [display attributesAtIndex:source.location effectiveRange:NULL], vertical, nil);
-            if (fixed) [display replaceCharactersInRange:source withAttributedString:fixed];
+            if (fixed) GAReplaceSeedDisplayRange(display, sourceIndices, source, fixed);
         }
     }
-    GALayoutAndRepairDisplay(view, display, font, vertical, nil, nil, nil, nil, NSMakeRange(NSNotFound, 0));
+    GALayoutAndRepairDisplay(view, display, font, vertical, nil, sourceIndices, nil, nil, NSMakeRange(NSNotFound, 0));
 }
 
 /// Rebuilds display text and source mapping, replaces native textStorage, and
@@ -1549,15 +1558,36 @@ void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor 
     [self.interaction setPressEnabled:enabled];
 }
 
-- (GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point {
-    if (self.textView.hidden) {
-        return nil;
+// A native ligature can contain several character positions. Anchor the whole
+// glyph to the first logical position in its run, including right-to-left text.
+static NSInteger GAGlyphStartInLine(NSTextLineFragment *line, NSInteger index) {
+    CTLineRef native = [line respondsToSelector:@selector(lineRef)] ? line.lineRef : NULL;
+    if (!native) return index;
+    for (id object in (__bridge NSArray *)CTLineGetGlyphRuns(native)) {
+        CTRunRef run = (__bridge CTRunRef)object;
+        CFRange range = CTRunGetStringRange(run);
+        if (index < range.location || index >= range.location + range.length) continue;
+        NSInteger first = range.location;
+        CFIndex count = CTRunGetGlyphCount(run);
+        const CFIndex *indices = CTRunGetStringIndicesPtr(run);
+        for (CFIndex i = 0; i < count; i++) {
+            CFIndex start;
+            if (indices) start = indices[i];
+            else CTRunGetStringIndices(run, CFRangeMake(i, 1), &start);
+            if (start == index) return index;
+            if (start < index && start > first) first = start;
+        }
+        return MAX(first, (NSInteger)line.characterRange.location);
     }
-    NSPoint local = [self.textView convertPoint:point fromView:self];
-    NSPoint containerOrigin = self.textView.textContainerOrigin;
+    return index;
+}
+
+static NSUInteger GADisplayIndexAtPoint(NSTextView *view, NSPoint local, CGFloat firstBaselineOffset,
+    BOOL groupGlyphs) {
+    NSPoint containerOrigin = view.textContainerOrigin;
     local.x -= containerOrigin.x;
     local.y -= containerOrigin.y;
-    NSTextLayoutManager *layoutManager = self.textView.textLayoutManager;
+    NSTextLayoutManager *layoutManager = view.textLayoutManager;
     NSTextContentManager *contentManager = layoutManager.textContentManager;
     id<NSTextLocation> documentStart = contentManager.documentRange.location;
     __block NSInteger hitIndex = NSNotFound;
@@ -1576,7 +1606,7 @@ void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor 
                                            typographic.size.height);
             if (fragmentStart == 0 && line == fragment.textLineFragments.firstObject) {
                 // Tight leading places part of the first glyph above its native line box.
-                CGFloat top = MIN(0.0, self.textView.firstBaselineOffset);
+                CGFloat top = MIN(0.0, firstBaselineOffset);
                 lineBounds.origin.y = top;
                 lineBounds.size.height -= top;
             }
@@ -1589,15 +1619,59 @@ void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor 
             }
             if (line.characterRange.length)
                 relative = MIN(relative, (NSInteger)NSMaxRange(line.characterRange) - 1);
+            if (groupGlyphs) relative = GAGlyphStartInLine(line, relative);
             hitIndex = fragmentStart + relative;
             return NO;
         }
         return YES;
     }];
-    if (hitIndex == NSNotFound || hitIndex < 0 || hitIndex >= (NSInteger)self.displaySourceIndices.count) {
+    return hitIndex < 0 ? NSNotFound : (NSUInteger)hitIndex;
+}
+
+NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point, NSArray<NSNumber *> *sourceIndices,
+    NSString *text) {
+    NSUInteger index = GADisplayIndexAtPoint(view, point, 0, YES);
+    if (index >= view.string.length) return NSNotFound;
+    if (sourceIndices.count) index = sourceIndices[index].unsignedIntegerValue;
+    if (index >= text.length) return NSNotFound;
+    index = [text rangeOfComposedCharacterSequenceAtIndex:index].location;
+    return [NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:[text characterAtIndex:index]]
+        ? NSNotFound : index;
+}
+
+// Work in TextKit line coordinates for both orientations. Never derive the
+// anchor from the ink bounds or from a separately shaped prefix.
+BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices, NSUInteger sourceIndex,
+    NSPoint *anchor) {
+    NSUInteger index = sourceIndex;
+    if (sourceIndices.count)
+        index = GADisplayRangeForSourceRange(sourceIndices, NSMakeRange(sourceIndex, 1)).location;
+    if (index >= view.string.length) return NO;
+    NSTextLayoutManager *layout = view.textLayoutManager;
+    NSTextContentManager *content = layout.textContentManager;
+    id<NSTextLocation> location = [content locationFromLocation:layout.documentRange.location withOffset:index];
+    NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:location];
+    if (!fragment) return NO;
+    NSInteger relative = [content offsetFromLocation:fragment.rangeInElement.location toLocation:location];
+    for (NSTextLineFragment *line in fragment.textLineFragments) {
+        if (relative < 0 || !NSLocationInRange((NSUInteger)relative, line.characterRange)) continue;
+        NSInteger start = GAGlyphStartInLine(line, relative);
+        CGFloat advance = [line locationForCharacterAtIndex:start].x;
+        *anchor = NSMakePoint(NSMinX(fragment.layoutFragmentFrame) + NSMinX(line.typographicBounds) + advance,
+                              GALineBaseline(fragment, line));
+        return YES;
+    }
+    return NO;
+}
+
+- (GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point {
+    if (self.textView.hidden) {
         return nil;
     }
-    NSUInteger sourceIndex = self.displaySourceIndices[(NSUInteger)hitIndex].unsignedIntegerValue;
+    NSPoint local = [self.textView convertPoint:point fromView:self];
+    NSUInteger hitIndex = GADisplayIndexAtPoint(self.textView, local, self.textView.firstBaselineOffset, NO);
+    if (hitIndex >= self.displaySourceIndices.count) return nil;
+    NSUInteger sourceIndex = self.displaySourceIndices[hitIndex].unsignedIntegerValue;
     if (sourceIndex == NSNotFound) return nil;
     return [self glyphHitInTextRange:NSMakeRange(sourceIndex, 1)];
 }

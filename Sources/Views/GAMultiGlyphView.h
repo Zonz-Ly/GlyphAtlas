@@ -6,10 +6,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Comparison previews use the same TextKit fallback repair without a query model or hit map.
+/// Comparison previews share the native layout and fallback repair without a query model.
 FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 FOUNDATION_EXPORT void GAEnableGlyphReadback(NSTextLayoutManager *layout);
-FOUNDATION_EXPORT void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color);
+FOUNDATION_EXPORT void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
+    NSMutableArray<NSNumber *> * _Nullable sourceIndices);
+FOUNDATION_EXPORT NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point,
+    NSArray<NSNumber *> *sourceIndices, NSString *text);
+FOUNDATION_EXPORT BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices,
+    NSUInteger sourceIndex, NSPoint *anchor);
 
 /// Multi-character view with a bounding box. The text is laid out by an
 /// NSTextView (TextKit 2): horizontal and vertical writing, line breaking,

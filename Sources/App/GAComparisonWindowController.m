@@ -32,7 +32,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *samples;
 @property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
-@property (nonatomic, weak) GAComparisonItem *comparisonItem;
+@property (nonatomic, strong) NSSet<GAComparisonItem *> *comparisonItems;
+@property (nonatomic) NSUInteger comparisonIndex;
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) NSScrollView *scroll;
@@ -302,7 +303,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)keyUp:(NSEvent *)event {
-    if (event.keyCode == 49 && self.owner.comparisonItem) [self.owner endComparison];
+    if (event.keyCode == 49 && self.owner.comparisonItems) [self.owner endComparison];
     else [super keyUp:event];
 }
 
@@ -590,19 +591,34 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 
+- (void)showReferenceInItem:(GAComparisonItem *)item {
+    [item showReference:self.pinnedSample text:self.inputText pointSize:self.pointSize
+          atSourceIndex:self.comparisonIndex];
+}
+
 - (void)compareAtPoint:(NSPoint)point {
-    if (!self.pinnedSample || self.dragSources || !NSPointInRect(point, self.viewport)) return;
-    NSIndexPath *path = [self.list indexPathForItemAtPoint:point];
-    GAComparisonItem *item = path ? (id)[self.list itemAtIndexPath:path] : nil;
-    if (!item || item.representedObject == self.pinnedSample) return;
+    if (!self.pinnedSample || self.dragSources || !NSPointInRect(point, self.visibleContent)) return;
+    // The floating pin can cover a different row at the same list position.
+    NSRect viewport = self.viewport;
+    NSIndexPath *path = NSPointInRect(point, viewport) ? [self.list indexPathForItemAtPoint:point]
+        : [NSIndexPath indexPathForItem:[self oppositeIndex:0] inSection:0];
+    GAComparisonItem *hovered = path ? (id)[self.list itemAtIndexPath:path] : nil;
+    if (!hovered) return;
     [self endComparison];
-    self.comparisonItem = item;
-    [item showReference:self.pinnedSample text:self.inputText pointSize:self.pointSize];
+    NSPoint local = [hovered.view convertPoint:point fromView:self.list];
+    self.comparisonIndex = [hovered sourceIndexAtPoint:local text:self.inputText];
+    NSMutableSet *items = [NSMutableSet set];
+    for (GAComparisonItem *item in self.list.visibleItems) {
+        if (item.representedObject == self.pinnedSample || !NSIntersectsRect(item.view.frame, viewport)) continue;
+        [items addObject:item];
+        [self showReferenceInItem:item];
+    }
+    self.comparisonItems = items;
 }
 
 - (void)endComparison {
-    [self.comparisonItem hideReference];
-    self.comparisonItem = nil;
+    for (GAComparisonItem *item in self.comparisonItems) [item hideReference];
+    self.comparisonItems = nil;
 }
 
 - (void)pinSample:(NSMenuItem *)item {
@@ -804,6 +820,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateInputText {
     NSString *text = GAModelStringFromFieldText(self.inputEditor.textStorage);
     if ([self.inputText isEqual:text]) return;
+    [self endComparison];
     self.inputText = text;
     [self fitText];
 }
@@ -1121,14 +1138,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonSample *sample = (self.dragPreview ?: self.displaySamples)[[self oppositeIndex:index]];
     // AppKit can retain a row at its old index after a move across the viewport.
     if (refresh || item.representedObject != sample) {
-        if (item == self.comparisonItem && item.representedObject != sample) [self endComparison];
+        if (item.representedObject != sample && [self.comparisonItems containsObject:item]) [self endComparison];
         item.representedObject = sample;
         [item setPinnedBackground:sample == self.pinnedSample ?
             [self.previewColors colorForRole:GAPreviewColorBackground] : nil vertical:self.vertical];
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
                     size:self.flow.itemSize color:[self.previewColors colorForRole:GAPreviewColorGlyph]];
-        if (item == self.comparisonItem)
-            [item showReference:self.pinnedSample text:self.inputText pointSize:self.pointSize];
+        if ([self.comparisonItems containsObject:item]) [self showReferenceInItem:item];
     }
     item.view.hidden = !self.pendingLandings && [self.dragSlots containsIndex:index];
 }

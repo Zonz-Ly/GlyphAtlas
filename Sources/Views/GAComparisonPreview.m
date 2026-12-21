@@ -94,6 +94,7 @@
 @implementation GAComparisonTextView {
     CGFloat _metricStart;
     CGFloat _firstLineBaseline;
+    NSMutableArray<NSNumber *> *_sourceIndices;
 }
 - (CGFloat)metricStart { return _metricStart; }
 - (CGFloat)firstLineBaseline { return _firstLineBaseline; }
@@ -116,6 +117,19 @@
     return self;
 }
 
+- (instancetype)initForPreview {
+    if ((self = [self initWithTextKit2])) _sourceIndices = [NSMutableArray array];
+    return self;
+}
+
+- (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text {
+    return GAFontSampleIndexAtPoint(self, point, _sourceIndices, text);
+}
+
+- (BOOL)getAnchor:(NSPoint *)anchor atSourceIndex:(NSUInteger)index {
+    return GAFontSampleAnchor(self, _sourceIndices, index, anchor);
+}
+
 - (void)setVertical:(BOOL)vertical length:(CGFloat)length {
     NSTextLayoutOrientation orientation = vertical ? NSTextLayoutOrientationVertical : NSTextLayoutOrientationHorizontal;
     if (self.layoutOrientation != orientation) [self setLayoutOrientation:orientation];
@@ -129,8 +143,9 @@
     // TextKit sizes the final empty paragraph using the typing font.
     self.typingAttributes = GAInputTextAttributes(font, self.glyphColor);
     NSTextLayoutManager *layout = self.textLayoutManager;
+    [_sourceIndices removeAllObjects];
     if (text.length) {
-        GALayoutFontSample(self, text, font, self.glyphColor);
+        GALayoutFontSample(self, text, font, self.glyphColor, _sourceIndices);
     } else {
         // Font names remain readable even when the localized name uses another script.
         self.textStorage.attributedString = [[NSAttributedString alloc] initWithString:sample.choice.title
@@ -287,7 +302,7 @@
     _label = [[GAComparisonTextView alloc] initWithTextKit2];
     _label.textContainer.maximumNumberOfLines = 1;
     _label.textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
-    _preview = [[GAComparisonTextView alloc] initWithTextKit2];
+    _preview = [[GAComparisonTextView alloc] initForPreview];
     [self.view addSubview:_label];
     [self.view addSubview:_preview];
 }
@@ -349,7 +364,7 @@ static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color {
     // Any change to the sample, text, color or geometry invalidates the alternate.
     if (_reference) {
-        [_reference removeFromSuperview];
+        [_reference.superview removeFromSuperview];
         _reference = nil;
         _preview.hidden = NO;
     }
@@ -373,38 +388,59 @@ static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
     _preview.needsDisplay = YES;
 }
 
-- (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize {
+- (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text {
+    if (!text.length || !NSPointInRect(point, _preview.frame)) return NSNotFound;
+    return [_preview sourceIndexAtPoint:[_preview convertPoint:point fromView:self.view] text:text];
+}
+
+- (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize
+        atSourceIndex:(NSUInteger)index {
+    BOOL vertical = _preview.layoutOrientation == NSTextLayoutOrientationVertical;
     if (!_reference) {
-        _reference = [[GAComparisonTextView alloc] initWithTextKit2];
-        // Let NSTextView create its backing layer before assigning the fractional
-        // baseline offset. Its first layer attachment can round the frame.
+        // The entire line may use the side margins. Keep shifted lines out of
+        // the title and neighboring rows without changing the wrapping width.
+        NSRect bounds = self.view.bounds;
+        if (vertical) bounds.size.width = NSMinX(_label.frame);
+        else {
+            bounds.origin.y = NSMaxY(_label.frame);
+            bounds.size.height -= bounds.origin.y;
+        }
+        GAComparisonRow *clip = [[GAComparisonRow alloc] initWithFrame:bounds];
+        clip.clipsToBounds = YES;
+        [self.view addSubview:clip positioned:NSWindowBelow relativeTo:_label];
+        _reference = [[GAComparisonTextView alloc] initForPreview];
+        // First layer attachment can round a fractional baseline offset.
         _reference.wantsLayer = YES;
-        _reference.clipsToBounds = YES;
-        [self.view addSubview:_reference positioned:NSWindowBelow relativeTo:_label];
+        [clip addSubview:_reference];
         _reference.glyphColor = _preview.glyphColor;
-        BOOL vertical = _preview.layoutOrientation == NSTextLayoutOrientationVertical;
         NSSize area = [GAComparisonItem previewAreaForSize:self.view.bounds.size vertical:vertical];
-        // Keep the same characters even when the sample itself is the font name.
         GAComparisonSample *sample = self.representedObject;
         [_reference layoutSample:reference text:text.length ? text : sample.choice.title
                         vertical:vertical area:area pointSize:pointSize];
-        // Line coordinates start at the top horizontally and the right vertically.
-        // Keep the target's first baseline and the far edge of its clipping frame.
-        CGFloat delta = _preview.firstLineBaseline - _reference.firstLineBaseline;
-        NSRect frame = _preview.frame;
-        if (vertical) frame.size.width = MAX(1, frame.size.width - delta);
-        else {
-            frame.origin.y += delta;
-            frame.size.height = MAX(1, frame.size.height - delta);
-        }
-        _reference.frame = frame;
     }
+    NSPoint target, source;
+    CGFloat along = 0, across = _preview.firstLineBaseline - _reference.firstLineBaseline;
+    if (index != NSNotFound && [_preview getAnchor:&target atSourceIndex:index] &&
+        [_reference getAnchor:&source atSourceIndex:index]) {
+        along = target.x - source.x;
+        across = target.y - source.y;
+    }
+    NSRect frame = [_reference.superview convertRect:_preview.frame fromView:self.view];
+    if (vertical) {
+        frame.origin.y += along;
+        frame.size.width = MAX(1, frame.size.width - across);
+    } else {
+        frame.origin.x += along;
+        frame.origin.y += across;
+        frame.size.height = MAX(1, frame.size.height - across);
+    }
+    _reference.frame = frame;
     _preview.hidden = YES;
-    _reference.hidden = NO;
+    _reference.superview.hidden = NO;
 }
 
 - (void)hideReference {
-    _reference.hidden = YES;
+    _reference.superview.hidden = YES;
     _preview.hidden = NO;
 }
 @end
