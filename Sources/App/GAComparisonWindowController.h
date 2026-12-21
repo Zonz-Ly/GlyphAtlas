@@ -4,12 +4,12 @@
 #import "Views/GAPreviewColors.h"
 
 NS_ASSUME_NONNULL_BEGIN
-@class GAComparisonSample;
+@class GAComparisonSample, GAGlyphLayoutRun;
 @interface GAComparisonWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
                            menu:(NSMenu *)menu;
-@property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text);
+@property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonSample * _Nullable before);
 @property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, copy) void (^listChanged)(void);

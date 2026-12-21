@@ -63,7 +63,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateCopyDrop:(id<NSDraggingInfo>)info;
 - (void)prepareLanding:(id<NSDraggingInfo>)info;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
-- (void)openSelection;
+- (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex;
+- (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit;
 - (void)removeSelection;
 - (void)removeSample:(GAComparisonSample *)sample;
 - (void)pinSample:(NSMenuItem *)item;
@@ -202,12 +203,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         // Resolve the clicked row before collection selection or drag tracking consumes the event.
         GAComparisonList *list = owner.list;
         NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
-        NSIndexPath *path = NSPointInRect(event.locationInWindow, self.contentLayoutRect)
-            ? [list indexPathForItemAtPoint:point] : nil;
+        NSUInteger sourceIndex;
+        NSIndexPath *path = [owner previewAtPoint:point sourceIndex:&sourceIndex];
         if (path) {
+            GAComparisonItem *item = (id)[list itemAtIndexPath:path];
+            GAGlyphLayoutRun *hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
             [self makeFirstResponder:list];
             list.selectionIndexPaths = [NSSet setWithObject:path];
-            [owner openSelection];
+            [owner openSelectionWithHit:hit];
             return;
         }
     }
@@ -296,7 +299,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self.owner endComparison];
     switch (event.keyCode) {
         case 51: case 117: [self.owner removeSelection]; return;
-        case 36: case 76: [self.owner openSelection]; return;
+        case 36: case 76: [self.owner openSelectionWithHit:nil]; return;
         default: [super keyDown:event]; break;
     }
     if (self.owner.pinnedSample && event.keyCode >= 123 && event.keyCode <= 126) [self.owner revealSelection];
@@ -596,17 +599,26 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
           atSourceIndex:self.comparisonIndex];
 }
 
-- (void)compareAtPoint:(NSPoint)point {
-    if (!self.pinnedSample || self.dragSources || !NSPointInRect(point, self.visibleContent)) return;
+- (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex {
+    if (!NSPointInRect(point, self.visibleContent)) return nil;
     // The floating pin can cover a different row at the same list position.
-    NSRect viewport = self.viewport;
-    NSIndexPath *path = NSPointInRect(point, viewport) ? [self.list indexPathForItemAtPoint:point]
-        : [NSIndexPath indexPathForItem:[self oppositeIndex:0] inSection:0];
-    GAComparisonItem *hovered = path ? (id)[self.list itemAtIndexPath:path] : nil;
-    if (!hovered) return;
+    NSIndexPath *path = self.pinnedSample && !NSPointInRect(point, self.viewport)
+        ? [NSIndexPath indexPathForItem:[self oppositeIndex:0] inSection:0]
+        : [self.list indexPathForItemAtPoint:point];
+    GAComparisonItem *item = path ? (id)[self.list itemAtIndexPath:path] : nil;
+    if (!item) return nil;
+    NSPoint local = [item.view convertPoint:point fromView:self.list];
+    *sourceIndex = [item sourceIndexAtPoint:local text:self.inputText];
+    return path;
+}
+
+- (void)compareAtPoint:(NSPoint)point {
+    if (!self.pinnedSample || self.dragSources) return;
+    NSUInteger sourceIndex;
+    if (![self previewAtPoint:point sourceIndex:&sourceIndex]) return;
     [self endComparison];
-    NSPoint local = [hovered.view convertPoint:point fromView:self.list];
-    self.comparisonIndex = [hovered sourceIndexAtPoint:local text:self.inputText];
+    self.comparisonIndex = sourceIndex;
+    NSRect viewport = self.viewport;
     NSMutableSet *items = [NSMutableSet set];
     for (GAComparisonItem *item in self.list.visibleItems) {
         if (item.representedObject == self.pinnedSample || !NSIntersectsRect(item.view.frame, viewport)) continue;
@@ -693,9 +705,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self loadSamples:samples selecting:samples[index]];
 }
 
-- (void)openSelection {
+- (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit {
     NSUInteger index = self.selectedSample;
-    if (index < self.displaySamples.count) self.openChoice(self.displaySamples[index].choice, self.inputText);
+    if (index < self.displaySamples.count) self.openChoice(self.displaySamples[index].choice, self.inputText, hit);
 }
 
 - (void)removeSelection {

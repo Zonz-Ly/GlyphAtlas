@@ -13,6 +13,8 @@ FOUNDATION_EXPORT void GALayoutFontSample(NSTextView *view, NSString *text, NSFo
     NSMutableArray<NSNumber *> * _Nullable sourceIndices);
 FOUNDATION_EXPORT NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point,
     NSArray<NSNumber *> *sourceIndices, NSString *text);
+FOUNDATION_EXPORT GAGlyphLayoutRun * _Nullable GAFontSampleGlyphAtIndex(NSTextView *view, NSString *text,
+    NSArray<NSNumber *> *sourceIndices, NSUInteger sourceIndex);
 FOUNDATION_EXPORT BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices,
     NSUInteger sourceIndex, NSPoint *anchor);
 

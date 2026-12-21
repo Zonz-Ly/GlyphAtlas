@@ -6,7 +6,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class GAFontChoice;
+@class GAFontChoice, GAGlyphLayoutRun;
 
 @interface GAMainWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
 
@@ -23,7 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Commit an active VF value editor before capturing the fixed coordinates.
 - (nullable GAFontChoice *)fontChoiceForComparison;
 + (NSDictionary *)defaultPreviewColorRepresentation;
-- (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance;
+/// A comparison passes its text (possibly empty) to retain the chosen instance.
+- (void)loadChoice:(GAFontChoice *)choice comparisonText:(nullable NSString *)text
+               hit:(nullable GAGlyphLayoutRun *)hit;
 
 #pragma mark - Views and sidebar
 

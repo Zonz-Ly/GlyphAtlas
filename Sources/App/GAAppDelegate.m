@@ -382,7 +382,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
                     if (!saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
                         [self noteRecentFontURL:urls.firstObject];
                 } else {
-                    [self openChoice:batch.choices.firstObject text:nil];
+                    [self openChoice:batch.choices.firstObject text:nil hit:nil];
                 }
             }
             if (batch.failures.count) {
@@ -424,15 +424,15 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     };
     controller.listChanged = ^{ [weakSelf updateComparisonName:weakController]; };
     controller.listChanged();
-    controller.openChoice = ^(GAFontChoice *choice, NSString *text) {
-        [weakSelf openChoice:choice text:text];
+    controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
+        [weakSelf openChoice:choice text:text hit:hit];
     };
     [controller showWindow:nil];
     [controller.window makeKeyAndOrderFront:nil];
     return controller;
 }
 
-- (void)openChoice:(GAFontChoice *)choice text:(NSString *)text {
+- (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
     GAMainWindowController *controller = [[GAMainWindowController alloc] init];
     [self.windowControllers addObject:controller];
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -457,11 +457,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         [controller.window setFrame:frame display:NO];
     }
     [controller.window makeKeyAndOrderFront:nil];
-    if (text.length) {
-        [controller setViewMode:GAViewModeMultiCharacter];
-        [controller replaceInputText:text];
-    }
-    [controller loadChoice:choice usingInstance:text != nil];
+    [controller loadChoice:choice comparisonText:text hit:hit];
 }
 
 - (void)windowWillClose:(NSNotification *)notification {

@@ -3,6 +3,7 @@
 #import "GAInput.h"
 
 NS_ASSUME_NONNULL_BEGIN
+@class GAGlyphLayoutRun;
 @interface GAComparisonSample : NSObject
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
 + (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples;
@@ -32,6 +33,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text;
+- (nullable GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text;
 - (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize
         atSourceIndex:(NSUInteger)index;
 - (void)hideReference;

@@ -126,6 +126,10 @@
     return GAFontSampleIndexAtPoint(self, point, _sourceIndices, text);
 }
 
+- (GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text {
+    return GAFontSampleGlyphAtIndex(self, text, _sourceIndices, index);
+}
+
 - (BOOL)getAnchor:(NSPoint *)anchor atSourceIndex:(NSUInteger)index {
     return GAFontSampleAnchor(self, _sourceIndices, index, anchor);
 }
@@ -391,6 +395,10 @@ static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text {
     if (!text.length || !NSPointInRect(point, _preview.frame)) return NSNotFound;
     return [_preview sourceIndexAtPoint:[_preview convertPoint:point fromView:self.view] text:text];
+}
+
+- (GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text {
+    return [_preview glyphAtSourceIndex:index text:text];
 }
 
 - (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize

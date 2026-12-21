@@ -728,6 +728,10 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
         ? self.inputEditor.inputCommitRange : NSMakeRange(0, 0);
 }
 
+- (void)selectGlyphIDsAfterNextReload:(NSArray<NSNumber *> *)glyphIDs textRange:(NSRange)range {
+    [self prepareGlyphSelection:glyphIDs textRange:range scroll:GAPendingSelectionScrollGroup replay:nil];
+}
+
 - (void)selectGlyphIdentityAfterNextReload:(GAGlyphIdentity *)identity textRange:(NSRange)range
                                   scroll:(GAPendingSelectionScroll)scroll {
     [self prepareGlyphSelection:identity.glyphIDs textRange:range scroll:scroll replay:nil];
@@ -746,7 +750,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
 
 - (void)inputDidChangeSelectingGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
                             textRange:(NSRange)range {
-    [self prepareGlyphSelection:glyphIDs textRange:range scroll:GAPendingSelectionScrollGroup replay:nil];
+    [self selectGlyphIDsAfterNextReload:glyphIDs textRange:range];
     if (self.onTextChanged) self.onTextChanged();
 }
 

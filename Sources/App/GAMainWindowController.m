@@ -396,6 +396,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) NSUInteger fontLoadGeneration;
 @property (nonatomic) NSUInteger installedFontGeneration;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingFontInstallation;
+@property (nonatomic, strong, nullable) GAGlyphLayoutRun *openingGlyphHit;
 // Queues
 @property (nonatomic, strong) dispatch_queue_t fontQueue;
 @property (nonatomic, strong) dispatch_queue_t analysisQueue;
@@ -2821,7 +2822,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
         resource:self.fontResource instance:[self.fontResource instanceAtCoordinates:self.variationCoordinates]];
 }
 
-- (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance {
+- (void)loadChoice:(GAFontChoice *)choice comparisonText:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
+    if (text.length) [self replaceInputText:text];
+    self.openingGlyphHit = hit && [self.inputText isEqualToString:text] ? hit : nil;
+    BOOL useInstance = text != nil;
     GAFontResource *resource = choice.resource;
     _fontFileURL = choice.url;
     _fontFileReference = choice.fileReference;
@@ -2955,7 +2959,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (self.titleFontNameField.window == self.window)
             [self.window invalidateCursorRectsForView:self.titleFontNameField];
     }
-    if (!preserve) [self.sidebarViewController clearGroupsForFontChange:YES];
+    if (!preserve) {
+        [self.sidebarViewController clearGroupsForFontChange:YES];
+        // The font reset clears pending selections. Queue the clicked glyph
+        // afterwards so the first published list selects it directly.
+        GAGlyphLayoutRun *hit = self.openingGlyphHit;
+        self.openingGlyphHit = nil;
+        if (hit) [self.sidebarViewController selectGlyphIDsAfterNextReload:hit.glyphIDs textRange:hit.range];
+    }
     if (selected != nil) {
         GAGlyphVariant *updated = [document rebindVariant:selected content:self.sidebarViewController.selectedGlyphSourceText cancelled:nil];
         [self updateSelectedVariant:updated];
@@ -3179,6 +3190,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSString *text = attributedText.string;
 
     if (self.fontDocument == nil) {
+        // Editing during the initial font load supersedes the comparison click.
+        self.openingGlyphHit = nil;
         return;
     }
 

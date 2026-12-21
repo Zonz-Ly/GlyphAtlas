@@ -432,7 +432,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     BOOL *attachmentsChanged, NSRange displayRange) {
     NSTextContentManager *content = layout.textContentManager;
     id<NSTextLocation> start = content.documentRange.location;
-    // Comparisons inspect run fonts and attachment offsets only.
+    // Measuring comparisons only requires run fonts and attachment offsets.
     NSUInteger displayLength = sourceIndices ? sourceIndices.count : sourceText.length;
     NSMutableArray *result = sourceIndices ? [NSMutableArray array] : nil;
     id<NSTextLocation> location = displayRange.location == NSNotFound ? nil
@@ -1637,6 +1637,26 @@ NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point, NSArray<NSN
     index = [text rangeOfComposedCharacterSequenceAtIndex:index].location;
     return [NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:[text characterAtIndex:index]]
         ? NSNotFound : index;
+}
+
+// Read the clicked preview's actual glyphs, including vertical forms and ligatures.
+// A preview with no repairs has no stored map, so build its identity map on demand.
+GAGlyphLayoutRun *GAFontSampleGlyphAtIndex(NSTextView *view, NSString *text,
+    NSArray<NSNumber *> *sourceIndices, NSUInteger sourceIndex) {
+    if (sourceIndex >= text.length) return nil;
+    if (!sourceIndices.count) {
+        NSMutableArray *indices = [NSMutableArray arrayWithCapacity:text.length];
+        GASeedSourceIndices(indices, text.length);
+        sourceIndices = indices;
+    }
+    NSRange range = GADisplayRangeForSourceRange(sourceIndices, NSMakeRange(sourceIndex, 1));
+    if (range.location == NSNotFound) return nil;
+    NSFont *font = [view.textStorage attribute:NSFontAttributeName atIndex:range.location effectiveRange:NULL];
+    NSArray *hits = GAReadDisplayGlyphRuns(view.textLayoutManager, sourceIndices, @[], text,
+        font.fontName, nil, NO, NULL, range);
+    for (GAGlyphLayoutRun *hit in hits)
+        if (NSLocationInRange(sourceIndex, hit.range)) return hit;
+    return nil;
 }
 
 // Work in TextKit line coordinates for both orientations. Never derive the

@@ -76,6 +76,9 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 - (void)cancelPendingGlyphSelection;
 
+/// Match the glyphs within their source group, or pass nil to clear the request.
+- (void)selectGlyphIDsAfterNextReload:(nullable NSArray<NSNumber *> *)glyphIDs textRange:(NSRange)range;
+
 /// Explicit selection with a scroll policy. `Group` keeps the existing
 /// group-centering rules; `SelectedToTopIfNeeded` scrolls only when the
 /// selected row is completely outside the visible area, aligning it to the top.
