@@ -12,6 +12,9 @@ typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
 @interface GAPreviewColors : NSObject
 @property(nonatomic, readonly) NSControlStateValue systemState;
 @property(nonatomic, copy, readonly) NSDictionary<NSString *, NSData *> *representation;
+@property(nonatomic, readonly) NSColor *comparisonTitleColor;
+@property(nonatomic, readonly) NSColor *comparisonSourceColor;
+@property(nonatomic, readonly) NSColor *comparisonSeparatorColor;
 - (instancetype)initWithRepresentation:(nullable NSDictionary<NSString *, NSData *> *)representation;
 - (BOOL)matchesColors:(GAPreviewColors *)colors;
 - (BOOL)followsSystemForRole:(GAPreviewColorRole)role;

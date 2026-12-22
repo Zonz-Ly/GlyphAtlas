@@ -229,12 +229,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)drawRect:(NSRect)dirtyRect {
     BOOL vertical = self.owner.vertical;
     CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);
-    [NSColor.separatorColor setFill];
+    NSInteger first = [self.owner oppositeIndex:0];
+    [self.owner.previewColors.comparisonSeparatorColor setFill];
     for (NSCollectionViewLayoutAttributes *item in [self.owner.flow layoutAttributesForElementsInRect:dirtyRect]) {
-        NSRect line = item.frame;
-        if (vertical) line.size.width = pixel;
-        else { line.origin.y = NSMaxY(line) - pixel; line.size.height = pixel; }
-        NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
+        if (item.indexPath.item == first) {
+            if (self.owner.pinnedSample) continue; // The pinned row draws its own trailing edge.
+            GADrawComparisonSeparator(item.frame, vertical, YES, pixel);
+        }
+        GADrawComparisonSeparator(item.frame, vertical, NO, pixel);
     }
     if (!NSIsEmptyRect(self.owner.insertionLine)) {
         [NSColor.controlAccentColor setFill];
@@ -384,7 +386,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // Only the stacking axis depends on the opening batch. Keep the line
     // length stable across lists and do not resize as measurements arrive.
     CGFloat stack = 100 + 100 * MIN(6, MAX(3, choices.count));
-    NSSize size = vertical ? NSMakeSize(stack, 575) : NSMakeSize(780, stack);
+    NSSize size = vertical ? NSMakeSize(stack, 600) : NSMakeSize(800, stack);
     NSWindow *previous = nil;
     for (NSWindow *candidate in NSApp.orderedWindows) {
         if ([candidate isKindOfClass:GAComparisonWindow.class] && candidate.isVisible &&
@@ -574,6 +576,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)refreshColors {
     [self updatePreviewBackground];
+    self.list.backgroundView.needsDisplay = YES;
     [self updateVisibleItemsRefreshingText:YES];
 }
 
@@ -1216,10 +1219,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (refresh || item.representedObject != sample) {
         if (item.representedObject != sample && [self.comparisonItems containsObject:item]) [self endComparison];
         item.representedObject = sample;
-        [item setPinnedBackground:sample == self.pinnedSample ?
-            [self.previewColors colorForRole:GAPreviewColorBackground] : nil vertical:self.vertical];
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
-                    size:self.flow.itemSize color:[self.previewColors colorForRole:GAPreviewColorGlyph]];
+                    size:self.flow.itemSize colors:self.previewColors pinned:sample == self.pinnedSample];
         if ([self.comparisonItems containsObject:item]) [self showReferenceInItem:item];
     }
     item.view.hidden = !self.pendingLandings && [self.dragSlots containsIndex:index];

@@ -267,39 +267,36 @@
 }
 @end
 
+void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloat pixel) {
+    NSRectEdge edge = vertical ? (leading ? NSMaxXEdge : NSMinXEdge) : (leading ? NSMinYEdge : NSMaxYEdge);
+    NSRect line, remainder;
+    NSDivideRect(frame, &line, &remainder, pixel, edge);
+    NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
+}
+
 @interface GAComparisonRow : NSView
-@property (nonatomic, strong) NSColor *pinnedBackground;
+@property (nonatomic, strong) GAPreviewColors *pinnedColors;
 @property (nonatomic) BOOL vertical;
 @end
 @implementation GAComparisonRow
 - (BOOL)isFlipped { return YES; }
 - (void)drawRect:(NSRect)dirtyRect {
-    if (!self.pinnedBackground) return;
-    [self.pinnedBackground setFill];
+    if (!self.pinnedColors) return;
+    [[self.pinnedColors colorForRole:GAPreviewColorBackground] setFill];
     NSRectFill(self.bounds);
-    CGFloat pixel = 1 / MAX(1, self.window.backingScaleFactor);
-    NSRect line = self.bounds;
-    if (self.vertical) line.size.width = pixel;
-    else { line.origin.y = NSMaxY(line) - pixel; line.size.height = pixel; }
-    [NSColor.separatorColor setFill];
-    NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
+    [self.pinnedColors.comparisonSeparatorColor setFill];
+    GADrawComparisonSeparator(self.bounds, self.vertical, NO, 1 / MAX(1, self.window.backingScaleFactor));
 }
 // Let the collection locate the row without giving the text view the click.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 @end
 
 @implementation GAComparisonItem {
+    NSImageView *_pin;
     GAComparisonTextView *_label;
     GAComparisonTextView *_preview;
     GAComparisonTextView *_reference;
     NSString *_fullLabel;
-}
-- (void)setPinnedBackground:(NSColor *)background vertical:(BOOL)vertical {
-    GAComparisonRow *row = (id)self.view;
-    if (!background && !row.pinnedBackground) return;
-    row.pinnedBackground = background;
-    row.vertical = vertical;
-    row.needsDisplay = YES;
 }
 - (void)loadView {
     self.view = [[GAComparisonRow alloc] initWithFrame:NSZeroRect];
@@ -311,22 +308,25 @@
     [self.view addSubview:_preview];
 }
 
-- (void)showLabelForSample:(GAComparisonSample *)sample vertical:(BOOL)vertical length:(CGFloat)length {
+- (void)showLabelForSample:(GAComparisonSample *)sample vertical:(BOOL)vertical length:(CGFloat)length
+                    colors:(GAPreviewColors *)colors {
     GAFontChoice *choice = sample.choice;
     NSString *source = sample.sourceLabel;
     NSString *title = source ? [choice.title stringByAppendingFormat:@" (%@)", source] : choice.title;
-    if ([_fullLabel isEqual:title] && _label.textContainer.containerSize.width == length &&
+    if (_label.glyphColor == colors.comparisonTitleColor && [_fullLabel isEqual:title] &&
+        _label.textContainer.containerSize.width == length &&
         (_label.layoutOrientation == NSTextLayoutOrientationVertical) == vertical) return;
     _fullLabel = title;
+    _label.glyphColor = colors.comparisonTitleColor;
     [self.view setAccessibilityLabel:title];
     NSString *family = choice.resource.displayFamily;
     CGFloat size = NSFont.smallSystemFontSize;
     NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:title
         attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size],
-                     NSForegroundColorAttributeName:NSColor.secondaryLabelColor}];
+                     NSForegroundColorAttributeName:_label.glyphColor}];
     [label addAttribute:NSFontAttributeName value:[NSFont systemFontOfSize:size weight:NSFontWeightMedium]
                   range:NSMakeRange(0, family.length)];
-    if (source) [label addAttribute:NSForegroundColorAttributeName value:NSColor.tertiaryLabelColor
+    if (source) [label addAttribute:NSForegroundColorAttributeName value:colors.comparisonSourceColor
                              range:NSMakeRange(choice.title.length, title.length - choice.title.length)];
     // Measure the actual writing direction before the single-line container
     // truncates it. Shorten the family first, leaving the instance and file intact.
@@ -356,6 +356,7 @@
 
 static const CGFloat GALabelHeight = 32, GALabelGap = -2;
 static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
+static const CGFloat GAPinSize = 10, GAPinGap = 4;
 
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
     CGFloat across = GALabelHeight + GALabelGap + GAPreviewEnd + depth;
@@ -368,22 +369,45 @@ static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
-          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size color:(NSColor *)color {
+          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
+            colors:(GAPreviewColors *)colors pinned:(BOOL)pinned {
     // Any change to the sample, text, color or geometry invalidates the alternate.
     if (_reference) {
         [_reference.superview removeFromSuperview];
         _reference = nil;
         _preview.hidden = NO;
     }
-    _preview.glyphColor = color;
+    GAComparisonRow *row = (id)self.view;
+    if (pinned || row.pinnedColors) {
+        row.pinnedColors = pinned ? colors : nil;
+        row.vertical = vertical;
+        row.needsDisplay = YES;
+    }
+    _preview.glyphColor = [colors colorForRole:GAPreviewColorGlyph];
     NSSize area = [GAComparisonItem previewAreaForSize:size vertical:vertical];
-    CGFloat length = vertical ? area.height : area.width;
-    [self showLabelForSample:sample vertical:vertical length:length];
+    CGFloat prefix = pinned ? GAPinSize + GAPinGap : 0;
+    CGFloat length = MAX(1, (vertical ? area.height : area.width) - prefix);
+    [self showLabelForSample:sample vertical:vertical length:length colors:colors];
     // Keep the 14 pt line optically centered in the title band.
     CGFloat inset = (GALabelHeight - 14) / 2;
     _label.frame = vertical
-        ? NSMakeRect(size.width - inset - 15, GAPreviewSide, 14, length)
-        : NSMakeRect(GAPreviewSide, inset, length, 14);
+        ? NSMakeRect(size.width - inset - 15, GAPreviewSide + prefix, 14, length)
+        : NSMakeRect(GAPreviewSide + prefix, inset, length, 14);
+    if (pinned) {
+        if (!_pin) {
+            _pin = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"pin.fill"
+                                                             accessibilityDescription:nil]];
+            _pin.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:GAPinSize
+                                                                                        weight:NSFontWeightRegular];
+            [_pin setAccessibilityElement:NO];
+            [row addSubview:_pin];
+        }
+        _pin.contentTintColor = colors.comparisonTitleColor;
+        _pin.frame = vertical
+            ? NSMakeRect(NSMidX(_label.frame) - GAPinSize / 2, GAPreviewSide, GAPinSize, GAPinSize)
+            : NSMakeRect(GAPreviewSide, NSMidY(_label.frame) - GAPinSize / 2, GAPinSize, GAPinSize);
+    }
+    _pin.hidden = !pinned;
     CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize];
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, (across - extent) / 2) - _preview.metricStart;
