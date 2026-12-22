@@ -87,8 +87,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex;
 - (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit;
-- (void)removeSelection;
-- (void)removeSample:(GAComparisonSample *)sample;
+- (void)removeSelectionForward:(BOOL)forward;
+- (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
 - (GAComparisonPin)pinForSample:(GAComparisonSample *)sample;
 - (void)pinSample:(NSMenuItem *)item;
 - (void)compareAtPoint:(NSPoint)point;
@@ -463,7 +463,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     [self.owner endComparison];
     switch (event.keyCode) {
-        case 51: case 117: [self.owner removeSelection]; return;
+        case GADeleteKeyCode: case GAForwardDeleteKeyCode:
+            [self.owner removeSelectionForward:event.keyCode == GAForwardDeleteKeyCode];
+            return;
         case 36: case 76: [self.owner openSelectionWithHit:nil]; return;
         default: break;
     }
@@ -480,8 +482,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return [super resignFirstResponder];
 }
 
-- (void)delete:(id)sender { [self.owner removeSelection]; }
-- (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject]; }
+- (void)delete:(id)sender { [self.owner removeSelectionForward:YES]; }
+- (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject forward:YES]; }
 - (void)revealSample:(NSMenuItem *)item {
     GAFontChoice *choice = [item.representedObject choice];
     NSError *error;
@@ -1007,25 +1009,25 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (sample) self.openChoice(sample.choice, self.inputText, hit);
 }
 
-- (void)removeSelection {
+- (void)removeSelectionForward:(BOOL)forward {
     GAComparisonSample *sample = self.visibleSelection;
-    if (sample) [self removeSample:sample];
+    if (sample) [self removeSample:sample forward:forward];
 }
 
-- (void)removeSample:(GAComparisonSample *)sample {
+- (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward {
     if (self.dragSources) [self finishReordering:NO];
     NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:sample];
     if (row == NSNotFound) return;
     // Follow reading order, skipping the pinned reference even at the end.
-    GAComparisonSample *next = nil;
-    if (row + 1 < self.displaySamples.count) next = self.displaySamples[row + 1];
-    else if (row > (self.pinnedSample ? 1 : 0)) next = self.displaySamples[row - 1];
+    GAComparisonSample *previous = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
+    GAComparisonSample *next = row + 1 < self.displaySamples.count ? self.displaySamples[row + 1] : nil;
+    GAComparisonSample *selection = forward ? (next ?: previous) : (previous ?: next);
     [self recordListChange:[self pinForSample:sample] == GAComparisonPinTemporary
         ? GAComparisonRemoveTemporaryPin : GAComparisonRemoveFont];
     if (sample == self.pinnedSample) self.pinnedSample = nil;
     NSMutableArray *samples = self.samples.mutableCopy;
     [samples removeObjectIdenticalTo:sample];
-    [self loadSamples:samples selecting:next restoringPosition:NAN];
+    [self loadSamples:samples selecting:selection restoringPosition:NAN];
 }
 
 - (void)revealSelection {

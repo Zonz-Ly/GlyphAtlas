@@ -12,7 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)updateRows:(NSArray<GAGlyphListRow *> *)rows appliedRow:(NSInteger)appliedRow
      maximumHeight:(CGFloat)height
         onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL insert))activate
-          onDelete:(void (^)(GAGlyphListRow *))deleteRow;
+          onDelete:(void (^)(GAGlyphListRow *, BOOL forward))deleteRow;
 - (BOOL)performCandidateNavigationForEvent:(NSEvent *)event;
 @end
 

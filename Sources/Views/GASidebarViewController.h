@@ -6,6 +6,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class GAGlyphChoicesController, GAGlyphGalleryView, GAGlyphListRow;
 
+/// Automatic selection can cross sources without a row, such as line breaks.
+typedef NS_ENUM(NSInteger, GAGlyphMatch) {
+    GAGlyphMatchExact,
+    GAGlyphMatchAutomatic,
+    GAGlyphMatchForward,
+};
+
 typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollGroup,
     GAPendingSelectionScrollSelectedToTopIfNeeded,
@@ -31,7 +38,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 /// A native/direct selection proceeds immediately. `changed` controls history recording.
 @property (nonatomic, copy, nullable) void (^onWillSelectGlyph)(BOOL changed);
-@property (nonatomic, copy, nullable) void (^onDeleteRequested)(GACharacterGroup * _Nullable, GAGlyphVariant * _Nullable);
+@property (nonatomic, copy, nullable) void (^onDeleteRequested)(GACharacterGroup * _Nullable, GAGlyphVariant * _Nullable, BOOL forward);
 @property (nonatomic, copy, nullable) void (^onSelectedGlyphActivationRequested)(BOOL insert);
 
 #pragma mark - Input state
@@ -136,19 +143,21 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Copy the selected glyph's encoding through the shared selection owner.
 - (void)copy:(nullable id)sender;
 
-/// Handles unmodified Backspace outside text editing, deleting the selected
+/// Handles Backspace and Forward Delete outside text editing, deleting the selected
 /// row's surviving source through the retained editor without taking focus.
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
 
 /// Direct navigation over the currently displayed list.
 - (void)navigateGlyphForward:(BOOL)forward byGroup:(BOOL)group toEdge:(BOOL)edge;
-- (void)deleteGlyphSourceRange:(NSRange)range;
+/// Returns the successor in the edited text, even if the visible selection moved.
+- (NSRange)deleteGlyphSourceRange:(NSRange)range forward:(BOOL)forward;
 /// Reads selection metadata without selecting, scrolling or publishing a row.
 /// Automatic requests use the existing post-input exact/base and nearest-source rules.
 - (nullable GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
-    identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range automatic:(BOOL)automatic;
+    identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range match:(GAGlyphMatch)match;
 /// The edit result is already in current input coordinates.
 @property (nonatomic, readonly) NSRange pendingGlyphSelectionRange;
+@property (nonatomic, readonly) GAGlyphMatch pendingSelectionMatch;
 @property (nonatomic, copy, readonly, nullable) NSArray<NSNumber *> *pendingSelectionGlyphIDs;
 @property (nonatomic, copy, readonly, nullable) GAGlyphIdentity *pendingSelectionIdentity;
 /// Only automatic input selections and replay can precede the next command.

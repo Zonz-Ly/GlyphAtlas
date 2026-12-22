@@ -65,6 +65,11 @@ typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
 @end
 #endif
 
+enum {
+    GADeleteKeyCode = 51,
+    GAForwardDeleteKeyCode = 117,
+};
+
 /// YES when the shortcut modifiers in `modifiers` are exactly `expected`.
 /// Caps Lock, the function key, the numeric keypad, Help, and device-dependent
 /// bits do not count.

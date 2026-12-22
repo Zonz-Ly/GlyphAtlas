@@ -252,7 +252,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, copy) NSArray<NSNumber *> *leadingGlyphIDs;
 @property (nonatomic, strong) GAGlyphIdentity *identity;
 @property (nonatomic) BOOL layoutSelection;
-@property (nonatomic) BOOL automaticSelection;
+@property (nonatomic) GAGlyphMatch match;
 @property (nonatomic) BOOL inputSelection;
 @property (nonatomic) NSUInteger layoutGeneration;
 @property (nonatomic, strong) GAGlyphResolutionContext *context;
@@ -290,6 +290,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) GAAllGlyphEntry *entry;
 @property (nonatomic, copy) NSString *pastedText;
 @property (nonatomic) BOOL insert;
+@property (nonatomic) BOOL deleteForward;
 @property (nonatomic) BOOL applied;
 @property (nonatomic) NSUInteger selectionRevision;
 @property (nonatomic, copy) dispatch_block_t historyNavigation;
@@ -660,17 +661,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
         }
         if (changed) [controller recordNavigation];
     };
-    self.sidebarViewController.onDeleteRequested = ^(GACharacterGroup *group, GAGlyphVariant *variant) {
+    self.sidebarViewController.onDeleteRequested = ^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL forward) {
         GAMainWindowController *controller = weakSelf;
         BOOL hasChoice = group && variant;
         if (hasChoice) [controller.sidebarViewController selectGlyphIdentity:variant.glyphIdentity
             textRange:GAExactGlyphSourceRange(variant, group)];
-        [controller requestGlyphEdit:NO insert:NO];
+        [controller requestGlyphDeletionForward:forward];
         // Finish a ready candidate's delete in its key event, before the next key can reuse that row.
         if (hasChoice && controller.glyphPopover) [controller drainGlyphOperations];
     };
     self.sidebarViewController.onSelectedGlyphActivationRequested = ^(BOOL insert) {
-        [weakSelf requestGlyphEdit:YES insert:insert];
+        [weakSelf requestGlyphActivationInserting:insert];
     };
     self.sidebarViewController.onSelectionChanged = ^(GAGlyphVariant *variant, BOOL quickReveal) {
         GAMainWindowController *controller = weakSelf;
@@ -847,18 +848,18 @@ static const NSSize GADefaultWindowSize = {600, 400};
 #pragma mark - Preview selection
 
 - (void)bindGlyphTarget:(GAGlyphTarget *)target source:(NSRange)source
-    glyphIDs:(NSArray<NSNumber *> *)glyphIDs identity:(GAGlyphIdentity *)identity automatic:(BOOL)automatic {
+    glyphIDs:(NSArray<NSNumber *> *)glyphIDs identity:(GAGlyphIdentity *)identity match:(GAGlyphMatch)match {
     target.source = [self.sidebarViewController trackInputSourceRange:source];
     target.glyphIDs = glyphIDs;
     target.identity = identity;
-    target.automaticSelection = automatic;
+    target.match = match;
 }
 
 - (GAGlyphTarget *)glyphTargetForIDs:(NSArray<NSNumber *> *)glyphIDs
     identity:(GAGlyphIdentity *)identity range:(NSRange)range {
     GAGlyphTarget *target = [GAGlyphTarget new];
     NSRange source = [self.sidebarViewController currentInputRangeForDisplayedRange:range];
-    [self bindGlyphTarget:target source:source glyphIDs:glyphIDs identity:identity automatic:NO];
+    [self bindGlyphTarget:target source:source glyphIDs:glyphIDs identity:identity match:GAGlyphMatchExact];
     return target;
 }
 
@@ -870,7 +871,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)bindPendingSelectionToTarget:(GAGlyphTarget *)target {
     GASidebarViewController *sidebar = self.sidebarViewController;
     [self bindGlyphTarget:target source:sidebar.pendingGlyphSelectionRange glyphIDs:sidebar.pendingSelectionGlyphIDs
-                 identity:sidebar.pendingSelectionIdentity automatic:YES];
+                 identity:sidebar.pendingSelectionIdentity match:sidebar.pendingSelectionMatch];
 }
 
 - (GAGlyphTarget *)currentGlyphEditTarget {
@@ -968,7 +969,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (row) {
         // A resolved request becomes a stable row source, not a live layout hit.
         [self bindGlyphTarget:target source:row.group.textRange glyphIDs:row.variant.glyphIDs
-                     identity:row.variant.glyphIdentity automatic:NO];
+                     identity:row.variant.glyphIdentity match:GAGlyphMatchExact];
         target.layoutSelection = NO;
         NSRange editRange = GAExactGlyphSourceRange(row.variant, row.group);
         target.editSource = NSEqualRanges(editRange, row.group.textRange) ? target.source
@@ -992,7 +993,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             if (NSIntersectionRange(group.textRange, source).length) { match = group; break; }
     for (GAGlyphVariant *variant in match.variants)
         if (variant.isBase) return [self.sidebarViewController glyphRowForIDs:variant.glyphIDs
-            identity:variant.glyphIdentity range:match.textRange automatic:NO];
+            identity:variant.glyphIdentity range:match.textRange match:GAGlyphMatchExact];
     return nil;
 }
 
@@ -1023,12 +1024,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
         target.layoutGeneration = self.scanSnapshotGeneration;
     }
     GAGlyphListRow *row = [self.sidebarViewController glyphRowForIDs:target.glyphIDs
-        identity:target.identity range:source automatic:target.automaticSelection];
-    if (row || target.automaticSelection) {
+        identity:target.identity range:source match:target.match];
+    if (row || target.match != GAGlyphMatchExact) {
         // Publication can select a complete commit before a pending component target.
         // Keep that departure only while this target still owns the visible intent.
         GAGlyphOperation *active = self.glyphOperations.firstObject;
-        if (target.automaticSelection && self.lastSelectedVariant && !target.navigationOrigin &&
+        if (target.match != GAGlyphMatchExact && self.lastSelectedVariant && !target.navigationOrigin &&
             (target == self.pendingLayoutSelection || (active.kind != GAGlyphOperationHistory &&
                 target == active.target && active.selectionRevision == self.glyphSelectionRevision)))
             target.navigationOrigin = [self captureGlyphNavigationOrigin];
@@ -1052,7 +1053,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                 else if (!target.identity) {
                     if (target.leadingSource && target.leadingSource.range.location != NSNotFound)
                         resolved = [controller.sidebarViewController glyphRowForIDs:target.leadingGlyphIDs identity:nil
-                            range:target.leadingSource.range automatic:NO];
+                            range:target.leadingSource.range match:GAGlyphMatchExact];
                     if (!resolved) resolved = [controller baseGlyphRowInSource:source];
                 }
                 [controller resolveGlyphTarget:target row:resolved resolution:resolution context:context];
@@ -1098,20 +1099,31 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (target.completion) target.completion(target.candidateNavigationEvents);
 }
 
-- (void)requestGlyphEdit:(BOOL)activate insert:(BOOL)insert {
+- (void)requestGlyphDeletionForward:(BOOL)forward {
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationDelete;
+    operation.deleteForward = forward;
+    [self requestGlyphEdit:operation];
+}
+
+- (void)requestGlyphActivationInserting:(BOOL)insert {
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationActivate;
+    operation.insert = insert;
+    [self requestGlyphEdit:operation];
+}
+
+- (void)requestGlyphEdit:(GAGlyphOperation *)operation {
     GAGlyphTarget *target = [self currentGlyphEditTarget];
     if (!target) return;
-    GAGlyphOperation *operation = [GAGlyphOperation new];
-    operation.kind = activate ? GAGlyphOperationActivate : GAGlyphOperationDelete;
     operation.target = target;
     operation.selection = target;
-    operation.insert = insert;
     if (target == self.pendingLayoutSelection && target.candidateNavigationEvents.count) {
         operation.candidateNavigationEvents = target.candidateNavigationEvents;
         operation.candidateSource = [self.sidebarViewController trackInputSourceRange:
             [self.sidebarViewController currentInputRangeForDisplayedRange:self.glyphPopoverHit.range]];
     }
-    if (insert) operation.result = target;
+    if (operation.insert) operation.result = target;
     [self enqueueGlyphOperation:operation];
 }
 
@@ -1187,7 +1199,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         operation.result.navigationStep = departure;
     }
     if (!operation.result.source)
-        [self bindGlyphTarget:operation.result source:NSMakeRange(NSNotFound, 0) glyphIDs:@[] identity:nil automatic:NO];
+        [self bindGlyphTarget:operation.result source:NSMakeRange(NSNotFound, 0) glyphIDs:@[] identity:nil match:GAGlyphMatchExact];
     [self.glyphOperations removeObjectAtIndex:0];
     if (self.glyphEditTarget == operation.result &&
         (operation.kind == GAGlyphOperationHistory || operation.target.row || operation.target.navigationStep ||
@@ -1294,9 +1306,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
          !GAGlyphIdentityFieldsEqual(self.lastSelectedVariant, selected.variant))) {
         [self selectResolvedGlyphWithoutRecording:operation.selection];
     }
+    NSRange successor = NSMakeRange(NSNotFound, 0);
     switch (operation.kind) {
         case GAGlyphOperationDelete:
-            [self.sidebarViewController deleteGlyphSourceRange:editedSource];
+            successor = [self.sidebarViewController deleteGlyphSourceRange:editedSource forward:operation.deleteForward];
             break;
         case GAGlyphOperationActivate:
             [self applyGlyphVariant:variant sourceRange:editedSource insert:operation.insert];
@@ -1321,8 +1334,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.workerGeneration != generation && operation.kind != GAGlyphOperationHistory) {
         // A queued deletion follows its own source even if another row is now selected.
         if (operation.kind == GAGlyphOperationDelete)
-            [self bindGlyphTarget:operation.result source:GASelectionAfterGlyphDeletion(editedSource)
-                         glyphIDs:@[] identity:nil automatic:YES];
+            [self bindGlyphTarget:operation.result source:successor glyphIDs:@[] identity:nil
+                            match:operation.deleteForward ? GAGlyphMatchForward : GAGlyphMatchAutomatic];
         else if (!operation.insert)
             [self bindPendingSelectionToTarget:operation.result];
         if (operation.selectionRevision != self.glyphSelectionRevision)
@@ -1533,7 +1546,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         BOOL activate = GAIsGlyphActivationKey(event);
         if (activate || GAIsGlyphDeletionKey(event)) {
             // Capture queued navigation before closing cancels the lookup.
-            [self requestGlyphEdit:activate insert:activate && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
+            if (activate) [self requestGlyphActivationInserting:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
+            else [self requestGlyphDeletionForward:event.keyCode == GAForwardDeleteKeyCode];
             [self closeGlyphPopover];
             return YES;
         }
@@ -1677,7 +1691,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)hasSidebarRowForStep:(GAGlyphNavigationStep *)step {
     return [self.sidebarViewController glyphRowForIDs:step.glyphIDs identity:step.glyphIdentity
-                                               range:step.range automatic:NO] != nil;
+                                               range:step.range match:GAGlyphMatchExact] != nil;
 }
 
 /// Both ready and unresolved glyphs are offered. Only a known failure needs
@@ -1861,7 +1875,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     GAGlyphResolution *known = hasSource ? [self historyResolutionForStep:step].resolution : nil;
     if (needsResolution && known) [self.sidebarViewController showGlyphResolution:known];
     GAGlyphListRow *row = known ? [self glyphRowForResolution:known] : hasSource
-        ? [self.sidebarViewController glyphRowForIDs:step.glyphIDs identity:step.glyphIdentity range:step.range automatic:NO]
+        ? [self.sidebarViewController glyphRowForIDs:step.glyphIDs identity:step.glyphIdentity range:step.range match:GAGlyphMatchExact]
         : history.target.row;
     if (row) [self resolveGlyphTarget:history.result row:row resolution:known context:[self currentGlyphResolutionContext]];
     [self setViewMode:step.mode];
@@ -2281,11 +2295,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return YES;
     }
     if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
-    if (GAIsGlyphDeletionKey(event)) [self requestGlyphEdit:NO insert:NO];
+    if (GAIsGlyphDeletionKey(event)) [self requestGlyphDeletionForward:event.keyCode == GAForwardDeleteKeyCode];
     else if (GAIsGlyphActivationKey(event) &&
              (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph)) {
         [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
-        [self requestGlyphEdit:YES insert:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
+        [self requestGlyphActivationInserting:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
     } else if (GAIsGlyphNavigationKey(event, YES)) {
         BOOL preview = self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph;
         BOOL verticalPage = preview && self.viewMode == GAViewModeMultiCharacter && self.verticalWriting;
@@ -3303,7 +3317,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             GAGlyphOperation *operation = self.glyphOperations.firstObject;
             GAGlyphTarget *target = operation.result.inputSelection ? operation.result : operation.target;
             if (target.inputSelection && operation.selectionRevision == self.glyphSelectionRevision)
-                [self bindGlyphTarget:target source:group.textRange glyphIDs:identity.glyphIDs identity:identity automatic:NO];
+                [self bindGlyphTarget:target source:group.textRange glyphIDs:identity.glyphIDs identity:identity match:GAGlyphMatchExact];
             [self.sidebarViewController selectGlyphIdentityAfterNextReload:identity
                 textRange:group.textRange scroll:GAPendingSelectionScrollGroup];
             return YES;
