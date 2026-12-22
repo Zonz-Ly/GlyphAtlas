@@ -81,7 +81,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
 @property (nonatomic, strong) NSNumber *pendingReadingPosition;
 @property (nonatomic) CGFloat pendingViewportFraction;
-@property (nonatomic, weak) GAComparisonSample *pendingReveal;
+@property (nonatomic, weak) GAComparisonSample *pendingSelection;
 @property (nonatomic) CGFloat pinchBoundary;
 @property (nonatomic, strong) NSMutableArray<dispatch_block_t> *deferredLoads;
 @property (nonatomic, copy) NSIndexSet *dragSources;
@@ -906,7 +906,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     } else if (index != NSNotFound) {
         [self revealSelection];
         // A later batch may change the row height after the initial reveal.
-        if ([self awaitingFinalFit]) self.pendingReveal = selection;
+        if ([self awaitingFinalFit]) self.pendingSelection = selection;
     }
 }
 
@@ -1147,7 +1147,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // Follow reading order, skipping the pinned reference even at the end.
     GAComparisonSample *previous = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
     GAComparisonSample *next = row + 1 < self.displaySamples.count ? self.displaySamples[row + 1] : nil;
+    BOOL removingPin = sample == self.pinnedSample;
     [self removeSample:sample selecting:forward ? (next ?: previous) : (previous ?: next)];
+    // Removing the pin preserves the reading position, even far from the first row.
+    if (removingPin && next) {
+        if (!self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
+        else if (self.pendingReadingPosition) self.pendingSelection = next;
+    }
 }
 
 - (void)removeSample:(GAComparisonSample *)sample selecting:(GAComparisonSample *)selection {
@@ -1273,6 +1279,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if ([self awaitingFinalFit]) {
         self.pendingReadingPosition = @(position);
         self.pendingViewportFraction = fraction;
+        self.pendingSelection = nil;
     }
 }
 
@@ -1402,7 +1409,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 - (void)clipBoundsDidChange:(NSNotification *)notification {
     self.pendingReadingPosition = nil;
-    self.pendingReveal = nil;
+    self.pendingSelection = nil;
     self.positionBeforePin = nil;
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
     // Edge scrolling can move rows beneath a stationary pointer.
@@ -1600,7 +1607,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // with the fonts that constrained the last size before checking the whole list.
 - (void)fitDepth {
     self.pendingReadingPosition = nil;
-    self.pendingReveal = nil;
+    self.pendingSelection = nil;
     if (!self.displaySamples.count) return;
     NSSize area = [GAComparisonItem previewAreaForSize:self.maximumItemSize vertical:self.vertical];
     NSNumber *depth = @(self.vertical ? area.width : area.height);
@@ -1668,12 +1675,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     self.fits[depth] = fit;
     NSNumber *position = self.pendingReadingPosition;
-    GAComparisonSample *reveal = self.pendingReveal;
+    GAComparisonSample *selection = self.pendingSelection;
     self.pendingReadingPosition = nil;
-    self.pendingReveal = nil;
+    self.pendingSelection = nil;
     [self showCurrentFitRefreshingLayout:needsPreview];
     if (position) [self restoreReadingPosition:position.doubleValue atFraction:self.pendingViewportFraction];
-    else if (reveal && reveal == self.selectedRow) [self revealSelection];
+    if (selection && selection == self.selectedRow) {
+        // With a preserved position, the successor must remain visible without scrolling.
+        if (!position) [self revealSelection];
+        else if (!self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
+    }
 }
 
 - (void)showCurrentFitRefreshingLayout:(BOOL)refresh {
