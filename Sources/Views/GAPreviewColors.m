@@ -70,6 +70,11 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
     if (_overrides.count == 0) return NSControlStateValueOn;
     return _overrides.count == 3 ? NSControlStateValueOff : NSControlStateValueMixed;
 }
+- (NSControlStateValue)comparisonSystemState {
+    BOOL glyph = [self followsSystemForRole:GAPreviewColorGlyph];
+    if (glyph != [self followsSystemForRole:GAPreviewColorBackground]) return NSControlStateValueMixed;
+    return glyph ? NSControlStateValueOn : NSControlStateValueOff;
+}
 - (BOOL)matchesColors:(GAPreviewColors *)colors {
     return [_overrides isEqualToDictionary:colors->_overrides];
 }

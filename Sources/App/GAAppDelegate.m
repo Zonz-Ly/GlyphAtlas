@@ -1202,6 +1202,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     NSArray *saved = [self.preferences arrayForKey:GASavedPalettesKey];
     GAPreviewColors *current = menu.controller.previewColors;
     BOOL hasFont = menu.controller.hasFonts;
+    BOOL comparison = [menu.controller isKindOfClass:GAComparisonWindowController.class];
     NSAppearance *appearance = menu.controller.window.effectiveAppearance ?: NSApp.effectiveAppearance;
     if (menu.deleting) {
         menu.showsStateColumn = NO;
@@ -1214,7 +1215,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         NSMenuItem *command = GAAddMenuItem(menu, NSLocalizedString(@"Follow System", @"Restore all preview colors"),
             @selector(followSystemColors:), @"", self);
         command.enabled = hasFont;
-        command.state = current.systemState;
+        command.state = comparison ? current.comparisonSystemState : current.systemState;
     }
     BOOL currentIsSaved = NO;
     for (NSDictionary *entry in saved) {
@@ -1235,7 +1236,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     [menu addItem:NSMenuItem.separatorItem];
     for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
         GAPreviewColorRole role = GAPaletteRoles[i];
-        if (role == GAPreviewColorBoundingBox && [menu.controller isKindOfClass:GAComparisonWindowController.class]) continue;
+        if (comparison && role == GAPreviewColorBoundingBox) continue;
         NSMenuItem *item = GAAddMenuItem(menu, GAPaletteRoleTitle(role), @selector(choosePreviewColor:), @"", self);
         item.tag = role;
         item.enabled = hasFont;

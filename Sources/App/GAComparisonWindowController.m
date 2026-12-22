@@ -5,6 +5,7 @@
 #import "Views/GAAppKit.h"
 #import "Views/GABoundingBoxView.h"
 #import "Views/GAGlyphInteraction.h"
+#import "Views/GAGlyphList.h"
 #import "Views/GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -462,12 +463,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     if ([self.owner scrollForCommand:GAPreviewCommandForEvent(event)]) return;
     [self.owner endComparison];
-    switch (event.keyCode) {
-        case GADeleteKeyCode: case GAForwardDeleteKeyCode:
-            [self.owner removeSelectionForward:event.keyCode == GAForwardDeleteKeyCode];
-            return;
-        case 36: case 76: [self.owner openSample:self.owner.visibleSelection hit:nil]; return;
-        default: [super keyDown:event]; break;
+    if (GAIsGlyphDeletionKey(event)) {
+        [self.owner removeSelectionForward:event.keyCode == GAForwardDeleteKeyCode];
+    } else if (GAIsGlyphActivationKey(event)) {
+        [self.owner openSample:self.owner.visibleSelection hit:nil];
+    } else {
+        [super keyDown:event];
     }
 }
 
