@@ -323,6 +323,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 
 @implementation GAComparisonItem {
     NSImageView *_pin;
+    GAComparisonPin _pinState;
     GAComparisonTextView *_label;
     GAComparisonTextView *_preview;
     GAComparisonTextView *_reference;
@@ -418,7 +419,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
-            colors:(GAPreviewColors *)colors pinned:(BOOL)pinned {
+            colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin {
     // Any change to the sample, text, color or geometry invalidates the alternate.
     if (_reference) {
         [_reference.superview removeFromSuperview];
@@ -426,6 +427,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         _preview.hidden = NO;
     }
     GAComparisonRow *row = (id)self.view;
+    BOOL pinned = pin != GAComparisonPinNone;
     if (pinned || row.pinnedColors) {
         row.pinnedColors = pinned ? colors : nil;
         row.vertical = vertical;
@@ -443,12 +445,16 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         : NSMakeRect(GAPreviewSide + prefix, inset, length, 14);
     if (pinned) {
         if (!_pin) {
-            _pin = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"pin.fill"
-                                                             accessibilityDescription:nil]];
+            _pin = [[NSImageView alloc] initWithFrame:NSZeroRect];
             _pin.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:GAPinSize
                                                                                         weight:NSFontWeightRegular];
             [_pin setAccessibilityElement:NO];
             [row addSubview:_pin];
+        }
+        if (_pinState != pin) {
+            NSString *symbol = pin == GAComparisonPinInList ? @"pin.fill" : @"pin";
+            _pin.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+            _pinState = pin;
         }
         _pin.contentTintColor = colors.comparisonTitleColor;
         _pin.frame = vertical

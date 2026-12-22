@@ -30,10 +30,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloat pixel);
 
+typedef NS_ENUM(NSInteger, GAComparisonPin) {
+    GAComparisonPinNone,
+    GAComparisonPinInList,
+    GAComparisonPinTemporary,
+};
+
 @interface GAComparisonItem : NSCollectionViewItem
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
-            colors:(GAPreviewColors *)colors pinned:(BOOL)pinned;
+            colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text;
 - (nullable GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text;
 - (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize

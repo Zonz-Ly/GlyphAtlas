@@ -69,6 +69,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit;
 - (void)removeSelection;
 - (void)removeSample:(GAComparisonSample *)sample;
+- (GAComparisonPin)pinForSample:(GAComparisonSample *)sample;
 - (void)pinSample:(NSMenuItem *)item;
 - (void)compareAtPoint:(NSPoint)point;
 - (void)endComparison;
@@ -205,11 +206,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         // Resolve the clicked row before collection selection or drag tracking consumes the event.
         GAComparisonList *list = owner.list;
         NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
-        NSUInteger sourceIndex;
-        NSIndexPath *path = [owner previewAtPoint:point sourceIndex:&sourceIndex];
+        NSUInteger sourceIndex = NSNotFound;
+        NSIndexPath *path = [owner previewAtPoint:point sourceIndex:owner.inputText.length ? &sourceIndex : NULL];
         if (path) {
-            GAComparisonItem *item = (id)[list itemAtIndexPath:path];
-            GAGlyphLayoutRun *hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
+            GAGlyphLayoutRun *hit = nil;
+            if (sourceIndex != NSNotFound) {
+                GAComparisonItem *item = (id)[list itemAtIndexPath:path];
+                hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
+            }
             [self makeFirstResponder:list];
             list.selectionIndexPaths = [NSSet setWithObject:path];
             [owner openSelectionWithHit:hit];
@@ -343,23 +347,19 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    NSIndexPath *path = [self indexPathForItemAtPoint:point];
-    if (!path) {
-        for (NSCollectionViewItem *item in self.visibleItems) {
-            if (NSPointInRect(point, item.view.frame)) { path = [self indexPathForItem:item]; break; }
-        }
-    }
+    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
     GAComparisonSample *sample = path ? self.owner.displaySamples[[self.owner oppositeIndex:path.item]] : nil;
     NSMenu *menu = [NSMenu new];
     if (path) {
-        BOOL pinned = self.owner.pinnedSample == sample;
+        GAComparisonPin state = [self.owner pinForSample:sample];
+        BOOL pinned = state != GAComparisonPinNone;
         NSString *title = pinned ? NSLocalizedString(@"Unpin", @"Unpin reference font")
                                  : NSLocalizedString(@"Pin", @"Pin reference font");
         NSMenuItem *pin = [menu addItemWithTitle:title action:@selector(pinSample:) keyEquivalent:@""];
         pin.target = self.owner;
         pin.representedObject = sample;
         if (pinned) pin.identifier = @"UnpinComparisonFont";
-        if (!pinned || [self.owner.samples containsObject:sample]) {
+        if (state != GAComparisonPinTemporary) {
             NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
                 action:@selector(removeClickedSample:) keyEquivalent:@""];
             remove.target = self;
@@ -642,6 +642,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return rows;
 }
 
+- (GAComparisonPin)pinForSample:(GAComparisonSample *)sample {
+    if (sample != self.pinnedSample) return GAComparisonPinNone;
+    // Only a reference carried over from another list adds a display row.
+    return self.displaySamples.count > self.samples.count ? GAComparisonPinTemporary : GAComparisonPinInList;
+}
+
 - (void)reloadDisplaySelecting:(GAComparisonSample *)selection reveal:(BOOL)reveal {
     [self endComparison];
     self.list.selectionIndexes = NSIndexSet.indexSet;
@@ -671,11 +677,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex {
     if (!NSPointInRect(point, self.visibleContent)) return nil;
-    // The floating pin can cover a different row at the same list position.
-    NSIndexPath *path = self.pinnedSample && !NSPointInRect(point, self.viewport)
-        ? [NSIndexPath indexPathForItem:[self oppositeIndex:0] inSection:0]
-        : [self.list indexPathForItemAtPoint:point];
-    GAComparisonItem *item = path ? (id)[self.list itemAtIndexPath:path] : nil;
+    NSIndexPath *path = [self.list indexPathForItemAtPoint:point];
+    if (!path || !sourceIndex) return path;
+    GAComparisonItem *item = (id)[self.list itemAtIndexPath:path];
     if (!item) return nil;
     NSPoint local = [item.view convertPoint:point fromView:self.list];
     *sourceIndex = [item sourceIndexAtPoint:local text:self.inputText];
@@ -1242,7 +1246,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         if (item.representedObject != sample && [self.comparisonItems containsObject:item]) [self endComparison];
         item.representedObject = sample;
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
-                    size:self.flow.itemSize colors:self.previewColors pinned:sample == self.pinnedSample];
+                    size:self.flow.itemSize colors:self.previewColors pin:[self pinForSample:sample]];
         if ([self.comparisonItems containsObject:item]) [self showReferenceInItem:item];
     }
     item.view.hidden = !self.pendingLandings && [self.dragSlots containsIndex:index];
