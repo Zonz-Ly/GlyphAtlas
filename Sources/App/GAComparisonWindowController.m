@@ -79,8 +79,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
 @property (nonatomic, strong) GAComparisonFit *currentFit;
 @property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
-@property (nonatomic, strong) NSNumber *pendingReadingPosition;
-@property (nonatomic) CGFloat pendingViewportFraction;
+@property (nonatomic, copy) void (^pendingPosition)(GAComparisonWindowController *);
 @property (nonatomic, weak) GAComparisonSample *pendingSelection;
 @property (nonatomic) CGFloat pinchBoundary;
 @property (nonatomic, strong) NSMutableArray<dispatch_block_t> *deferredLoads;
@@ -1152,7 +1151,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // Removing the pin preserves the reading position, even far from the first row.
     if (removingPin && next) {
         if (!self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
-        else if (self.pendingReadingPosition) self.pendingSelection = next;
+        else if (self.pendingPosition) self.pendingSelection = next;
     }
 }
 
@@ -1277,8 +1276,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAScrollToProposedBounds(self.scroll, bounds);
     // A large batch can publish a provisional size before its final measurement.
     if ([self awaitingFinalFit]) {
-        self.pendingReadingPosition = @(position);
-        self.pendingViewportFraction = fraction;
+        self.pendingPosition = ^(GAComparisonWindowController *target) {
+            [target restoreReadingPosition:position atFraction:fraction];
+        };
         self.pendingSelection = nil;
     }
 }
@@ -1408,7 +1408,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.currentFit = nil;
 }
 - (void)clipBoundsDidChange:(NSNotification *)notification {
-    self.pendingReadingPosition = nil;
+    self.pendingPosition = nil;
     self.pendingSelection = nil;
     self.positionBeforePin = nil;
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
@@ -1446,6 +1446,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)zoomIn { [self resizeToDepth:self.depth * GAGlyphZoomStep]; }
 - (void)zoomOut { [self resizeToDepth:self.depth / GAGlyphZoomStep]; }
 - (void)resetZoom { [self resizeToDepth:GADefaultPreviewDepth]; }
+
+- (void)restorePinchPosition:(CGFloat)position atOffset:(CGFloat)offset {
+    [self.list layoutSubtreeIfNeeded];
+    NSRect bounds = self.scroll.contentView.bounds;
+    if (self.vertical) bounds.origin.x = self.flow.sectionInset.left + position * self.flow.itemSize.width - offset;
+    else bounds.origin.y = position * self.flow.itemSize.height - offset;
+    GAScrollToProposedBounds(self.scroll, bounds);
+}
+
 - (void)magnify:(GAMagnificationGestureRecognizer *)pinch {
     if (pinch.state != NSGestureRecognizerStateBegan && pinch.state != NSGestureRecognizerStateChanged) return;
     NSPoint anchor = [pinch locationInView:self.list];
@@ -1454,21 +1463,25 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         BOOL overPin = self.pinnedSample && NSPointInRect(anchor, self.visibleContent) && !NSPointInRect(anchor, self.viewport);
         self.pinchBoundary = overPin ? [self readingPositionAtFraction:0] : NAN;
     }
-    NSRect bounds = self.scroll.contentView.bounds;
+    // Use the physical row coordinate and a fixed distance from the clip edge.
+    // The pin can change size between the provisional and final layouts.
+    CGFloat position = [self positionInList:anchor];
+    NSPoint origin = self.scroll.contentView.bounds.origin;
+    CGFloat offset = self.vertical ? anchor.x - origin.x : anchor.y - origin.y;
     NSSize old = self.flow.itemSize;
-    CGFloat oldInset = self.flow.sectionInset.left;
     if (![self applyDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8]]) return;
     if (isfinite(self.pinchBoundary)) {
         [self restoreReadingPosition:self.pinchBoundary atFraction:0];
         return;
     }
-    NSSize size = self.flow.itemSize;
-    if (NSEqualSizes(size, old)) return;
-    [self.list layoutSubtreeIfNeeded];
-    if (self.vertical) bounds.origin.x += self.flow.sectionInset.left - oldInset +
-        (anchor.x - oldInset) * (size.width / old.width - 1);
-    else bounds.origin.y += anchor.y * (size.height / old.height - 1);
-    GAScrollToProposedBounds(self.scroll, bounds);
+    if (!NSEqualSizes(self.flow.itemSize, old)) [self restorePinchPosition:position atOffset:offset];
+    // Even an unchanged provisional size can be followed by a different final size.
+    if ([self awaitingFinalFit]) {
+        self.pendingPosition = ^(GAComparisonWindowController *target) {
+            [target restorePinchPosition:position atOffset:offset];
+        };
+        self.pendingSelection = nil;
+    }
 }
 
 - (void)resizeToDepth:(CGFloat)depth {
@@ -1606,7 +1619,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // Only depth changes while zooming. Reuse completed measurements, or start
 // with the fonts that constrained the last size before checking the whole list.
 - (void)fitDepth {
-    self.pendingReadingPosition = nil;
+    self.pendingPosition = nil;
     self.pendingSelection = nil;
     if (!self.displaySamples.count) return;
     NSSize area = [GAComparisonItem previewAreaForSize:self.maximumItemSize vertical:self.vertical];
@@ -1674,15 +1687,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         return;
     }
     self.fits[depth] = fit;
-    NSNumber *position = self.pendingReadingPosition;
+    void (^restorePosition)(GAComparisonWindowController *) = self.pendingPosition;
     GAComparisonSample *selection = self.pendingSelection;
-    self.pendingReadingPosition = nil;
+    self.pendingPosition = nil;
     self.pendingSelection = nil;
     [self showCurrentFitRefreshingLayout:needsPreview];
-    if (position) [self restoreReadingPosition:position.doubleValue atFraction:self.pendingViewportFraction];
+    if (restorePosition) restorePosition(self);
     if (selection && selection == self.selectedRow) {
         // With a preserved position, the successor must remain visible without scrolling.
-        if (!position) [self revealSelection];
+        if (!restorePosition) [self revealSelection];
         else if (!self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
     }
 }
