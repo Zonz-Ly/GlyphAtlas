@@ -19,6 +19,11 @@ FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep;
 /// Ten zoom steps: `GAGlyphZoomStep^10`. Used for ten- and twenty-step limits.
 FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep10;
 
+/// The glyph grid and line height share the same range.
+NS_INLINE CGFloat GAClampTenStepZoom(CGFloat value) {
+    return MIN(GAGlyphZoomStep10, MAX(1.0 / GAGlyphZoomStep10, value));
+}
+
 /// Twenty steps either side of the built-in size for text and comparison previews.
 NS_INLINE CGFloat GAClampTextZoom(CGFloat value, CGFloat base) {
     CGFloat limit = GAGlyphZoomStep10 * GAGlyphZoomStep10;

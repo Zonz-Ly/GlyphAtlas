@@ -42,6 +42,9 @@
 "Delete Comparisons" = "سېلىشتۇرۇش تىزىمىنى ئۆچۈرۈش";
 "Clear All Comparisons" = "بارلىق سېلىشتۇرۇش تىزىمىنى تازىلاش";
 "Add Fonts…" = "خەت نۇسخىسى قوشۇش…";
+"Add Fonts" = "خەت نۇسخىسى قوشۇش";
+"Move Font" = "خەت نۇسخىسىنى يۆتكەش";
+"Switch List" = "تىزىملىك ئالماشتۇرۇش";
 "Save Comparison…" = "نۆۋەتتىكى تىزىملىكنى ساقلاش…";
 "No Saved Comparisons" = "ساقلانغان تىزىملىك يوق";
 "Cannot Open Font" = "خەت نۇسخىسىنى ئاچقىلى بولمىدى";

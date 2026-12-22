@@ -42,6 +42,9 @@
 "Delete Comparisons" = "حذف قوائم المقارنة";
 "Clear All Comparisons" = "مسح جميع قوائم المقارنة";
 "Add Fonts…" = "إضافة خطوط…";
+"Add Fonts" = "إضافة خطوط";
+"Move Font" = "نقل الخط";
+"Switch List" = "تبديل القائمة";
 "Save Comparison…" = "حفظ المقارنة…";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";
 "Cannot Open Font" = "تعذر فتح الخط";

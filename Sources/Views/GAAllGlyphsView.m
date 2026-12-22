@@ -25,11 +25,6 @@ static NSRect GAAllGlyphsInkRect(GAGlyphPage page, CGPoint origin, CGFloat unitS
     return NSInsetRect(ink, -GAAllGlyphsInkOutset, -GAAllGlyphsInkOutset);
 }
 
-/// Ten zoom-outs and ten zoom-ins from the default cell: `1 / GAGlyphZoomStep^10`
-/// to `GAGlyphZoomStep^10`.
-static CGFloat GAAllGlyphsClampScale(CGFloat scale) {
-    return MIN(GAGlyphZoomStep10, MAX(1.0 / GAGlyphZoomStep10, scale));
-}
 static const NSTimeInterval GAHighlightBlinkOn = 0.1;
 static const NSTimeInterval GAHighlightBlinkOff = 0.1;
 static const NSTimeInterval GAHighlightHold = 1.0;
@@ -622,7 +617,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (void)setCellScale:(CGFloat)cellScale {
-    CGFloat clamped = GAAllGlyphsClampScale(cellScale);
+    CGFloat clamped = GAClampTenStepZoom(cellScale);
     if (fabs(clamped - _cellScale) < 1e-9) return;
     if (self.onDismissGlyphPopover) self.onDismissGlyphPopover();
     [self layoutSubtreeIfNeeded];

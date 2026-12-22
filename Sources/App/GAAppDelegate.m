@@ -4,6 +4,7 @@
 #import "Font/GAFontResource.h"
 #import "Font/GAFontFeatures.h"
 #import "Views/GAInput.h"
+#import "Views/GABoundingBoxView.h"
 #include <math.h>
 #include <sys/stat.h>
 
@@ -1784,8 +1785,12 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         item.state = comparison.vertical ? NSControlStateValueOn : NSControlStateValueOff;
         return YES;
     }
-    if (comparison && (action == @selector(zoomIn:) || action == @selector(zoomOut:) ||
-                       action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:))) return YES;
+    if (action == @selector(zoomIn:) || action == @selector(zoomOut:)) {
+        CGFloat factor = action == @selector(zoomIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep;
+        return comparison ? [comparison canZoomBy:factor]
+                          : [[self controllerForViewMenu:item.menu] canZoom:GAZoomPreview by:factor];
+    }
+    if (comparison && (action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:))) return YES;
     // Application-level commands do not require an open font window.
     if (action == @selector(showHelp:) ||
         action == @selector(openFont:) ||
@@ -1819,9 +1824,10 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
             [(NSTextView *)responder isFieldEditor]) return NO;
         return action == @selector(navigateBack:) ? controller.canNavigateBack : controller.canNavigateForward;
     }
-    if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:) ||
-        action == @selector(zoomMetricsIn:) || action == @selector(zoomMetricsOut:))
-        return GAViewModeSupportsTextLayout(controller.viewMode);
+    if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:))
+        return [controller canZoom:GAZoomLeading by:action == @selector(increaseLineHeight:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep];
+    if (action == @selector(zoomMetricsIn:) || action == @selector(zoomMetricsOut:))
+        return [controller canZoom:GAZoomBoundingBox by:action == @selector(zoomMetricsIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep];
     if (action == @selector(switchViewMode:)) {
         item.state = controller.viewMode == (GAViewMode)item.tag
             ? NSControlStateValueOn : NSControlStateValueOff;

@@ -42,6 +42,9 @@
 "Delete Comparisons" = "Удалить сравнения";
 "Clear All Comparisons" = "Удалить все сравнения";
 "Add Fonts…" = "Добавить шрифты…";
+"Add Fonts" = "Добавить шрифты";
+"Move Font" = "Перемещение шрифта";
+"Switch List" = "Переключение списка";
 "Save Comparison…" = "Сохранить сравнение…";
 "No Saved Comparisons" = "Нет сохранённых сравнений";
 "Cannot Open Font" = "Не удается открыть шрифт";

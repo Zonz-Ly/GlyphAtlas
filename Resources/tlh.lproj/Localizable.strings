@@ -43,6 +43,9 @@
 "Delete Comparisons" = "patlh tetlhmey yIteq";
 "Clear All Comparisons" = "Hoch patlh tetlhmey yIteq";
 "Add Fonts…" = "ngutlh tu'qommey chel…";
+"Add Fonts" = "ngutlh tu'qommey chel";
+"Move Font" = "ngutlh tu'qom yIvIHmoH";
+"Switch List" = "tetlh yIchoH";
 "Save Comparison…" = "DaH tetlh pol…";
 "No Saved Comparisons" = "tetlh polbe'lu'";
 "Cannot Open Font" = "ngutlh tu'qom poSmoHlaHbe'";

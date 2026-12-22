@@ -66,6 +66,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)toggleShowsMetrics;
 
+- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor;
 - (void)zoomIn;
 
 - (void)zoomOut;

@@ -20,6 +20,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL hasListFonts;
 @property (nonatomic, readonly) NSDictionary *snapshot;
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(nullable GAComparisonSample *)sample;
+- (BOOL)canZoomBy:(CGFloat)factor;
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)resetZoom;

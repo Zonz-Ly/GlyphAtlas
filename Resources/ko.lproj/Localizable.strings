@@ -42,6 +42,9 @@
 "Delete Comparisons" = "비교 목록 삭제";
 "Clear All Comparisons" = "모든 비교 목록 지우기";
 "Add Fonts…" = "서체 추가…";
+"Add Fonts" = "서체 추가";
+"Move Font" = "서체 이동";
+"Switch List" = "목록 전환";
 "Save Comparison…" = "현재 목록 저장…";
 "No Saved Comparisons" = "저장된 목록 없음";
 "Cannot Open Font" = "서체를 열 수 없음";

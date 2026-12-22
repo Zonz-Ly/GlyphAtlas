@@ -42,6 +42,9 @@
 "Delete Comparisons" = "तुलनाएँ डिलीट करें";
 "Clear All Comparisons" = "सभी तुलनाएँ मिटाएँ";
 "Add Fonts…" = "फ़ॉन्ट जोड़ें…";
+"Add Fonts" = "फ़ॉन्ट जोड़ें";
+"Move Font" = "फ़ॉन्ट खिसकाएँ";
+"Switch List" = "सूची बदलें";
 "Save Comparison…" = "वर्तमान सूची सहेजें…";
 "No Saved Comparisons" = "कोई सहेजी गई सूची नहीं है";
 "Cannot Open Font" = "फ़ॉन्ट नहीं खोला जा सका";

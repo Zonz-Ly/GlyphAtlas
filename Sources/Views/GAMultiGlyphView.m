@@ -712,8 +712,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
 }
 
 - (void)setLineHeightMultiple:(CGFloat)multiple {
-    CGFloat maximum = GAGlyphZoomStep10;
-    multiple = MIN(maximum, MAX(1.0 / maximum, multiple));
+    multiple = GAClampTenStepZoom(multiple);
     if (fabs(_lineHeightMultiple - multiple) < 1e-9) return;
     GAPreserveScrollPosition(self.enclosingScrollView, ^{
         self->_lineHeightMultiple = multiple;

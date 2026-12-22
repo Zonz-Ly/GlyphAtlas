@@ -42,6 +42,9 @@
 "Delete Comparisons" = "Vergleiche löschen";
 "Clear All Comparisons" = "Alle Vergleiche löschen";
 "Add Fonts…" = "Schriften hinzufügen …";
+"Add Fonts" = "Schriften hinzufügen";
+"Move Font" = "Schrift verschieben";
+"Switch List" = "Liste wechseln";
 "Save Comparison…" = "Vergleich sichern …";
 "No Saved Comparisons" = "Keine gesicherten Vergleiche";
 "Cannot Open Font" = "Schrift kann nicht geöffnet werden";

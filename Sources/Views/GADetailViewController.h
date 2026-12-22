@@ -37,6 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setVariant:(nullable GAGlyphVariant *)variant;
 - (void)setFontDocument:(nullable GAFontDocument *)document;
 @property (nonatomic) BOOL showsMetrics;
+- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor;
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)resetZoom;

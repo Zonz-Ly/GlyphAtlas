@@ -469,6 +469,26 @@
 
 #pragma mark - Active view zoom
 
+- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor {
+    if (target != GAZoomPreview && !GAViewModeSupportsTextLayout(self.viewMode)) return NO;
+    CGFloat current, next;
+    if (target == GAZoomLeading) {
+        current = self.multiView.lineHeightMultiple;
+        next = GAClampTenStepZoom(current * sqrt(factor));
+    } else if (target == GAZoomBoundingBox || self.viewMode == GAViewModeSingleGlyph) {
+        current = self.viewMode == GAViewModeSingleGlyph ? self.boundingBoxView.sideInsetFraction
+                                                         : self.multiView.sideInsetFraction;
+        next = GAClampSideInsetFraction(GAScaledSideInsetFraction(current, factor));
+    } else if (self.viewMode == GAViewModeAllGlyphs) {
+        current = self.allGlyphsView.cellScale;
+        next = GAClampTenStepZoom(current * factor);
+    } else {
+        current = self.multiView.textScale;
+        next = GAClampTextZoom(current * factor, 1);
+    }
+    return fabs(next - current) >= 1e-9;
+}
+
 - (void)zoomIn {
     switch (self.viewMode) {
         case GAViewModeAllGlyphs: [self.allGlyphsView zoomIn]; break;

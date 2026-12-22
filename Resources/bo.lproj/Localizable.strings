@@ -42,6 +42,9 @@
 "Delete Comparisons" = "བསྡུར་ཐོ་སུབ་པ།";
 "Clear All Comparisons" = "བསྡུར་ཐོ་ཚང་མ་སུབ་པ།";
 "Add Fonts…" = "ཡིག་གཟུགས་སྣོན།…";
+"Add Fonts" = "ཡིག་གཟུགས་སྣོན།";
+"Move Font" = "ཡིག་གཟུགས་སྤོ་བ།";
+"Switch List" = "ཐོ་གཞུང་བརྗེ་བ།";
 "Save Comparison…" = "ད་ལྟའི་ཐོ་གཞུང་ཉར།…";
 "No Saved Comparisons" = "ཉར་བའི་ཐོ་གཞུང་མེད།";
 "Cannot Open Font" = "ཡིག་གཟུགས་ཁ་ཕྱེ་མ་ཐུབ";

@@ -42,6 +42,9 @@
 "Delete Comparisons" = "Xóa danh sách so sánh";
 "Clear All Comparisons" = "Xóa tất cả danh sách so sánh";
 "Add Fonts…" = "Thêm phông chữ…";
+"Add Fonts" = "Thêm phông chữ";
+"Move Font" = "Di chuyển phông chữ";
+"Switch List" = "Chuyển danh sách";
 "Save Comparison…" = "Lưu danh sách hiện tại…";
 "No Saved Comparisons" = "Không có danh sách đã lưu";
 "Cannot Open Font" = "Không thể mở phông chữ";

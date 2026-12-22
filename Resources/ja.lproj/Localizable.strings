@@ -42,6 +42,9 @@
 "Delete Comparisons" = "比較リストを削除";
 "Clear All Comparisons" = "すべての比較リストを消去";
 "Add Fonts…" = "フォントを追加…";
+"Add Fonts" = "フォントを追加";
+"Move Font" = "フォントを移動";
+"Switch List" = "リストを切り替える";
 "Save Comparison…" = "現在のリストを保存…";
 "No Saved Comparisons" = "保存済みのリストはありません";
 "Cannot Open Font" = "フォントを開けません";

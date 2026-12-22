@@ -42,6 +42,9 @@
 "Delete Comparisons" = "Eliminar comparaciones";
 "Clear All Comparisons" = "Borrar todas las comparaciones";
 "Add Fonts…" = "Añadir tipos de letra…";
+"Add Fonts" = "Añadir tipos de letra";
+"Move Font" = "Mover tipo de letra";
+"Switch List" = "Cambiar de lista";
 "Save Comparison…" = "Guardar comparación…";
 "No Saved Comparisons" = "No hay comparaciones guardadas";
 "Cannot Open Font" = "No se puede abrir el tipo de letra";

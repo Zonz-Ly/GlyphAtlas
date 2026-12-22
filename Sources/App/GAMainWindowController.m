@@ -2026,6 +2026,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController.showsMetrics = !self.showsMetrics;
 }
 
+- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor {
+    return [self.detailViewController canZoom:target by:factor];
+}
+
 - (void)zoomIn {
     [self.detailViewController zoomIn];
 }

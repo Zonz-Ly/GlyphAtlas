@@ -42,6 +42,9 @@
 "Delete Comparisons" = "Supprimer des comparaisons";
 "Clear All Comparisons" = "Effacer toutes les comparaisons";
 "Add Fonts…" = "Ajouter des polices…";
+"Add Fonts" = "Ajouter des polices";
+"Move Font" = "Déplacer la police";
+"Switch List" = "Changer de liste";
 "Save Comparison…" = "Enregistrer la comparaison…";
 "No Saved Comparisons" = "Aucune comparaison enregistrée";
 "Cannot Open Font" = "Impossible d’ouvrir la police";

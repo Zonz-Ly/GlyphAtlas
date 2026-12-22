@@ -43,6 +43,9 @@
 "Delete Comparisons" = "删除比较列表";
 "Clear All Comparisons" = "清空所有比较列表";
 "Add Fonts…" = "添加字体…";
+"Add Fonts" = "添加字体";
+"Move Font" = "移动字体";
+"Switch List" = "切换列表";
 "Save Comparison…" = "保存当前列表…";
 "No Saved Comparisons" = "没有已保存的列表";
 "Cannot Open Font" = "无法打开字体";

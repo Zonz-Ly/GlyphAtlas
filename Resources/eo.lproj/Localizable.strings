@@ -42,6 +42,9 @@
 "Delete Comparisons" = "Forigi komparojn";
 "Clear All Comparisons" = "Forigi ĉiujn komparojn";
 "Add Fonts…" = "Aldoni tiparojn…";
+"Add Fonts" = "Aldoni tiparojn";
+"Move Font" = "Movi tiparon";
+"Switch List" = "Ŝanĝi liston";
 "Save Comparison…" = "Konservi komparon…";
 "No Saved Comparisons" = "Neniuj konservitaj komparoj";
 "Cannot Open Font" = "Ne eblas malfermi la tiparon";
