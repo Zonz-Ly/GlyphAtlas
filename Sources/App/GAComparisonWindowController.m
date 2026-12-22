@@ -1414,7 +1414,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     CGFloat position = [self readingPositionAtFraction:0.5];
     id clicked = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
     NSUInteger anchor = clicked && clicked != self.pinnedSample ? [self.displaySamples indexOfObjectIdenticalTo:clicked] : NSNotFound;
-    if (anchor == NSNotFound) anchor = self.centralSample;
     NSUInteger selected = self.selectedSample;
     GAComparisonFit *previous = self.fits[@(round(self.depth))];
     // Restore the full-height clip while rows still run horizontally. The
@@ -1426,10 +1425,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.otherDirectionFit = previous;
     [self.list reloadData];
     if (selected < self.displaySamples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:selected]];
-    // A full-window reference leaves no visible row to center in one or both directions.
-    if (anchor == NSNotFound || NSIsEmptyRect(self.viewport))
-        [self restoreReadingPosition:position atFraction:0.5];
-    else [self centerRow:anchor];
+    // Only a context click on a scrolling row requests its midpoint.
+    if (anchor != NSNotFound && !NSIsEmptyRect(self.viewport)) position = anchor + 0.5;
+    [self restoreReadingPosition:position atFraction:0.5];
     [self updateToolbarAppearance];
 }
 
