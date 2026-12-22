@@ -926,7 +926,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             [self removeSample:sample selecting:selection];
             return;
         }
-        CGFloat position = [self unpinnedReadingPosition];
+        CGFloat position = [self positionAfterUnpinning:[self readingPositionAtFraction:0.5]];
         self.pinnedSample = nil;
         self.positionBeforePin = nil;
         [self reloadDisplay];
@@ -936,20 +936,19 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // A context click alone leaves the toolbar editor focused. After pinning,
     // Space should work immediately without a second click in the list.
     if (![self.window makeFirstResponder:self.list]) return;
-    CGFloat position = [self unpinnedReadingPosition];
-    NSUInteger center = self.centralSample;
-    GAComparisonSample *anchor = center < self.displaySamples.count ? self.displaySamples[center] : nil;
+    CGFloat position = [self readingPositionAtFraction:0.5];
+    CGFloat unpinned = [self positionAfterUnpinning:position];
+    GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     self.pinnedSample = sample;
     [self reloadDisplay];
-    if (anchor && anchor != self.pinnedSample)
-        [self centerRow:[self.displaySamples indexOfObjectIdenticalTo:anchor]];
+    if (anchor && anchor != sample)
+        [self restoreReadingPosition:[self positionForSample:anchor previousPosition:position] atFraction:0.5];
     else [self.list layoutSubtreeIfNeeded];
-    self.positionBeforePin = @(position);
+    self.positionBeforePin = @(unpinned);
 }
 
-- (CGFloat)unpinnedReadingPosition {
+- (CGFloat)positionAfterUnpinning:(CGFloat)position {
     if (self.positionBeforePin) return self.positionBeforePin.doubleValue;
-    CGFloat position = [self readingPositionAtFraction:0.5];
     // Returning the pin to its original slot shifts only the rows before it.
     if (self.pinnedSample) {
         NSUInteger slot = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
@@ -1020,9 +1019,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // Edge scrolling may have moved the list by the time a drop is accepted.
     CGFloat position = change == GAComparisonMoveFont && self.dragSources
         ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
-    // Keep the exact occurrence, even if several rows use the same font and instance.
-    GAComparisonSample *anchor = position >= (pin ? 1 : 0) && position < self.displaySamples.count
-        ? self.displaySamples[(NSUInteger)position] : nil;
+    GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     [self.inputEditor breakUndoCoalescing];
     [self.window.undoManager registerUndoWithTarget:self handler:^(GAComparisonWindowController *target) {
         [target recordListChange:change];
@@ -1043,11 +1040,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         }
         [target loadSamples:samples];
         // A later pin can shift the restored row. If it is itself pinned, keep the old position.
-        CGFloat restored = position;
-        if (pin != target.pinnedSample && anchor && anchor != target.pinnedSample) {
-            NSUInteger index = [target.displaySamples indexOfObjectIdenticalTo:anchor];
-            if (index != NSNotFound) restored = index + (position - floor(position));
-        }
+        CGFloat restored = pin != target.pinnedSample && anchor && anchor != target.pinnedSample
+            ? [target positionForSample:anchor previousPosition:position] : position;
         [target selectSample:selection restoringPosition:restored];
     }];
     [self.window.undoManager setActionName:action];
@@ -1207,6 +1201,17 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // When the pin fills the window, keep the reading position at its far edge.
     CGFloat pin = self.pinnedSample ? 1 : 0;
     return start + pin + fraction * MAX(0, span - pin);
+}
+
+// A pin can change the display order. Follow the exact occurrence among duplicates.
+- (GAComparisonSample *)sampleAtReadingPosition:(CGFloat)position {
+    return position >= (self.pinnedSample ? 1 : 0) && position < self.displaySamples.count
+        ? self.displaySamples[(NSUInteger)position] : nil;
+}
+
+- (CGFloat)positionForSample:(GAComparisonSample *)sample previousPosition:(CGFloat)position {
+    NSUInteger index = [self.displaySamples indexOfObjectIdenticalTo:sample];
+    return index == NSNotFound ? position : index + (position - floor(position));
 }
 
 - (void)restoreReadingPosition:(CGFloat)position atFraction:(CGFloat)fraction {
@@ -1454,18 +1459,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (anchor != NSNotFound && !NSIsEmptyRect(self.viewport)) position = anchor + 0.5;
     [self restoreReadingPosition:position atFraction:0.5];
     [self updateToolbarAppearance];
-}
-
-- (void)centerRow:(NSUInteger)anchor {
-    if (anchor < self.displaySamples.count) {
-        [self.list layoutSubtreeIfNeeded];
-        NSIndexPath *path = [NSIndexPath indexPathForItem:[self oppositeIndex:anchor] inSection:0];
-        NSRect row = [self.flow layoutAttributesForItemAtIndexPath:path].frame;
-        NSRect bounds = self.scroll.contentView.bounds;
-        if (self.vertical) bounds.origin.x += NSMidX(row) - NSMidX(self.viewport);
-        else bounds.origin.y += NSMidY(row) - NSMidY(self.viewport);
-        GAScrollToProposedBounds(self.scroll, bounds);
-    }
 }
 
 - (void)updateDirection {
