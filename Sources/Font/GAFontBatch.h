@@ -3,6 +3,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT BOOL GAIsFontFolder(NSURL *url);
+/// Shortest suffix that identifies each file among the supplied paths.
+FOUNDATION_EXPORT NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> *paths);
 
 /// A file, collection member and, for variable fonts, a fixed set of coordinates.
 @interface GAFontChoice : NSObject

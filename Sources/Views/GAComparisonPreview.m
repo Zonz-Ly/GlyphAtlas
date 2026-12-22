@@ -3,6 +3,7 @@
 #import "FontLayout/GASubstitutionEngine.h"
 
 @interface GAComparisonSample ()
+@property (nonatomic, strong) GAFontChoice *choice;
 @property (nonatomic, copy) NSString *sourceLabel;
 @property (nonatomic, copy) NSString *compactSourceLabel;
 @end
@@ -15,6 +16,31 @@
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
     if ((self = [super init])) _choice = choice;
     return self;
+}
+
+// Resolve each source once per save, including collections and variable fonts.
++ (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples {
+    NSMutableDictionary<NSArray *, NSURL *> *locations = [NSMutableDictionary dictionary];
+    BOOL changed = NO;
+    for (GAComparisonSample *sample in samples) {
+        GAFontChoice *choice = sample.choice;
+        NSURL *reference = choice.fileReference;
+        if (!reference) continue;
+        NSArray *key = @[choice.url, reference];
+        NSURL *source = locations[key];
+        if (!source) {
+            NSError *error = nil;
+            source = GAResolveFontFileReference(reference, choice.url, &error).URLByStandardizingPath;
+            // Keep the original spelling of working symlinks and unresolved paths.
+            if (!source || [source.path isEqual:choice.url.URLByResolvingSymlinksInPath.path]) source = choice.url;
+            locations[key] = source;
+        }
+        if ([choice.url.path isEqual:source.path]) continue;
+        sample.choice = [[GAFontChoice alloc] initWithURL:source reference:reference
+                                               resource:choice.resource instance:choice.instance];
+        changed = YES;
+    }
+    return changed;
 }
 
 // Count distinct paths, not rows. Repeating one file never creates a collision.
@@ -32,19 +58,7 @@
         NSMutableSet *paths = [NSMutableSet set];
         for (GAComparisonSample *sample in group) [paths addObject:sample.choice.url.path];
         if (paths.count < 2) continue;
-        // Extend only matching suffixes by one parent directory at a time.
-        NSMutableDictionary *labels = [NSMutableDictionary dictionary];
-        for (NSString *path in paths) labels[path] = path.lastPathComponent;
-        while (YES) {
-            NSCountedSet *counts = [[NSCountedSet alloc] initWithArray:labels.allValues];
-            if (counts.count == paths.count) break;
-            for (NSString *path in paths) {
-                NSString *suffix = labels[path];
-                if ([counts countForObject:suffix] == 1) continue;
-                NSString *parent = [path substringToIndex:path.length - suffix.length];
-                labels[path] = [parent.lastPathComponent stringByAppendingPathComponent:suffix];
-            }
-        }
+        NSDictionary *labels = GAFontPathLabels(paths);
         // A short label such as "2025/…" must still identify just one file.
         NSCountedSet *prefixes = [NSCountedSet set];
         NSString *common = labels.allValues.firstObject;

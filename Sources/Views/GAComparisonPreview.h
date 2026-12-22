@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class GAGlyphLayoutRun, GAPreviewColors;
 @interface GAComparisonSample : NSObject
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
++ (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples;
 + (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples;
 @property (nonatomic, readonly) GAFontChoice *choice;
 @end

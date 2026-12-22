@@ -18,6 +18,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
 @property (nonatomic, readonly) BOOL hasListFonts;
+@property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;
+/// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(nullable GAComparisonSample *)sample;
 - (BOOL)canZoomBy:(CGFloat)factor;

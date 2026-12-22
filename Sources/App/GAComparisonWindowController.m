@@ -94,6 +94,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)compareAtPoint:(NSPoint)point;
 - (void)endComparison;
 - (NSRect)visibleContent;
+- (NSRect)viewport;
 - (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (void)pasteText;
@@ -494,6 +495,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)paste:(id)sender { [self.owner pasteText]; }
 
 - (void)scrollWheel:(NSEvent *)event {
+    if (NSIsEmptyRect(self.owner.viewport)) return;
     if (self.owner.vertical && fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)) {
         NSClipView *clip = self.enclosingScrollView.contentView;
         NSPoint origin = clip.bounds.origin;
@@ -729,10 +731,18 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
 - (BOOL)hasListFonts { return self.samples.count > 0; }
 
-- (NSDictionary *)snapshot {
+- (NSArray<NSDictionary *> *)fontReferences {
     NSMutableArray *refs = [NSMutableArray array];
     for (GAComparisonSample *sample in self.samples) [refs addObject:sample.choice.reference];
-    NSMutableDictionary *snapshot = [@{@"fonts":refs, @"vertical":@(self.vertical),
+    return refs;
+}
+
+- (NSDictionary *)snapshot {
+    if ([GAComparisonSample refreshFileLocations:self.samples]) {
+        [GAComparisonSample updateSourceLabels:self.displaySamples];
+        [self updateVisibleItemsRefreshingText:YES];
+    }
+    NSMutableDictionary *snapshot = [@{@"fonts":self.fontReferences, @"vertical":@(self.vertical),
                                        @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
     if (self.pinnedSample) {
         NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
@@ -988,7 +998,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSMutableArray *samples = self.samples.mutableCopy;
     [samples insertObjects:[self samplesForChoices:choices]
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
-    [self loadSamples:samples selecting:samples[index] restoringPosition:NAN];
+    // Appending extends a vertical list to the left, shifting the covered rows.
+    CGFloat position = self.pinnedSample && NSIsEmptyRect(self.viewport)
+        ? [self readingPositionAtFraction:0.5] : NAN;
+    [self loadSamples:samples selecting:samples[index] restoringPosition:position];
 }
 
 - (GAComparisonSample *)visibleSelection {
@@ -1331,6 +1344,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)toggleWritingDirection:(id)sender {
     [self endComparison];
+    CGFloat position = [self readingPositionAtFraction:0.5];
     id clicked = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
     NSUInteger anchor = clicked && clicked != self.pinnedSample ? [self.displaySamples indexOfObjectIdenticalTo:clicked] : NSNotFound;
     if (anchor == NSNotFound) anchor = self.centralSample;
@@ -1345,7 +1359,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.otherDirectionFit = previous;
     [self.list reloadData];
     if (selected < self.displaySamples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:selected]];
-    [self centerRow:anchor];
+    // A full-window reference leaves no visible row to center in one or both directions.
+    if (anchor == NSNotFound || NSIsEmptyRect(self.viewport))
+        [self restoreReadingPosition:position atFraction:0.5];
+    else [self centerRow:anchor];
     [self updateToolbarAppearance];
 }
 
@@ -1626,7 +1643,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)scrollOverPinAtLocation:(NSPoint)location {
     if (!self.pinnedSample) return;
     NSPoint point = [self.list convertPoint:location fromView:nil];
-    if (!NSPointInRect(point, self.visibleContent) || NSPointInRect(point, self.viewport)) {
+    NSRect viewport = self.viewport;
+    if (NSIsEmptyRect(viewport) || !NSPointInRect(point, self.visibleContent) || NSPointInRect(point, viewport)) {
         self.lastPinScroll = 0;
         return;
     }
@@ -1645,7 +1663,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateCopyDrop:(id<NSDraggingInfo>)info {
     NSRect line = NSZeroRect;
     self.dropBefore = nil;
-    if (info && self.displaySamples.count && NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
+    if (info && self.displaySamples.count && !NSIsEmptyRect(self.viewport) &&
+        NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
         NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
         if (NSPointInRect(point, self.visibleContent)) {
             // The trailing blank area belongs to the last insertion boundary.

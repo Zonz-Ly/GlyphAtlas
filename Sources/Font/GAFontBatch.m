@@ -6,6 +6,23 @@ BOOL GAIsFontFolder(NSURL *url) {
     return directory.boolValue;
 }
 
+NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> *paths) {
+    // Extend only matching suffixes by one parent directory at a time.
+    NSMutableDictionary *labels = [NSMutableDictionary dictionary];
+    for (NSString *path in paths) labels[path] = path.lastPathComponent;
+    while (YES) {
+        NSCountedSet *counts = [[NSCountedSet alloc] initWithArray:labels.allValues];
+        if (counts.count == paths.count) break;
+        for (NSString *path in paths) {
+            NSString *suffix = labels[path];
+            if ([counts countForObject:suffix] == 1) continue;
+            NSString *parent = [path substringToIndex:path.length - suffix.length];
+            labels[path] = [parent.lastPathComponent stringByAppendingPathComponent:suffix];
+        }
+    }
+    return labels;
+}
+
 @implementation GAFontChoice
 
 - (instancetype)initWithURL:(NSURL *)url reference:(NSURL *)fileReference
@@ -107,7 +124,8 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
     GAFontBatch *batch = [self readURLs:files.array];
     NSMutableDictionary *byID = [NSMutableDictionary dictionary];
     for (GAFontChoice *choice in batch.choices) byID[choice.reference] = choice;
-    NSMutableOrderedSet *missing = [NSMutableOrderedSet orderedSetWithArray:batch.failures];
+    // A missing file and an unavailable face both leave an unmatched reference.
+    NSMutableOrderedSet<NSString *> *missing = [NSMutableOrderedSet orderedSet];
     NSMutableArray *ordered = [NSMutableArray array];
     for (NSDictionary *ref in references) {
         GAFontChoice *choice = byID[ref];
@@ -130,10 +148,11 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
             }
         }
         if (choice) [ordered addObject:choice];
-        else [missing addObject:[ref[@"file"] lastPathComponent]];
+        else [missing addObject:ref[@"file"]];
     }
     batch->_choices = ordered.copy;
-    batch->_failures = missing.array;
+    NSDictionary *labels = GAFontPathLabels(missing.set);
+    batch->_failures = [labels objectsForKeys:missing.array notFoundMarker:@""];
     batch->_compare = YES;
     return batch;
 }
