@@ -376,13 +376,10 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
             if (batch.choices.count) {
                 if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
                 else if (reuseWindow) [destination insertChoices:batch.choices before:sample];
-                else if (batch.compare) {
-                    destination = [self openComparison:batch.choices settings:saved colors:colors];
-                    if (!saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
-                        [self noteRecentFontURL:urls.firstObject];
-                } else {
-                    [self openChoice:batch.choices.firstObject text:nil hit:nil];
-                }
+                else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
+                else [self openChoice:batch.choices.firstObject text:nil hit:nil];
+                if (destination && !saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
+                    [self noteRecentFontURL:urls.firstObject];
             }
             if (batch.failures.count) {
                 NSAlert *alert = [NSAlert new];

@@ -18,7 +18,7 @@
     return self;
 }
 
-// Resolve each source once per save, including collections and variable fonts.
+// Resolve each source once per refresh, including collections and variable fonts.
 + (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples {
     NSMutableDictionary<NSArray *, NSURL *> *locations = [NSMutableDictionary dictionary];
     BOOL changed = NO;
@@ -29,10 +29,13 @@
         NSArray *key = @[choice.url, reference];
         NSURL *source = locations[key];
         if (!source) {
-            NSError *error = nil;
-            source = GAResolveFontFileReference(reference, choice.url, &error).URLByStandardizingPath;
-            // Keep the original spelling of working symlinks and unresolved paths.
-            if (!source || [source.path isEqual:choice.url.URLByResolvingSymlinksInPath.path]) source = choice.url;
+            source = choice.url;
+            if (![reference.filePathURL.path isEqual:choice.url.path]) {
+                NSError *error = nil;
+                NSURL *moved = GAResolveFontFileReference(reference, choice.url, &error).URLByStandardizingPath;
+                // Keep the original spelling of working symlinks and unresolved paths.
+                if (moved && ![moved.path isEqual:choice.url.URLByResolvingSymlinksInPath.path]) source = moved;
+            }
             locations[key] = source;
         }
         if ([choice.url.path isEqual:source.path]) continue;

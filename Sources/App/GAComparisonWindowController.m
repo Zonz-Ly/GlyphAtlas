@@ -144,24 +144,17 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)setFrameSize:(NSSize)size {
     GAComparisonList *list = self.documentView;
     if (!list || NSEqualSizes(size, self.frame.size)) { [super setFrameSize:size]; return; }
-    // Fit the cross axis before AppKit validates it. Reflow only after the new
-    // clip bounds are available for preserving the scroll position.
-    NSCollectionViewFlowLayout *flow = (id)list.collectionViewLayout;
-    NSSize item = flow.itemSize;
-    NSEdgeInsets insets = self.contentInsets;
-    if (list.owner.vertical) item.height = MAX(1, floor(size.height - insets.top - insets.bottom));
-    else item.width = MAX(1, floor(size.width - insets.left - insets.right));
-    if (!NSEqualSizes(item, flow.itemSize)) flow.itemSize = item;
-    CGFloat right = NSMaxX(self.bounds);
-    CGFloat oldWidth = NSWidth(list.frame);
-    [super setFrameSize:size];
-    [list.owner updateItemSizeForViewport:size];
-    if (list.owner.vertical && oldWidth > 0) {
-        [list layoutSubtreeIfNeeded];
-        CGFloat x = right * NSWidth(list.frame) / oldWidth - NSWidth(self.bounds);
-        [self scrollToPoint:[self constrainBoundsRect:NSMakeRect(x, NSMinY(self.bounds),
-            NSWidth(self.bounds), NSHeight(self.bounds))].origin];
-    }
+    GAPreserveScrollPosition(self.enclosingScrollView, ^{
+        // Fit the cross axis before AppKit validates it, then reflow at the new size.
+        NSCollectionViewFlowLayout *flow = (id)list.collectionViewLayout;
+        NSSize item = flow.itemSize;
+        NSEdgeInsets insets = self.contentInsets;
+        if (list.owner.vertical) item.height = MAX(1, floor(size.height - insets.top - insets.bottom));
+        else item.width = MAX(1, floor(size.width - insets.left - insets.right));
+        if (!NSEqualSizes(item, flow.itemSize)) flow.itemSize = item;
+        [super setFrameSize:size];
+        [list.owner updateItemSizeForViewport:size];
+    });
 }
 @end
 
@@ -737,11 +730,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return refs;
 }
 
+- (void)refreshFileLocations {
+    if (![GAComparisonSample refreshFileLocations:self.displaySamples]) return;
+    [GAComparisonSample updateSourceLabels:self.displaySamples];
+    [self updateVisibleItemsRefreshingText:YES];
+    if (self.listChanged) self.listChanged();
+}
+
 - (NSDictionary *)snapshot {
-    if ([GAComparisonSample refreshFileLocations:self.samples]) {
-        [GAComparisonSample updateSourceLabels:self.displaySamples];
-        [self updateVisibleItemsRefreshingText:YES];
-    }
+    [self refreshFileLocations];
     NSMutableDictionary *snapshot = [@{@"fonts":self.fontReferences, @"vertical":@(self.vertical),
                                        @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
     if (self.pinnedSample) {
@@ -887,20 +884,26 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)pinSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
     if (![self.displaySamples containsObject:sample]) return;
+    if ([self pinForSample:sample] == GAComparisonPinTemporary) {
+        [self removeSample:sample forward:YES];
+        return;
+    }
     // A context click alone leaves the toolbar editor focused. After pinning,
     // Space should work immediately without a second click in the list.
     if (sample != self.pinnedSample && ![self.window makeFirstResponder:self.list]) return;
     NSUInteger center = self.centralSample;
     GAComparisonSample *anchor = center < self.displaySamples.count ? self.displaySamples[center] : nil;
     self.pinnedSample = self.pinnedSample == sample ? nil : sample;
-    GAComparisonSample *selection = [self.samples containsObject:sample] ? sample : anchor;
-    [self reloadDisplaySelecting:selection reveal:NO];
+    [self reloadDisplaySelecting:sample reveal:NO];
     if (anchor && anchor != self.pinnedSample)
         [self centerRow:[self.displaySamples indexOfObjectIdenticalTo:anchor]];
     else [self.list layoutSubtreeIfNeeded];
 }
 
 - (NSArray *)samplesForChoices:(NSArray<GAFontChoice *> *)choices {
+    // A Finder drop can arrive before the window becomes key. Refresh the
+    // existing rows before matching them against the incoming file paths.
+    [GAComparisonSample refreshFileLocations:self.displaySamples];
     NSMutableArray *samples = [NSMutableArray arrayWithCapacity:choices.count];
     for (GAFontChoice *choice in choices)
         [samples addObject:[[GAComparisonSample alloc] initWithChoice:choice]];
@@ -964,6 +967,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self.window.undoManager registerUndoWithTarget:self handler:^(GAComparisonWindowController *target) {
         [target recordListChange:change];
         if (title) target.window.title = title;
+        // Rows kept only by undo can have moved while they were off the list.
+        [GAComparisonSample refreshFileLocations:pin && ![samples containsObject:pin]
+            ? [samples arrayByAddingObject:pin] : samples];
         // Pinning is a viewing choice. Only restore it when the edit itself
         // changed the reference, or when restoring a different list.
         GAComparisonSample *current = target.pinnedSample;
@@ -1249,6 +1255,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 #pragma mark - Preview layout
 
+- (void)windowDidBecomeKey:(NSNotification *)notification { [self refreshFileLocations]; }
 - (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
 - (void)windowWillClose:(NSNotification *)notification {
     [self endComparison];
