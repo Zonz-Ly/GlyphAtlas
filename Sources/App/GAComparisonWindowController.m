@@ -1298,14 +1298,18 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                          : point.y / self.flow.itemSize.height;
 }
 
+- (NSUInteger)insertionSlotAtPoint:(NSPoint)point {
+    return MIN((NSInteger)self.displaySamples.count, MAX(0, lround([self positionInList:point])));
+}
+
 - (void)updateCopyDrop:(id<NSDraggingInfo>)info {
     NSRect line = NSZeroRect;
     self.dropBefore = nil;
     if (info && self.displaySamples.count && NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
         NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
-        CGFloat position = [self positionInList:point];
-        if (NSPointInRect(point, self.viewport) && position >= 0 && position <= self.displaySamples.count) {
-            NSUInteger slot = lround(position);
+        if (NSPointInRect(point, self.viewport)) {
+            // The trailing blank area belongs to the last insertion boundary.
+            NSUInteger slot = [self insertionSlotAtPoint:point];
             NSUInteger index = self.vertical ? self.displaySamples.count - slot : slot;
             if (index < self.displaySamples.count) self.dropBefore = self.displaySamples[index];
             NSSize size = self.flow.itemSize;
@@ -1325,7 +1329,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateDragSlots {
     NSPoint point = [self.list convertPoint:self.dragLocation fromView:nil];
     // Always hit-test against the original slots, even while neighbors are moving.
-    NSUInteger insertion = MIN((NSInteger)self.displaySamples.count, MAX(0, lround([self positionInList:point])));
+    NSUInteger insertion = [self insertionSlotAtPoint:point];
     if (insertion > self.dragSources.firstIndex) insertion--;
     if (self.pinnedSample) insertion = self.vertical ? MIN(insertion, self.displaySamples.count - 2) : MAX(insertion, 1);
     [self moveDragSlotsTo:[NSIndexSet indexSetWithIndex:insertion]];

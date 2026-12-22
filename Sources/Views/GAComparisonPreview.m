@@ -4,6 +4,7 @@
 
 @interface GAComparisonSample ()
 @property (nonatomic, copy) NSString *sourceLabel;
+@property (nonatomic, copy) NSString *compactSourceLabel;
 @end
 
 @implementation GAComparisonSample {
@@ -21,6 +22,7 @@
     NSMutableDictionary<NSString *, NSMutableArray *> *groups = [NSMutableDictionary dictionary];
     for (GAComparisonSample *sample in samples) {
         sample.sourceLabel = nil;
+        sample.compactSourceLabel = nil;
         NSString *title = sample.choice.title;
         if (!groups[title]) groups[title] = [NSMutableArray array];
         [groups[title] addObject:sample];
@@ -43,7 +45,30 @@
                 labels[path] = [parent.lastPathComponent stringByAppendingPathComponent:suffix];
             }
         }
-        for (GAComparisonSample *sample in group) sample.sourceLabel = labels[sample.choice.url.path];
+        // A short label such as "2025/…" must still identify just one file.
+        NSCountedSet *prefixes = [NSCountedSet set];
+        NSString *common = labels.allValues.firstObject;
+        for (NSString *label in labels.allValues) {
+            common = [common commonPrefixWithString:label options:0];
+            for (NSUInteger i = 0; i < label.length; i++)
+                if ([label characterAtIndex:i] == '/') [prefixes addObject:[label substringToIndex:i + 1]];
+        }
+        for (GAComparisonSample *sample in group) {
+            NSString *label = labels[sample.choice.url.path];
+            sample.sourceLabel = label;
+            for (NSUInteger i = 0; i < label.length; i++) {
+                if ([label characterAtIndex:i] != '/') continue;
+                NSString *prefix = [label substringToIndex:i + 1];
+                if ([prefixes countForObject:prefix] == 1) {
+                    sample.compactSourceLabel = [prefix stringByAppendingString:@"…"];
+                    break;
+                }
+            }
+            if (!sample.compactSourceLabel && common.length > 1 && common.length < label.length) {
+                NSUInteger start = [label rangeOfComposedCharacterSequenceAtIndex:common.length].location;
+                if (start > 1) sample.compactSourceLabel = [@"…" stringByAppendingString:[label substringFromIndex:start]];
+            }
+        }
     }
 }
 
@@ -142,6 +167,11 @@
 
 - (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text vertical:(BOOL)vertical
                    area:(NSSize)area pointSize:(CGFloat)size {
+    return [self layoutSample:sample text:text title:sample.choice.title vertical:vertical area:area pointSize:size];
+}
+
+- (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text title:(NSString *)title
+               vertical:(BOOL)vertical area:(NSSize)area pointSize:(CGFloat)size {
     NSFont *font = [sample fontAtSize:size];
     [self setVertical:vertical length:vertical ? area.height : area.width];
     // TextKit sizes the final empty paragraph using the typing font.
@@ -152,7 +182,7 @@
         GALayoutFontSample(self, text, font, self.glyphColor, _sourceIndices);
     } else {
         // Font names remain readable even when the localized name uses another script.
-        self.textStorage.attributedString = [[NSAttributedString alloc] initWithString:sample.choice.title
+        self.textStorage.attributedString = [[NSAttributedString alloc] initWithString:title
             attributes:GAInputTextAttributes(font, self.glyphColor)];
         [layout ensureLayoutForRange:layout.documentRange];
     }
@@ -297,6 +327,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     GAComparisonTextView *_preview;
     GAComparisonTextView *_reference;
     NSString *_fullLabel;
+    NSString *_compactSource;
 }
 - (void)loadView {
     self.view = [[GAComparisonRow alloc] initWithFrame:NSZeroRect];
@@ -308,15 +339,40 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [self.view addSubview:_preview];
 }
 
+// Use the actual TextKit writing direction, with native truncation disabled
+// until the most useful parts of the title have been fitted.
+- (BOOL)labelFits:(NSAttributedString *)label length:(CGFloat)length {
+    _label.textStorage.attributedString = label;
+    NSTextLayoutManager *layout = _label.textLayoutManager;
+    [layout ensureLayoutForRange:layout.documentRange];
+    return NSWidth(layout.usageBoundsForTextContainer) <= length;
+}
+
+- (BOOL)shortenLabel:(NSMutableAttributedString *)label range:(NSRange)range length:(CGFloat)length {
+    NSUInteger low = range.location, high = NSMaxRange(range);
+    while (low < high) {
+        NSRange cluster = [label.string rangeOfComposedCharacterSequenceAtIndex:(low + high) / 2];
+        NSUInteger end = NSMaxRange(cluster);
+        NSMutableAttributedString *candidate = label.mutableCopy;
+        [candidate replaceCharactersInRange:NSMakeRange(end, NSMaxRange(range) - end) withString:@"…"];
+        if ([self labelFits:candidate length:length]) low = end;
+        else high = cluster.location;
+    }
+    [label replaceCharactersInRange:NSMakeRange(low, NSMaxRange(range) - low) withString:@"…"];
+    return [self labelFits:label length:length];
+}
+
 - (void)showLabelForSample:(GAComparisonSample *)sample vertical:(BOOL)vertical length:(CGFloat)length
                     colors:(GAPreviewColors *)colors {
     GAFontChoice *choice = sample.choice;
     NSString *source = sample.sourceLabel;
     NSString *title = source ? [choice.title stringByAppendingFormat:@" (%@)", source] : choice.title;
     if (_label.glyphColor == colors.comparisonTitleColor && [_fullLabel isEqual:title] &&
+        (_compactSource == sample.compactSourceLabel || [_compactSource isEqual:sample.compactSourceLabel]) &&
         _label.textContainer.containerSize.width == length &&
         (_label.layoutOrientation == NSTextLayoutOrientationVertical) == vertical) return;
     _fullLabel = title;
+    _compactSource = sample.compactSourceLabel;
     _label.glyphColor = colors.comparisonTitleColor;
     [self.view setAccessibilityLabel:title];
     NSString *family = choice.resource.displayFamily;
@@ -328,27 +384,19 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
                   range:NSMakeRange(0, family.length)];
     if (source) [label addAttribute:NSForegroundColorAttributeName value:colors.comparisonSourceColor
                              range:NSMakeRange(choice.title.length, title.length - choice.title.length)];
-    // Measure the actual writing direction before the single-line container
-    // truncates it. Shorten the family first, leaving the instance and file intact.
     [_label setVertical:vertical length:0];
-    _label.textStorage.attributedString = label;
-    if (title.length > family.length) {
-        NSTextLayoutManager *layout = _label.textLayoutManager;
-        [layout ensureLayoutForRange:layout.documentRange];
-        if (NSWidth(layout.usageBoundsForTextContainer) > length) {
-            NSUInteger low = 0, high = family.length;
-            while (low < high) {
-                NSRange cluster = [family rangeOfComposedCharacterSequenceAtIndex:(low + high) / 2];
-                NSMutableAttributedString *candidate = label.mutableCopy;
-                [candidate replaceCharactersInRange:NSMakeRange(NSMaxRange(cluster), family.length - NSMaxRange(cluster))
-                                         withString:@"…"];
-                _label.textStorage.attributedString = candidate;
-                [layout ensureLayoutForRange:layout.documentRange];
-                if (NSWidth(layout.usageBoundsForTextContainer) <= length) low = NSMaxRange(cluster);
-                else high = cluster.location;
-            }
-            [label replaceCharactersInRange:NSMakeRange(low, family.length - low) withString:@"…"];
-            _label.textStorage.attributedString = label;
+    BOOL fits = [self labelFits:label length:length];
+    if (!fits && _compactSource) {
+        [label replaceCharactersInRange:NSMakeRange(choice.title.length + 2, source.length)
+                             withString:_compactSource];
+        fits = [self labelFits:label length:length];
+    }
+    // Preserve the distinguishing source, then the style or VF coordinates.
+    if (!fits && title.length > family.length) {
+        fits = [self shortenLabel:label range:NSMakeRange(0, family.length) length:length];
+        if (!fits && source && choice.title.length > family.length) {
+            NSUInteger styleLength = choice.title.length - family.length;
+            [self shortenLabel:label range:NSMakeRange(1, styleLength) length:length];
         }
     }
     [_label setVertical:vertical length:length];
@@ -420,8 +468,17 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
 }
 
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text {
-    if (!text.length || !NSPointInRect(point, _preview.frame)) return NSNotFound;
-    return [_preview sourceIndexAtPoint:[_preview convertPoint:point fromView:self.view] text:text];
+    if (!NSPointInRect(point, _preview.frame)) return NSNotFound;
+    NSPoint local = [_preview convertPoint:point fromView:self.view];
+    if (text.length) return [_preview sourceIndexAtPoint:local text:text];
+    // Different titles share character positions, not UTF-16 offsets.
+    NSString *title = _preview.string;
+    NSUInteger hit = [_preview sourceIndexAtPoint:local text:title];
+    if (hit == NSNotFound) return NSNotFound;
+    NSUInteger ordinal = 0;
+    for (NSUInteger i = 0; i < hit; ordinal++)
+        i = NSMaxRange([title rangeOfComposedCharacterSequenceAtIndex:i]);
+    return ordinal;
 }
 
 - (GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text {
@@ -449,9 +506,14 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         [clip addSubview:_reference];
         _reference.glyphColor = _preview.glyphColor;
         NSSize area = [GAComparisonItem previewAreaForSize:self.view.bounds.size vertical:vertical];
-        GAComparisonSample *sample = self.representedObject;
-        [_reference layoutSample:reference text:text.length ? text : sample.choice.title
-                        vertical:vertical area:area pointSize:pointSize];
+        [_reference layoutSample:reference text:text title:_preview.string vertical:vertical area:area pointSize:pointSize];
+    }
+    if (!text.length && index != NSNotFound) {
+        NSString *title = _preview.string;
+        NSUInteger location = 0;
+        for (NSUInteger n = 0; n < index && location < title.length; n++)
+            location = NSMaxRange([title rangeOfComposedCharacterSequenceAtIndex:location]);
+        index = location < title.length ? location : NSNotFound;
     }
     NSPoint target, source;
     CGFloat along = 0, across = _preview.firstLineBaseline - _reference.firstLineBaseline;
