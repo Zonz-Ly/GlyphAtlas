@@ -29,17 +29,28 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 
 @interface GAComparisonList : NSCollectionView <NSGestureRecognizerDelegate>
 @property (nonatomic, strong) NSEvent *mouseDownEvent;
+@property (nonatomic, weak) GAComparisonSample *mouseSample;
+@property (nonatomic, weak) GAComparisonSample *touchSample;
 @property (nonatomic) NSPoint touchStart;
 @property (nonatomic, strong) NSMenu *pressMenu;
 @property (nonatomic) BOOL slidingInMenu;
 @property (nonatomic, weak) GAComparisonWindowController *owner;
-- (BOOL)canDragItemAtPath:(NSIndexPath *)path;
+- (GAComparisonSample *)draggableSampleAtPath:(NSIndexPath *)path;
 @end
 
 static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destination) {
     NSView *source = info.draggingSource;
     return [source isKindOfClass:GAComparisonList.class] && source.window != destination;
 }
+
+// Concurrent reads dropped in the same gap share a tail until the last one finishes.
+@interface GAComparisonInsertion : NSObject
+@property (nonatomic, strong) GAComparisonSample *following;
+@property (nonatomic, strong) GAComparisonSample *preceding;
+@property (nonatomic, weak) GAComparisonSample *tail;
+@end
+@implementation GAComparisonInsertion
+@end
 
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
     NSTextFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
@@ -82,7 +93,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic) CFTimeInterval lastPinScroll;
 @property (nonatomic) NSRect insertionLine;
 @property (nonatomic, strong) GAComparisonSample *dropBefore;
+@property (nonatomic, strong) NSHashTable<GAComparisonInsertion *> *pendingInsertions;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
+- (GAComparisonInsertion *)dropInsertion;
 - (void)beginRowDrag:(NSIndexPath *)path;
 - (void)restoreDragPreview;
 - (void)scrollOverPinAtLocation:(NSPoint)location;
@@ -197,7 +210,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         GAComparisonWindowController *owner = (id)self.windowController;
         GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedChoice;
         accepted = choice != nil;
-        if (choice) [owner insertChoices:@[choice] before:owner.dropBefore fallbackAfter:nil];
+        if (choice) [owner insertChoices:@[choice] at:owner.dropInsertion];
     } else {
         accepted = [super performDragOperation:sender];
     }
@@ -274,8 +287,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @implementation GAComparisonList
 - (BOOL)acceptsFirstResponder { return YES; }
 
-- (BOOL)canDragItemAtPath:(NSIndexPath *)path {
-    return path && !(self.owner.pinnedSample && [self.owner oppositeIndex:path.item] == 0);
+- (GAComparisonSample *)draggableSampleAtPath:(NSIndexPath *)path {
+    if (!path) return nil;
+    GAComparisonSample *sample = self.owner.displaySamples[[self.owner oppositeIndex:path.item]];
+    return sample == self.owner.pinnedSample ? nil : sample;
 }
 
 - (void)installListGestures {
@@ -303,7 +318,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (event.type != NSEventTypeLeftMouseDown) return YES;
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     if ([gesture isKindOfClass:NSClickGestureRecognizer.class]) return NSPointInRect(point, self.owner.visibleContent);
-    return [self canDragItemAtPath:[self.owner previewAtPoint:point sourceIndex:NULL]];
+    return [self draggableSampleAtPath:[self.owner previewAtPoint:point sourceIndex:NULL]] != nil;
 }
 
 - (void)clickRow:(NSClickGestureRecognizer *)click {
@@ -314,24 +329,29 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)holdMouse:(NSPressGestureRecognizer *)press {
     if (press.state != NSGestureRecognizerStateBegan) return;
-    [self dragRowAtPoint:[self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil] press:press];
+    [self dragSample:self.mouseSample atWindowPoint:self.mouseDownEvent.locationInWindow press:press];
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    self.touchStart = [touch locationInView:self];
-    return [self canDragItemAtPath:[self.owner previewAtPoint:self.touchStart sourceIndex:NULL]];
+    self.touchStart = [touch locationInView:nil];
+    NSIndexPath *path = [self.owner previewAtPoint:[touch locationInView:self] sourceIndex:NULL];
+    self.touchSample = [self draggableSampleAtPath:path];
+    return self.touchSample != nil;
 }
 
 - (void)holdRow:(NSPressGestureRecognizer *)press API_AVAILABLE(macos(27.0)) {
     if (press.state == NSGestureRecognizerStateBegan) {
+        NSPoint point = [self convertPoint:self.touchStart fromView:nil];
+        NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
+        if (!self.touchSample || self.touchSample != [self draggableSampleAtPath:path]) return;
         [self.owner endComparison];
         self.slidingInMenu = NO;
-        NSMenu *menu = [self menuAtPoint:self.touchStart];
+        NSMenu *menu = [self menuAtPoint:point];
         self.pressMenu = menu;
         // Finish delivering Began before entering the menu's tracking loop.
         [NSRunLoop.mainRunLoop performInModes:@[NSDefaultRunLoopMode, NSEventTrackingRunLoopMode] block:^{
             if (self.pressMenu != menu) return;
-            [menu popUpMenuPositioningItem:nil atLocation:self.touchStart inView:self];
+            [menu popUpMenuPositioningItem:nil atLocation:point inView:self];
             if (self.pressMenu == menu) self.pressMenu = nil;
         }];
         return;
@@ -350,14 +370,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         return;
     }
     if (press.state != NSGestureRecognizerStateChanged) return;
-    NSPoint screen = [self.window convertPointToScreen:[press locationInView:nil]];
+    NSPoint point = [press locationInView:nil];
+    NSPoint screen = [self.window convertPointToScreen:point];
     if (!self.slidingInMenu) {
-        NSPoint point = [press locationInView:self];
         if (MAX(fabs(point.x - self.touchStart.x), fabs(point.y - self.touchStart.y)) < press.allowableMovement) return;
         // Use the actual menu bounds after AppKit has adjusted for screen edges.
         if (!NSPointInRect(screen, menu.accessibilityFrame)) {
             [self dismissPressMenu];
-            [self dragRowAtPoint:self.touchStart press:press];
+            [self dragSample:self.touchSample atWindowPoint:self.touchStart press:press];
             return;
         }
         self.slidingInMenu = YES;
@@ -382,9 +402,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [menu cancelTrackingWithoutAnimation];
 }
 
-- (void)dragRowAtPoint:(NSPoint)point press:(NSPressGestureRecognizer *)press {
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    if (![self canDragItemAtPath:path] || self.owner.dragSources) return;
+- (void)dragSample:(GAComparisonSample *)sample atWindowPoint:(NSPoint)point press:(NSPressGestureRecognizer *)press {
+    // A completed import can move or replace the row during the hold.
+    NSIndexPath *path = [self.owner previewAtPoint:[self convertPoint:point fromView:nil] sourceIndex:NULL];
+    if (!sample || sample != [self draggableSampleAtPath:path] || self.owner.dragSources) return;
     NSCollectionViewItem *row = [self itemAtIndexPath:path];
     if (!row || !GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeFirstResponder:self];
@@ -409,7 +430,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self.window makeFirstResponder:self];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    if ([self canDragItemAtPath:path]) return;
+    self.mouseSample = [self draggableSampleAtPath:path];
+    if (self.mouseSample) return;
     // Dragging the pin or blank space leaves selection changes to a completed click.
     [self.window performWindowDragWithEvent:event];
 }
@@ -588,6 +610,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
+    _pendingInsertions = NSHashTable.weakObjectsHashTable;
     _fontReads = [NSProgress discreteProgressWithTotalUnitCount:-1];
     _listsMenu = menu;
     _displaySamples = @[];
@@ -736,7 +759,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)chooseFonts:(id)sender { [self addURLs:nil]; }
-- (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls, urls ? self.dropBefore : nil); }
+- (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls, urls ? self.dropInsertion : nil); }
 
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
 - (BOOL)hasListFonts { return self.samples.count > 0; }
@@ -1058,26 +1081,35 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self loadChoices:choices openingSettings:nil];
 }
 
-- (GAComparisonSample *)sampleBefore:(GAComparisonSample *)sample {
-    if (!sample) return nil;
-    NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:sample];
-    if (row == NSNotFound || row <= (self.pinnedSample ? 1 : 0)) return nil;
-    return self.displaySamples[row - 1];
+- (GAComparisonInsertion *)dropInsertion {
+    GAComparisonSample *before = self.dropBefore;
+    if (!before) return nil;
+    NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:before];
+    if (row == NSNotFound) return nil;
+    GAComparisonSample *after = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
+    for (GAComparisonInsertion *gap in self.pendingInsertions)
+        if (gap.following == before && gap.preceding == after) return gap;
+    GAComparisonInsertion *gap = [GAComparisonInsertion new];
+    gap.following = before;
+    gap.preceding = after;
+    [self.pendingInsertions addObject:gap];
+    return gap;
 }
 
-- (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(GAComparisonSample *)sample
-        fallbackAfter:(GAComparisonSample *)prior {
+- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap {
     if (!choices.count) return;
     [self recordListChange:GAComparisonAddFonts];
-    // Follow the original neighbors across reorders, even among duplicate rows.
-    NSUInteger index = sample ? [self.samples indexOfObjectIdenticalTo:sample] : NSNotFound;
-    if (index == NSNotFound && prior) {
-        NSUInteger preceding = [self.samples indexOfObjectIdenticalTo:prior];
-        if (preceding != NSNotFound) index = preceding + 1;
+    // Prefer the original following row. If it disappeared, keep earlier batches in front.
+    NSUInteger index = gap ? [self.samples indexOfObjectIdenticalTo:gap.following] : NSNotFound;
+    if (index == NSNotFound && gap) {
+        NSUInteger prior = gap.tail ? [self.samples indexOfObjectIdenticalTo:gap.tail] : NSNotFound;
+        if (prior == NSNotFound && gap.preceding) prior = [self.samples indexOfObjectIdenticalTo:gap.preceding];
+        if (prior != NSNotFound) index = prior + 1;
     }
     if (index == NSNotFound) index = self.samples.count;
     NSMutableArray *samples = self.samples.mutableCopy;
     NSArray<GAComparisonSample *> *added = [self samplesForChoices:choices];
+    gap.tail = added.lastObject;
     [samples insertObjects:added
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
     CGFloat position = [self readingPositionAtFraction:0.5];

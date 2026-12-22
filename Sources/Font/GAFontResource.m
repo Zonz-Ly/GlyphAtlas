@@ -130,6 +130,16 @@ static NSString *GAAxisTag(NSNumber *identifier) {
     return [[NSString alloc] initWithBytes:&tag length:sizeof(tag) encoding:NSASCIIStringEncoding];
 }
 
+NSString *GAFontAxisLabel(NSDictionary *axes, NSArray<NSString *> *keys) {
+    NSMutableArray *values = [NSMutableArray array];
+    for (NSString *key in [keys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSString *tag = GAAxisTag(@(key.longLongValue)) ?: key;
+        NSNumber *value = axes[key];
+        [values addObject:value ? [NSString stringWithFormat:@"%@ %@", tag, value] : tag];
+    }
+    return [values componentsJoinedByString:@", "];
+}
+
 @implementation GAFontResource
 
 + (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors {

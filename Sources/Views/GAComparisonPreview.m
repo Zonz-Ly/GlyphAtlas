@@ -46,7 +46,25 @@
     return changed;
 }
 
-// Count distinct paths, not rows. Repeating one file never creates a collision.
+// Same-named instances in one face need only the axes that distinguish them.
++ (void)appendAxisLabels:(NSArray<GAComparisonSample *> *)group {
+    if (group.count < 2) return;
+    NSDictionary *first = group.firstObject.choice.reference[@"axes"];
+    NSMutableSet *different = [NSMutableSet set];
+    for (GAComparisonSample *sample in group) {
+        NSDictionary *axes = sample.choice.reference[@"axes"];
+        for (NSString *key in first)
+            if (![first[key] isEqual:axes[key]]) [different addObject:key];
+    }
+    if (!different.count) return;
+    for (GAComparisonSample *sample in group) {
+        NSString *values = GAFontAxisLabel(sample.choice.reference[@"axes"], different.allObjects);
+        sample.sourceLabel = sample.sourceLabel ? [sample.sourceLabel stringByAppendingFormat:@", %@", values] : values;
+        if (sample.compactSourceLabel)
+            sample.compactSourceLabel = [sample.compactSourceLabel stringByAppendingFormat:@", %@", values];
+    }
+}
+
 + (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples {
     NSMutableDictionary<NSString *, NSMutableArray *> *groups = [NSMutableDictionary dictionary];
     for (GAComparisonSample *sample in samples) {
@@ -59,32 +77,43 @@
     for (NSArray<GAComparisonSample *> *group in groups.allValues) {
         if (group.count < 2) continue;
         NSMutableSet *paths = [NSMutableSet set];
-        for (GAComparisonSample *sample in group) [paths addObject:sample.choice.url.path];
-        if (paths.count < 2) continue;
-        NSDictionary *labels = GAFontPathLabels(paths);
-        // A short label such as "2025/…" must still identify just one file.
-        NSCountedSet *prefixes = [NSCountedSet set];
-        NSString *common = labels.allValues.firstObject;
-        for (NSString *label in labels.allValues) {
-            common = [common commonPrefixWithString:label options:0];
-            for (NSUInteger i = 0; i < label.length; i++)
-                if ([label characterAtIndex:i] == '/') [prefixes addObject:[label substringToIndex:i + 1]];
-        }
+        NSMutableDictionary *faces = [NSMutableDictionary dictionary];
         for (GAComparisonSample *sample in group) {
-            NSString *label = labels[sample.choice.url.path];
-            sample.sourceLabel = label;
-            for (NSUInteger i = 0; i < label.length; i++) {
-                if ([label characterAtIndex:i] != '/') continue;
-                NSString *prefix = [label substringToIndex:i + 1];
-                if ([prefixes countForObject:prefix] == 1) {
-                    sample.compactSourceLabel = [prefix stringByAppendingString:@"…"];
-                    break;
-                }
+            [paths addObject:sample.choice.url.path];
+            if (!sample.choice.instance) continue;
+            NSArray *key = @[sample.choice.url.path, sample.choice.reference[@"face"]];
+            if (!faces[key]) faces[key] = [NSMutableArray array];
+            [faces[key] addObject:sample];
+        }
+        if (paths.count > 1) [self updatePathLabels:group paths:paths];
+        for (NSArray *face in faces.allValues) [self appendAxisLabels:face];
+    }
+}
+
++ (void)updatePathLabels:(NSArray<GAComparisonSample *> *)group paths:(NSSet *)paths {
+    NSDictionary *labels = GAFontPathLabels(paths);
+    // A short label such as "2025/…" must still identify just one file.
+    NSCountedSet *prefixes = [NSCountedSet set];
+    NSString *common = labels.allValues.firstObject;
+    for (NSString *label in labels.allValues) {
+        common = [common commonPrefixWithString:label options:0];
+        for (NSUInteger i = 0; i < label.length; i++)
+            if ([label characterAtIndex:i] == '/') [prefixes addObject:[label substringToIndex:i + 1]];
+    }
+    for (GAComparisonSample *sample in group) {
+        NSString *label = labels[sample.choice.url.path];
+        sample.sourceLabel = label;
+        for (NSUInteger i = 0; i < label.length; i++) {
+            if ([label characterAtIndex:i] != '/') continue;
+            NSString *prefix = [label substringToIndex:i + 1];
+            if ([prefixes countForObject:prefix] == 1) {
+                sample.compactSourceLabel = [prefix stringByAppendingString:@"…"];
+                break;
             }
-            if (!sample.compactSourceLabel && common.length > 1 && common.length < label.length) {
-                NSUInteger start = [label rangeOfComposedCharacterSequenceAtIndex:common.length].location;
-                if (start > 1) sample.compactSourceLabel = [@"…" stringByAppendingString:[label substringFromIndex:start]];
-            }
+        }
+        if (!sample.compactSourceLabel && common.length > 1 && common.length < label.length) {
+            NSUInteger start = [label rangeOfComposedCharacterSequenceAtIndex:common.length].location;
+            if (start > 1) sample.compactSourceLabel = [@"…" stringByAppendingString:[label substringFromIndex:start]];
         }
     }
 }

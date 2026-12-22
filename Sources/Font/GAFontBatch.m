@@ -129,16 +129,24 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
 
 // A font update can add or remove a name at the saved position. Restore
 // unnamed positions only when every axis still exists and accepts its value.
-static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes) {
-    if (!axes.count || axes.count != base.resource.axes.count) return nil;
+static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes, NSString **failure) {
     NSMutableDictionary *coords = [NSMutableDictionary dictionary];
+    NSMutableSet *invalid = [NSMutableSet setWithArray:axes.allKeys];
     for (NSDictionary *axis in base.resource.axes) {
         NSNumber *tag = axis[(__bridge NSString *)kCTFontVariationAxisIdentifierKey];
         NSNumber *value = axes[tag.stringValue];
         if (![value isKindOfClass:NSNumber.class] || !isfinite(value.doubleValue) ||
             value.doubleValue < [axis[(__bridge NSString *)kCTFontVariationAxisMinimumValueKey] doubleValue] ||
-            value.doubleValue > [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue]) return nil;
+            value.doubleValue > [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue]) {
+            [invalid addObject:tag.stringValue];
+            continue;
+        }
+        [invalid removeObject:tag.stringValue];
         coords[tag] = value;
+    }
+    if (invalid.count) {
+        *failure = GAFontAxisLabel(axes, invalid.allObjects);
+        return nil;
     }
     return [[GAFontChoice alloc] initWithURL:base.url reference:base.fileReference
         resource:base.resource instance:[base.resource instanceAtCoordinates:coords]];
@@ -159,27 +167,44 @@ static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes)
     GAFontBatch *batch = [self readURLs:urls progress:progress];
     if (!batch) return nil;
     NSMutableDictionary *byID = [NSMutableDictionary dictionary];
-    NSMutableDictionary *byFace = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSMutableDictionary *> *facesByFile = [NSMutableDictionary dictionary];
     for (GAFontChoice *choice in batch.choices) {
         if (progress.cancelled) return nil;
         NSDictionary *ref = choice.reference;
         byID[ref] = choice;
-        if (choice.resource.axes.count) byFace[@[ref[@"file"], ref[@"face"]]] = choice;
+        NSString *path = ref[@"file"];
+        if (!facesByFile[path]) facesByFile[path] = [NSMutableDictionary dictionary];
+        facesByFile[path][ref[@"face"]] = choice;
     }
-    NSMutableOrderedSet<NSString *> *missing = [NSMutableOrderedSet orderedSet];
+    NSMutableSet *missingPaths = [NSMutableSet set];
+    NSMutableOrderedSet<NSArray *> *missing = [NSMutableOrderedSet orderedSet];
     NSMutableArray *ordered = [NSMutableArray array];
     for (NSDictionary *ref in references) {
         if (progress.cancelled) return nil;
         GAFontChoice *choice = byID[ref];
         if (!choice) {
-            choice = GAChoiceAtSavedAxes(byFace[@[ref[@"file"], ref[@"face"]]], ref[@"axes"]);
-            if (choice) byID[ref] = choice;
+            NSString *path = ref[@"file"], *face = ref[@"face"];
+            // Only blame a face or its coordinates when the file was readable.
+            GAFontChoice *base = facesByFile[path][face];
+            NSString *detail = facesByFile[path] ? face : @"";
+            if (base) choice = GAChoiceAtSavedAxes(base, ref[@"axes"], &detail);
+            if (!choice) {
+                [missingPaths addObject:path];
+                [missing addObject:@[path, detail]];
+                continue;
+            }
+            byID[ref] = choice;
         }
-        if (choice) [ordered addObject:choice];
-        else [missing addObject:ref[@"file"]];
+        [ordered addObject:choice];
+    }
+    NSDictionary *labels = GAFontPathLabels(missingPaths);
+    NSMutableArray *failures = [NSMutableArray array];
+    for (NSArray *entry in missing) {
+        NSString *label = labels[entry[0]], *detail = entry[1];
+        [failures addObject:detail.length ? [label stringByAppendingFormat:@" (%@)", detail] : label];
     }
     batch->_choices = ordered.copy;
-    batch->_failures = GAFontFailureLabels(missing);
+    batch->_failures = failures.copy;
     batch->_compare = YES;
     return batch;
 }
