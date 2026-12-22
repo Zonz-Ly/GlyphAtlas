@@ -824,7 +824,8 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Text", @"Empty saved text list"));
     }
     for (NSString *text in texts) {
-        [menu addSavedItemWithTitle:[self previewForSavedText:text] value:text target:self];
+        NSMenuItem *item = [menu addSavedItemWithTitle:[self previewForSavedText:text] value:text target:self];
+        if (!menu.deleting && [current isEqualToString:text]) item.state = NSControlStateValueOn;
     }
     if (command && !canSave) {
         [menu addItem:NSMenuItem.separatorItem];

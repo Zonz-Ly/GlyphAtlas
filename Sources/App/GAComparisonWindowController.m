@@ -1705,7 +1705,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSIndexSet *old = self.dragSlots;
     if ([old isEqualToIndexSet:slots]) return;
     NSCollectionView *view = self.list;
-    [view.animator performBatchUpdates:^{
+    NSCollectionView *updates = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? view : view.animator;
+    [updates performBatchUpdates:^{
         NSUInteger from = [self oppositeIndex:old.firstIndex];
         NSUInteger to = [self oppositeIndex:slots.firstIndex];
         GAComparisonSample *moving = self.dragPreview[from];
