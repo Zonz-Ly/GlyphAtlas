@@ -322,6 +322,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 @end
 
 @implementation GAComparisonItem {
+    NSSize _sampleSize;
     NSImageView *_pin;
     GAComparisonPin _pinState;
     GAComparisonTextView *_label;
@@ -420,6 +421,8 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
             colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin {
+    // Reused rows can enter a held comparison before AppKit sets their frame.
+    _sampleSize = size;
     // Any change to the sample, text, color or geometry invalidates the alternate.
     if (_reference) {
         [_reference.superview removeFromSuperview];
@@ -489,7 +492,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     if (!_reference) {
         // The entire line may use the side margins. Keep shifted lines out of
         // the title and neighboring rows without changing the wrapping width.
-        NSRect bounds = self.view.bounds;
+        NSRect bounds = {NSZeroPoint, _sampleSize};
         if (vertical) bounds.size.width = NSMinX(_label.frame);
         else {
             bounds.origin.y = NSMaxY(_label.frame);
@@ -503,7 +506,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         _reference.wantsLayer = YES;
         [clip addSubview:_reference];
         _reference.glyphColor = _preview.glyphColor;
-        NSSize area = [GAComparisonItem previewAreaForSize:self.view.bounds.size vertical:vertical];
+        NSSize area = [GAComparisonItem previewAreaForSize:_sampleSize vertical:vertical];
         [_reference layoutSample:reference text:text title:_preview.string vertical:vertical area:area pointSize:pointSize];
     }
     NSPoint target, source;

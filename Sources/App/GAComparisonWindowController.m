@@ -45,7 +45,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *samples;
 @property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
-@property (nonatomic, strong) NSSet<GAComparisonItem *> *comparisonItems;
+@property (nonatomic) BOOL comparing;
 @property (nonatomic) NSUInteger comparisonIndex;
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
@@ -461,19 +461,19 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             [self.owner compareAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
         return;
     }
+    if ([self.owner scrollForCommand:GAPreviewCommandForEvent(event)]) return;
     [self.owner endComparison];
     switch (event.keyCode) {
         case GADeleteKeyCode: case GAForwardDeleteKeyCode:
             [self.owner removeSelectionForward:event.keyCode == GAForwardDeleteKeyCode];
             return;
         case 36: case 76: [self.owner openSelectionWithHit:nil]; return;
-        default: break;
+        default: [super keyDown:event]; break;
     }
-    if (![self.owner scrollForCommand:GAPreviewCommandForEvent(event)]) [super keyDown:event];
 }
 
 - (void)keyUp:(NSEvent *)event {
-    if (event.keyCode == 49 && self.owner.comparisonItems) [self.owner endComparison];
+    if (event.keyCode == 49 && self.owner.comparing) [self.owner endComparison];
     else [super keyUp:event];
 }
 
@@ -830,8 +830,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self.list reloadData];
     [self setToolbarJoined:self.pinnedSample && !self.vertical];
     self.list.backgroundView.needsDisplay = YES;
+    // Only an explicit click should make the always-visible pin a keyboard target.
     NSUInteger index = selection ? [self.displaySamples indexOfObjectIdenticalTo:selection] : NSNotFound;
-    if (index != NSNotFound) {
+    if (index != NSNotFound && selection != self.pinnedSample) {
         self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:index]];
         if (reveal) [self revealSelection];
     }
@@ -840,6 +841,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)showReferenceInItem:(GAComparisonItem *)item {
+    if (item.representedObject == self.pinnedSample) return;
     [item showReference:self.pinnedSample text:self.inputText pointSize:self.pointSize
           atSourceIndex:self.comparisonIndex];
 }
@@ -860,21 +862,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!self.pinnedSample || self.dragSources) return;
     NSUInteger sourceIndex;
     if (![self previewAtPoint:point sourceIndex:&sourceIndex]) return;
-    [self endComparison];
+    self.comparing = YES;
     self.comparisonIndex = sourceIndex;
-    NSRect viewport = self.viewport;
-    NSMutableSet *items = [NSMutableSet set];
-    for (GAComparisonItem *item in self.list.visibleItems) {
-        if (item.representedObject == self.pinnedSample || !NSIntersectsRect(item.view.frame, viewport)) continue;
-        [items addObject:item];
-        [self showReferenceInItem:item];
-    }
-    self.comparisonItems = items;
+    // Include the row beneath the pin. Scrolling can expose it without reuse.
+    for (GAComparisonItem *item in self.list.visibleItems) [self showReferenceInItem:item];
 }
 
 - (void)endComparison {
-    for (GAComparisonItem *item in self.comparisonItems) [item hideReference];
-    self.comparisonItems = nil;
+    if (!self.comparing) return;
+    self.comparing = NO;
+    for (GAComparisonItem *item in self.list.visibleItems) [item hideReference];
 }
 
 - (void)pinSample:(NSMenuItem *)item {
@@ -926,9 +923,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         }
     }
     [self loadSamples:samples selecting:nil restoringPosition:NAN];
-    if (!self.displaySamples.count) return;
     // Revealing the always-visible pin would leave the previous list scrolled.
-    NSUInteger first = self.pinnedSample && self.displaySamples.count > 1 ? 1 : 0;
+    NSUInteger first = self.pinnedSample ? 1 : 0;
+    if (first >= self.displaySamples.count) return;
     self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
     [self restoreReadingPosition:first atFraction:0];
 }
@@ -1024,10 +1021,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonSample *selection = forward ? (next ?: previous) : (previous ?: next);
     [self recordListChange:[self pinForSample:sample] == GAComparisonPinTemporary
         ? GAComparisonRemoveTemporaryPin : GAComparisonRemoveFont];
-    if (sample == self.pinnedSample) self.pinnedSample = nil;
+    CGFloat position = NAN;
+    if (sample == self.pinnedSample) {
+        // The pin occupies display index zero regardless of its saved position.
+        position = [self readingPositionAtFraction:0.5] - 1;
+        self.pinnedSample = nil;
+    }
     NSMutableArray *samples = self.samples.mutableCopy;
     [samples removeObjectIdenticalTo:sample];
-    [self loadSamples:samples selecting:selection restoringPosition:NAN];
+    [self loadSamples:samples selecting:selection restoringPosition:position];
 }
 
 - (void)revealSelection {
@@ -1140,7 +1142,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if ([rows containsIndex:self.selectedSample]) return;
     NSUInteger first = rows.firstIndex;
     if (first == NSNotFound) first = self.centralSample;
-    if (first != NSNotFound) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
+    if (first != NSNotFound && !(self.pinnedSample && first == 0))
+        self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
 }
 
 #pragma mark - Input
@@ -1194,8 +1197,20 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSString *text = GAModelStringFromFieldText(self.inputEditor.textStorage);
     if ([self.inputText isEqual:text]) return;
     [self endComparison];
+    CGFloat first = self.pinnedSample ? 1 : 0;
+    CGFloat fraction = 0.5;
+    CGFloat position = [self readingPositionAtFraction:fraction];
+    // Preserve the active edge even if a short list becomes scrollable.
+    if ([self readingPositionAtFraction:0] <= first) {
+        fraction = 0;
+        position = first;
+    } else if ([self readingPositionAtFraction:1] >= self.displaySamples.count) {
+        fraction = 1;
+        position = self.displaySamples.count;
+    }
     self.inputText = text;
     [self fitText];
+    [self restoreReadingPosition:position atFraction:fraction];
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
@@ -1229,7 +1244,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 - (void)clipBoundsDidChange:(NSNotification *)notification {
     self.pendingReadingPosition = nil;
-    [self endComparison];
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
     // Edge scrolling can move rows beneath a stationary pointer.
     if (self.dragPreview && !self.pendingLandings) [self updateDragSlots];
@@ -1273,12 +1287,27 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         BOOL overPin = self.pinnedSample && NSPointInRect(anchor, self.visibleContent) && !NSPointInRect(anchor, self.viewport);
         self.pinchBoundary = overPin ? [self readingPositionAtFraction:0] : NAN;
     }
-    [self resizeBy:[pinch consumeScaleWithTrackpadSensitivity:0.8] around:anchor boundary:self.pinchBoundary];
+    NSRect bounds = self.scroll.contentView.bounds;
+    NSSize old = self.flow.itemSize;
+    CGFloat oldInset = self.flow.sectionInset.left;
+    if (![self applyZoomFactor:[pinch consumeScaleWithTrackpadSensitivity:0.8]]) return;
+    if (isfinite(self.pinchBoundary)) {
+        [self restoreReadingPosition:self.pinchBoundary atFraction:0];
+        return;
+    }
+    NSSize size = self.flow.itemSize;
+    if (NSEqualSizes(size, old)) return;
+    [self.list layoutSubtreeIfNeeded];
+    if (self.vertical) bounds.origin.x += self.flow.sectionInset.left - oldInset +
+        (anchor.x - oldInset) * (size.width / old.width - 1);
+    else bounds.origin.y += anchor.y * (size.height / old.height - 1);
+    GAScrollToProposedBounds(self.scroll, bounds);
 }
 
 - (void)resizeBy:(CGFloat)factor {
-    NSRect visible = self.viewport;
-    [self resizeBy:factor around:NSMakePoint(NSMidX(visible), NSMidY(visible)) boundary:NAN];
+    // Resizing the reference moves the center of the remaining viewport.
+    CGFloat position = [self readingPositionAtFraction:0.5];
+    if ([self applyZoomFactor:factor]) [self restoreReadingPosition:position atFraction:0.5];
 }
 
 // Reserve one complete comparison row beside the reference without rewriting
@@ -1305,30 +1334,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return fabs([self depthAfterScalingBy:factor] - self.fittingDepth) >= 1e-9;
 }
 
-- (void)resizeBy:(CGFloat)factor around:(NSPoint)anchor boundary:(CGFloat)boundary {
-    NSRect bounds = self.scroll.contentView.bounds;
-    NSSize old = self.flow.itemSize;
-    CGFloat oldInset = self.flow.sectionInset.left;
+- (BOOL)applyZoomFactor:(CGFloat)factor {
     CGFloat previous = self.fittingDepth;
     CGFloat depth = [self depthAfterScalingBy:factor];
-    if (fabs(depth - previous) < 1e-9) return;
+    if (fabs(depth - previous) < 1e-9) return NO;
     self.depth = depth;
     if (round(previous) == round(self.fittingDepth)) {
         // The point-size cap can change before the available area rounds up.
         if (self.fits[@(round(self.fittingDepth))]) [self fitDepth];
     } else [self updateItemSizeForViewport:self.scroll.contentSize];
-    NSSize size = self.flow.itemSize;
-    if (!self.displaySamples.count) return;
-    if (isfinite(boundary)) {
-        [self restoreReadingPosition:boundary atFraction:0];
-        return;
-    }
-    if (NSEqualSizes(size, old)) return;
-    [self.list layoutSubtreeIfNeeded];
-    if (self.vertical) bounds.origin.x += self.flow.sectionInset.left - oldInset +
-        (anchor.x - oldInset) * (size.width / old.width - 1);
-    else bounds.origin.y += anchor.y * (size.height / old.height - 1);
-    GAScrollToProposedBounds(self.scroll, bounds);
+    return self.displaySamples.count > 0;
 }
 
 - (void)toggleWritingDirection:(id)sender {
@@ -1554,11 +1569,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonSample *sample = (self.dragPreview ?: self.displaySamples)[[self oppositeIndex:index]];
     // AppKit can retain a row at its old index after a move across the viewport.
     if (refresh || item.representedObject != sample) {
-        if (item.representedObject != sample && [self.comparisonItems containsObject:item]) [self endComparison];
         item.representedObject = sample;
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
                     size:self.flow.itemSize colors:self.previewColors pin:[self pinForSample:sample]];
-        if ([self.comparisonItems containsObject:item]) [self showReferenceInItem:item];
+        if (self.comparing) [self showReferenceInItem:item];
     }
     item.view.hidden = !self.pendingLandings && [self.dragSlots containsIndex:index];
 }
