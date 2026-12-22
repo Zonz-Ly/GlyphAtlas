@@ -15,6 +15,11 @@ FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 @property(nonatomic) BOOL scrollsHorizontally;
 @end
 
+/// Give a glyph hold priority over AppKit's press-to-mouse compatibility gestures.
+@interface GAGlyphPressRecognizer : NSPressGestureRecognizer
+@property(nonatomic, weak) NSView *glyphView;
+@end
+
 /// Native click, hold and Force Click handling with direct window-drag handoff.
 @interface GAGlyphInteraction : NSObject
 - (instancetype)initWithView:(NSView *)view;

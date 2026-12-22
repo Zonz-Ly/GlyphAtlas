@@ -107,9 +107,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
-@interface GAGlyphPressRecognizer : NSPressGestureRecognizer
-@property(nonatomic, weak) NSView *glyphView;
-@end
 @implementation GAGlyphPressRecognizer
 - (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
     return [other isKindOfClass:NSPressGestureRecognizer.class] &&
