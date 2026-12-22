@@ -497,14 +497,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // A batch that reaches the cap even at minimum depth can keep yielding
     // during measurement. Smaller batches need the final fit before display.
     CGFloat limit = vertical ? size.width : size.height;
-    CGFloat toolbarHeight = NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
+    CGFloat toolbarInset = vertical ? 0 : NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
-    _sizingOpeningBatch = minimum * choices.count + toolbarHeight < limit;
+    _sizingOpeningBatch = minimum * choices.count + toolbarInset < limit;
     [self loadChoices:choices];
     if (_sizingOpeningBatch) {
         _sizingOpeningBatch = NO;
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
-        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, row * choices.count + toolbarHeight));
+        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, row * choices.count + toolbarInset));
         if (vertical) size.width = stack;
         else size.height = stack;
         frame.size = size;
