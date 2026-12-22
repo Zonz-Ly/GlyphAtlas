@@ -23,7 +23,7 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 };
 
 static CGFloat GAComparisonDepth(CGFloat depth) {
-    return GAClampTextZoom(depth ?: GADefaultPreviewDepth, GADefaultPreviewDepth);
+    return GAClampTextZoom(depth, GADefaultPreviewDepth);
 }
 
 @interface GAComparisonList : NSCollectionView <NSGestureRecognizerDelegate>
@@ -579,7 +579,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _listsMenu = menu;
     _displaySamples = @[];
-    _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue]);
+    _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue] ?: GADefaultPreviewDepth);
     _vertical = vertical;
     [self updateToolbarAppearance];
     _previewColors = [[GAPreviewColors alloc] initWithRepresentation:settings[@"colors"]];
@@ -1036,9 +1036,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!self.list.selectionIndexPaths.count) return;
     [self.list layoutSubtreeIfNeeded];
     if (self.pinnedSample) {
-        if (!self.selectedSample) return;
-        NSRect row = [self.flow layoutAttributesForItemAtIndexPath:self.list.selectionIndexPaths.anyObject].frame;
         NSRect visible = self.viewport, bounds = self.scroll.contentView.bounds;
+        if (!self.selectedSample || NSIsEmptyRect(visible)) return;
+        NSRect row = [self.flow layoutAttributesForItemAtIndexPath:self.list.selectionIndexPaths.anyObject].frame;
         if (self.vertical) bounds.origin.x += MIN(0, NSMinX(row) - NSMinX(visible)) + MAX(0, NSMaxX(row) - NSMaxX(visible));
         else bounds.origin.y += MIN(0, NSMinY(row) - NSMinY(visible)) + MAX(0, NSMaxY(row) - NSMaxY(visible));
         GAScrollToProposedBounds(self.scroll, bounds);
@@ -1054,15 +1054,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (NSRect)viewport {
-    NSRect rect = self.visibleContent;
-    if (self.pinnedSample) {
-        if (self.vertical) rect.size.width -= self.flow.itemSize.width;
-        else {
-            rect.origin.y += self.flow.itemSize.height;
-            rect.size.height -= self.flow.itemSize.height;
-        }
-    }
-    return rect;
+    NSRect visible = self.visibleContent;
+    if (!self.pinnedSample) return visible;
+    // A large reference can cover the entire scrollable area.
+    NSRect pin, remainder;
+    NSDivideRect(visible, &pin, &remainder, self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height,
+                 self.vertical ? NSMaxXEdge : NSMinYEdge);
+    return remainder;
 }
 
 - (NSIndexSet *)fullyVisibleSamples {
@@ -1082,7 +1080,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     BOOL sideways = command == @selector(moveLeft:) || command == @selector(moveRight:);
     if (!start && !end && !page && !sideways && command != @selector(moveUp:) && command != @selector(moveDown:))
         return NO;
-    if (!self.displaySamples.count || (sideways && !self.vertical)) return YES;
+    if (!self.displaySamples.count || (sideways && !self.vertical) || NSIsEmptyRect(self.viewport)) return YES;
     [self.scroll layoutSubtreeIfNeeded];
     NSRect bounds = self.scroll.contentView.bounds;
     if (start || end) {
@@ -1103,13 +1101,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // Fractional row in reading order, measured in the scrollable part only.
 // Zero tracks the edge beside the pin, one half tracks the viewport center.
 - (CGFloat)readingPositionAtFraction:(CGFloat)fraction {
-    NSRect rect = self.viewport;
+    NSRect rect = self.visibleContent;
     if (!self.displaySamples.count || NSIsEmptyRect(rect)) return NAN;
-    if (self.vertical) {
-        CGFloat x = NSMaxX(rect) - fraction * NSWidth(rect);
-        return self.displaySamples.count - (x - self.flow.sectionInset.left) / self.flow.itemSize.width;
-    }
-    return (NSMinY(rect) + fraction * NSHeight(rect)) / self.flow.itemSize.height;
+    CGFloat start = [self positionInList:NSMakePoint(NSMaxX(rect), NSMinY(rect))];
+    if (self.vertical) start = self.displaySamples.count - start;
+    CGFloat span = self.vertical ? NSWidth(rect) / self.flow.itemSize.width : NSHeight(rect) / self.flow.itemSize.height;
+    // When the pin fills the window, keep the reading position at its far edge.
+    CGFloat pin = self.pinnedSample ? 1 : 0;
+    return start + pin + fraction * MAX(0, span - pin);
 }
 
 - (void)restoreReadingPosition:(CGFloat)position atFraction:(CGFloat)fraction {
@@ -1122,7 +1121,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     else bounds.origin.y += (position - current) * self.flow.itemSize.height;
     GAScrollToProposedBounds(self.scroll, bounds);
     // A large batch can publish a provisional size before its final measurement.
-    if (self.currentFit && !self.fits[@(round(self.fittingDepth))]) {
+    if (self.currentFit && !self.fits[@(round(self.depth))]) {
         self.pendingReadingPosition = @(position);
         self.pendingViewportFraction = fraction;
     }
@@ -1276,9 +1275,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.inputWidthLimit.constant = NSWidth(self.window.frame);
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
-- (void)zoomIn { [self resizeBy:GAGlyphZoomStep]; }
-- (void)zoomOut { [self resizeBy:1 / GAGlyphZoomStep]; }
-- (void)resetZoom { [self resizeBy:GADefaultPreviewDepth / self.fittingDepth]; }
+- (void)zoomIn { [self resizeToDepth:self.depth * GAGlyphZoomStep]; }
+- (void)zoomOut { [self resizeToDepth:self.depth / GAGlyphZoomStep]; }
+- (void)resetZoom { [self resizeToDepth:GADefaultPreviewDepth]; }
 - (void)magnify:(GAMagnificationGestureRecognizer *)pinch {
     if (pinch.state != NSGestureRecognizerStateBegan && pinch.state != NSGestureRecognizerStateChanged) return;
     NSPoint anchor = [pinch locationInView:self.list];
@@ -1290,7 +1289,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSRect bounds = self.scroll.contentView.bounds;
     NSSize old = self.flow.itemSize;
     CGFloat oldInset = self.flow.sectionInset.left;
-    if (![self applyZoomFactor:[pinch consumeScaleWithTrackpadSensitivity:0.8]]) return;
+    if (![self applyDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8]]) return;
     if (isfinite(self.pinchBoundary)) {
         [self restoreReadingPosition:self.pinchBoundary atFraction:0];
         return;
@@ -1304,46 +1303,30 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAScrollToProposedBounds(self.scroll, bounds);
 }
 
-- (void)resizeBy:(CGFloat)factor {
+- (void)resizeToDepth:(CGFloat)depth {
     // Resizing the reference moves the center of the remaining viewport.
     CGFloat position = [self readingPositionAtFraction:0.5];
-    if ([self applyZoomFactor:factor]) [self restoreReadingPosition:position atFraction:0.5];
-}
-
-// Reserve one complete comparison row beside the reference without rewriting
-// the stored zoom when the window shrinks or a font is pinned.
-- (CGFloat)pinDepthLimit {
-    NSSize viewport = self.scroll.contentSize;
-    NSEdgeInsets insets = self.scroll.contentInsets;
-    CGFloat across = self.vertical ? viewport.width - insets.left - insets.right
-                                   : viewport.height - insets.top - insets.bottom;
-    CGFloat padding = [GAComparisonItem itemSizeForLength:0 depth:0 vertical:NO].height;
-    return MAX(1, floor(across / 2) - padding);
-}
-
-- (CGFloat)fittingDepth {
-    return self.pinnedSample ? MIN(self.depth, self.pinDepthLimit) : self.depth;
-}
-
-- (CGFloat)depthAfterScalingBy:(CGFloat)factor {
-    CGFloat depth = GAClampTextZoom(self.fittingDepth * factor, GADefaultPreviewDepth);
-    return self.pinnedSample ? MIN(depth, self.pinDepthLimit) : depth;
+    if ([self applyDepth:depth]) [self restoreReadingPosition:position atFraction:0.5];
 }
 
 - (BOOL)canZoomBy:(CGFloat)factor {
-    return fabs([self depthAfterScalingBy:factor] - self.fittingDepth) >= 1e-9;
+    return fabs(GAComparisonDepth(self.depth * factor) - self.depth) >= 1e-9;
 }
 
-- (BOOL)applyZoomFactor:(CGFloat)factor {
-    CGFloat previous = self.fittingDepth;
-    CGFloat depth = [self depthAfterScalingBy:factor];
+- (BOOL)applyDepth:(CGFloat)depth {
+    depth = GAComparisonDepth(depth);
+    CGFloat previous = self.depth;
     if (fabs(depth - previous) < 1e-9) return NO;
     self.depth = depth;
-    if (round(previous) == round(self.fittingDepth)) {
+    if (round(previous) == round(depth)) {
         // The point-size cap can change before the available area rounds up.
-        if (self.fits[@(round(self.fittingDepth))]) [self fitDepth];
+        if (self.fits[@(round(depth))]) [self fitDepth];
     } else [self updateItemSizeForViewport:self.scroll.contentSize];
     return self.displaySamples.count > 0;
+}
+
+- (CGFloat)maximumPointSize {
+    return self.depth * 0.6;
 }
 
 - (void)toggleWritingDirection:(id)sender {
@@ -1352,7 +1335,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSUInteger anchor = clicked && clicked != self.pinnedSample ? [self.displaySamples indexOfObjectIdenticalTo:clicked] : NSNotFound;
     if (anchor == NSNotFound) anchor = self.centralSample;
     NSUInteger selected = self.selectedSample;
-    GAComparisonFit *previous = self.fits[@(round(self.fittingDepth))];
+    GAComparisonFit *previous = self.fits[@(round(self.depth))];
     // Restore the full-height clip while rows still run horizontally. The
     // native top inset settles after the resize, before we size columns.
     if (!self.vertical) [self setToolbarJoined:NO];
@@ -1402,7 +1385,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     viewport.width -= insets.left + insets.right;
     CGFloat length = floor(self.vertical ? viewport.height : viewport.width);
     if (length < 1) return;
-    NSSize size = [GAComparisonItem itemSizeForLength:length depth:round(self.fittingDepth) vertical:self.vertical];
+    NSSize size = [GAComparisonItem itemSizeForLength:length depth:round(self.depth) vertical:self.vertical];
     NSSize old = self.maximumItemSize;
     if (NSEqualSizes(old, size) && (self.currentFit || !self.displaySamples.count)) {
         [self updateColumnInset:viewport.width];
@@ -1449,7 +1432,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!wide.count) return @[];
     GAComparisonSample *largest = wide.firstObject;
     CGFloat maximum = 0;
-    NSDictionary *attributes = @{NSFontAttributeName:[NSFont systemFontOfSize:self.fittingDepth * 0.6]};
+    NSDictionary *attributes = @{NSFontAttributeName:[NSFont systemFontOfSize:self.maximumPointSize]};
     for (GAComparisonSample *sample in wide) {
         CGFloat value = self.inputText.length
             ? [sample.choice.instance.coordinates[@((uint32_t)'wght')] doubleValue]
@@ -1474,7 +1457,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonFit *cached = self.fits[depth];
     if (cached) {
         self.currentFit = cached;
-        if (cached.measuredPointSize == MIN(self.fittingDepth * 0.6, cached.pointSize)) {
+        if (cached.measuredPointSize == MIN(self.maximumPointSize, cached.pointSize)) {
             [self showCurrentFitRefreshingLayout:YES];
         } else {
             [self.fits removeObjectForKey:depth];
@@ -1497,7 +1480,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // type size may still take the most lines at the final shared size.
     BOOL fitting = first != nil;
     BOOL needsPreview = start == 0 && fit.measuredPointSize == 0;
-    CGFloat size = MIN(self.fittingDepth * 0.6, fit.pointSize);
+    CGFloat size = MIN(self.maximumPointSize, fit.pointSize);
     if (!fitting && fit.measuredPointSize != size) start = 0;
     CFTimeInterval deadline = self.sizingOpeningBatch ? INFINITY : CACurrentMediaTime() + 0.006;
     for (NSUInteger i = start; i < samples.count; i++) {
@@ -1515,7 +1498,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             // Publish once on the first yield. The second pass can begin with
             // much shorter lines than the ones that determined the shared size.
             if (needsPreview) {
-                CGFloat previewSize = MIN(self.fittingDepth * 0.6, fit.pointSize);
+                CGFloat previewSize = MIN(self.maximumPointSize, fit.pointSize);
                 for (GAComparisonSample *candidate in [fit.limitingSamples arrayByAddingObject:sample])
                     [fit measureDepthOfSample:candidate text:self.inputText pointSize:previewSize usingView:self.measure];
                 [self showCurrentFitRefreshingLayout:YES];
@@ -1541,7 +1524,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)showCurrentFitRefreshingLayout:(BOOL)refresh {
     GAComparisonFit *fit = self.currentFit;
     CGFloat length = self.vertical ? self.maximumItemSize.height : self.maximumItemSize.width;
-    CGFloat depth = MAX(1, MIN(round(self.fittingDepth), fit.usedDepth));
+    CGFloat depth = MAX(1, MIN(round(self.depth), fit.usedDepth));
     NSSize size = [GAComparisonItem itemSizeForLength:length depth:depth vertical:self.vertical];
     BOOL resized = !NSEqualSizes(size, self.flow.itemSize);
     if (!refresh && !resized && self.pointSize == fit.measuredPointSize) return;
