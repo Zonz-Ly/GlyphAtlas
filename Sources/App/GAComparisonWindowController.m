@@ -206,8 +206,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         // Resolve the clicked row before collection selection or drag tracking consumes the event.
         GAComparisonList *list = owner.list;
         NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
-        NSUInteger sourceIndex = NSNotFound;
-        NSIndexPath *path = [owner previewAtPoint:point sourceIndex:owner.inputText.length ? &sourceIndex : NULL];
+        NSUInteger sourceIndex;
+        NSIndexPath *path = [owner previewAtPoint:point sourceIndex:&sourceIndex];
         if (path) {
             GAGlyphLayoutRun *hit = nil;
             if (sourceIndex != NSNotFound) {
@@ -676,9 +676,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex {
+    if (sourceIndex) *sourceIndex = NSNotFound;
     if (!NSPointInRect(point, self.visibleContent)) return nil;
     NSIndexPath *path = [self.list indexPathForItemAtPoint:point];
-    if (!path || !sourceIndex) return path;
+    if (!path || !sourceIndex || !self.inputText.length) return path;
     GAComparisonItem *item = (id)[self.list itemAtIndexPath:path];
     if (!item) return nil;
     NSPoint local = [item.view convertPoint:point fromView:self.list];

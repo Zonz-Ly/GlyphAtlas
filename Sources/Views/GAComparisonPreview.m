@@ -476,15 +476,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text {
     if (!NSPointInRect(point, _preview.frame)) return NSNotFound;
     NSPoint local = [_preview convertPoint:point fromView:self.view];
-    if (text.length) return [_preview sourceIndexAtPoint:local text:text];
-    // Different titles share character positions, not UTF-16 offsets.
-    NSString *title = _preview.string;
-    NSUInteger hit = [_preview sourceIndexAtPoint:local text:title];
-    if (hit == NSNotFound) return NSNotFound;
-    NSUInteger ordinal = 0;
-    for (NSUInteger i = 0; i < hit; ordinal++)
-        i = NSMaxRange([title rangeOfComposedCharacterSequenceAtIndex:i]);
-    return ordinal;
+    return [_preview sourceIndexAtPoint:local text:text];
 }
 
 - (GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text {
@@ -513,13 +505,6 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         _reference.glyphColor = _preview.glyphColor;
         NSSize area = [GAComparisonItem previewAreaForSize:self.view.bounds.size vertical:vertical];
         [_reference layoutSample:reference text:text title:_preview.string vertical:vertical area:area pointSize:pointSize];
-    }
-    if (!text.length && index != NSNotFound) {
-        NSString *title = _preview.string;
-        NSUInteger location = 0;
-        for (NSUInteger n = 0; n < index && location < title.length; n++)
-            location = NSMaxRange([title rangeOfComposedCharacterSequenceAtIndex:location]);
-        index = location < title.length ? location : NSNotFound;
     }
     NSPoint target, source;
     CGFloat along = 0, across = _preview.firstLineBaseline - _reference.firstLineBaseline;
