@@ -513,7 +513,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     CGFloat stackInsets = vertical ? 0 : 2 * toolbarHeight;
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
     _sizingOpeningBatch = minimum * choices.count + stackInsets < limit;
-    [self loadChoices:choices];
+    [self loadChoices:choices openingSettings:settings];
     if (_sizingOpeningBatch) {
         _sizingOpeningBatch = NO;
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
@@ -580,7 +580,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSDictionary *)snapshot {
     NSMutableArray *refs = [NSMutableArray array];
     for (GAComparisonSample *sample in self.samples) [refs addObject:sample.choice.reference];
-    return @{@"fonts":refs, @"vertical":@(self.vertical), @"depth":@(self.depth), @"text":self.inputText};
+    NSMutableDictionary *snapshot = [@{@"fonts":refs, @"vertical":@(self.vertical),
+                                       @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
+    if (self.pinnedSample) {
+        NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
+        if (index != NSNotFound) snapshot[@"pinnedIndex"] = @(index);
+    }
+    return snapshot;
 }
 
 - (void)setMatchingName:(NSString *)name {
@@ -749,9 +755,30 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (self.listChanged) self.listChanged();
 }
 
-- (void)loadChoices:(NSArray *)choices {
+- (void)loadChoices:(NSArray *)choices openingSettings:(NSDictionary *)settings {
     NSArray *samples = [self samplesForChoices:choices];
-    [self loadSamples:samples selecting:samples.firstObject restoringPosition:NAN];
+    NSNumber *pin = settings[@"pinnedIndex"];
+    NSArray *refs = settings[@"fonts"];
+    if (pin && pin.unsignedIntegerValue < refs.count) {
+        // Missing files can shift the restored indices. Match the same occurrence
+        // of this exact file, face and instance, including duplicate entries.
+        NSUInteger index = pin.unsignedIntegerValue, skip = 0;
+        NSDictionary *reference = refs[index];
+        for (NSUInteger i = 0; i < index; i++)
+            if ([refs[i] isEqual:reference]) skip++;
+        for (GAComparisonSample *sample in samples) {
+            if (![sample.choice.reference isEqual:reference]) continue;
+            if (skip) { skip--; continue; }
+            self.pinnedSample = sample;
+            break;
+        }
+    }
+    [self loadSamples:samples selecting:nil restoringPosition:NAN];
+    if (!self.displaySamples.count) return;
+    // Revealing the always-visible pin would leave the previous list scrolled.
+    NSUInteger first = self.pinnedSample && self.displaySamples.count > 1 ? 1 : 0;
+    self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
+    [self restoreReadingPosition:first atFraction:0];
 }
 
 // Keep the existing samples alive for undo, including duplicate rows and missing files.
@@ -786,7 +813,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (self.dragSources) [self finishReordering:NO];
     [self recordListChange:GAComparisonSwitchList];
     self.window.title = name;
-    [self loadChoices:choices];
+    [self loadChoices:choices openingSettings:nil];
 }
 
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(GAComparisonSample *)sample {
