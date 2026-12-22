@@ -510,13 +510,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)scrollWheel:(NSEvent *)event {
     if (NSIsEmptyRect(self.owner.viewport)) return;
-    if (self.owner.vertical && fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)) {
-        NSClipView *clip = self.enclosingScrollView.contentView;
-        NSPoint origin = clip.bounds.origin;
-        origin.x += event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24);
-        [self scrollPoint:origin];
-        return;
-    }
+    if (self.owner.vertical && GAScrollHorizontallyForWheel(self.enclosingScrollView, event, YES)) return;
     [super scrollWheel:event];
 }
 
@@ -802,7 +796,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
     [self.previewColors setColor:color forRole:role];
-    [self refreshColors];
+    if (role != GAPreviewColorBackground) {
+        [self refreshColors];
+        return;
+    }
+    [self updatePreviewBackground];
+    // Only the reference paints an opaque background over the scrolling rows.
+    if (self.pinnedSample) {
+        NSIndexPath *path = [NSIndexPath indexPathForItem:[self oppositeIndex:0] inSection:0];
+        [self.list itemAtIndexPath:path].view.needsDisplay = YES;
+    }
 }
 
 - (void)followSystemColors {
@@ -1260,16 +1263,19 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (BOOL)canUseSavedText { return YES; }
 
-- (void)insertText:(NSString *)text range:(NSRange)range {
+- (void)insertText:(NSString *)text append:(BOOL)append {
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
     if (!self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
     if (!self.input.currentEditor && ![self.window makeFirstResponder:self.input]) return;
     [self prepareInputEditor];
-    [self.inputEditor insertText:text replacementRange:range];
+    // The editor may include marked text that hasn't reached the preview yet.
+    NSTextView *editor = (NSTextView *)self.input.currentEditor;
+    NSUInteger length = editor.string.length;
+    [editor insertText:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
 }
 
 - (void)replaceInputText:(NSString *)text {
-    [self insertText:text range:NSMakeRange(0, self.inputText.length)];
+    [self insertText:text append:NO];
 }
 
 - (void)pasteText {
@@ -1281,7 +1287,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         return;
     }
     NSString *text = [board stringForType:NSPasteboardTypeString];
-    if (text.length) [self insertText:GANormalizeInputLineBreaks(text) range:NSMakeRange(self.inputText.length, 0)];
+    if (text.length) [self insertText:GANormalizeInputLineBreaks(text) append:YES];
 }
 
 - (void)prepareInputEditor {
