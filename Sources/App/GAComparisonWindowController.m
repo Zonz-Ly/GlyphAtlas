@@ -414,12 +414,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     window.title = settings[@"name"] ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
-    GASetToolbarContentOverlap(window, NO);
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _listsMenu = menu;
     _displaySamples = @[];
     _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue]);
     _vertical = vertical;
+    [self updateToolbarAppearance];
     _previewColors = [[GAPreviewColors alloc] initWithRepresentation:settings[@"colors"]];
     _inputText = settings[@"text"] ?: @"";
     _pointSize = 36;
@@ -497,14 +497,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // A batch that reaches the cap even at minimum depth can keep yielding
     // during measurement. Smaller batches need the final fit before display.
     CGFloat limit = vertical ? size.width : size.height;
-    CGFloat toolbarInset = vertical ? 0 : NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
+    // Balance the toolbar with equal space below the rows at opening only.
+    CGFloat toolbarHeight = NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
+    CGFloat stackInsets = vertical ? 0 : 2 * toolbarHeight;
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
-    _sizingOpeningBatch = minimum * choices.count + toolbarInset < limit;
+    _sizingOpeningBatch = minimum * choices.count + stackInsets < limit;
     [self loadChoices:choices];
     if (_sizingOpeningBatch) {
         _sizingOpeningBatch = NO;
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
-        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, row * choices.count + toolbarInset));
+        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, row * choices.count + stackInsets));
         if (vertical) size.width = stack;
         else size.height = stack;
         frame.size = size;
@@ -952,12 +954,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)updateToolbarAppearance {
+    if (self.vertical) {
+        GASetToolbarSeparatorStyle(self.window, NSTitlebarSeparatorStyleLine);
+        return;
+    }
     NSClipView *clip = self.scroll.contentView;
     // The comparison list is flipped. Use the same constrained top edge as
     // the glyph table, so elastic scrolling cannot trigger the separator.
-    BOOL overlap = !self.vertical && !self.pinnedSample &&
+    BOOL overlap = clip && !self.pinnedSample &&
         NSMinY([clip constrainBoundsRect:clip.bounds]) - NSMinY(GAScrollPositionLimits(self.scroll)) > 0.5;
-    GASetToolbarContentOverlap(self.window, overlap);
+    GASetToolbarSeparatorStyle(self.window, overlap ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
 }
 
 - (void)windowDidResize:(NSNotification *)notification {

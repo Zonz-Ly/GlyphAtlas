@@ -8,8 +8,8 @@ NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect propose
     [scrollView reflectScrolledClipView:clip];
 }
 
-/// At the top leave the toolbar clear, then let AppKit draw its native background.
-FOUNDATION_EXPORT void GASetToolbarContentOverlap(NSWindow * _Nullable window, BOOL overlapsToolbar);
+/// Keep the toolbar clear when its separator is hidden.
+FOUNDATION_EXPORT void GASetToolbarSeparatorStyle(NSWindow * _Nullable window, NSTitlebarSeparatorStyle style);
 
 /// Range of allowed clip view origins, including content insets.
 FOUNDATION_EXPORT NSRect GAScrollPositionLimits(NSScrollView *scrollView);

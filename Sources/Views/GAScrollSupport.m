@@ -1,9 +1,7 @@
 #import "GAScrollSupport.h"
 
-void GASetToolbarContentOverlap(NSWindow *window, BOOL overlapsToolbar) {
-    BOOL transparent = !overlapsToolbar;
-    NSTitlebarSeparatorStyle style = overlapsToolbar
-        ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone;
+void GASetToolbarSeparatorStyle(NSWindow *window, NSTitlebarSeparatorStyle style) {
+    BOOL transparent = style == NSTitlebarSeparatorStyleNone;
     if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;
     if (window.titlebarSeparatorStyle != style) window.titlebarSeparatorStyle = style;
 }

@@ -244,7 +244,8 @@
             overlapsToolbar = distance > 0.5;
         }
     }
-    GASetToolbarContentOverlap(self.view.window, overlapsToolbar);
+    GASetToolbarSeparatorStyle(self.view.window, overlapsToolbar
+        ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
 }
 
 - (void)setUsesToolbarSafeArea:(BOOL)enabled {
