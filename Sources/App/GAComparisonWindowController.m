@@ -86,7 +86,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)prepareLanding:(id<NSDraggingInfo>)info;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex;
-- (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit;
+- (GAComparisonSample *)visibleSelection;
+- (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit;
 - (void)removeSelectionForward:(BOOL)forward;
 - (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
 - (GAComparisonPin)pinForSample:(GAComparisonSample *)sample;
@@ -232,7 +233,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             }
             [self makeFirstResponder:list];
             list.selectionIndexPaths = [NSSet setWithObject:path];
-            [owner openSelectionWithHit:hit];
+            [owner openSample:owner.displaySamples[[owner oppositeIndex:path.item]] hit:hit];
             return;
         }
     }
@@ -297,7 +298,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
     if (event.type != NSEventTypeLeftMouseDown) return YES;
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    return [self canDragItemAtPath:[self.owner previewAtPoint:point sourceIndex:NULL]];
+    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
+    return [gesture isKindOfClass:NSClickGestureRecognizer.class] ? path != nil : [self canDragItemAtPath:path];
 }
 
 - (void)clickRow:(NSClickGestureRecognizer *)click {
@@ -404,7 +406,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
     if ([self canDragItemAtPath:path]) return;
-    self.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
+    // A press on the pin can move the window. Only clickRow: selects it.
+    if (!path) self.selectionIndexPaths = NSSet.set;
     [self.window performWindowDragWithEvent:event];
 }
 
@@ -461,7 +464,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         case GADeleteKeyCode: case GAForwardDeleteKeyCode:
             [self.owner removeSelectionForward:event.keyCode == GAForwardDeleteKeyCode];
             return;
-        case 36: case 76: [self.owner openSelectionWithHit:nil]; return;
+        case 36: case 76: [self.owner openSample:self.owner.visibleSelection hit:nil]; return;
         default: [super keyDown:event]; break;
     }
 }
@@ -1017,11 +1020,11 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSIndexPath *path = self.list.selectionIndexPaths.anyObject;
     NSCollectionViewLayoutAttributes *item = [self.flow layoutAttributesForItemAtIndexPath:path];
     NSRect visible = sample == self.pinnedSample ? self.visibleContent : self.viewport;
-    return item && NSIntersectsRect(visible, item.frame) ? sample : nil;
+    return item && NSIntersectsRect(visible, [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical])
+        ? sample : nil;
 }
 
-- (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit {
-    GAComparisonSample *sample = self.visibleSelection;
+- (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit {
     if (sample) self.openChoice(sample.choice, self.inputText, hit);
 }
 
@@ -1086,7 +1089,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSRect rect = self.viewport;
     NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
     for (NSCollectionViewLayoutAttributes *item in [self.flow layoutAttributesForElementsInRect:rect]) {
-        if (NSContainsRect(rect, item.frame)) [rows addIndex:[self oppositeIndex:item.indexPath.item]];
+        NSRect content = [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical];
+        if (NSContainsRect(rect, content)) [rows addIndex:[self oppositeIndex:item.indexPath.item]];
     }
     return rows;
 }

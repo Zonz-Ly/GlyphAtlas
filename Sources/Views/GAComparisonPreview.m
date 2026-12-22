@@ -421,7 +421,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [_label setVertical:vertical length:length];
 }
 
-static const CGFloat GALabelHeight = 32, GALabelGap = -2;
+static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14, GALabelGap = -2;
 static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
 static const CGFloat GAPinSize = 10, GAPinGap = 4;
 
@@ -433,6 +433,18 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
 + (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical {
     NSSize padding = [self itemSizeForLength:2 * GAPreviewSide depth:0 vertical:vertical];
     return NSMakeSize(MAX(1, size.width - padding.width), MAX(1, size.height - padding.height));
+}
+
+// From the title line to the far edge of the shared preview area.
++ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical {
+    CGFloat start = (GALabelHeight - GALabelLineHeight) / 2;
+    if (vertical) {
+        start += 1; // Optical inset of the vertical title on the right.
+        return NSMakeRect(NSMinX(frame) + GAPreviewEnd, NSMinY(frame) + GAPreviewSide,
+                          NSWidth(frame) - GAPreviewEnd - start, NSHeight(frame) - 2 * GAPreviewSide);
+    }
+    return NSMakeRect(NSMinX(frame) + GAPreviewSide, NSMinY(frame) + start,
+                      NSWidth(frame) - 2 * GAPreviewSide, NSHeight(frame) - start - GAPreviewEnd);
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
@@ -458,11 +470,10 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     CGFloat prefix = pinned ? GAPinSize + GAPinGap : 0;
     CGFloat length = MAX(1, (vertical ? area.height : area.width) - prefix);
     [self showLabelForSample:sample vertical:vertical length:length colors:colors];
-    // Keep the 14 pt line optically centered in the title band.
-    CGFloat inset = (GALabelHeight - 14) / 2;
+    NSRect content = [GAComparisonItem contentRectForFrame:(NSRect){NSZeroPoint, size} vertical:vertical];
     _label.frame = vertical
-        ? NSMakeRect(size.width - inset - 15, GAPreviewSide + prefix, 14, length)
-        : NSMakeRect(GAPreviewSide + prefix, inset, length, 14);
+        ? NSMakeRect(NSMaxX(content) - GALabelLineHeight, NSMinY(content) + prefix, GALabelLineHeight, length)
+        : NSMakeRect(NSMinX(content) + prefix, NSMinY(content), length, GALabelLineHeight);
     if (pinned) {
         if (!_pin) {
             _pin = [[NSImageView alloc] initWithFrame:NSZeroRect];

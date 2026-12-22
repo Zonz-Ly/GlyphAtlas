@@ -720,11 +720,21 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
     field.stringValue = owner.window.title;
     alert.accessoryView = field;
-    [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
+    NSButton *confirm = [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
     [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
     alert.window.initialFirstResponder = field;
+    NSString *(^trimmedName)(void) = ^{
+        return [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    };
+    confirm.enabled = trimmedName().length > 0;
+    id observer = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSControlTextDidChangeNotification object:field queue:nil
+        usingBlock:^(__unused NSNotification *notification) {
+            confirm.enabled = trimmedName().length > 0;
+        }];
     [alert beginSheetModalForWindow:owner.window completionHandler:^(NSModalResponse response) {
-        NSString *name = [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        [NSNotificationCenter.defaultCenter removeObserver:observer];
+        NSString *name = trimmedName();
         if (response != NSAlertFirstButtonReturn || !name.length) return;
         NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy] ?: [NSMutableDictionary dictionary];
         if (lists[name]) {

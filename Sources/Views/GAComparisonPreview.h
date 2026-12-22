@@ -48,5 +48,6 @@ typedef NS_ENUM(NSInteger, GAComparisonPin) {
 - (void)hideReference;
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical;
 + (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical;
++ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical;
 @end
 NS_ASSUME_NONNULL_END
