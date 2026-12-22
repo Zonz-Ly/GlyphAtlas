@@ -730,17 +730,17 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     [alert beginSheetModalForWindow:owner.window completionHandler:^(NSModalResponse response) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         NSString *name = trimmedName();
-        if (response != NSAlertFirstButtonReturn || !name.length) return;
+        if (response != NSAlertFirstButtonReturn || !name.length || !owner.hasListFonts) return;
         NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy] ?: [NSMutableDictionary dictionary];
-        if (lists[name]) {
+        NSDictionary *snapshot = owner.snapshot;
+        if (lists[name] && ![lists[name] isEqual:snapshot]) {
             NSAlert *replace = [NSAlert new];
             replace.messageText = name;
             [replace addButtonWithTitle:NSLocalizedString(@"Replace", @"Replace")];
             [replace addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
             if ([replace runModal] != NSAlertFirstButtonReturn) return;
         }
-        if (!owner.hasListFonts) return;
-        lists[name] = owner.snapshot;
+        lists[name] = snapshot;
         [self storeComparisons:lists newest:name];
         owner.window.title = name;
     }];

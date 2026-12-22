@@ -301,14 +301,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
     if (event.type != NSEventTypeLeftMouseDown) return YES;
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    return [gesture isKindOfClass:NSClickGestureRecognizer.class] ? path != nil : [self canDragItemAtPath:path];
+    if ([gesture isKindOfClass:NSClickGestureRecognizer.class]) return NSPointInRect(point, self.owner.visibleContent);
+    return [self canDragItemAtPath:[self.owner previewAtPoint:point sourceIndex:NULL]];
 }
 
 - (void)clickRow:(NSClickGestureRecognizer *)click {
     NSPoint point = [self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    if (path) self.selectionIndexPaths = [NSSet setWithObject:path];
+    self.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
 }
 
 - (void)holdMouse:(NSPressGestureRecognizer *)press {
@@ -409,8 +409,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
     if ([self canDragItemAtPath:path]) return;
-    // A press on the pin can move the window. Only clickRow: selects it.
-    if (!path) self.selectionIndexPaths = NSSet.set;
+    // Dragging the pin or blank space leaves selection changes to a completed click.
     [self.window performWindowDragWithEvent:event];
 }
 
@@ -480,6 +479,22 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)resignFirstResponder {
     [self.owner endComparison];
     return [super resignFirstResponder];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(delete:)) return self.owner.visibleSelection != nil;
+    if (item.action == @selector(paste:)) {
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        // Finder may also offer the file names as text. Match pasteText's file precedence.
+        if (![board.types containsObject:NSPasteboardTypeFileURL])
+            return [board.types containsObject:NSPasteboardTypeString];
+        NSArray *types = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
+        return self.owner.addFonts && [board canReadObjectForClasses:@[NSURL.class] options:@{
+            NSPasteboardURLReadingFileURLsOnlyKey: @YES,
+            NSPasteboardURLReadingContentsConformToTypesKey: [types valueForKey:@"identifier"]
+        }];
+    }
+    return YES;
 }
 
 - (void)delete:(id)sender { [self.owner removeSelectionForward:YES]; }
