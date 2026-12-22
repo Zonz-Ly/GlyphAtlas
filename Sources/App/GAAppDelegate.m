@@ -637,11 +637,6 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 
 #pragma mark - Comparison lists
 
-- (GAComparisonWindowController *)activeComparison {
-    NSWindowController *owner = NSApp.keyWindow.windowController;
-    return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
-}
-
 // Older installations have only the dictionary. Preserve their former order
 // until a name is saved again, then put that name first like Saved Text.
 - (NSArray<NSString *> *)orderedComparisonNames:(NSDictionary *)saved {
@@ -754,10 +749,11 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 - (void)restoreComparison:(NSMenuItem *)sender {
     NSMutableDictionary *saved = [[self.preferences dictionaryForKey:GAComparisonsKey][sender.representedObject] mutableCopy];
     if (!saved) return;
+    GAComparisonMenu *menu = (id)sender.menu;
+    GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
     if (!self.panelDestination) [self.openPanel cancel:nil];
     saved[@"name"] = sender.representedObject;
-    GAComparisonMenu *menu = (id)sender.menu;
-    [self readURLs:nil saved:saved addingTo:menu.owner ?: self.activeComparison before:nil];
+    [self readURLs:nil saved:saved addingTo:owner before:nil];
 }
 
 - (void)deleteComparison:(NSMenuItem *)sender {
@@ -1541,28 +1537,43 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     return self.activeMainWindowController;
 }
 
-- (GAMainWindowController *)activeMainWindowController {
-    NSWindow *keyWindow = NSApp.keyWindow;
-    NSWindowController *controller = keyWindow.windowController;
-    if ([controller isKindOfClass:GAComparisonWindowController.class] ||
-        [keyWindow.sheetParent.windowController isKindOfClass:GAComparisonWindowController.class]) return nil;
-    if ([controller isKindOfClass:GAMainWindowController.class]) {
-        return (GAMainWindowController *)controller;
-    }
-    // The modeless chooser can be key while a font window remains main.
-    if (self.openPanel &&
-        (!keyWindow || keyWindow == self.openPanel || keyWindow.sheetParent == self.openPanel)) {
-        return nil;
-    }
-    controller = NSApp.mainWindow.windowController;
-    if ([controller isKindOfClass:GAMainWindowController.class]) return (GAMainWindowController *)controller;
-    if ([controller isKindOfClass:GAComparisonWindowController.class]) return nil;
-    for (GAMainWindowController *candidate in self.windowControllers) {
-        if (candidate.window.isVisible) {
-            return candidate;
-        }
+static NSWindowController *GAContentController(NSWindow *window) {
+    NSWindowController *controller = window.windowController;
+    return [controller isKindOfClass:GAMainWindowController.class] ||
+           [controller isKindOfClass:GAComparisonWindowController.class] ? controller : nil;
+}
+
+- (NSWindowController *)activeContentController {
+    NSWindow *key = NSApp.keyWindow;
+    // A sheet or the modeless chooser must not pass commands to the window behind it.
+    if (key.sheetParent || (self.openPanel && (!key || key == self.openPanel))) return nil;
+
+    // Floating panels can take keyboard focus without changing the main document.
+    NSWindowController *owner = GAContentController(key) ?: GAContentController(NSApp.mainWindow);
+    if (owner) return owner.window.attachedSheet ? nil : owner;
+
+    // Preserve the font-only fallback without guessing between window types.
+    if (!self.comparisons.count) {
+        for (GAMainWindowController *candidate in self.windowControllers)
+            if (candidate.window.isVisible && !candidate.window.attachedSheet) return candidate;
     }
     return nil;
+}
+
+- (GAMainWindowController *)activeMainWindowController {
+    NSWindowController *owner = self.activeContentController;
+    return [owner isKindOfClass:GAMainWindowController.class] ? (id)owner : nil;
+}
+
+- (GAComparisonWindowController *)activeComparison {
+    NSWindowController *owner = self.activeContentController;
+    return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
+}
+
+- (Class)openingSettingsClass {
+    // The app still offers the font defaults command when no documents are open.
+    if (!self.windowControllers.count && !self.comparisons.count) return GAMainWindowController.class;
+    return self.activeContentController.class;
 }
 
 #pragma mark - View actions
@@ -1680,8 +1691,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 }
 
 - (void)restoreOpeningSettings:(id)sender {
-    if (self.activeComparison) [GAComparisonWindowController restoreOpeningSettings];
-    else [GAMainWindowController restoreOpeningSettings];
+    [self.openingSettingsClass restoreOpeningSettings];
 }
 
 - (void)togglePreviewUnderline:(NSMenuItem *)sender {
@@ -1787,11 +1797,12 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
                           : [[self controllerForViewMenu:item.menu] canZoom:GAZoomPreview by:factor];
     }
     if (comparison && (action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:))) return YES;
+    if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
     // Application-level commands do not require an open font window.
     if (action == @selector(showHelp:) ||
         action == @selector(openFont:) ||
         action == @selector(openRecentFont:) ||
-        action == @selector(clearRecentFonts:) || action == @selector(restoreOpeningSettings:)) {
+        action == @selector(clearRecentFonts:)) {
         return YES;
     }
     if (action == @selector(copyToFontBook:)) {
