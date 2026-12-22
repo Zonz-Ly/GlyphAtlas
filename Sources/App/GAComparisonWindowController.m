@@ -72,6 +72,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic) CGFloat pendingViewportFraction;
 @property (nonatomic, weak) GAComparisonSample *pendingReveal;
 @property (nonatomic) CGFloat pinchBoundary;
+@property (nonatomic, strong) NSMutableArray<dispatch_block_t> *deferredLoads;
 @property (nonatomic, copy) NSIndexSet *dragSources;
 @property (nonatomic, strong) GAFontChoice *draggedChoice;
 @property (nonatomic, copy) NSIndexSet *dragSlots;
@@ -196,7 +197,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         GAComparisonWindowController *owner = (id)self.windowController;
         GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedChoice;
         accepted = choice != nil;
-        if (choice) [owner insertChoices:@[choice] before:owner.dropBefore];
+        if (choice) [owner insertChoices:@[choice] before:owner.dropBefore fallbackAfter:nil];
     } else {
         accepted = [super performDragOperation:sender];
     }
@@ -587,6 +588,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
+    _fontReads = [NSProgress discreteProgressWithTotalUnitCount:-1];
     _listsMenu = menu;
     _displaySamples = @[];
     _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue] ?: GADefaultPreviewDepth);
@@ -1051,19 +1053,28 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name {
-    if (self.dragSources) [self finishReordering:NO];
     [self recordListChange:GAComparisonSwitchList];
     self.window.title = name;
     [self loadChoices:choices openingSettings:nil];
 }
 
-- (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(GAComparisonSample *)sample {
+- (GAComparisonSample *)sampleBefore:(GAComparisonSample *)sample {
+    if (!sample) return nil;
+    NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:sample];
+    if (row == NSNotFound || row <= (self.pinnedSample ? 1 : 0)) return nil;
+    return self.displaySamples[row - 1];
+}
+
+- (void)insertChoices:(NSArray<GAFontChoice *> *)choices before:(GAComparisonSample *)sample
+        fallbackAfter:(GAComparisonSample *)prior {
     if (!choices.count) return;
-    if (self.dragSources) [self finishReordering:NO];
     [self recordListChange:GAComparisonAddFonts];
-    // A background read can finish after a reorder. Keep the intended neighbor,
-    // including its identity among duplicates, or append if it was removed.
+    // Follow the original neighbors across reorders, even among duplicate rows.
     NSUInteger index = sample ? [self.samples indexOfObjectIdenticalTo:sample] : NSNotFound;
+    if (index == NSNotFound && prior) {
+        NSUInteger preceding = [self.samples indexOfObjectIdenticalTo:prior];
+        if (preceding != NSNotFound) index = preceding + 1;
+    }
     if (index == NSNotFound) index = self.samples.count;
     NSMutableArray *samples = self.samples.mutableCopy;
     NSArray<GAComparisonSample *> *added = [self samplesForChoices:choices];
@@ -1352,6 +1363,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)windowDidBecomeKey:(NSNotification *)notification { [self refreshFileLocations]; }
 - (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
 - (void)windowWillClose:(NSNotification *)notification {
+    [self.fontReads cancel];
+    self.deferredLoads = nil;
     [self endComparison];
     self.currentFit = nil;
 }
@@ -1682,7 +1695,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 #pragma mark - Reordering
 
+- (void)afterRowDrag:(dispatch_block_t)work {
+    if (self.deferredLoads) [self.deferredLoads addObject:work];
+    else work();
+}
+
 - (void)beginRowDrag:(NSIndexPath *)path {
+    self.deferredLoads = [NSMutableArray array];
     self.dragStartPosition = [self readingPositionAtFraction:0.5];
     self.dragSources = [NSIndexSet indexSetWithIndex:path.item];
     self.draggedChoice = self.displaySamples[[self oppositeIndex:path.item]].choice;
@@ -1880,6 +1899,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         view.selectionIndexes = self.dragSources;
         [self finishReordering:NO];
     }
+    // An accepted move has already cleared dragSources in acceptDrop:.
+    NSArray *waiting = self.deferredLoads;
+    self.deferredLoads = nil;
+    for (dispatch_block_t work in waiting) work();
 }
 
 - (void)finishLanding:(BOOL)accepted {

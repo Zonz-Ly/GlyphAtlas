@@ -42,9 +42,7 @@ static NSArray<NSString *> *GAFontFailureLabels(NSOrderedSet<NSString *> *paths)
         NSString *name = CFBridgingRelease(CTFontDescriptorCopyAttribute(resource.defaultDescriptor, kCTFontNameAttribute));
         NSMutableDictionary *axes = [NSMutableDictionary dictionary];
         for (NSNumber *key in instance.coordinates) axes[key.stringValue] = instance.coordinates[key];
-        NSMutableDictionary *ref = [@{@"file":url.path, @"face":name ?: resource.name, @"axes":axes} mutableCopy];
-        if (instance && ![resource.instances containsObject:instance]) ref[@"custom"] = @YES;
-        _reference = ref.copy;
+        _reference = @{@"file":url.path, @"face":name ?: resource.name, @"axes":axes.copy};
     }
     return self;
 }
@@ -55,9 +53,11 @@ static NSArray<NSString *> *GAFontFailureLabels(NSOrderedSet<NSString *> *paths)
 }
 @end
 
-static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrderedSet<NSString *> *failures) {
+static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrderedSet<NSString *> *failures,
+                                          NSProgress *progress) {
     NSMutableArray *files = [NSMutableArray array];
     for (NSURL *url in urls) {
+        if (progress.cancelled) return nil;
         if (!GAIsFontFolder(url)) {
             [files addObject:url.URLByStandardizingPath];
             continue;
@@ -67,14 +67,16 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
             options:NSDirectoryEnumerationSkipsHiddenFiles | NSDirectoryEnumerationSkipsPackageDescendants
             errorHandler:^BOOL(NSURL *entry, __unused NSError *error) {
                 [failures addObject:entry.URLByStandardizingPath.path];
-                return YES;
+                return !progress.cancelled;
             }];
         NSMutableArray<NSURL *> *found = [NSMutableArray array];
         for (NSURL *entry in enumerator) {
+            if (progress.cancelled) return nil;
             NSNumber *regular = nil;
             [entry getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL];
             if (regular.boolValue && GAFontURLIsFont(entry)) [found addObject:entry.URLByStandardizingPath];
         }
+        if (progress.cancelled) return nil;
         [found sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
             return [a.path localizedStandardCompare:b.path];
         }];
@@ -86,16 +88,19 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
 
 @implementation GAFontBatch
 
-+ (instancetype)readURLs:(NSArray<NSURL *> *)urls {
++ (instancetype)readURLs:(NSArray<NSURL *> *)urls progress:(NSProgress *)progress {
     GAFontBatch *batch = [self new];
     NSMutableOrderedSet<NSString *> *failures = [NSMutableOrderedSet orderedSet];
-    NSArray<NSURL *> *files = GAExpandFontURLs(urls, failures);
+    NSArray<NSURL *> *files = GAExpandFontURLs(urls, failures, progress);
+    if (!files) return nil;
     NSMutableArray *choices = [NSMutableArray array];
     batch->_compare = urls.count > 1 || files.count > 1;
     for (NSURL *file in files) {
+        if (progress.cancelled) return nil;
         @autoreleasepool {
             NSURL *reference = file.URLByResolvingSymlinksInPath.fileReferenceURL;
             NSArray *descriptors = CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)file));
+            if (progress.cancelled) return nil;
             if (!descriptors.count) {
                 [failures addObject:file.path];
                 continue;
@@ -104,12 +109,14 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
             NSString *ext = file.pathExtension.lowercaseString;
             if (resources.count > 1 || [ext isEqual:@"ttc"] || [ext isEqual:@"otc"]) batch->_compare = YES;
             for (GAFontResource *resource in resources) {
+                if (progress.cancelled) return nil;
                 if (resource.namedInstanceCount > 1) batch->_compare = YES;
                 if (!resource.instances.count) {
                     [choices addObject:[[GAFontChoice alloc] initWithURL:file reference:reference resource:resource instance:nil]];
                     continue;
                 }
                 for (GAFontInstance *instance in resource.instances) {
+                    if (progress.cancelled) return nil;
                     [choices addObject:[[GAFontChoice alloc] initWithURL:file reference:reference resource:resource instance:instance]];
                 }
             }
@@ -120,37 +127,53 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
     return batch;
 }
 
-+ (instancetype)restoreReferences:(NSArray<NSDictionary *> *)references {
+// A font update can add or remove a name at the saved position. Restore
+// unnamed positions only when every axis still exists and accepts its value.
+static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes) {
+    if (!axes.count || axes.count != base.resource.axes.count) return nil;
+    NSMutableDictionary *coords = [NSMutableDictionary dictionary];
+    for (NSDictionary *axis in base.resource.axes) {
+        NSNumber *tag = axis[(__bridge NSString *)kCTFontVariationAxisIdentifierKey];
+        NSNumber *value = axes[tag.stringValue];
+        if (![value isKindOfClass:NSNumber.class] || !isfinite(value.doubleValue) ||
+            value.doubleValue < [axis[(__bridge NSString *)kCTFontVariationAxisMinimumValueKey] doubleValue] ||
+            value.doubleValue > [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue]) return nil;
+        coords[tag] = value;
+    }
+    return [[GAFontChoice alloc] initWithURL:base.url reference:base.fileReference
+        resource:base.resource instance:[base.resource instanceAtCoordinates:coords]];
+}
+
++ (instancetype)restoreReferences:(NSArray<NSDictionary *> *)references progress:(NSProgress *)progress {
     NSMutableOrderedSet *files = [NSMutableOrderedSet orderedSet];
     for (NSDictionary *ref in references) {
-        NSURL *file = [NSURL fileURLWithPath:ref[@"file"]];
-        if (!GAIsFontFolder(file)) [files addObject:file];
+        if (progress.cancelled) return nil;
+        [files addObject:[NSURL fileURLWithPath:ref[@"file"]]];
     }
-    GAFontBatch *batch = [self readURLs:files.array];
+    // A saved file replaced by a folder must never trigger a recursive import.
+    NSMutableArray *urls = [NSMutableArray array];
+    for (NSURL *file in files) {
+        if (progress.cancelled) return nil;
+        if (!GAIsFontFolder(file)) [urls addObject:file];
+    }
+    GAFontBatch *batch = [self readURLs:urls progress:progress];
+    if (!batch) return nil;
     NSMutableDictionary *byID = [NSMutableDictionary dictionary];
-    for (GAFontChoice *choice in batch.choices) byID[choice.reference] = choice;
-    // A missing file and an unavailable face both leave an unmatched reference.
+    NSMutableDictionary *byFace = [NSMutableDictionary dictionary];
+    for (GAFontChoice *choice in batch.choices) {
+        if (progress.cancelled) return nil;
+        NSDictionary *ref = choice.reference;
+        byID[ref] = choice;
+        if (choice.resource.axes.count) byFace[@[ref[@"file"], ref[@"face"]]] = choice;
+    }
     NSMutableOrderedSet<NSString *> *missing = [NSMutableOrderedSet orderedSet];
     NSMutableArray *ordered = [NSMutableArray array];
     for (NSDictionary *ref in references) {
+        if (progress.cancelled) return nil;
         GAFontChoice *choice = byID[ref];
-        // The current font can be a custom VF position with no named instance.
-        if (!choice && [ref[@"custom"] boolValue]) {
-            for (GAFontChoice *base in batch.choices) {
-                if (![base.reference[@"file"] isEqual:ref[@"file"]] || ![base.reference[@"face"] isEqual:ref[@"face"]]) continue;
-                NSMutableDictionary *coords = [NSMutableDictionary dictionary];
-                for (NSString *tag in ref[@"axes"]) coords[@(tag.longLongValue)] = ref[@"axes"][tag];
-                if (coords.count != base.resource.axes.count) break;
-                BOOL valid = YES;
-                for (NSDictionary *axis in base.resource.axes) {
-                    NSNumber *value = coords[axis[(__bridge NSString *)kCTFontVariationAxisIdentifierKey]];
-                    if (!value || value.doubleValue < [axis[(__bridge NSString *)kCTFontVariationAxisMinimumValueKey] doubleValue] ||
-                        value.doubleValue > [axis[(__bridge NSString *)kCTFontVariationAxisMaximumValueKey] doubleValue]) valid = NO;
-                }
-                if (valid) choice = [[GAFontChoice alloc] initWithURL:base.url reference:base.fileReference
-                    resource:base.resource instance:[base.resource instanceAtCoordinates:coords]];
-                break;
-            }
+        if (!choice) {
+            choice = GAChoiceAtSavedAxes(byFace[@[ref[@"file"], ref[@"face"]]], ref[@"axes"]);
+            if (choice) byID[ref] = choice;
         }
         if (choice) [ordered addObject:choice];
         else [missing addObject:ref[@"file"]];

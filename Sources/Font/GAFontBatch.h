@@ -23,8 +23,8 @@ FOUNDATION_EXPORT NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<N
 @property (nonatomic, readonly) NSArray<GAFontChoice *> *choices;
 @property (nonatomic, readonly) NSArray<NSString *> *failures;
 @property (nonatomic, readonly) BOOL compare;
-+ (instancetype)readURLs:(NSArray<NSURL *> *)urls;
-+ (instancetype)restoreReferences:(NSArray<NSDictionary *> *)references;
++ (nullable instancetype)readURLs:(NSArray<NSURL *> *)urls progress:(nullable NSProgress *)progress;
++ (nullable instancetype)restoreReferences:(NSArray<NSDictionary *> *)references progress:(nullable NSProgress *)progress;
 @end
 
 NS_ASSUME_NONNULL_END
