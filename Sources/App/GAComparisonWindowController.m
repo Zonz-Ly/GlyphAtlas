@@ -28,6 +28,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 
 @interface GAComparisonList : NSCollectionView
 @property (nonatomic, weak) GAComparisonWindowController *owner;
+- (BOOL)canDragItemAtPath:(NSIndexPath *)path;
 @end
 
 static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destination) {
@@ -44,7 +45,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic) NSUInteger comparisonIndex;
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
-@property (nonatomic, strong) NSScrollView *scroll;
+@property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
 @property (nonatomic, strong) NSLayoutConstraint *pinnedScrollTop;
 @property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
 @property (nonatomic, strong) GAGlyphInputField *input;
@@ -91,7 +92,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 
 // Keep the reference a real collection item, so it shares the text, zoom,
-// keyboard, drag and context-menu paths of every other sample.
+// keyboard and context-menu paths of every other sample.
 @interface GAComparisonFlow : NSCollectionViewFlowLayout
 @property (nonatomic, weak) GAComparisonWindowController *owner;
 @end
@@ -263,10 +264,43 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 @implementation GAComparisonList
 - (BOOL)acceptsFirstResponder { return YES; }
+
+- (BOOL)canDragItemAtPath:(NSIndexPath *)path {
+    return path && !(self.owner.pinnedSample && [self.owner oppositeIndex:path.item] == 0);
+}
+
+// Decide before NSCollectionView starts tracking. Leave the release or the
+// first post-hold drag queued so the collection can handle it normally.
+- (BOOL)startsWindowDrag:(NSEvent *)down {
+    NSWindow *window = self.window;
+    NSTimeInterval deadline = down.timestamp + 0.5;
+    NSPoint start = down.locationInWindow;
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:deadline - NSProcessInfo.processInfo.systemUptime];
+    NSEventMask mask = NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp;
+    while (YES) {
+        NSEvent *next = [window nextEventMatchingMask:mask untilDate:until
+                                              inMode:NSEventTrackingRunLoopMode dequeue:NO];
+        if (next.type != NSEventTypeLeftMouseDragged || next.timestamp >= deadline) return NO;
+        NSPoint p = next.locationInWindow;
+        if (hypot(p.x - start.x, p.y - start.y) > 5) return YES;
+        // Ignore hand tremor without restarting the hold interval.
+        [window nextEventMatchingMask:NSEventMaskLeftMouseDragged untilDate:nil
+                               inMode:NSEventTrackingRunLoopMode dequeue:YES];
+    }
+}
+
 - (void)mouseDown:(NSEvent *)event {
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeFirstResponder:self];
-    [super mouseDown:event];
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
+    if (![self canDragItemAtPath:path]) {
+        self.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
+    } else if (![self startsWindowDrag:event]) {
+        [super mouseDown:event];
+        return;
+    }
+    [self.window performWindowDragWithEvent:event];
 }
 
 // Keep AppKit's collection drag tracking for local moves only. A row from
@@ -458,7 +492,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
     window.toolbar = toolbar;
 
-    _scroll = [[NSScrollView alloc] initWithFrame:window.contentView.bounds];
+    _scroll = [[GAGlyphPreviewScrollView alloc] initWithFrame:window.contentView.bounds];
     _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     _scroll.automaticallyAdjustsContentInsets = YES;
@@ -1164,6 +1198,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)updateDirection {
+    self.scroll.scrollsHorizontally = self.vertical;
     self.scroll.hasHorizontalScroller = self.vertical;
     self.scroll.hasVerticalScroller = !self.vertical;
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
@@ -1375,6 +1410,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 #pragma mark - Reordering
 
 - (id<NSPasteboardWriting>)collectionView:(NSCollectionView *)view pasteboardWriterForItemAtIndexPath:(NSIndexPath *)path {
+    if (![self.list canDragItemAtPath:path]) return nil;
     NSPasteboardItem *writer = [NSPasteboardItem new];
     [writer setString:@(path.item).stringValue forType:GAComparisonDragType];
     return writer;
@@ -1459,7 +1495,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSDragOperation)collectionView:(NSCollectionView *)view validateDrop:(id<NSDraggingInfo>)info
                 proposedIndexPath:(NSIndexPath **)path dropOperation:(NSCollectionViewDropOperation *)operation {
     if (info.draggingSource != view || !self.dragSources) return NSDragOperationNone;
-    if (self.pinnedSample && [self oppositeIndex:self.dragSources.firstIndex] == 0) return NSDragOperationNone;
     if (!self.dragPreview) self.dragPreview = [self.displaySamples mutableCopy];
     if (!self.dragSlots) {
         self.dragSlots = self.dragSources;
