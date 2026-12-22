@@ -1020,6 +1020,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // Edge scrolling may have moved the list by the time a drop is accepted.
     CGFloat position = change == GAComparisonMoveFont && self.dragSources
         ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
+    // Keep the exact occurrence, even if several rows use the same font and instance.
+    GAComparisonSample *anchor = position >= (pin ? 1 : 0) && position < self.displaySamples.count
+        ? self.displaySamples[(NSUInteger)position] : nil;
     [self.inputEditor breakUndoCoalescing];
     [self.window.undoManager registerUndoWithTarget:self handler:^(GAComparisonWindowController *target) {
         [target recordListChange:change];
@@ -1039,7 +1042,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             target.pinnedSample = pin;
         }
         [target loadSamples:samples];
-        [target selectSample:selection restoringPosition:position];
+        // A later pin can shift the restored row. If it is itself pinned, keep the old position.
+        CGFloat restored = position;
+        if (pin != target.pinnedSample && anchor && anchor != target.pinnedSample) {
+            NSUInteger index = [target.displaySamples indexOfObjectIdenticalTo:anchor];
+            if (index != NSNotFound) restored = index + (position - floor(position));
+        }
+        [target selectSample:selection restoringPosition:restored];
     }];
     [self.window.undoManager setActionName:action];
 }
