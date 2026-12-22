@@ -26,25 +26,8 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     return GAClampTextZoom(depth ?: GADefaultPreviewDepth, GADefaultPreviewDepth);
 }
 
-// A failed press releases the delayed mouse-down. A click has already ended,
-// while early motion still needs the original event for window dragging.
-@interface GAComparisonMousePress : NSPressGestureRecognizer
-@property (nonatomic, strong) NSEvent *down;
-@end
-
-@implementation GAComparisonMousePress
-- (void)mouseDown:(NSEvent *)event {
-    self.down = event;
-    [super mouseDown:event];
-}
-- (void)mouseUp:(NSEvent *)event {
-    self.down = nil;
-    [super mouseUp:event];
-}
-@end
-
 @interface GAComparisonList : NSCollectionView <NSGestureRecognizerDelegate>
-@property (nonatomic, strong) GAComparisonMousePress *mousePress;
+@property (nonatomic, strong) NSEvent *mouseDownEvent;
 @property (nonatomic) NSPoint touchStart;
 @property (nonatomic, strong) NSMenu *pressMenu;
 @property (nonatomic) BOOL slidingInMenu;
@@ -291,12 +274,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return path && !(self.owner.pinnedSample && [self.owner oppositeIndex:path.item] == 0);
 }
 
-- (void)installPressRecognizers {
-    self.mousePress = [[GAComparisonMousePress alloc] initWithTarget:self action:@selector(holdMouse:)];
-    self.mousePress.allowedTouchTypes = 0;
-    self.mousePress.delaysPrimaryMouseButtonEvents = YES;
-    self.mousePress.delegate = self;
-    [self addGestureRecognizer:self.mousePress];
+- (void)installListGestures {
+    // As in the main preview, let the window see the original down immediately.
+    NSClickGestureRecognizer *click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
+    NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc] initWithTarget:self action:@selector(holdMouse:)];
+    for (NSGestureRecognizer *gesture in @[click, press]) {
+        gesture.allowedTouchTypes = 0;
+        gesture.delaysPrimaryMouseButtonEvents = NO;
+        gesture.delegate = self;
+        [self addGestureRecognizer:gesture];
+    }
     if (@available(macOS 27.0, *)) {
         GAGlyphPressRecognizer *touch = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(holdRow:)];
         touch.glyphView = self;
@@ -310,14 +297,20 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
-    if (gesture != self.mousePress || event.type != NSEventTypeLeftMouseDown) return YES;
+    if (event.type != NSEventTypeLeftMouseDown) return YES;
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     return [self canDragItemAtPath:[self.owner previewAtPoint:point sourceIndex:NULL]];
 }
 
-- (void)holdMouse:(GAComparisonMousePress *)press {
+- (void)clickRow:(NSClickGestureRecognizer *)click {
+    NSPoint point = [self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil];
+    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
+    if (path) self.selectionIndexPaths = [NSSet setWithObject:path];
+}
+
+- (void)holdMouse:(NSPressGestureRecognizer *)press {
     if (press.state != NSGestureRecognizerStateBegan) return;
-    [self dragRowAtPoint:[self convertPoint:press.down.locationInWindow fromView:nil] press:press];
+    [self dragRowAtPoint:[self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil] press:press];
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
@@ -402,21 +395,18 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (@available(macOS 27.0, *))
         session = [self beginDraggingSessionWithItems:@[item] gesture:press source:self];
     else
-        session = [self beginDraggingSessionWithItems:@[item] event:self.mousePress.down source:self];
+        session = [self beginDraggingSessionWithItems:@[item] event:self.mouseDownEvent source:self];
     if (session) [self.owner beginRowDrag:path];
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    self.mouseDownEvent = event;
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeFirstResponder:self];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    if (![self canDragItemAtPath:path]) {
+    if (![self canDragItemAtPath:path])
         self.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
-    } else if (!self.mousePress.down) {
-        [super mouseDown:event];
-        return;
-    }
     [self.window performWindowDragWithEvent:event];
 }
 
@@ -639,7 +629,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     _list.dataSource = self;
     _list.delegate = self;
     _scroll.documentView = _list;
-    [_list installPressRecognizers];
+    [_list installListGestures];
     GAMagnificationGestureRecognizer *pinch = [[GAMagnificationGestureRecognizer alloc]
         initWithTarget:self action:@selector(magnify:)];
     pinch.allowedTouchTypes = NSTouchTypeMaskDirect;
@@ -1533,8 +1523,11 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)beginRowDrag:(NSIndexPath *)path {
     self.dragSources = [NSIndexSet indexSetWithIndex:path.item];
     self.draggedChoice = self.displaySamples[[self oppositeIndex:path.item]].choice;
+}
+
+- (void)liftDraggedRow {
     self.dragSlots = self.dragSources;
-    // Hand off as soon as AppKit lifts the row, even before the pointer moves.
+    NSIndexPath *path = [NSIndexPath indexPathForItem:self.dragSources.firstIndex inSection:0];
     NSView *row = [self.list itemAtIndexPath:path].view;
     CABasicAnimation *hold = [CABasicAnimation animationWithKeyPath:@"hidden"];
     hold.fromValue = hold.toValue = @NO;
@@ -1615,6 +1608,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                 proposedIndexPath:(NSIndexPath **)path dropOperation:(NSCollectionViewDropOperation *)operation {
     if (info.draggingSource != view || !self.dragSources) return NSDragOperationNone;
     if (!self.dragPreview) self.dragPreview = [self.displaySamples mutableCopy];
+    // The session can exist before AppKit presents its drag image.
+    if (!self.dragSlots) [self liftDraggedRow];
     self.dragLocation = info.draggingLocation;
     [self updateDragSlots];
     *path = [NSIndexPath indexPathForItem:self.dragSlots.firstIndex inSection:0];
