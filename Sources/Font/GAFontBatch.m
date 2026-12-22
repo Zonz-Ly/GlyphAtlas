@@ -23,6 +23,11 @@ NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> *paths)
     return labels;
 }
 
+static NSArray<NSString *> *GAFontFailureLabels(NSOrderedSet<NSString *> *paths) {
+    NSDictionary *labels = GAFontPathLabels(paths.set);
+    return [labels objectsForKeys:paths.array notFoundMarker:@""];
+}
+
 @implementation GAFontChoice
 
 - (instancetype)initWithURL:(NSURL *)url reference:(NSURL *)fileReference
@@ -50,7 +55,7 @@ NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> *paths)
 }
 @end
 
-static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray *failures) {
+static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrderedSet<NSString *> *failures) {
     NSMutableArray *files = [NSMutableArray array];
     for (NSURL *url in urls) {
         if (!GAIsFontFolder(url)) {
@@ -61,7 +66,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
             enumeratorAtURL:url includingPropertiesForKeys:@[NSURLContentTypeKey, NSURLIsRegularFileKey]
             options:NSDirectoryEnumerationSkipsHiddenFiles | NSDirectoryEnumerationSkipsPackageDescendants
             errorHandler:^BOOL(NSURL *entry, __unused NSError *error) {
-                [failures addObject:entry.lastPathComponent];
+                [failures addObject:entry.URLByStandardizingPath.path];
                 return YES;
             }];
         NSMutableArray<NSURL *> *found = [NSMutableArray array];
@@ -73,7 +78,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
         [found sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
             return [a.path localizedStandardCompare:b.path];
         }];
-        if (!found.count) [failures addObject:url.lastPathComponent];
+        if (!found.count) [failures addObject:url.URLByStandardizingPath.path];
         [files addObjectsFromArray:found];
     }
     return files;
@@ -83,7 +88,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
 
 + (instancetype)readURLs:(NSArray<NSURL *> *)urls {
     GAFontBatch *batch = [self new];
-    NSMutableArray *failures = [NSMutableArray array];
+    NSMutableOrderedSet<NSString *> *failures = [NSMutableOrderedSet orderedSet];
     NSArray<NSURL *> *files = GAExpandFontURLs(urls, failures);
     NSMutableArray *choices = [NSMutableArray array];
     batch->_compare = urls.count > 1 || files.count > 1;
@@ -92,7 +97,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
             NSURL *reference = file.URLByResolvingSymlinksInPath.fileReferenceURL;
             NSArray *descriptors = CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)file));
             if (!descriptors.count) {
-                [failures addObject:file.lastPathComponent];
+                [failures addObject:file.path];
                 continue;
             }
             NSArray<GAFontResource *> *resources = [GAFontResource resourcesFromDescriptors:descriptors];
@@ -111,7 +116,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
         }
     }
     batch->_choices = choices.copy;
-    batch->_failures = failures.copy;
+    batch->_failures = GAFontFailureLabels(failures);
     return batch;
 }
 
@@ -151,8 +156,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableArray
         else [missing addObject:ref[@"file"]];
     }
     batch->_choices = ordered.copy;
-    NSDictionary *labels = GAFontPathLabels(missing.set);
-    batch->_failures = [labels objectsForKeys:missing.array notFoundMarker:@""];
+    batch->_failures = GAFontFailureLabels(missing);
     batch->_compare = YES;
     return batch;
 }
