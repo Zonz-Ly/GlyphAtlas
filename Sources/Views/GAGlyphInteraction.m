@@ -107,6 +107,28 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
+@interface GAWindowDragPressRecognizer ()
+@property(nonatomic, strong) NSEvent *mouseDownEvent;
+@end
+
+@implementation GAWindowDragPressRecognizer
+- (void)mouseDown:(NSEvent *)event {
+    self.mouseDownEvent = event;
+    [super mouseDown:event];
+}
+- (void)mouseDragged:(NSEvent *)event {
+    // AppKit can reset the failed recognizer before the view gets mouseDragged:.
+    NSGestureRecognizerState before = self.state;
+    [super mouseDragged:event];
+    if (before == NSGestureRecognizerStatePossible && self.state == NSGestureRecognizerStateFailed)
+        [self.view.window performWindowDragWithEvent:self.mouseDownEvent];
+}
+- (void)reset {
+    self.mouseDownEvent = nil;
+    [super reset];
+}
+@end
+
 @implementation GAGlyphPressRecognizer
 - (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
     return [other isKindOfClass:NSPressGestureRecognizer.class] &&
@@ -204,8 +226,8 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (void)mouseDown:(NSEvent *)event {
     [self prepareMouseDown:event];
-    // Hand off from the view, after AppKit has gathered the recognizers.
-    if (self.phase == GAGlyphInteractionReady)
+    // Blank areas and views with inspection disabled can drag immediately.
+    if (self.phase == GAGlyphInteractionReady && self.press.mouseDownEvent != event)
         [self.view.window performWindowDragWithEvent:event];
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
@@ -215,7 +237,9 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (![self hitAtWindowPoint:event.locationInWindow]) return NO;
     if (event.type == NSEventTypeLeftMouseDown) {
         [self prepareMouseDown:event];
-        return self.phase != GAGlyphInteractionDoubleClick;
+        if (self.phase == GAGlyphInteractionDoubleClick) return NO;
+        if (gesture == self.press)
+            return self.hasGlyphAtPoint && self.hasGlyphAtPoint([self.view convertPoint:event.locationInWindow fromView:nil]);
     }
     return YES;
 }

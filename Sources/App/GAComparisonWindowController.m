@@ -275,9 +275,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)installListGestures {
-    // As in the main preview, let the window see the original down immediately.
     NSClickGestureRecognizer *click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
-    NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc] initWithTarget:self action:@selector(holdMouse:)];
+    GAWindowDragPressRecognizer *press = [[GAWindowDragPressRecognizer alloc] initWithTarget:self action:@selector(holdMouse:)];
     for (NSGestureRecognizer *gesture in @[click, press]) {
         gesture.allowedTouchTypes = 0;
         gesture.delaysPrimaryMouseButtonEvents = NO;
@@ -405,8 +404,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self.window makeFirstResponder:self];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    if (![self canDragItemAtPath:path])
-        self.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
+    if ([self canDragItemAtPath:path]) return;
+    self.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
     [self.window performWindowDragWithEvent:event];
 }
 
