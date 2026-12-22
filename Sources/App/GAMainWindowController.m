@@ -128,22 +128,6 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
 
 @end
 
-#pragma mark - Preview key bindings
-
-// Read AppKit's key binding without applying text commands to the current responder.
-@interface GAPreviewKeyBinding : NSResponder
-@property (nonatomic) SEL command;
-@end
-
-@implementation GAPreviewKeyBinding
-- (void)doCommandBySelector:(SEL)command {
-    self.command = command;
-}
-
-- (void)insertText:(id)text {
-}
-@end
-
 #pragma mark - Drop window
 
 /// Observe completed touches alongside native control clicks, yielding to
@@ -2358,12 +2342,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)keyDown:(NSEvent *)event {
     if ([self.sidebarViewController performGlyphDeletionForEvent:event]) return;
-    if (self.sidebarHidden) {
-        GAPreviewKeyBinding *binding = [GAPreviewKeyBinding new];
-        [binding interpretKeyEvents:@[event]];
-        SEL command = binding.command;
-        if ([self.detailViewController performPreviewScrollCommand:command]) return;
-    }
+    if (self.sidebarHidden && [self.detailViewController performPreviewScrollCommand:GAPreviewCommandForEvent(event)]) return;
     [super keyDown:event];
 }
 

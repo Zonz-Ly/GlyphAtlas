@@ -26,7 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) BOOL (^onGalleryScroll)(NSEvent *event);
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
-- (BOOL)performPreviewScrollCommand:(SEL)command;
+- (BOOL)performPreviewScrollCommand:(nullable SEL)command;
 @property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(GAAllGlyphEntry *entry);
 @property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 

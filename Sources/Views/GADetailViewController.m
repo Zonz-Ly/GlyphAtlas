@@ -193,13 +193,13 @@
     BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView;
     if (!previewFocused) return NO;
 
-    BOOL beginning = command == @selector(moveToBeginningOfDocument:) || command == @selector(scrollToBeginningOfDocument:);
-    BOOL end = command == @selector(moveToEndOfDocument:) || command == @selector(scrollToEndOfDocument:);
-    BOOL pageUp = command == @selector(pageUp:) || command == @selector(scrollPageUp:);
-    BOOL pageDown = command == @selector(pageDown:) || command == @selector(scrollPageDown:);
+    BOOL beginning = command == @selector(moveToBeginningOfDocument:);
+    BOOL end = command == @selector(moveToEndOfDocument:);
+    BOOL pageUp = command == @selector(pageUp:);
+    BOOL pageDown = command == @selector(pageDown:);
     BOOL page = pageUp || pageDown;
-    BOOL up = command == @selector(moveUp:) || command == @selector(scrollLineUp:);
-    BOOL down = command == @selector(moveDown:) || command == @selector(scrollLineDown:);
+    BOOL up = command == @selector(moveUp:);
+    BOOL down = command == @selector(moveDown:);
     BOOL grid = self.viewMode == GAViewModeAllGlyphs;
     BOOL right = command == @selector(moveRight:);
     BOOL sideways = !grid && (command == @selector(moveLeft:) || right);

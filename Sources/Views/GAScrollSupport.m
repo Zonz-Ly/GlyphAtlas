@@ -1,5 +1,32 @@
 #import "GAScrollSupport.h"
 
+// Read AppKit's key binding without applying text commands to the current responder.
+@interface GAPreviewKeyBinding : NSResponder
+@property (nonatomic) SEL command;
+@end
+
+@implementation GAPreviewKeyBinding
+- (void)doCommandBySelector:(SEL)command {
+    self.command = command;
+}
+
+- (void)insertText:(id)text {
+}
+@end
+
+SEL GAPreviewCommandForEvent(NSEvent *event) {
+    GAPreviewKeyBinding *binding = [GAPreviewKeyBinding new];
+    [binding interpretKeyEvents:@[event]];
+    SEL command = binding.command;
+    if (command == @selector(scrollToBeginningOfDocument:)) return @selector(moveToBeginningOfDocument:);
+    if (command == @selector(scrollToEndOfDocument:)) return @selector(moveToEndOfDocument:);
+    if (command == @selector(scrollPageUp:)) return @selector(pageUp:);
+    if (command == @selector(scrollPageDown:)) return @selector(pageDown:);
+    if (command == @selector(scrollLineUp:)) return @selector(moveUp:);
+    if (command == @selector(scrollLineDown:)) return @selector(moveDown:);
+    return command;
+}
+
 void GASetToolbarSeparatorStyle(NSWindow *window, NSTitlebarSeparatorStyle style) {
     BOOL transparent = style == NSTitlebarSeparatorStyleNone;
     if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;

@@ -71,7 +71,7 @@ BOOL GAIsGlyphActivationKey(NSEvent *event) {
 }
 
 BOOL GAIsGlyphDeletionKey(NSEvent *event) {
-    return event.keyCode == 51 && GAModifiersAre(event.modifierFlags, 0);
+    return (event.keyCode == 51 || event.keyCode == 117) && GAModifiersAre(event.modifierFlags, 0);
 }
 
 void GACopyGlyphEncoding(GAGlyphVariant *variant) {

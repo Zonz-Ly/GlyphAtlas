@@ -2,6 +2,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Resolve AppKit key bindings, normalizing equivalent preview scroll commands.
+FOUNDATION_EXPORT SEL _Nullable GAPreviewCommandForEvent(NSEvent *event);
+
 NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect proposed) {
     NSClipView *clip = scrollView.contentView;
     [clip scrollToPoint:[clip constrainBoundsRect:proposed].origin];

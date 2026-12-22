@@ -74,11 +74,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, copy) NSIndexSet *dragSlots;
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
+@property (nonatomic) CGFloat dragStartPosition;
+@property (nonatomic) CFTimeInterval lastPinScroll;
 @property (nonatomic) NSRect insertionLine;
 @property (nonatomic, strong) GAComparisonSample *dropBefore;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (void)beginRowDrag:(NSIndexPath *)path;
 - (void)restoreDragPreview;
+- (void)scrollOverPinAtLocation:(NSPoint)location;
 - (void)updateCopyDrop:(id<NSDraggingInfo>)info;
 - (void)prepareLanding:(id<NSDraggingInfo>)info;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
@@ -91,7 +94,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)compareAtPoint:(NSPoint)point;
 - (void)endComparison;
 - (NSRect)visibleContent;
-- (void)revealSelection;
+- (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (void)pasteText;
 @end
@@ -173,7 +176,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
     if (!self.receivingCopy) return NSDragOperationNone;
-    [(GAComparisonWindowController *)self.windowController updateCopyDrop:sender];
+    GAComparisonWindowController *owner = (id)self.windowController;
+    [owner scrollOverPinAtLocation:sender.draggingLocation];
+    [owner updateCopyDrop:sender];
     return NSDragOperationCopy;
 }
 
@@ -418,6 +423,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
     if (GAIsComparisonTransfer(sender, self.window)) return [(GAComparisonWindow *)self.window draggingUpdated:sender];
+    if (sender.draggingSource == self) [self.owner scrollOverPinAtLocation:sender.draggingLocation];
     return [super draggingUpdated:sender];
 }
 
@@ -459,9 +465,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     switch (event.keyCode) {
         case 51: case 117: [self.owner removeSelection]; return;
         case 36: case 76: [self.owner openSelectionWithHit:nil]; return;
-        default: [super keyDown:event]; break;
+        default: break;
     }
-    if (self.owner.pinnedSample && event.keyCode >= 123 && event.keyCode <= 126) [self.owner revealSelection];
+    if (![self.owner scrollForCommand:GAPreviewCommandForEvent(event)]) [super keyDown:event];
 }
 
 - (void)keyUp:(NSEvent *)event {
@@ -942,12 +948,24 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonSample *pin = self.pinnedSample;
     BOOL switching = change == GAComparisonSwitchList;
     NSString *title = switching ? self.window.title : nil;
-    CGFloat position = switching ? [self readingPositionAtFraction:0.5] : NAN;
+    // Edge scrolling may have moved the list by the time a drop is accepted.
+    CGFloat position = change == GAComparisonMoveFont && self.dragSources
+        ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
     [self.inputEditor breakUndoCoalescing];
     [self.window.undoManager registerUndoWithTarget:self handler:^(GAComparisonWindowController *target) {
         [target recordListChange:change];
         if (title) target.window.title = title;
-        target.pinnedSample = pin;
+        // Pinning is a viewing choice. Only restore it when the edit itself
+        // changed the reference, or when restoring a different list.
+        GAComparisonSample *current = target.pinnedSample;
+        if (switching || change == GAComparisonRemoveTemporaryPin) {
+            target.pinnedSample = pin;
+        } else if (current && [target.samples containsObject:current] && ![samples containsObject:current]) {
+            // Undoing an addition can turn an in-list reference back into a temporary one.
+            target.pinnedSample = [pin.choice.reference isEqual:current.choice.reference] ? pin : nil;
+        } else if (!current && pin && [samples containsObject:pin] && ![target.samples containsObject:pin]) {
+            target.pinnedSample = pin;
+        }
         [target loadSamples:samples selecting:selection restoringPosition:position];
     }];
     [self.window.undoManager setActionName:action];
@@ -974,19 +992,24 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self loadSamples:samples selecting:samples[index] restoringPosition:NAN];
 }
 
-- (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit {
+- (GAComparisonSample *)visibleSelection {
     NSUInteger index = self.selectedSample;
-    if (index < self.displaySamples.count) self.openChoice(self.displaySamples[index].choice, self.inputText, hit);
-}
-
-- (void)removeSelection {
-    NSUInteger index = self.selectedSample;
-    if (index >= self.displaySamples.count) return;
+    if (index >= self.displaySamples.count) return nil;
     GAComparisonSample *sample = self.displaySamples[index];
     NSIndexPath *path = self.list.selectionIndexPaths.anyObject;
     NSCollectionViewLayoutAttributes *item = [self.flow layoutAttributesForItemAtIndexPath:path];
     NSRect visible = sample == self.pinnedSample ? self.visibleContent : self.viewport;
-    if (item && NSIntersectsRect(visible, item.frame)) [self removeSample:sample];
+    return item && NSIntersectsRect(visible, item.frame) ? sample : nil;
+}
+
+- (void)openSelectionWithHit:(GAGlyphLayoutRun *)hit {
+    GAComparisonSample *sample = self.visibleSelection;
+    if (sample) self.openChoice(sample.choice, self.inputText, hit);
+}
+
+- (void)removeSelection {
+    GAComparisonSample *sample = self.visibleSelection;
+    if (sample) [self removeSample:sample];
 }
 
 - (void)removeSample:(GAComparisonSample *)sample {
@@ -1038,6 +1061,41 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return rect;
 }
 
+- (NSIndexSet *)fullyVisibleSamples {
+    NSRect rect = self.viewport;
+    NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
+    for (NSCollectionViewLayoutAttributes *item in [self.flow layoutAttributesForElementsInRect:rect]) {
+        if (NSContainsRect(rect, item.frame)) [rows addIndex:[self oppositeIndex:item.indexPath.item]];
+    }
+    return rows;
+}
+
+// Navigation moves the viewport without changing the implicit keyboard target.
+- (BOOL)scrollForCommand:(SEL)command {
+    BOOL start = command == @selector(moveToBeginningOfDocument:);
+    BOOL end = command == @selector(moveToEndOfDocument:);
+    BOOL page = command == @selector(pageUp:) || command == @selector(pageDown:);
+    BOOL sideways = command == @selector(moveLeft:) || command == @selector(moveRight:);
+    if (!start && !end && !page && !sideways && command != @selector(moveUp:) && command != @selector(moveDown:))
+        return NO;
+    if (!self.displaySamples.count || (sideways && !self.vertical)) return YES;
+    [self.scroll layoutSubtreeIfNeeded];
+    NSRect bounds = self.scroll.contentView.bounds;
+    if (start || end) {
+        NSRect limits = GAScrollPositionLimits(self.scroll);
+        if (self.vertical) bounds.origin.x = start ? NSMaxX(limits) : NSMinX(limits);
+        else bounds.origin.y = start ? NSMinY(limits) : NSMaxY(limits);
+    } else {
+        CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
+        if (page) step *= MAX(1, self.fullyVisibleSamples.count);
+        BOOL forward = command == @selector(moveDown:) || command == @selector(moveLeft:) || command == @selector(pageDown:);
+        if (self.vertical) bounds.origin.x += forward ? -step : step;
+        else bounds.origin.y += forward ? step : -step;
+    }
+    GAScrollToProposedBounds(self.scroll, bounds);
+    return YES;
+}
+
 // Fractional row in reading order, measured in the scrollable part only.
 // Zero tracks the edge beside the pin, one half tracks the viewport center.
 - (CGFloat)readingPositionAtFraction:(CGFloat)fraction {
@@ -1076,13 +1134,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)selectVisibleSample {
-    NSRect rect = self.viewport;
-    NSUInteger first = NSNotFound;
-    for (NSCollectionViewLayoutAttributes *item in [self.flow layoutAttributesForElementsInRect:rect]) {
-        if (!NSContainsRect(rect, item.frame)) continue;
-        if ([self.list.selectionIndexes containsIndex:item.indexPath.item]) return;
-        first = MIN(first, [self oppositeIndex:item.indexPath.item]);
-    }
+    NSIndexSet *rows = self.fullyVisibleSamples;
+    if ([rows containsIndex:self.selectedSample]) return;
+    NSUInteger first = rows.firstIndex;
     if (first == NSNotFound) first = self.centralSample;
     if (first != NSNotFound) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
 }
@@ -1221,7 +1275,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)resizeBy:(CGFloat)factor {
-    NSRect visible = self.pinnedSample ? self.viewport : self.list.visibleRect;
+    NSRect visible = self.viewport;
     [self resizeBy:factor around:NSMakePoint(NSMidX(visible), NSMidY(visible)) boundary:NAN];
 }
 
@@ -1520,6 +1574,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 #pragma mark - Reordering
 
 - (void)beginRowDrag:(NSIndexPath *)path {
+    self.dragStartPosition = [self readingPositionAtFraction:0.5];
     self.dragSources = [NSIndexSet indexSetWithIndex:path.item];
     self.draggedChoice = self.displaySamples[[self oppositeIndex:path.item]].choice;
 }
@@ -1560,7 +1615,32 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (NSUInteger)insertionSlotAtPoint:(NSPoint)point {
+    // A drag above the scrolling rows targets their leading edge, even when
+    // the reference covers several different insertion slots during scrolling.
+    if (self.pinnedSample) {
+        if (self.vertical) point.x = MIN(point.x, NSMaxX(self.viewport));
+        else point.y = MAX(point.y, NSMinY(self.viewport));
+    }
     return MIN((NSInteger)self.displaySamples.count, MAX(0, lround([self positionInList:point])));
+}
+
+- (void)scrollOverPinAtLocation:(NSPoint)location {
+    if (!self.pinnedSample) return;
+    NSPoint point = [self.list convertPoint:location fromView:nil];
+    if (!NSPointInRect(point, self.visibleContent) || NSPointInRect(point, self.viewport)) {
+        self.lastPinScroll = 0;
+        return;
+    }
+    // AppKit sends periodic draggingUpdated: calls even when the pointer rests.
+    // Limit elapsed time so a pause in delivery cannot jump several rows.
+    CFTimeInterval now = CACurrentMediaTime();
+    CGFloat distance = 120 * MIN(0.05, now - self.lastPinScroll);
+    if (distance < 1) return;
+    self.lastPinScroll = now;
+    NSRect bounds = self.scroll.contentView.bounds;
+    if (self.vertical) bounds.origin.x += distance;
+    else bounds.origin.y -= distance;
+    GAScrollToProposedBounds(self.scroll, bounds);
 }
 
 - (void)updateCopyDrop:(id<NSDraggingInfo>)info {
@@ -1568,7 +1648,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.dropBefore = nil;
     if (info && self.displaySamples.count && NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
         NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
-        if (NSPointInRect(point, self.viewport)) {
+        if (NSPointInRect(point, self.visibleContent)) {
             // The trailing blank area belongs to the last insertion boundary.
             NSUInteger slot = [self insertionSlotAtPoint:point];
             NSUInteger index = self.vertical ? self.displaySamples.count - slot : slot;
