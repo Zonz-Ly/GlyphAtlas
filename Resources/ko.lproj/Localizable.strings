@@ -37,6 +37,7 @@
 "Current Font" = "현재 서체";
 "Pin" = "고정";
 "Unpin" = "고정 해제";
+"Remove from List" = "목록에서 제거";
 "Show in Finder" = "Finder에서 보기";
 "Delete Comparisons" = "비교 목록 삭제";
 "Clear All Comparisons" = "모든 비교 목록 지우기";

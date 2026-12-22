@@ -191,7 +191,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
                 @"openFont:": @"arrow.up.forward",
-                @"RemoveComparisonFont": @"trash",
+                @"RemoveComparisonFont": @"minus.circle",
                 @"pinSample:": @"pin",
                 @"UnpinComparisonFont": @"pin.slash",
                 @"revealSample:": @"folder",

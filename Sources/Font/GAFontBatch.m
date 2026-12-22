@@ -16,7 +16,7 @@ BOOL GAIsFontFolder(NSURL *url) {
         _fileReference = fileReference;
         _resource = resource;
         _instance = instance;
-        _title = instance ? [NSString stringWithFormat:@"%@ — %@", resource.name, instance.name] : resource.name;
+        _title = instance ? [NSString stringWithFormat:@"%@ %@", resource.name, instance.name] : resource.name;
         NSString *name = CFBridgingRelease(CTFontDescriptorCopyAttribute(resource.defaultDescriptor, kCTFontNameAttribute));
         NSMutableDictionary *axes = [NSMutableDictionary dictionary];
         for (NSNumber *key in instance.coordinates) axes[key.stringValue] = instance.coordinates[key];

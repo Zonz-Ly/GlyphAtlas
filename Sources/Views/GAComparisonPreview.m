@@ -314,25 +314,28 @@
 - (void)showLabelForSample:(GAComparisonSample *)sample vertical:(BOOL)vertical length:(CGFloat)length {
     GAFontChoice *choice = sample.choice;
     NSString *source = sample.sourceLabel;
-    NSString *title = source ? [choice.title stringByAppendingFormat:@" · %@", source] : choice.title;
+    NSString *title = source ? [choice.title stringByAppendingFormat:@" (%@)", source] : choice.title;
     if ([_fullLabel isEqual:title] && _label.textContainer.containerSize.width == length &&
         (_label.layoutOrientation == NSTextLayoutOrientationVertical) == vertical) return;
     _fullLabel = title;
     [self.view setAccessibilityLabel:title];
-    NSFont *font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize weight:NSFontWeightMedium];
+    NSString *family = choice.resource.displayFamily;
+    CGFloat size = NSFont.smallSystemFontSize;
     NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:title
-        attributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:NSColor.secondaryLabelColor}];
+        attributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size],
+                     NSForegroundColorAttributeName:NSColor.secondaryLabelColor}];
+    [label addAttribute:NSFontAttributeName value:[NSFont systemFontOfSize:size weight:NSFontWeightMedium]
+                  range:NSMakeRange(0, family.length)];
     if (source) [label addAttribute:NSForegroundColorAttributeName value:NSColor.tertiaryLabelColor
                              range:NSMakeRange(choice.title.length, title.length - choice.title.length)];
     // Measure the actual writing direction before the single-line container
     // truncates it. Shorten the family first, leaving the instance and file intact.
     [_label setVertical:vertical length:0];
     _label.textStorage.attributedString = label;
-    if (choice.instance || source) {
+    if (title.length > family.length) {
         NSTextLayoutManager *layout = _label.textLayoutManager;
         [layout ensureLayoutForRange:layout.documentRange];
         if (NSWidth(layout.usageBoundsForTextContainer) > length) {
-            NSString *family = choice.resource.name;
             NSUInteger low = 0, high = family.length;
             while (low < high) {
                 NSRange cluster = [family rangeOfComposedCharacterSequenceAtIndex:(low + high) / 2];

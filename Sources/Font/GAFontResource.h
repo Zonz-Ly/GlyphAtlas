@@ -26,6 +26,8 @@ FOUNDATION_EXPORT NSNumberFormatter *GANewAxisValueFormatter(void);
 @interface GAFontResource : NSObject
 @property (nonatomic, readonly) CTFontDescriptorRef defaultDescriptor;
 @property (nonatomic, copy, readonly) NSString *name;
+/// Family prefix of the display name, or the intact name if it cannot be split.
+@property (nonatomic, copy, readonly) NSString *displayFamily;
 /// Whether this VF uses a localized family name unique among the remaining resources.
 @property (nonatomic, readonly) BOOL usesFamilyName;
 @property (nonatomic, copy, readonly) NSArray<NSDictionary *> *axes;

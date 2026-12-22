@@ -37,6 +37,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) NSScrollView *scroll;
+@property (nonatomic, strong) NSLayoutConstraint *pinnedScrollTop;
 @property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
 @property (nonatomic, strong) GAGlyphInputField *input;
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
@@ -355,15 +356,17 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         pin.target = self.owner;
         pin.representedObject = sample;
         if (pinned) pin.identifier = @"UnpinComparisonFont";
+        if (!pinned || [self.owner.samples containsObject:sample]) {
+            NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
+                action:@selector(removeClickedSample:) keyEquivalent:@""];
+            remove.target = self;
+            remove.representedObject = sample;
+            remove.identifier = @"RemoveComparisonFont";
+        }
         NSMenuItem *reveal = [menu addItemWithTitle:NSLocalizedString(@"Show in Finder", @"Reveal font file")
             action:@selector(revealSample:) keyEquivalent:@""];
         reveal.target = self;
         reveal.representedObject = sample;
-        NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Delete", @"Remove from list")
-            action:@selector(removeClickedSample:) keyEquivalent:@""];
-        remove.target = self;
-        remove.representedObject = sample;
-        remove.identifier = @"RemoveComparisonFont";
         [menu addItem:NSMenuItem.separatorItem];
     }
     NSMenuItem *vertical = GAAddVerticalLayoutItem(menu, self.owner);
@@ -376,7 +379,27 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 @implementation GAComparisonWindowController
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings menu:(NSMenu *)menu {
-    GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentRect:NSMakeRect(0, 0, 780, 575)
+    NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
+    BOOL vertical = [(settings[@"vertical"] ?: defaults[@"vertical"]) boolValue];
+    // Only the stacking axis depends on the opening batch. Keep the line
+    // length stable across lists and do not resize as measurements arrive.
+    CGFloat stack = 100 + 100 * MIN(6, MAX(3, choices.count));
+    NSSize size = vertical ? NSMakeSize(stack, 575) : NSMakeSize(780, stack);
+    NSWindow *previous = nil;
+    for (NSWindow *candidate in NSApp.orderedWindows) {
+        if ([candidate isKindOfClass:GAComparisonWindow.class] && candidate.isVisible &&
+            !candidate.miniaturized && !(candidate.styleMask & NSWindowStyleMaskFullScreen)) {
+            previous = candidate;
+            break;
+        }
+    }
+    NSRect screen = (previous.screen ?: NSScreen.mainScreen).visibleFrame;
+    if (!NSIsEmptyRect(screen)) {
+        size.width = MIN(size.width, NSWidth(screen));
+        size.height = MIN(size.height, NSHeight(screen));
+    }
+    NSRect frame = {NSZeroPoint, size};
+    GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentRect:frame
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                   NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:NO];
@@ -394,9 +417,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _listsMenu = menu;
     _displaySamples = @[];
-    NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
     _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue]);
-    _vertical = [(settings[@"vertical"] ?: defaults[@"vertical"]) boolValue];
+    _vertical = vertical;
     _previewColors = [[GAPreviewColors alloc] initWithRepresentation:settings[@"colors"]];
     _inputText = settings[@"text"] ?: @"";
     _pointSize = 36;
@@ -426,7 +448,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
     _scroll = [[NSScrollView alloc] initWithFrame:window.contentView.bounds];
     _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];
-    _scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     _scroll.automaticallyAdjustsContentInsets = YES;
     _scroll.drawsBackground = NO;
     GAComparisonFlow *flow = [GAComparisonFlow new];
@@ -437,7 +459,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     _list = [[GAComparisonList alloc] initWithFrame:_scroll.contentView.bounds];
     _list.owner = self;
     _list.collectionViewLayout = _flow;
-    _list.backgroundColors = @[[self.previewColors colorForRole:GAPreviewColorBackground]];
+    [self updatePreviewBackground];
     GAComparisonSeparators *separators = [GAComparisonSeparators new];
     separators.owner = self;
     _list.backgroundViewScrollsWithContent = YES;
@@ -455,7 +477,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         initWithTarget:self action:@selector(magnify:)];
     pinch.allowedTouchTypes = NSTouchTypeMaskDirect;
     [_scroll addGestureRecognizer:pinch];
-    [window.contentView addSubview:_scroll];
+    NSView *content = window.contentView;
+    [content addSubview:_scroll];
+    NSLayoutConstraint *fullTop = [_scroll.topAnchor constraintEqualToAnchor:content.topAnchor];
+    fullTop.priority = NSLayoutPriorityDefaultHigh;
+    _pinnedScrollTop = [_scroll.topAnchor constraintEqualToAnchor:[window.contentLayoutGuide topAnchor]];
+    [NSLayoutConstraint activateConstraints:@[
+        fullTop, [_scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [_scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [_scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
+    ]];
     // Resolve the native toolbar inset before laying out a restored vertical list.
     [window.contentView.superview layoutSubtreeIfNeeded];
     _scroll.contentView.postsBoundsChangedNotifications = YES;
@@ -464,7 +495,18 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self updateDirection];
     [self loadChoices:choices];
     window.initialFirstResponder = _input;
-    [window center];
+    if (previous) {
+        // Cascade from the top-left corner even when batch sizes differ.
+        const CGFloat offset = 24;
+        NSRect next = window.frame;
+        next.origin.x = NSMinX(previous.frame) + offset;
+        next.origin.y = NSMaxY(previous.frame) - offset - NSHeight(next);
+        if (!NSContainsRect(screen, next)) {
+            next.origin.x = MIN(NSMinX(screen) + offset, NSMaxX(screen) - NSWidth(next));
+            next.origin.y = MAX(NSMinY(screen), NSMaxY(screen) - offset - NSHeight(next));
+        }
+        [window setFrameOrigin:next.origin];
+    } else [window center];
     return self;
 }
 
@@ -524,8 +566,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [NSUserDefaults.standardUserDefaults removeObjectForKey:GAComparisonDefaults];
 }
 
+- (void)updatePreviewBackground {
+    NSColor *color = [self.previewColors colorForRole:GAPreviewColorBackground];
+    self.window.backgroundColor = color;
+    self.list.backgroundColors = @[color];
+}
+
 - (void)refreshColors {
-    self.list.backgroundColors = @[[self.previewColors colorForRole:GAPreviewColorBackground]];
+    [self updatePreviewBackground];
     [self updateVisibleItemsRefreshingText:YES];
 }
 
@@ -584,6 +632,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!reordered) [GAComparisonSample updateSourceLabels:self.displaySamples];
     [self updateColumnInset:self.scroll.contentSize.width];
     [self.list reloadData];
+    [self setToolbarJoined:self.pinnedSample && !self.vertical];
     self.list.backgroundView.needsDisplay = YES;
     NSUInteger index = selection ? [self.displaySamples indexOfObjectIdenticalTo:selection] : NSNotFound;
     if (index != NSNotFound) {
@@ -874,10 +923,21 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self updateToolbarAppearance];
 }
 
+// A pinned row and the toolbar share a stationary background. Keep the
+// scrolling document below the toolbar, including during elastic scrolling.
+- (void)setToolbarJoined:(BOOL)joined {
+    if (self.pinnedScrollTop.active == joined) return;
+    self.pinnedScrollTop.active = joined;
+    if (@available(macOS 26.0, *)) GASetToolbarContentOverlap(self.window, !joined);
+    else [self updateToolbarAppearance];
+    [self.window.contentView.superview layoutSubtreeIfNeeded];
+}
+
 - (void)updateToolbarAppearance {
     if (@available(macOS 26.0, *)) return;
     NSClipView *clip = self.scroll.contentView;
-    BOOL overlap = !self.vertical && NSMinY([clip constrainBoundsRect:clip.bounds]) + clip.contentInsets.top > 0.5;
+    BOOL overlap = !self.vertical && !self.pinnedSample &&
+        NSMinY([clip constrainBoundsRect:clip.bounds]) + clip.contentInsets.top > 0.5;
     GASetToolbarContentOverlap(self.window, overlap);
 }
 
@@ -943,6 +1003,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (anchor == NSNotFound) anchor = self.centralSample;
     NSUInteger selected = self.selectedSample;
     GAComparisonFit *previous = self.fits[@(round(self.fittingDepth))];
+    // Restore the full-height clip while rows still run horizontally. The
+    // native top inset settles after the resize, before we size columns.
+    if (!self.vertical) [self setToolbarJoined:NO];
     self.vertical = !self.vertical;
     self.currentFit = nil;
     [self updateDirection];
@@ -969,6 +1032,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.scroll.hasHorizontalScroller = self.vertical;
     self.scroll.hasVerticalScroller = !self.vertical;
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
+    [self setToolbarJoined:self.pinnedSample && !self.vertical];
     [self.scroll tile];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }

@@ -169,6 +169,9 @@ static NSString *GAAxisTag(NSNumber *identifier) {
         if (!resource->_name.length)
             resource->_name = NSLocalizedString(@"Untitled Font", @"Font name fallback");
         NSString *familyName = CFBridgingRelease(CTFontCopyLocalizedName(base, kCTFontFamilyNameKey, NULL));
+        NSRange prefix = familyName.length ? [resource.name rangeOfString:familyName options:NSAnchoredSearch]
+                                           : NSMakeRange(0, 0);
+        resource->_displayFamily = prefix.length ? [resource.name substringToIndex:prefix.length] : resource.name;
         if (familyName.length > 0) {
             if (families[familyName] == nil) families[familyName] = [NSMutableArray array];
             [families[familyName] addObject:resource];
@@ -227,7 +230,7 @@ static NSString *GAAxisTag(NSNumber *identifier) {
         if (members.count != 1) continue;
         GAFontResource *resource = members.firstObject;
         if (resource.axes.count == 0) continue;
-        resource->_name = familyName;
+        resource->_name = resource->_displayFamily = familyName;
         resource->_usesFamilyName = YES;
     }
     return resources;
