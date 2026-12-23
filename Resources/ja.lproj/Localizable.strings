@@ -37,6 +37,7 @@
 "Current Font" = "現在のフォント";
 "Pin" = "ピンで固定";
 "Unpin" = "ピン固定を解除";
+"Copy Font" = "フォントをコピー";
 "Remove from List" = "リストから取り除く";
 "Show in Finder" = "Finderに表示";
 "Delete Comparisons" = "比較リストを削除";

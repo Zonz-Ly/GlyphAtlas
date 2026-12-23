@@ -37,6 +37,7 @@
 "Current Font" = "當前字軆";
 "Pin" = "固定";
 "Unpin" = "取消固定";
+"Copy Font" = "拷貝字軆";
 "Remove from List" = "從清單移除";
 "Show in Finder" = "在 Finder 中顯示";
 "Delete Comparisons" = "刪除比較清單";

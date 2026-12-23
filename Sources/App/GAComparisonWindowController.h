@@ -22,10 +22,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
-- (NSProgress *)beginFontReadForListSwitch:(BOOL)switching;
+/// Run the returned block after the switch succeeds or fails, before showing any errors.
+- (nullable dispatch_block_t)beginFontRead:(NSProgress *)read switchingList:(BOOL)switching;
 - (void)applyFontLoad:(dispatch_block_t)work;
 - (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse response))completion;
-@property (nonatomic, readonly) NSUInteger scrollGeneration;
+@property (nonatomic, readonly) NSUInteger browsingGeneration;
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)insertion
     preservingPosition:(BOOL)preserve;
 - (BOOL)canZoomBy:(CGFloat)factor;

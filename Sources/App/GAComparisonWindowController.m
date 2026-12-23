@@ -85,6 +85,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic) CGFloat pinchBoundary;
 @property (nonatomic, strong) NSHashTable<NSProgress *> *fontReads;
 @property (nonatomic, weak) NSProgress *pendingSwitch;
+@property (nonatomic, weak) NSMutableArray<dispatch_block_t> *waitingTransfers;
 @property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, strong) NSMutableArray<dispatch_block_t> *deferredLoads;
 @property (nonatomic, copy) NSIndexSet *dragSources;
@@ -109,6 +110,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex;
 - (GAComparisonSample *)visibleSelection;
+- (void)selectClickedPath:(nullable NSIndexPath *)path;
 - (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit;
 - (void)removeSelectionForward:(BOOL)forward;
 - (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
@@ -121,6 +123,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
+- (void)pasteSample:(GAComparisonSample *)sample;
 - (void)pasteFromClipboard;
 @end
 
@@ -255,7 +258,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                 hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
             }
             [self makeFirstResponder:list];
-            list.selectionIndexPaths = [NSSet setWithObject:path];
+            [owner selectClickedPath:path];
             [owner openSample:owner.displaySamples[[owner oppositeIndex:path.item]] hit:hit];
             return;
         }
@@ -300,6 +303,32 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     return GACopiedSample;
 }
 
+// Limit font paste to this field editor. Text and IME composition stay native.
+@interface GAComparisonInputEditor : GAGlyphInputEditor
+@end
+
+@implementation GAComparisonInputEditor
+- (GAComparisonSample *)pasteableSample {
+    return self.hasMarkedText ? nil : GASampleOnPasteboard(NSPasteboard.generalPasteboard);
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(paste:) && self.pasteableSample) return YES;
+    return [super validateMenuItem:item];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(paste:) && self.pasteableSample) return YES;
+    return [super validateUserInterfaceItem:item];
+}
+
+- (void)paste:(id)sender {
+    GAComparisonSample *sample = self.pasteableSample;
+    if (sample) [(GAComparisonWindowController *)self.window.windowController pasteSample:sample];
+    else [super paste:sender];
+}
+@end
+
 @implementation GAComparisonList
 - (BOOL)acceptsFirstResponder { return YES; }
 
@@ -340,7 +369,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 - (void)clickRow:(NSClickGestureRecognizer *)click {
     NSPoint point = [self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    self.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
+    [self.owner selectClickedPath:path];
 }
 
 - (void)holdMouse:(NSPressGestureRecognizer *)press {
@@ -552,8 +581,13 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     if (source) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[source]];
     else [NSApp presentError:error];
 }
-- (void)copy:(id)sender {
-    GAFontChoice *choice = self.copyableChoice;
+- (void)copy:(id)sender { [self copyChoice:self.copyableChoice]; }
+- (void)copyClickedSample:(NSMenuItem *)item {
+    GAComparisonSample *sample = item.representedObject;
+    if (sample != self.owner.pinnedSample && [self.owner.displaySamples containsObject:sample])
+        [self copyChoice:sample.choice];
+}
+- (void)copyChoice:(GAFontChoice *)choice {
     if (!choice) return;
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
@@ -591,6 +625,12 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
         pin.target = self.owner;
         pin.representedObject = sample;
         if (pinned) pin.identifier = @"UnpinComparisonFont";
+        if (!pinned) {
+            NSMenuItem *copy = [menu addItemWithTitle:NSLocalizedString(@"Copy Font", @"Copy one comparison font")
+                action:@selector(copyClickedSample:) keyEquivalent:@""];
+            copy.target = self;
+            copy.representedObject = sample;
+        }
         if (state != GAComparisonPinTemporary) {
             NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
                 action:@selector(removeClickedSample:) keyEquivalent:@""];
@@ -664,7 +704,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     _input.placeholderString = GAInputPlaceholder();
     _inputWidthLimit = [_input.widthAnchor constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
     _inputWidthLimit.active = YES;
-    _inputEditor = [[GAGlyphInputEditor alloc] initWithTextKit2];
+    _inputEditor = [[GAComparisonInputEditor alloc] initWithTextKit2];
     _inputEditor.fieldEditor = YES;
     _inputEditor.allowsUndo = YES;
     _inputEditor.inputUndoManager = window.undoManager;
@@ -1182,7 +1222,19 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 
 - (void)insertChoice:(GAFontChoice *)choice at:(GAComparisonInsertion *)gap {
     self.pendingSwitch = nil;
-    [self insertChoices:@[choice] at:gap preservingPosition:NO];
+    NSMutableArray<dispatch_block_t> *waiting = self.waitingTransfers;
+    if (!waiting) {
+        [self insertChoices:@[choice] at:gap preservingPosition:NO];
+        return;
+    }
+    // A successful switch replaces both neighbors, so the transfer appends.
+    // On failure the original drop location still applies.
+    NSUInteger generation = self.browsingGeneration;
+    __weak typeof(self) weakSelf = self;
+    [waiting addObject:^{
+        GAComparisonWindowController *owner = weakSelf;
+        [owner insertChoices:@[choice] at:gap preservingPosition:owner.browsingGeneration != generation];
+    }];
 }
 
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap
@@ -1204,6 +1256,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
     CGFloat position = [self readingPositionAtFraction:0.5];
     GAComparisonSample *previous = self.selectedRow;
+    BOOL selectedPin = previous && previous == self.pinnedSample;
     // Follow the same occurrence after browsing or while holding Space,
     // even when the new rows are inserted ahead of it.
     preserve = preserve || self.comparing;
@@ -1211,7 +1264,11 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     [self loadSamples:samples keepingComparison:self.comparing];
     if (preserve) {
         if (anchor) position = [self positionForSample:anchor previousPosition:position];
-        [self selectSample:previous restoringPosition:position];
+        // Only a direct click could have selected the pin before this addition.
+        if (selectedPin) {
+            self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:0]];
+            [self restoreReadingPosition:position atFraction:0.5];
+        } else [self selectSample:previous restoringPosition:position];
         return;
     }
     // Matching a temporary pin can absorb one of the new rows.
@@ -1219,6 +1276,13 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     if (first == self.pinnedSample) first = added.count > 1 ? added[1] : nil;
     if (first && !NSIsEmptyRect(self.viewport)) position = NAN;
     [self selectSample:first ?: previous restoringPosition:position];
+}
+
+- (void)selectClickedPath:(NSIndexPath *)path {
+    // Clicking the current row or clearing selection also supersedes auto-reveal.
+    _browsingGeneration++;
+    self.pendingSelection = nil;
+    self.list.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
 }
 
 - (GAComparisonSample *)visibleSelection {
@@ -1317,12 +1381,12 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 
 // AppKit reports live scrolling separately from layout and programmatic jumps.
 - (void)didLiveScroll:(NSNotification *)notification {
-    _scrollGeneration++;
+    _browsingGeneration++;
 }
 
 // Keyboard commands and converted vertical wheel events bypass live scrolling.
 - (void)noteScrollFromOrigin:(NSPoint)origin {
-    if (!NSEqualPoints(origin, self.scroll.contentView.bounds.origin)) _scrollGeneration++;
+    if (!NSEqualPoints(origin, self.scroll.contentView.bounds.origin)) _browsingGeneration++;
 }
 
 // Navigation moves the viewport without changing the implicit keyboard target.
@@ -1445,13 +1509,17 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     [self insertText:text append:NO];
 }
 
+- (void)pasteSample:(GAComparisonSample *)sample {
+    // The file may have moved since copying. Resolve it before matching a temporary pin.
+    [GAComparisonSample refreshFileLocations:@[sample]];
+    [self insertChoice:sample.choice at:nil];
+}
+
 - (void)pasteFromClipboard {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     GAComparisonSample *sample = GASampleOnPasteboard(board);
     if (sample) {
-        // The file may have moved since copying. Resolve it before matching a temporary pin.
-        [GAComparisonSample refreshFileLocations:@[sample]];
-        [self insertChoice:sample.choice at:nil];
+        [self pasteSample:sample];
         return;
     }
     if ([board.types containsObject:NSPasteboardTypeFileURL]) {
@@ -1879,14 +1947,22 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 
 #pragma mark - Background reads
 
-- (NSProgress *)beginFontReadForListSwitch:(BOOL)switching {
+- (dispatch_block_t)beginFontRead:(NSProgress *)read switchingList:(BOOL)switching {
     // Only adjacent switches supersede one another. An addition or edit
     // detaches the previous request without cancelling it.
     if (switching) [self.pendingSwitch cancel];
-    NSProgress *read = [NSProgress discreteProgressWithTotalUnitCount:-1];
     self.pendingSwitch = switching ? read : nil;
     [self.fontReads addObject:read];
-    return read;
+    if (!switching) return nil;
+
+    // Each switch owns its transfers even after another edit prevents cancellation.
+    NSMutableArray<dispatch_block_t> *waiting = [NSMutableArray array];
+    self.waitingTransfers = waiting;
+    __weak typeof(self) weakSelf = self;
+    return ^{
+        if (weakSelf.waitingTransfers == waiting) weakSelf.waitingTransfers = nil;
+        for (dispatch_block_t transfer in waiting) transfer();
+    };
 }
 
 - (void)applyFontLoad:(dispatch_block_t)work {

@@ -37,6 +37,7 @@
 "Current Font" = "แบบอักษรปัจจุบัน";
 "Pin" = "ปักหมุด";
 "Unpin" = "เลิกปักหมุด";
+"Copy Font" = "คัดลอกแบบอักษร";
 "Remove from List" = "เอาออกจากรายการ";
 "Show in Finder" = "แสดงใน Finder";
 "Delete Comparisons" = "ลบรายการเปรียบเทียบ";

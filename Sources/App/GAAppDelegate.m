@@ -193,6 +193,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveComparisonFont": @"minus.circle",
+                @"copyClickedSample:": @"doc.on.doc",
                 @"pinSample:": @"pin",
                 @"UnpinComparisonFont": @"pin.slash",
                 @"revealSample:": @"folder",
@@ -358,8 +359,9 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     BOOL reuseWindow = target != nil;
     // Capture the originating window before the background read can change focus.
     NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
-    NSUInteger scrollGeneration = target.scrollGeneration;
-    NSProgress *progress = [target beginFontReadForListSwitch:saved != nil];
+    NSUInteger browsingGeneration = target.browsingGeneration;
+    NSProgress *progress = reuseWindow ? [NSProgress discreteProgressWithTotalUnitCount:-1] : nil;
+    dispatch_block_t finishSwitch = [target beginFontRead:progress switchingList:saved != nil];
     __weak GAComparisonWindowController *weakTarget = target;
     if (!reuseWindow) self.pendingWindowOpens++;
     dispatch_async(self.fontOpenQueue, ^{
@@ -373,12 +375,13 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
             if (batch.choices.count) {
                 if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
                 else if (reuseWindow) [destination insertChoices:batch.choices at:insertion
-                                             preservingPosition:destination.scrollGeneration != scrollGeneration];
+                                             preservingPosition:destination.browsingGeneration != browsingGeneration];
                 else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
                 else [self openChoice:batch.choices.firstObject text:nil hit:nil];
                 if (destination && !saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
                     [self noteRecentFontURL:urls.firstObject];
             }
+            if (finishSwitch) finishSwitch();
             if (batch.failures.count) {
                 NSAlert *alert = [NSAlert new];
                 NSString *emptyFolder = NSLocalizedString(@"No Supported Fonts in Folder", @"Folder scanned successfully");
