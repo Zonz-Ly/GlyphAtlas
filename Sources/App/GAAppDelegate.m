@@ -1283,7 +1283,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         NSMenuItem *command = GAAddMenuItem(menu, NSLocalizedString(@"Follow System", @"Restore all preview colors"),
             @selector(followSystemColors:), @"", self);
         command.enabled = hasFont;
-        command.state = comparison ? current.comparisonSystemState : current.systemState;
+        command.state = current.systemState;
     }
     BOOL currentIsSaved = NO;
     for (NSDictionary *entry in saved) {

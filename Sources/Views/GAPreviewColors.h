@@ -11,7 +11,6 @@ typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
 /// Per-window preview overrides. Sidebar controls retain their system colors.
 @interface GAPreviewColors : NSObject
 @property(nonatomic, readonly) NSControlStateValue systemState;
-@property(nonatomic, readonly) NSControlStateValue comparisonSystemState;
 @property(nonatomic, copy, readonly) NSDictionary<NSString *, NSData *> *representation;
 @property(nonatomic, readonly) NSColor *comparisonTitleColor;
 @property(nonatomic, readonly) NSColor *comparisonSourceColor;
