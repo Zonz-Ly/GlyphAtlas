@@ -110,7 +110,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex;
 - (GAComparisonSample *)visibleSelection;
-- (void)selectClickedPath:(nullable NSIndexPath *)path;
+- (void)selectPathForBrowsing:(nullable NSIndexPath *)path;
 - (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit;
 - (void)removeSelectionForward:(BOOL)forward;
 - (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
@@ -258,7 +258,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                 hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
             }
             [self makeFirstResponder:list];
-            [owner selectClickedPath:path];
+            [owner selectPathForBrowsing:path];
             [owner openSample:owner.displaySamples[[owner oppositeIndex:path.item]] hit:hit];
             return;
         }
@@ -369,7 +369,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 - (void)clickRow:(NSClickGestureRecognizer *)click {
     NSPoint point = [self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    [self.owner selectClickedPath:path];
+    [self.owner selectPathForBrowsing:path];
 }
 
 - (void)holdMouse:(NSPressGestureRecognizer *)press {
@@ -454,7 +454,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     NSCollectionViewItem *row = [self itemAtIndexPath:path];
     if (!row || !GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeFirstResponder:self];
-    self.selectionIndexPaths = [NSSet setWithObject:path];
+    [self.owner selectPathForBrowsing:path];
     NSPasteboardItem *writer = [NSPasteboardItem new];
     [writer setString:@(path.item).stringValue forType:GAComparisonDragType];
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
@@ -1222,19 +1222,17 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 
 - (void)insertChoice:(GAFontChoice *)choice at:(GAComparisonInsertion *)gap {
     self.pendingSwitch = nil;
-    NSMutableArray<dispatch_block_t> *waiting = self.waitingTransfers;
-    if (!waiting) {
-        [self insertChoices:@[choice] at:gap preservingPosition:NO];
-        return;
-    }
-    // A successful switch replaces both neighbors, so the transfer appends.
-    // On failure the original drop location still applies.
     NSUInteger generation = self.browsingGeneration;
     __weak typeof(self) weakSelf = self;
-    [waiting addObject:^{
+    dispatch_block_t transfer = ^{
         GAComparisonWindowController *owner = weakSelf;
         [owner insertChoices:@[choice] at:gap preservingPosition:owner.browsingGeneration != generation];
-    }];
+    };
+    // A switch owns its transfers until it finishes. Otherwise apply the
+    // captured drop after any earlier reads waiting behind the insertion line.
+    NSMutableArray *waiting = self.waitingTransfers;
+    if (waiting) [waiting addObject:transfer];
+    else [self applyFontLoad:transfer];
 }
 
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap
@@ -1278,10 +1276,12 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     [self selectSample:first ?: previous restoringPosition:position];
 }
 
-- (void)selectClickedPath:(NSIndexPath *)path {
-    // Clicking the current row or clearing selection also supersedes auto-reveal.
+- (void)selectPathForBrowsing:(NSIndexPath *)path {
+    // A click, drag or Return confirms a target even when it hasn't changed.
+    // Programmatic selection during a reload must not count as browsing.
     _browsingGeneration++;
     self.pendingSelection = nil;
+    if (path && [self.list.selectionIndexPaths containsObject:path]) return;
     self.list.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
 }
 
@@ -1474,11 +1474,11 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 
 - (void)selectVisibleSample {
     NSIndexSet *rows = self.fullyVisibleSamples;
-    if ([rows containsIndex:self.selectedSample]) return;
-    NSUInteger first = rows.firstIndex;
-    if (first == NSNotFound) first = self.centralSample;
-    if (first != NSNotFound && !(self.pinnedSample && first == 0))
-        self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
+    NSUInteger row = self.selectedSample;
+    if (![rows containsIndex:row]) row = rows.firstIndex;
+    if (row == NSNotFound) row = self.centralSample;
+    if (row == NSNotFound || (self.pinnedSample && row == 0)) return;
+    [self selectPathForBrowsing:[NSIndexPath indexPathForItem:[self oppositeIndex:row] inSection:0]];
 }
 
 #pragma mark - Input
@@ -2085,9 +2085,14 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
         }
     }
     if (NSEqualRects(line, self.insertionLine)) return;
+    // Both Finder and comparison drags may move the line many times.
+    // Only showing or clearing it changes the destination's load deferral.
+    BOOL wasVisible = !NSIsEmptyRect(self.insertionLine);
     [self.list.backgroundView setNeedsDisplayInRect:self.insertionLine];
     self.insertionLine = line;
     [self.list.backgroundView setNeedsDisplayInRect:line];
+    if (!wasVisible && !NSIsEmptyRect(line)) self.loadDeferrals++;
+    else if (wasVisible && NSIsEmptyRect(line)) [self resumeFontLoads];
 }
 
 - (void)updateDragSlots {
