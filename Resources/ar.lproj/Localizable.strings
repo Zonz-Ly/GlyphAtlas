@@ -47,6 +47,7 @@
 "Move Font" = "نقل الخط";
 "Switch List" = "تبديل القائمة";
 "Save Comparison…" = "حفظ المقارنة…";
+"List size %lu → %lu" = "عدد العناصر %lu ← %lu";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";
 "Cannot Open Font" = "تعذر فتح الخط";
 "No Supported Fonts in Folder" = "لا توجد خطوط مدعومة في المجلد";

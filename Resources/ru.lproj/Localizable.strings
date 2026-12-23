@@ -47,6 +47,7 @@
 "Move Font" = "Перемещение шрифта";
 "Switch List" = "Переключение списка";
 "Save Comparison…" = "Сохранить сравнение…";
+"List size %lu → %lu" = "Количество элементов %lu → %lu";
 "No Saved Comparisons" = "Нет сохранённых сравнений";
 "Cannot Open Font" = "Не удается открыть шрифт";
 "No Supported Fonts in Folder" = "В папке нет поддерживаемых шрифтов";

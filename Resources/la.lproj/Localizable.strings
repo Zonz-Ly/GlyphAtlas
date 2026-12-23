@@ -47,6 +47,7 @@
 "Move Font" = "Typum movere";
 "Switch List" = "Indicem mutare";
 "Save Comparison…" = "Comparationem servare…";
+"List size %lu → %lu" = "Numerus elementorum %lu → %lu";
 "No Saved Comparisons" = "Nullae comparationes servatae";
 "Cannot Open Font" = "Typus aperiri non potest";
 "No Supported Fonts in Folder" = "Nullus typus qui adhiberi possit in plica est";

@@ -47,6 +47,7 @@
 "Move Font" = "Move Font";
 "Switch List" = "Switch List";
 "Save Comparison…" = "Save Comparison…";
+"List size %lu → %lu" = "List size %lu → %lu";
 "No Saved Comparisons" = "No Saved Comparisons";
 "Cannot Open Font" = "Cannot Open Font";
 "No Supported Fonts in Folder" = "No Supported Fonts in Folder";

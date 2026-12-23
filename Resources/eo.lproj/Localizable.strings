@@ -47,6 +47,7 @@
 "Move Font" = "Movi tiparon";
 "Switch List" = "Ŝanĝi liston";
 "Save Comparison…" = "Konservi komparon…";
+"List size %lu → %lu" = "Nombro de eroj %lu → %lu";
 "No Saved Comparisons" = "Neniuj konservitaj komparoj";
 "Cannot Open Font" = "Ne eblas malfermi la tiparon";
 "No Supported Fonts in Folder" = "Neniu subtenata tiparo en la dosierujo";

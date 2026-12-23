@@ -738,9 +738,16 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         if (response != NSAlertFirstButtonReturn || !name.length || !owner.hasListFonts) return;
         NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy] ?: [NSMutableDictionary dictionary];
         NSDictionary *snapshot = owner.snapshot;
-        if (lists[name] && ![lists[name] isEqual:snapshot]) {
+        NSDictionary *saved = lists[name];
+        if (saved && ![saved isEqual:snapshot]) {
             NSAlert *replace = [NSAlert new];
             replace.messageText = name;
+            NSUInteger before = [saved[@"fonts"] count], after = [snapshot[@"fonts"] count];
+            if (after < before) {
+                replace.informativeText = [NSString localizedStringWithFormat:
+                    NSLocalizedString(@"List size %lu → %lu", @"Saved and replacement comparison item counts"),
+                    (unsigned long)before, (unsigned long)after];
+            }
             [replace addButtonWithTitle:NSLocalizedString(@"Replace", @"Replace")];
             [replace addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
             if ([replace runModal] != NSAlertFirstButtonReturn) return;

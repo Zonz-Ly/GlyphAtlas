@@ -47,6 +47,7 @@
 "Move Font" = "ย้ายแบบอักษร";
 "Switch List" = "สลับรายการ";
 "Save Comparison…" = "บันทึกรายการปัจจุบัน…";
+"List size %lu → %lu" = "%lu รายการ → %lu รายการ";
 "No Saved Comparisons" = "ไม่มีรายการที่บันทึกไว้";
 "Cannot Open Font" = "ไม่สามารถเปิดแบบอักษรได้";
 "No Supported Fonts in Folder" = "ไม่มีแบบอักษรที่รองรับในโฟลเดอร์";

@@ -47,6 +47,7 @@
 "Move Font" = "フォントを移動";
 "Switch List" = "リストを切り替える";
 "Save Comparison…" = "現在のリストを保存…";
+"List size %lu → %lu" = "%lu 項目 → %lu 項目";
 "No Saved Comparisons" = "保存済みのリストはありません";
 "Cannot Open Font" = "フォントを開けません";
 "No Supported Fonts in Folder" = "フォルダに対応しているフォントがありません";

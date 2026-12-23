@@ -47,6 +47,7 @@
 "Move Font" = "Mover tipo de letra";
 "Switch List" = "Cambiar de lista";
 "Save Comparison…" = "Guardar comparación…";
+"List size %lu → %lu" = "Número de elementos %lu → %lu";
 "No Saved Comparisons" = "No hay comparaciones guardadas";
 "Cannot Open Font" = "No se puede abrir el tipo de letra";
 "No Supported Fonts in Folder" = "No hay tipos de letra compatibles en la carpeta";

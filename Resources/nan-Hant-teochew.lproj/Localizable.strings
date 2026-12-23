@@ -47,6 +47,7 @@
 "Move Font" = "移動字體";
 "Switch List" = "切換清單";
 "Save Comparison…" = "儲存這張清單⋯";
+"List size %lu → %lu" = "%lu 項 → %lu 項";
 "No Saved Comparisons" = "無儲存的清單";
 "Cannot Open Font" = "字體開𠀾起";
 "No Supported Fonts in Folder" = "檔案夾許底無支援个字體";

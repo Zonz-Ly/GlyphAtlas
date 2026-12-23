@@ -47,6 +47,7 @@
 "Move Font" = "خەت نۇسخىسىنى يۆتكەش";
 "Switch List" = "تىزىملىك ئالماشتۇرۇش";
 "Save Comparison…" = "نۆۋەتتىكى تىزىملىكنى ساقلاش…";
+"List size %lu → %lu" = "تۈر سانى %lu ← %lu";
 "No Saved Comparisons" = "ساقلانغان تىزىملىك يوق";
 "Cannot Open Font" = "خەت نۇسخىسىنى ئاچقىلى بولمىدى";
 "No Supported Fonts in Folder" = "قىسقۇچتا قوللايدىغان خەت نۇسخىسى يوق";
