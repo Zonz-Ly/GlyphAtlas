@@ -2824,7 +2824,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.openingGlyphHit = hit && [self.inputText isEqualToString:text] ? hit : nil;
     BOOL useInstance = text != nil;
     GAFontResource *resource = choice.resource;
-    _fontFileURL = choice.url;
+    _fontFileURL = choice.currentURL;
     _fontFileReference = choice.fileReference;
     [self cancelGlyphFilterRequest];
     [self clearNavigationHistory];
@@ -2835,7 +2835,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.variationButton.hidden = resource.axes.count == 0;
     if (self.sidebarHidden) [self updateToolbarVariationItem];
     CTFontDescriptorRef descriptor = useInstance ? [choice copyDescriptor] : (CTFontDescriptorRef)CFRetain(resource.defaultDescriptor);
-    [self loadDescriptor:descriptor url:choice.url preservingSelection:NO];
+    [self loadDescriptor:descriptor url:_fontFileURL preservingSelection:NO];
     CFRelease(descriptor);
 }
 

@@ -360,53 +360,58 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     // Capture the originating window before the background read can change focus.
     NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
     NSUInteger browsingGeneration = target.browsingGeneration;
-    NSProgress *progress = reuseWindow ? [NSProgress discreteProgressWithTotalUnitCount:-1] : nil;
-    dispatch_block_t finishSwitch = [target beginFontRead:progress switchingList:saved != nil];
     __weak GAComparisonWindowController *weakTarget = target;
-    if (!reuseWindow) self.pendingWindowOpens++;
+    GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
+        return saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
+                     : [GAFontBatch readURLs:urls progress:progress];
+    };
+    void (^apply)(GAFontBatch *) = ^(GAFontBatch *batch) {
+        GAComparisonWindowController *destination = weakTarget;
+        if (reuseWindow && ![self.comparisons containsObject:destination]) return;
+        if (batch.choices.count) {
+            if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
+            else if (reuseWindow) [destination insertChoices:batch.choices at:insertion
+                                         preservingPosition:destination.browsingGeneration != browsingGeneration];
+            else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
+            else [self openChoice:batch.choices.firstObject text:nil hit:nil];
+            // A single folder must not add its first member to Open Recent.
+            GAFontChoice *first = batch.choices.firstObject;
+            if (destination && !saved && urls.count == 1 &&
+                [first.url.path isEqual:urls.firstObject.URLByStandardizingPath.path]) {
+                NSURL *source = first.currentURL;
+                if (GAFontURLIsFont(source)) [self noteRecentFontURL:source];
+            }
+        }
+        if (batch.failures.count) {
+            NSAlert *alert = [NSAlert new];
+            NSString *emptyFolder = NSLocalizedString(@"No Supported Fonts in Folder", @"Folder scanned successfully");
+            BOOL onlyEmptyFolders = batch.emptyFolderIndexes.count == batch.failures.count;
+            alert.messageText = onlyEmptyFolders ? emptyFolder : NSLocalizedString(@"Cannot Open Font", @"Cannot Open Font");
+            NSMutableArray *names = [NSMutableArray array];
+            for (NSUInteger i = 0; i < MIN(batch.failures.count, 8); i++) {
+                NSString *name = batch.failures[i];
+                if (!onlyEmptyFolders && [batch.emptyFolderIndexes containsIndex:i])
+                    name = [name stringByAppendingFormat:@" (%@)", emptyFolder];
+                [names addObject:name];
+            }
+            alert.informativeText = [[names componentsJoinedByString:@"\n"]
+                stringByAppendingString:names.count < batch.failures.count ? @"\n…" : @""];
+            if (!saved && !onlyEmptyFolders && urls.count == 1 && !batch.choices.count && GAFontURLIsFont(urls.firstObject))
+                alert.informativeText = NSLocalizedString(@"This file does not contain a font that CoreText can read.", @"Cannot read font file");
+            if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
+            else [alert runModal];
+        }
+    };
+    if (target) {
+        [target enqueueFontRead:read switchingList:saved != nil apply:apply];
+        return;
+    }
+    self.pendingWindowOpens++;
     dispatch_async(self.fontOpenQueue, ^{
-        GAFontBatch *batch = saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
-                                   : [GAFontBatch readURLs:urls progress:progress];
-        dispatch_block_t apply = ^{
-            // A newer switch can supersede a result waiting for a drag or save.
-            if (progress.cancelled) return;
-            GAComparisonWindowController *destination = weakTarget;
-            if (reuseWindow && ![self.comparisons containsObject:destination]) return;
-            if (batch.choices.count) {
-                if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
-                else if (reuseWindow) [destination insertChoices:batch.choices at:insertion
-                                             preservingPosition:destination.browsingGeneration != browsingGeneration];
-                else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
-                else [self openChoice:batch.choices.firstObject text:nil hit:nil];
-                if (destination && !saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
-                    [self noteRecentFontURL:urls.firstObject];
-            }
-            if (finishSwitch) finishSwitch();
-            if (batch.failures.count) {
-                NSAlert *alert = [NSAlert new];
-                NSString *emptyFolder = NSLocalizedString(@"No Supported Fonts in Folder", @"Folder scanned successfully");
-                BOOL onlyEmptyFolders = batch.emptyFolderIndexes.count == batch.failures.count;
-                alert.messageText = onlyEmptyFolders ? emptyFolder : NSLocalizedString(@"Cannot Open Font", @"Cannot Open Font");
-                NSMutableArray *names = [NSMutableArray array];
-                for (NSUInteger i = 0; i < MIN(batch.failures.count, 8); i++) {
-                    NSString *name = batch.failures[i];
-                    if (!onlyEmptyFolders && [batch.emptyFolderIndexes containsIndex:i])
-                        name = [name stringByAppendingFormat:@" (%@)", emptyFolder];
-                    [names addObject:name];
-                }
-                alert.informativeText = [[names componentsJoinedByString:@"\n"]
-                    stringByAppendingString:names.count < batch.failures.count ? @"\n…" : @""];
-                if (!saved && !onlyEmptyFolders && urls.count == 1 && !batch.choices.count && GAFontURLIsFont(urls.firstObject))
-                    alert.informativeText = NSLocalizedString(@"This file does not contain a font that CoreText can read.", @"Cannot read font file");
-                if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
-                else [alert runModal];
-            }
-        };
+        GAFontBatch *batch = read(nil);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!reuseWindow) self.pendingWindowOpens--;
-            if (!batch || progress.cancelled) return;
-            if (reuseWindow) [weakTarget applyFontLoad:apply];
-            else apply();
+            self.pendingWindowOpens--;
+            if (batch) apply(batch);
         });
     });
 }
@@ -662,13 +667,14 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 - (void)updateComparisonName:(GAComparisonWindowController *)owner {
     NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
     NSArray *fonts = owner.fontReferences;
+    NSString *match = nil;
     for (NSString *name in [self orderedComparisonNames:saved]) {
         if ([fonts isEqual:saved[name][@"fonts"]]) {
-            [owner setMatchingName:name];
-            return;
+            match = name;
+            break;
         }
     }
-    [owner setMatchingName:nil];
+    [owner setMatchingName:match listNameExists:owner.listName && saved[owner.listName]];
 }
 
 - (void)storeComparisons:(NSDictionary *)lists newest:(NSString *)name {
@@ -771,10 +777,17 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         }];
         return;
     }
+    // The sheet holds the list stable. Refresh only the paths if a file moved
+    // while waiting for confirmation, preserving the settings originally offered.
     NSMutableDictionary *updated = lists.mutableCopy ?: [NSMutableDictionary dictionary];
+    if (confirmed) {
+        NSMutableDictionary *resolved = snapshot.mutableCopy;
+        resolved[@"fonts"] = owner.snapshot[@"fonts"];
+        snapshot = resolved;
+    }
     updated[name] = snapshot;
-    [self storeComparisons:updated newest:name];
     owner.listName = name;
+    [self storeComparisons:updated newest:name];
 }
 
 - (void)restoreComparison:(NSMenuItem *)sender {

@@ -53,12 +53,21 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @implementation GAComparisonInsertion
 @end
 
+// Reserve a place on the main thread before reading. A transferred face is ready immediately.
+@interface GAComparisonLoad : NSObject
+@property (nonatomic, strong) NSProgress *progress;
+@property (nonatomic, copy) dispatch_block_t apply;
+@end
+@implementation GAComparisonLoad
+@end
+
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
     NSTextFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *samples;
 @property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
 @property (nonatomic, strong) NSNumber *positionBeforePin;
+@property (nonatomic) BOOL listNameExists;
 @property (nonatomic) BOOL comparing;
 @property (nonatomic) NSUInteger comparisonIndex;
 @property (nonatomic, strong) GAComparisonList *list;
@@ -83,11 +92,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, copy) void (^pendingPosition)(GAComparisonWindowController *);
 @property (nonatomic, weak) GAComparisonSample *pendingSelection;
 @property (nonatomic) CGFloat pinchBoundary;
-@property (nonatomic, strong) NSHashTable<NSProgress *> *fontReads;
+@property (nonatomic, strong) dispatch_queue_t fontReadQueue;
+@property (nonatomic, strong) NSMutableArray<GAComparisonLoad *> *loads;
 @property (nonatomic, weak) NSProgress *pendingSwitch;
-@property (nonatomic, weak) NSMutableArray<dispatch_block_t> *waitingTransfers;
 @property (nonatomic) NSUInteger loadDeferrals;
-@property (nonatomic, strong) NSMutableArray<dispatch_block_t> *deferredLoads;
 @property (nonatomic, copy) NSIndexSet *dragSources;
 @property (nonatomic, strong) GAComparisonSample *draggedSample;
 @property (nonatomic, copy) NSIndexSet *dragSlots;
@@ -123,7 +131,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
-- (void)pasteSample:(GAComparisonSample *)sample;
 - (void)pasteFromClipboard;
 @end
 
@@ -295,12 +302,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 // Share the exact face and instance across windows, even if the source closes.
 // The pasteboard carries only a marker, never the file or its path.
-static GAComparisonSample *GACopiedSample;
+static GAFontChoice *GACopiedChoice;
 static NSInteger GACopiedChoiceChangeCount;
 
-static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
-    if (GACopiedSample && board.changeCount != GACopiedChoiceChangeCount) GACopiedSample = nil;
-    return GACopiedSample;
+static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
+    if (GACopiedChoice && board.changeCount != GACopiedChoiceChangeCount) GACopiedChoice = nil;
+    return GACopiedChoice;
 }
 
 // Limit font paste to this field editor. Text and IME composition stay native.
@@ -308,23 +315,23 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 @end
 
 @implementation GAComparisonInputEditor
-- (GAComparisonSample *)pasteableSample {
-    return self.hasMarkedText ? nil : GASampleOnPasteboard(NSPasteboard.generalPasteboard);
+- (GAFontChoice *)pasteableChoice {
+    return self.hasMarkedText ? nil : GAChoiceOnPasteboard(NSPasteboard.generalPasteboard);
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(paste:) && self.pasteableSample) return YES;
+    if (item.action == @selector(paste:) && self.pasteableChoice) return YES;
     return [super validateMenuItem:item];
 }
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(paste:) && self.pasteableSample) return YES;
+    if (item.action == @selector(paste:) && self.pasteableChoice) return YES;
     return [super validateUserInterfaceItem:item];
 }
 
 - (void)paste:(id)sender {
-    GAComparisonSample *sample = self.pasteableSample;
-    if (sample) [(GAComparisonWindowController *)self.window.windowController pasteSample:sample];
+    GAFontChoice *choice = self.pasteableChoice;
+    if (choice) [(GAComparisonWindowController *)self.window.windowController insertChoice:choice at:nil];
     else [super paste:sender];
 }
 @end
@@ -559,7 +566,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     if (item.action == @selector(copy:)) return self.copyableChoice != nil;
     if (item.action == @selector(paste:)) {
         NSPasteboard *board = NSPasteboard.generalPasteboard;
-        if (GASampleOnPasteboard(board)) return YES;
+        if (GAChoiceOnPasteboard(board)) return YES;
         // Finder may also offer the file names as text. Prefer the files.
         if (![board.types containsObject:NSPasteboardTypeFileURL])
             return [board.types containsObject:NSPasteboardTypeString];
@@ -591,8 +598,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     if (!choice) return;
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
-    GACopiedSample = [board setData:NSData.data forType:GAComparisonCopyType]
-        ? [[GAComparisonSample alloc] initWithChoice:choice] : nil;
+    GACopiedChoice = [board setData:NSData.data forType:GAComparisonCopyType] ? choice : nil;
     GACopiedChoiceChangeCount = board.changeCount;
 }
 - (void)paste:(id)sender { [self.owner pasteFromClipboard]; }
@@ -688,7 +694,8 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _pendingInsertions = NSHashTable.weakObjectsHashTable;
-    _fontReads = NSHashTable.weakObjectsHashTable;
+    _fontReadQueue = dispatch_queue_create("com.zonz.GlyphAtlas.comparison", DISPATCH_QUEUE_SERIAL);
+    _loads = [NSMutableArray array];
     _listsMenu = menu;
     _displaySamples = @[];
     _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue] ?: GADefaultPreviewDepth);
@@ -846,20 +853,19 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 - (void)setListName:(NSString *)name {
     _listName = name.copy;
     self.window.title = name ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
-    [self updateWindowMenu];
 }
 
 - (void)updateWindowMenu {
-    // Keep the generic save suggestion and the real title of a named list.
+    // A deleted name still pre-fills Save, but no longer identifies a saved list.
     if (!self.window.isVisible && !self.window.isMiniaturized) return;
-    NSString *title = self.window.title;
-    if (!self.listName && self.samples.count) {
+    NSString *title = self.listNameExists ? self.listName : nil;
+    if (!title && self.samples.count) {
         GAComparisonSample *first = self.samples.firstObject;
         title = [NSString localizedStringWithFormat:
             NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed comparison in the Window menu"),
             first.choice.title, (unsigned long)self.samples.count];
     }
-    [NSApp changeWindowsItem:self.window title:title filename:NO];
+    [NSApp changeWindowsItem:self.window title:title ?: NSLocalizedString(@"Font Comparison", @"Comparison window") filename:NO];
 }
 
 - (NSArray<NSDictionary *> *)fontReferences {
@@ -886,7 +892,9 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     return snapshot;
 }
 
-- (void)setMatchingName:(NSString *)name {
+- (void)setMatchingName:(NSString *)name listNameExists:(BOOL)exists {
+    self.listNameExists = exists;
+    [self updateWindowMenu];
     NSString *placeholder = name ?: GAInputPlaceholder();
     if (![self.input.placeholderString isEqualToString:placeholder]) self.input.placeholderString = placeholder;
 }
@@ -950,16 +958,25 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     return index < self.displaySamples.count ? self.displaySamples[index] : nil;
 }
 
+// A path may now hold a different file. Prefer the live file identity for
+// in-memory matches, keeping the saved path format for reopening lists.
+static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
+    if (!a.fileReference || !b.fileReference) return [a.reference isEqual:b.reference];
+    return [a.fileReference isEqual:b.fileReference] &&
+           [a.reference[@"face"] isEqual:b.reference[@"face"]] &&
+           [a.reference[@"axes"] isEqual:b.reference[@"axes"]];
+}
+
 // A pin from another list stays visible without becoming a saved entry.
 // Prefer the exact row among duplicates, then the same font and instance.
 - (NSArray *)rowsForDisplay {
     if (!self.pinnedSample) return self.samples;
     NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
     if (index == NSNotFound) {
-        NSDictionary *reference = self.pinnedSample.choice.reference;
+        GAFontChoice *choice = self.pinnedSample.choice;
         index = [self.samples indexOfObjectPassingTest:^BOOL(GAComparisonSample *row, NSUInteger i, BOOL *stop) {
             (void)i; (void)stop;
-            return [row.choice.reference isEqual:reference];
+            return GASameComparisonChoice(row.choice, choice);
         }];
         if (index != NSNotFound) self.pinnedSample = self.samples[index];
     }
@@ -976,7 +993,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     return self.displaySamples.count > self.samples.count ? GAComparisonPinTemporary : GAComparisonPinInList;
 }
 
-- (void)reloadDisplayKeepingComparison:(BOOL)keep {
+- (void)reloadDisplayKeepingComparison:(BOOL)keep pathsChanged:(BOOL)pathsChanged {
     if (!keep) [self endComparison];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     NSArray *previous = self.displaySamples;
@@ -984,7 +1001,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     // Reordering the same rows doesn't change their labels or common size.
     BOOL reordered = previous.count == self.displaySamples.count &&
         [[NSSet setWithArray:previous] isEqualToSet:[NSSet setWithArray:self.displaySamples]];
-    if (!reordered) [GAComparisonSample updateSourceLabels:self.displaySamples];
+    if (!reordered || pathsChanged) [GAComparisonSample updateSourceLabels:self.displaySamples];
     [self updateColumnInset:self.scroll.contentSize.width];
     [self.list reloadData];
     [self setToolbarJoined:self.pinnedSample && !self.vertical];
@@ -1056,7 +1073,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
         CGFloat position = [self positionAfterUnpinning:[self readingPositionAtFraction:0.5]];
         self.pinnedSample = nil;
         self.positionBeforePin = nil;
-        [self reloadDisplayKeepingComparison:NO];
+        [self reloadDisplayKeepingComparison:NO pathsChanged:NO];
         [self selectSample:selection restoringPosition:position];
         return;
     }
@@ -1070,7 +1087,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     CGFloat unpinned = [self positionAfterUnpinning:position];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     self.pinnedSample = sample;
-    [self reloadDisplayKeepingComparison:NO];
+    [self reloadDisplayKeepingComparison:NO pathsChanged:NO];
     if (anchor && anchor != sample)
         [self restoreReadingPosition:[self positionForSample:anchor previousPosition:position] atFraction:0.5];
     else [self.list layoutSubtreeIfNeeded];
@@ -1088,9 +1105,6 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 }
 
 - (NSArray *)samplesForChoices:(NSArray<GAFontChoice *> *)choices {
-    // A Finder drop can arrive before the window becomes key. Refresh the
-    // existing rows before matching them against the incoming file paths.
-    [GAComparisonSample refreshFileLocations:self.displaySamples];
     NSMutableArray *samples = [NSMutableArray arrayWithCapacity:choices.count];
     for (GAFontChoice *choice in choices)
         [samples addObject:[[GAComparisonSample alloc] initWithChoice:choice]];
@@ -1100,8 +1114,12 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 - (void)loadSamples:(NSArray *)samples keepingComparison:(BOOL)keep {
     self.positionBeforePin = nil;
     self.samples = samples.mutableCopy;
-    [self reloadDisplayKeepingComparison:keep];
-    [self updateWindowMenu];
+    // Resolve old and incoming rows together at commit time, including a
+    // reference carried from another list and rows retained only by undo.
+    GAComparisonSample *pin = self.pinnedSample;
+    BOOL moved = [GAComparisonSample refreshFileLocations:pin && ![samples containsObject:pin]
+        ? [samples arrayByAddingObject:pin] : samples];
+    [self reloadDisplayKeepingComparison:keep pathsChanged:moved];
     if (self.listChanged) self.listChanged();
 }
 
@@ -1110,8 +1128,8 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     NSNumber *pin = settings[@"pinnedIndex"];
     NSArray *refs = settings[@"fonts"];
     if (pin && pin.unsignedIntegerValue < refs.count) {
-        // Missing files can shift the restored indices. Match the same occurrence
-        // of this exact file, face and instance, including duplicate entries.
+        // Identify the saved occurrence before loadSamples resolves moved files.
+        // Missing fonts can shift indices and duplicates must stay distinct.
         NSUInteger index = pin.unsignedIntegerValue, skip = 0;
         NSDictionary *reference = refs[index];
         for (NSUInteger i = 0; i < index; i++)
@@ -1160,9 +1178,6 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
         target.pendingSwitch = nil;
         [target recordListChange:change];
         if (switching) target.listName = title;
-        // Rows kept only by undo can have moved while they were off the list.
-        [GAComparisonSample refreshFileLocations:pin && ![samples containsObject:pin]
-            ? [samples arrayByAddingObject:pin] : samples];
         // Pinning is a viewing choice. Only restore it when the edit itself
         // changed the reference, or when restoring a different list.
         GAComparisonSample *current = target.pinnedSample;
@@ -1170,7 +1185,7 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
             target.pinnedSample = pin;
         } else if (current && [target.samples containsObject:current] && ![samples containsObject:current]) {
             // Undoing an addition can turn an in-list reference back into a temporary one.
-            target.pinnedSample = [pin.choice.reference isEqual:current.choice.reference] ? pin : nil;
+            target.pinnedSample = GASameComparisonChoice(pin.choice, current.choice) ? pin : nil;
         } else if (!current && pin && [samples containsObject:pin] && ![target.samples containsObject:pin]) {
             target.pinnedSample = pin;
         }
@@ -1224,15 +1239,13 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     self.pendingSwitch = nil;
     NSUInteger generation = self.browsingGeneration;
     __weak typeof(self) weakSelf = self;
-    dispatch_block_t transfer = ^{
+    GAComparisonLoad *load = [GAComparisonLoad new];
+    load.apply = ^{
         GAComparisonWindowController *owner = weakSelf;
         [owner insertChoices:@[choice] at:gap preservingPosition:owner.browsingGeneration != generation];
     };
-    // A switch owns its transfers until it finishes. Otherwise apply the
-    // captured drop after any earlier reads waiting behind the insertion line.
-    NSMutableArray *waiting = self.waitingTransfers;
-    if (waiting) [waiting addObject:transfer];
-    else [self applyFontLoad:transfer];
+    [self.loads addObject:load];
+    [self applyReadyLoads];
 }
 
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap
@@ -1296,7 +1309,9 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 }
 
 - (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit {
-    if (sample) self.openChoice(sample.choice, self.inputText, hit);
+    if (!sample) return;
+    if (![sample.choice.currentURL.path isEqual:sample.choice.url.path]) [self refreshFileLocations];
+    self.openChoice(sample.choice, self.inputText, hit);
 }
 
 - (void)removeSelectionForward:(BOOL)forward {
@@ -1509,17 +1524,11 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
     [self insertText:text append:NO];
 }
 
-- (void)pasteSample:(GAComparisonSample *)sample {
-    // The file may have moved since copying. Resolve it before matching a temporary pin.
-    [GAComparisonSample refreshFileLocations:@[sample]];
-    [self insertChoice:sample.choice at:nil];
-}
-
 - (void)pasteFromClipboard {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
-    GAComparisonSample *sample = GASampleOnPasteboard(board);
-    if (sample) {
-        [self pasteSample:sample];
+    GAFontChoice *choice = GAChoiceOnPasteboard(board);
+    if (choice) {
+        [self insertChoice:choice at:nil];
         return;
     }
     if ([board.types containsObject:NSPasteboardTypeFileURL]) {
@@ -1598,8 +1607,8 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 }
 - (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
 - (void)windowWillClose:(NSNotification *)notification {
-    for (NSProgress *read in self.fontReads) [read cancel];
-    self.deferredLoads = nil;
+    for (GAComparisonLoad *load in self.loads) [load.progress cancel];
+    [self.loads removeAllObjects];
     [self endComparison];
     self.currentFit = nil;
 }
@@ -1947,38 +1956,38 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
 
 #pragma mark - Background reads
 
-- (dispatch_block_t)beginFontRead:(NSProgress *)read switchingList:(BOOL)switching {
-    // Only adjacent switches supersede one another. An addition or edit
-    // detaches the previous request without cancelling it.
+- (void)enqueueFontRead:(GAFontBatch *(^)(NSProgress *))read
+          switchingList:(BOOL)switching apply:(void (^)(GAFontBatch *))apply {
+    // Only adjacent switches supersede one another, including during a drag or sheet.
     if (switching) [self.pendingSwitch cancel];
-    self.pendingSwitch = switching ? read : nil;
-    [self.fontReads addObject:read];
-    if (!switching) return nil;
-
-    // Each switch owns its transfers even after another edit prevents cancellation.
-    NSMutableArray<dispatch_block_t> *waiting = [NSMutableArray array];
-    self.waitingTransfers = waiting;
+    GAComparisonLoad *load = [GAComparisonLoad new];
+    load.progress = [NSProgress discreteProgressWithTotalUnitCount:-1];
+    self.pendingSwitch = switching ? load.progress : nil;
+    [self.loads addObject:load];
     __weak typeof(self) weakSelf = self;
-    return ^{
-        if (weakSelf.waitingTransfers == waiting) weakSelf.waitingTransfers = nil;
-        for (dispatch_block_t transfer in waiting) transfer();
-    };
+    dispatch_async(self.fontReadQueue, ^{
+        GAFontBatch *batch = load.progress.cancelled ? nil : read(load.progress);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (batch) load.apply = ^{ apply(batch); };
+            else [load.progress cancel];
+            [weakSelf applyReadyLoads];
+        });
+    });
 }
 
-- (void)applyFontLoad:(dispatch_block_t)work {
-    if (!self.loadDeferrals) {
-        work();
-        return;
+- (void)applyReadyLoads {
+    while (!self.loadDeferrals && self.loads.count) {
+        GAComparisonLoad *load = self.loads.firstObject;
+        if (!load.progress.cancelled && !load.apply) break;
+        [self.loads removeObjectAtIndex:0];
+        if (load.progress == self.pendingSwitch) self.pendingSwitch = nil;
+        if (!load.progress.cancelled) load.apply();
     }
-    if (!self.deferredLoads) self.deferredLoads = [NSMutableArray array];
-    [self.deferredLoads addObject:work];
 }
 
 - (void)resumeFontLoads {
-    if (--self.loadDeferrals) return;
-    NSArray *waiting = self.deferredLoads;
-    self.deferredLoads = nil;
-    for (dispatch_block_t work in waiting) work();
+    self.loadDeferrals--;
+    [self applyReadyLoads];
 }
 
 - (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse))completion {
@@ -2184,7 +2193,6 @@ static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
             [self.samples insertObject:self.draggedSample atIndex:target];
         } else self.samples = self.dragPreview;
         self.displaySamples = self.dragPreview;
-        [self updateWindowMenu];
         if (self.listChanged) self.listChanged();
     }
     [self finishReordering:YES];

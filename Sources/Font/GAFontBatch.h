@@ -11,6 +11,8 @@ FOUNDATION_EXPORT NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<N
 - (instancetype)initWithURL:(NSURL *)url reference:(nullable NSURL *)fileReference
                    resource:(GAFontResource *)resource instance:(nullable GAFontInstance *)instance;
 @property (nonatomic, readonly) NSURL *url;
+/// Resolve moves while preserving the original path for working links and unavailable files.
+@property (nonatomic, readonly) NSURL *currentURL;
 @property (nonatomic, readonly, nullable) NSURL *fileReference;
 @property (nonatomic, readonly) GAFontResource *resource;
 @property (nonatomic, readonly, nullable) GAFontInstance *instance;

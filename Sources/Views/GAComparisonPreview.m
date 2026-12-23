@@ -29,13 +29,7 @@
         NSArray *key = @[choice.url, reference];
         NSURL *source = locations[key];
         if (!source) {
-            source = choice.url;
-            if (![reference.filePathURL.path isEqual:choice.url.path]) {
-                NSError *error = nil;
-                NSURL *moved = GAResolveFontFileReference(reference, choice.url, &error).URLByStandardizingPath;
-                // Keep the original spelling of working symlinks and unresolved paths.
-                if (moved && ![moved.path isEqual:choice.url.URLByResolvingSymlinksInPath.path]) source = moved;
-            }
+            source = choice.currentURL;
             locations[key] = source;
         }
         if ([choice.url.path isEqual:source.path]) continue;

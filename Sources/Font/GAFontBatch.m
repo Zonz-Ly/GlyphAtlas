@@ -47,6 +47,13 @@ static NSArray<NSString *> *GAFontFailureLabels(NSOrderedSet<NSString *> *paths)
     return self;
 }
 
+- (NSURL *)currentURL {
+    if (!_fileReference || [_fileReference.filePathURL.path isEqual:_url.path]) return _url;
+    NSError *error = nil;
+    NSURL *moved = GAResolveFontFileReference(_fileReference, _url, &error).URLByStandardizingPath;
+    return moved && ![moved.path isEqual:_url.URLByResolvingSymlinksInPath.path] ? moved : _url;
+}
+
 - (CTFontDescriptorRef)copyDescriptor {
     return _instance ? [_resource copyDescriptorWithCoordinates:_instance.coordinates]
                      : (CTFontDescriptorRef)CFRetain(_resource.defaultDescriptor);

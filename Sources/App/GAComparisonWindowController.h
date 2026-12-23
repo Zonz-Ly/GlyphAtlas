@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, copy, nullable) NSString *listName;
 @property (nonatomic, copy) void (^listChanged)(void);
-- (void)setMatchingName:(nullable NSString *)name;
+- (void)setMatchingName:(nullable NSString *)name listNameExists:(BOOL)exists;
 - (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
@@ -22,9 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
-/// Run the returned block after the switch succeeds or fails, before showing any errors.
-- (nullable dispatch_block_t)beginFontRead:(NSProgress *)read switchingList:(BOOL)switching;
-- (void)applyFontLoad:(dispatch_block_t)work;
+- (void)enqueueFontRead:(GAFontBatch * _Nullable (^)(NSProgress *progress))read
+          switchingList:(BOOL)switching apply:(void (^)(GAFontBatch *batch))apply;
 - (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse response))completion;
 @property (nonatomic, readonly) NSUInteger browsingGeneration;
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)insertion
