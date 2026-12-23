@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
 @property (nonatomic, readonly) BOOL vertical;
+@property (nonatomic, copy, nullable) NSString *listName;
 @property (nonatomic, copy) void (^listChanged)(void);
 - (void)setMatchingName:(nullable NSString *)name;
 - (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name;
@@ -24,7 +25,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSProgress *)beginFontReadForListSwitch:(BOOL)switching;
 - (void)applyFontLoad:(dispatch_block_t)work;
 - (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse response))completion;
-- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)insertion;
+@property (nonatomic, readonly) NSUInteger scrollGeneration;
+- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)insertion
+    preservingPosition:(BOOL)preserve;
 - (BOOL)canZoomBy:(CGFloat)factor;
 - (void)zoomIn;
 - (void)zoomOut;

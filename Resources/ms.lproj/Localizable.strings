@@ -47,6 +47,7 @@
 "Move Font" = "Alih Fon";
 "Switch List" = "Tukar Senarai";
 "Save Comparison…" = "Simpan Senarai Semasa…";
+"%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Bilangan item %lu → %lu";
 "No Saved Comparisons" = "Tiada Senarai Disimpan";
 "Cannot Open Font" = "Tidak Dapat Membuka Fon";

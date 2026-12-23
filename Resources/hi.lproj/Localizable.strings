@@ -47,6 +47,7 @@
 "Move Font" = "फ़ॉन्ट खिसकाएँ";
 "Switch List" = "सूची बदलें";
 "Save Comparison…" = "वर्तमान सूची सहेजें…";
+"%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "आइटम की संख्या %lu → %lu";
 "No Saved Comparisons" = "कोई सहेजी गई सूची नहीं है";
 "Cannot Open Font" = "फ़ॉन्ट नहीं खोला जा सका";

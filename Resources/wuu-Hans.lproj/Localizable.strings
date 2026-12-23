@@ -47,6 +47,7 @@
 "Move Font" = "移动字体";
 "Switch List" = "切换清单";
 "Save Comparison…" = "保存搿张清单…";
+"%@ (%lu)" = "%@（%lu 项）";
 "List size %lu → %lu" = "%lu 项 → %lu 项";
 "No Saved Comparisons" = "呒没保存个清单";
 "Cannot Open Font" = "字体开勿开";

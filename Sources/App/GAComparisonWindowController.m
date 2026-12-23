@@ -10,6 +10,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 static NSString *const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-row";
+static NSPasteboardType const GAComparisonCopyType = @"com.zonz.GlyphAtlas.comparison-choice";
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
@@ -98,6 +99,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) NSHashTable<GAComparisonInsertion *> *pendingInsertions;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (GAComparisonInsertion *)dropInsertion;
+- (void)insertChoice:(GAFontChoice *)choice at:(nullable GAComparisonInsertion *)gap;
+- (void)noteScrollFromOrigin:(NSPoint)origin;
 - (void)beginRowDrag:(NSIndexPath *)path;
 - (void)restoreDragPreview;
 - (void)scrollOverPinAtLocation:(NSPoint)location;
@@ -118,7 +121,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
-- (void)pasteText;
+- (void)pasteFromClipboard;
 @end
 
 // Keep the reference a real collection item, so it shares the text, zoom,
@@ -213,10 +216,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         GAComparisonWindowController *owner = (id)self.windowController;
         GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedSample.choice;
         accepted = choice != nil;
-        if (choice) {
-            owner.pendingSwitch = nil;
-            [owner insertChoices:@[choice] at:owner.dropInsertion];
-        }
+        if (choice) [owner insertChoice:choice at:owner.dropInsertion];
     } else {
         accepted = [super performDragOperation:sender];
     }
@@ -289,6 +289,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
 }
 @end
+
+// Share the exact face and instance across windows, even if the source closes.
+// The pasteboard carries only a marker, never the file or its path.
+static GAComparisonSample *GACopiedSample;
+static NSInteger GACopiedChoiceChangeCount;
+
+static GAComparisonSample *GASampleOnPasteboard(NSPasteboard *board) {
+    if (GACopiedSample && board.changeCount != GACopiedChoiceChangeCount) GACopiedSample = nil;
+    return GACopiedSample;
+}
 
 @implementation GAComparisonList
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -510,11 +520,18 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return [super resignFirstResponder];
 }
 
+- (GAFontChoice *)copyableChoice {
+    GAComparisonSample *sample = self.owner.visibleSelection;
+    return sample == self.owner.pinnedSample ? nil : sample.choice;
+}
+
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
     if (item.action == @selector(delete:)) return self.owner.visibleSelection != nil;
+    if (item.action == @selector(copy:)) return self.copyableChoice != nil;
     if (item.action == @selector(paste:)) {
         NSPasteboard *board = NSPasteboard.generalPasteboard;
-        // Finder may also offer the file names as text. Match pasteText's file precedence.
+        if (GASampleOnPasteboard(board)) return YES;
+        // Finder may also offer the file names as text. Prefer the files.
         if (![board.types containsObject:NSPasteboardTypeFileURL])
             return [board.types containsObject:NSPasteboardTypeString];
         NSArray *types = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
@@ -535,12 +552,25 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (source) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[source]];
     else [NSApp presentError:error];
 }
-- (void)paste:(id)sender { [self.owner pasteText]; }
+- (void)copy:(id)sender {
+    GAFontChoice *choice = self.copyableChoice;
+    if (!choice) return;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
+    GACopiedSample = [board setData:NSData.data forType:GAComparisonCopyType]
+        ? [[GAComparisonSample alloc] initWithChoice:choice] : nil;
+    GACopiedChoiceChangeCount = board.changeCount;
+}
+- (void)paste:(id)sender { [self.owner pasteFromClipboard]; }
 - (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
 
 - (void)scrollWheel:(NSEvent *)event {
     if (NSIsEmptyRect(self.owner.viewport)) return;
-    if (self.owner.vertical && GAScrollHorizontallyForWheel(self.enclosingScrollView, event, YES)) return;
+    NSPoint origin = self.enclosingScrollView.contentView.bounds.origin;
+    if (self.owner.vertical && GAScrollHorizontallyForWheel(self.enclosingScrollView, event, YES)) {
+        [self.owner noteScrollFromOrigin:origin];
+        return;
+    }
     [super scrollWheel:event];
 }
 
@@ -613,7 +643,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     window.releasedWhenClosed = NO;
     window.autorecalculatesKeyViewLoop = YES;
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
-    window.title = settings[@"name"] ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
+    self.listName = settings[@"name"];
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
@@ -698,6 +728,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     _scroll.contentView.postsBoundsChangedNotifications = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(clipBoundsDidChange:)
         name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didLiveScroll:)
+        name:NSScrollViewDidLiveScrollNotification object:_scroll];
     [self updateDirection];
     // A batch that reaches the cap even at minimum depth can keep yielding
     // during measurement. Smaller batches need the final fit before display.
@@ -770,6 +802,25 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
 - (BOOL)hasListFonts { return self.samples.count > 0; }
+
+- (void)setListName:(NSString *)name {
+    _listName = name.copy;
+    self.window.title = name ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
+    [self updateWindowMenu];
+}
+
+- (void)updateWindowMenu {
+    // Keep the generic save suggestion and the real title of a named list.
+    if (!self.window.isVisible && !self.window.isMiniaturized) return;
+    NSString *title = self.window.title;
+    if (!self.listName && self.samples.count) {
+        GAComparisonSample *first = self.samples.firstObject;
+        title = [NSString localizedStringWithFormat:
+            NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed comparison in the Window menu"),
+            first.choice.title, (unsigned long)self.samples.count];
+    }
+    [NSApp changeWindowsItem:self.window title:title filename:NO];
+}
 
 - (NSArray<NSDictionary *> *)fontReferences {
     NSMutableArray *refs = [NSMutableArray array];
@@ -972,6 +1023,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // A context click alone leaves the toolbar editor focused. After pinning,
     // Space should work immediately without a second click in the list.
     if (![self.window makeFirstResponder:self.list]) return;
+    // Replacing a carried reference also removes it from this window.
+    if (self.pinnedSample && [self pinForSample:self.pinnedSample] == GAComparisonPinTemporary)
+        [self recordListChange:GAComparisonRemoveTemporaryPin];
     CGFloat position = [self readingPositionAtFraction:0.5];
     CGFloat unpinned = [self positionAfterUnpinning:position];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
@@ -1007,6 +1061,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.positionBeforePin = nil;
     self.samples = samples.mutableCopy;
     [self reloadDisplayKeepingComparison:keep];
+    [self updateWindowMenu];
     if (self.listChanged) self.listChanged();
 }
 
@@ -1056,7 +1111,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonSample *selection = moving ? self.draggedSample : self.selectedRow;
     GAComparisonSample *pin = self.pinnedSample;
     BOOL switching = change == GAComparisonSwitchList;
-    NSString *title = switching ? self.window.title : nil;
+    NSString *title = switching ? self.listName : nil;
     // Edge scrolling may have moved the list by the time a drop is accepted.
     CGFloat position = moving ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
@@ -1064,7 +1119,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     void (^restore)(GAComparisonWindowController *) = ^(GAComparisonWindowController *target) {
         target.pendingSwitch = nil;
         [target recordListChange:change];
-        if (title) target.window.title = title;
+        if (switching) target.listName = title;
         // Rows kept only by undo can have moved while they were off the list.
         [GAComparisonSample refreshFileLocations:pin && ![samples containsObject:pin]
             ? [samples arrayByAddingObject:pin] : samples];
@@ -1106,7 +1161,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name {
     [self recordListChange:GAComparisonSwitchList];
-    self.window.title = name;
+    self.listName = name;
     [self loadChoices:choices openingSettings:nil];
 }
 
@@ -1125,7 +1180,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return gap;
 }
 
-- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap {
+- (void)insertChoice:(GAFontChoice *)choice at:(GAComparisonInsertion *)gap {
+    self.pendingSwitch = nil;
+    [self insertChoices:@[choice] at:gap preservingPosition:NO];
+}
+
+- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap
+    preservingPosition:(BOOL)preserve {
     if (!choices.count) return;
     [self recordListChange:GAComparisonAddFonts];
     // Prefer the original following row. If it disappeared, keep earlier batches in front.
@@ -1143,12 +1204,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
     CGFloat position = [self readingPositionAtFraction:0.5];
     GAComparisonSample *previous = self.selectedRow;
-    // A background addition can finish while Space is held. Follow the same
-    // occurrence even when the new rows are inserted ahead of it.
-    BOOL comparing = self.comparing;
-    GAComparisonSample *anchor = comparing ? [self sampleAtReadingPosition:position] : nil;
-    [self loadSamples:samples keepingComparison:comparing];
-    if (comparing) {
+    // Follow the same occurrence after browsing or while holding Space,
+    // even when the new rows are inserted ahead of it.
+    preserve = preserve || self.comparing;
+    GAComparisonSample *anchor = preserve ? [self sampleAtReadingPosition:position] : nil;
+    [self loadSamples:samples keepingComparison:self.comparing];
+    if (preserve) {
         if (anchor) position = [self positionForSample:anchor previousPosition:position];
         [self selectSample:previous restoringPosition:position];
         return;
@@ -1254,6 +1315,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return rows;
 }
 
+// AppKit reports live scrolling separately from layout and programmatic jumps.
+- (void)didLiveScroll:(NSNotification *)notification {
+    _scrollGeneration++;
+}
+
+// Keyboard commands and converted vertical wheel events bypass live scrolling.
+- (void)noteScrollFromOrigin:(NSPoint)origin {
+    if (!NSEqualPoints(origin, self.scroll.contentView.bounds.origin)) _scrollGeneration++;
+}
+
 // Navigation moves the viewport without changing the implicit keyboard target.
 - (BOOL)scrollForCommand:(SEL)command {
     BOOL start = command == @selector(moveToBeginningOfDocument:);
@@ -1265,6 +1336,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!self.displaySamples.count || (sideways && !self.vertical) || NSIsEmptyRect(self.viewport)) return YES;
     [self.scroll layoutSubtreeIfNeeded];
     NSRect bounds = self.scroll.contentView.bounds;
+    NSPoint origin = bounds.origin;
     if (start || end) {
         NSRect limits = GAScrollPositionLimits(self.scroll);
         if (self.vertical) bounds.origin.x = start ? NSMaxX(limits) : NSMinX(limits);
@@ -1277,6 +1349,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         else bounds.origin.y += forward ? step : -step;
     }
     GAScrollToProposedBounds(self.scroll, bounds);
+    [self noteScrollFromOrigin:origin];
     return YES;
 }
 
@@ -1372,8 +1445,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self insertText:text append:NO];
 }
 
-- (void)pasteText {
+- (void)pasteFromClipboard {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
+    GAComparisonSample *sample = GASampleOnPasteboard(board);
+    if (sample) {
+        // The file may have moved since copying. Resolve it before matching a temporary pin.
+        [GAComparisonSample refreshFileLocations:@[sample]];
+        [self insertChoice:sample.choice at:nil];
+        return;
+    }
     if ([board.types containsObject:NSPasteboardTypeFileURL]) {
         NSArray *urls = GAFontURLsFromPasteboard(board);
         if (urls.count && self.addFonts) self.addFonts(urls, nil);
@@ -1444,7 +1524,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 #pragma mark - Preview layout
 
-- (void)windowDidBecomeKey:(NSNotification *)notification { [self refreshFileLocations]; }
+- (void)windowDidBecomeKey:(NSNotification *)notification {
+    [self refreshFileLocations];
+    [self updateWindowMenu];
+}
 - (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
 - (void)windowWillClose:(NSNotification *)notification {
     for (NSProgress *read in self.fontReads) [read cancel];
@@ -2020,6 +2103,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             [self.samples insertObject:self.draggedSample atIndex:target];
         } else self.samples = self.dragPreview;
         self.displaySamples = self.dragPreview;
+        [self updateWindowMenu];
         if (self.listChanged) self.listChanged();
     }
     [self finishReordering:YES];

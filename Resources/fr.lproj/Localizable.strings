@@ -47,6 +47,7 @@
 "Move Font" = "Déplacer la police";
 "Switch List" = "Changer de liste";
 "Save Comparison…" = "Enregistrer la comparaison…";
+"%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Nombre d’éléments %lu → %lu";
 "No Saved Comparisons" = "Aucune comparaison enregistrée";
 "Cannot Open Font" = "Impossible d’ouvrir la police";

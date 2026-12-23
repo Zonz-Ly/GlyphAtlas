@@ -47,6 +47,7 @@
 "Move Font" = "移動字體";
 "Switch List" = "切換清單";
 "Save Comparison…" = "保存搿張清單⋯";
+"%@ (%lu)" = "%@（%lu 項）";
 "List size %lu → %lu" = "%lu 項 → %lu 項";
 "No Saved Comparisons" = "嘸沒保存个清單";
 "Cannot Open Font" = "字體開勿開";

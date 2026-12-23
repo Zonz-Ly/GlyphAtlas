@@ -358,6 +358,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     BOOL reuseWindow = target != nil;
     // Capture the originating window before the background read can change focus.
     NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
+    NSUInteger scrollGeneration = target.scrollGeneration;
     NSProgress *progress = [target beginFontReadForListSwitch:saved != nil];
     __weak GAComparisonWindowController *weakTarget = target;
     if (!reuseWindow) self.pendingWindowOpens++;
@@ -371,7 +372,8 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
             if (reuseWindow && ![self.comparisons containsObject:destination]) return;
             if (batch.choices.count) {
                 if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
-                else if (reuseWindow) [destination insertChoices:batch.choices at:insertion];
+                else if (reuseWindow) [destination insertChoices:batch.choices at:insertion
+                                             preservingPosition:destination.scrollGeneration != scrollGeneration];
                 else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
                 else [self openChoice:batch.choices.firstObject text:nil hit:nil];
                 if (destination && !saved && urls.count == 1 && GAFontURLIsFont(urls.firstObject))
@@ -769,7 +771,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     NSMutableDictionary *updated = lists.mutableCopy ?: [NSMutableDictionary dictionary];
     updated[name] = snapshot;
     [self storeComparisons:updated newest:name];
-    owner.window.title = name;
+    owner.listName = name;
 }
 
 - (void)restoreComparison:(NSMenuItem *)sender {

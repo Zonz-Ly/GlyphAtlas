@@ -47,6 +47,7 @@
 "Move Font" = "ཡིག་གཟུགས་སྤོ་བ།";
 "Switch List" = "ཐོ་གཞུང་བརྗེ་བ།";
 "Save Comparison…" = "ད་ལྟའི་ཐོ་གཞུང་ཉར།…";
+"%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "ཐོ་གཞུང་གི་གྲངས་ཀ %lu → %lu";
 "No Saved Comparisons" = "ཉར་བའི་ཐོ་གཞུང་མེད།";
 "Cannot Open Font" = "ཡིག་གཟུགས་ཁ་ཕྱེ་མ་ཐུབ";

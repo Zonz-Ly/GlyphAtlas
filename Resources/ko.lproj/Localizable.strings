@@ -47,6 +47,7 @@
 "Move Font" = "서체 이동";
 "Switch List" = "목록 전환";
 "Save Comparison…" = "현재 목록 저장…";
+"%@ (%lu)" = "%@ (%lu개)";
 "List size %lu → %lu" = "%lu개 → %lu개";
 "No Saved Comparisons" = "저장된 목록 없음";
 "Cannot Open Font" = "서체를 열 수 없음";

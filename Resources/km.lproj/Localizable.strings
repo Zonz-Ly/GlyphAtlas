@@ -47,6 +47,7 @@
 "Move Font" = "ផ្លាស់ទីពុម្ពអក្សរ";
 "Switch List" = "ប្ដូរបញ្ជី";
 "Save Comparison…" = "រក្សាទុកបញ្ជីបច្ចុប្បន្ន…";
+"%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "ចំនួនធាតុ %lu → %lu";
 "No Saved Comparisons" = "គ្មានបញ្ជីដែលបានរក្សាទុក";
 "Cannot Open Font" = "មិនអាចបើកពុម្ពអក្សរបានទេ";

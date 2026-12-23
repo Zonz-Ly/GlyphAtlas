@@ -47,6 +47,7 @@
 "Move Font" = "Sposta font";
 "Switch List" = "Cambia elenco";
 "Save Comparison…" = "Salva confronto…";
+"%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Numero di elementi %lu → %lu";
 "No Saved Comparisons" = "Nessun confronto salvato";
 "Cannot Open Font" = "Impossibile aprire il font";
