@@ -1581,21 +1581,22 @@ static NSInteger GAGlyphStartInLine(NSTextLineFragment *line, NSInteger index) {
     return index;
 }
 
-static NSUInteger GADisplayIndexAtPoint(NSTextView *view, NSPoint local, CGFloat firstBaselineOffset,
-    BOOL groupGlyphs) {
+static NSUInteger GAIndexAtPoint(NSTextView *view, NSPoint local, CGFloat firstBaselineOffset,
+    NSUInteger (^sampleIndex)(NSTextLineFragment *, NSUInteger, NSInteger)) {
     NSPoint containerOrigin = view.textContainerOrigin;
     local.x -= containerOrigin.x;
     local.y -= containerOrigin.y;
     NSTextLayoutManager *layoutManager = view.textLayoutManager;
     NSTextContentManager *contentManager = layoutManager.textContentManager;
     id<NSTextLocation> documentStart = contentManager.documentRange.location;
-    __block NSInteger hitIndex = NSNotFound;
+    __block NSUInteger hitIndex = NSNotFound;
     [layoutManager enumerateTextLayoutFragmentsFromLocation:nil
                                                     options:0
                                                 usingBlock:^BOOL(NSTextLayoutFragment *fragment) {
         NSInteger fragmentStart =
             [contentManager offsetFromLocation:documentStart
                                     toLocation:fragment.rangeInElement.location];
+        if (fragmentStart < 0) return YES;
         for (NSTextLineFragment *line in fragment.textLineFragments) {
             CGRect typographic = line.typographicBounds;
             CGPoint linePoint = CGPointMake(
@@ -1618,24 +1619,49 @@ static NSUInteger GADisplayIndexAtPoint(NSTextView *view, NSPoint local, CGFloat
             }
             if (line.characterRange.length)
                 relative = MIN(relative, (NSInteger)NSMaxRange(line.characterRange) - 1);
-            if (groupGlyphs) relative = GAGlyphStartInLine(line, relative);
-            hitIndex = fragmentStart + relative;
+            hitIndex = sampleIndex ? sampleIndex(line, fragmentStart, relative) : fragmentStart + relative;
             return NO;
         }
         return YES;
     }];
-    return hitIndex < 0 ? NSNotFound : (NSUInteger)hitIndex;
+    return hitIndex;
 }
 
 NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point, NSArray<NSNumber *> *sourceIndices,
     NSString *text) {
-    NSUInteger index = GADisplayIndexAtPoint(view, point, 0, YES);
-    if (index >= view.string.length) return NSNotFound;
-    if (sourceIndices.count) index = sourceIndices[index].unsignedIntegerValue;
-    if (index >= text.length) return NSNotFound;
-    index = [text rangeOfComposedCharacterSequenceAtIndex:index].location;
-    return [NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:[text characterAtIndex:index]]
-        ? NSNotFound : index;
+    return GAIndexAtPoint(view, point, 0, ^NSUInteger(NSTextLineFragment *line, NSUInteger offset, NSInteger hit) {
+        NSUInteger start = GAGlyphStartInLine(line, hit);
+        NSUInteger display = offset + start;
+        NSUInteger length = sourceIndices.count ?: view.string.length;
+        if (display >= length) return NSNotFound;
+        NSUInteger index = sourceIndices.count ? sourceIndices[display].unsignedIntegerValue : display;
+        if (index >= text.length) return NSNotFound;
+        index = [text rangeOfComposedCharacterSequenceAtIndex:index].location;
+        unichar c = [text characterAtIndex:index];
+        NSCharacterSet *spaces = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+        if (![spaces characterIsMember:c]) return index;
+        if (c == '\t' || [NSCharacterSet.newlineCharacterSet characterIsMember:c]) return NSNotFound;
+
+        // An interword space has an advance and text on both sides on this
+        // actual line. Wrapped trailing spaces can still have a hit box.
+        NSRange range = line.characterRange;
+        if (NSMaxRange(range) > length - offset || start <= range.location || start + 1 >= NSMaxRange(range) ||
+            [line locationForCharacterAtIndex:start].x == [line locationForCharacterAtIndex:start + 1].x)
+            return NSNotFound;
+        NSUInteger first = offset + range.location, last = offset + NSMaxRange(range) - 1;
+        if (sourceIndices.count) {
+            first = sourceIndices[first].unsignedIntegerValue;
+            last = sourceIndices[last].unsignedIntegerValue;
+        }
+        if (first >= index || last <= index || last >= text.length) return NSNotFound;
+        NSCharacterSet *content = spaces.invertedSet;
+        if ([text rangeOfCharacterFromSet:content options:NSBackwardsSearch
+                                   range:NSMakeRange(first, index - first)].location == NSNotFound ||
+            [text rangeOfCharacterFromSet:content options:0
+                                   range:NSMakeRange(index + 1, last - index)].location == NSNotFound)
+            return NSNotFound;
+        return index;
+    });
 }
 
 // Read the clicked preview's actual glyphs, including vertical forms and ligatures.
@@ -1688,7 +1714,7 @@ BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices, NS
         return nil;
     }
     NSPoint local = [self.textView convertPoint:point fromView:self];
-    NSUInteger hitIndex = GADisplayIndexAtPoint(self.textView, local, self.textView.firstBaselineOffset, NO);
+    NSUInteger hitIndex = GAIndexAtPoint(self.textView, local, self.textView.firstBaselineOffset, nil);
     if (hitIndex >= self.displaySourceIndices.count) return nil;
     NSUInteger sourceIndex = self.displaySourceIndices[hitIndex].unsignedIntegerValue;
     if (sourceIndex == NSNotFound) return nil;

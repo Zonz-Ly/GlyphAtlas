@@ -1006,7 +1006,11 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self.list reloadData];
     [self setToolbarJoined:self.pinnedSample && !self.vertical];
     self.list.backgroundView.needsDisplay = YES;
-    if (!reordered) [self fitText];
+    if (!reordered) {
+        // A previous limiting font may no longer be in this list.
+        self.currentFit = nil;
+        [self fitText];
+    }
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 
@@ -1787,7 +1791,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)fitText {
     [self.fits removeAllObjects];
     self.otherDirectionFit = nil;
-    self.currentFit = nil;
+    // With the same rows, fitDepth remeasures the previous limiting fonts
+    // first. Only their identities carry over to the new text.
     [self fitDepth];
 }
 
@@ -1842,7 +1847,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         }
         return;
     }
-    NSArray *first = self.currentFit.limitingSamples ?: self.initialSamples;
+    NSArray *first = self.currentFit.limitingSamples;
+    if (!first.count) first = self.initialSamples;
     GAComparisonFit *fit = [[GAComparisonFit alloc] initWithArea:area vertical:self.vertical];
     self.currentFit = fit;
     for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
