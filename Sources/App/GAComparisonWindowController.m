@@ -877,8 +877,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return self.displaySamples.count > self.samples.count ? GAComparisonPinTemporary : GAComparisonPinInList;
 }
 
-- (void)reloadDisplay {
-    [self endComparison];
+- (void)reloadDisplayKeepingComparison:(BOOL)keep {
+    if (!keep) [self endComparison];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     NSArray *previous = self.displaySamples;
     self.displaySamples = [self rowsForDisplay];
@@ -956,7 +956,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         CGFloat position = [self positionAfterUnpinning:[self readingPositionAtFraction:0.5]];
         self.pinnedSample = nil;
         self.positionBeforePin = nil;
-        [self reloadDisplay];
+        [self reloadDisplayKeepingComparison:NO];
         [self selectSample:selection restoringPosition:position];
         return;
     }
@@ -967,7 +967,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     CGFloat unpinned = [self positionAfterUnpinning:position];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     self.pinnedSample = sample;
-    [self reloadDisplay];
+    [self reloadDisplayKeepingComparison:NO];
     if (anchor && anchor != sample)
         [self restoreReadingPosition:[self positionForSample:anchor previousPosition:position] atFraction:0.5];
     else [self.list layoutSubtreeIfNeeded];
@@ -994,10 +994,10 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return samples;
 }
 
-- (void)loadSamples:(NSArray *)samples {
+- (void)loadSamples:(NSArray *)samples keepingComparison:(BOOL)keep {
     self.positionBeforePin = nil;
     self.samples = samples.mutableCopy;
-    [self reloadDisplay];
+    [self reloadDisplayKeepingComparison:keep];
     if (self.listChanged) self.listChanged();
 }
 
@@ -1019,7 +1019,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             break;
         }
     }
-    [self loadSamples:samples];
+    [self loadSamples:samples keepingComparison:NO];
     // Revealing the always-visible pin would leave the previous list scrolled.
     NSUInteger first = self.pinnedSample ? 1 : 0;
     if (first >= self.displaySamples.count) return;
@@ -1065,7 +1065,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         } else if (!current && pin && [samples containsObject:pin] && ![target.samples containsObject:pin]) {
             target.pinnedSample = pin;
         }
-        [target loadSamples:samples];
+        [target loadSamples:samples keepingComparison:NO];
         // A later pin can shift the restored row. If it is itself pinned, keep the old position.
         CGFloat restored = pin != target.pinnedSample && anchor && anchor != target.pinnedSample
             ? [target positionForSample:anchor previousPosition:position] : position;
@@ -1113,7 +1113,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
     CGFloat position = [self readingPositionAtFraction:0.5];
     GAComparisonSample *previous = self.selectedRow;
-    [self loadSamples:samples];
+    // A background addition can finish while Space is held. Follow the same
+    // occurrence even when the new rows are inserted ahead of it.
+    BOOL comparing = self.comparing;
+    GAComparisonSample *anchor = comparing ? [self sampleAtReadingPosition:position] : nil;
+    [self loadSamples:samples keepingComparison:comparing];
+    if (comparing) {
+        if (anchor) position = [self positionForSample:anchor previousPosition:position];
+        [self selectSample:previous restoringPosition:position];
+        return;
+    }
     // Matching a temporary pin can absorb one of the new rows.
     GAComparisonSample *first = added.firstObject;
     if (first == self.pinnedSample) first = added.count > 1 ? added[1] : nil;
@@ -1167,7 +1176,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     NSMutableArray *samples = self.samples.mutableCopy;
     [samples removeObjectIdenticalTo:sample];
-    [self loadSamples:samples];
+    [self loadSamples:samples keepingComparison:NO];
     [self selectSample:selection restoringPosition:position];
 }
 

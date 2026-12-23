@@ -129,7 +129,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
 
 // A font update can add or remove a name at the saved position. Restore
 // unnamed positions only when every axis still exists and accepts its value.
-static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes, NSString **failure) {
+static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes, NSDictionary **failure) {
     NSMutableDictionary *coords = [NSMutableDictionary dictionary];
     NSMutableSet *invalid = [NSMutableSet setWithArray:axes.allKeys];
     for (NSDictionary *axis in base.resource.axes) {
@@ -145,7 +145,7 @@ static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes,
         coords[tag] = value;
     }
     if (invalid.count) {
-        *failure = GAFontAxisLabel(axes, invalid.allObjects);
+        *failure = [axes dictionaryWithValuesForKeys:invalid.allObjects];
         return nil;
     }
     return [[GAFontChoice alloc] initWithURL:base.url reference:base.fileReference
@@ -186,11 +186,13 @@ static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes,
             NSString *path = ref[@"file"], *face = ref[@"face"];
             // Only blame a face or its coordinates when the file was readable.
             GAFontChoice *base = facesByFile[path][face];
-            NSString *detail = facesByFile[path] ? face : @"";
-            if (base) choice = GAChoiceAtSavedAxes(base, ref[@"axes"], &detail);
+            NSDictionary *invalid = nil;
+            if (base) choice = GAChoiceAtSavedAxes(base, ref[@"axes"], &invalid);
             if (!choice) {
                 [missingPaths addObject:path];
-                [missing addObject:@[path, detail]];
+                BOOL showFace = facesByFile[path] && (!base || facesByFile[path].count > 1);
+                // Deduplicate exact failures before rounding the displayed coordinates.
+                [missing addObject:@[@[path, showFace ? face : @""], invalid ?: @{}]];
                 continue;
             }
             byID[ref] = choice;
@@ -198,9 +200,16 @@ static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes,
         [ordered addObject:choice];
     }
     NSDictionary *labels = GAFontPathLabels(missingPaths);
-    NSMutableArray *failures = [NSMutableArray array];
+    NSMutableArray *groups = [NSMutableArray array], *positions = [NSMutableArray array];
     for (NSArray *entry in missing) {
-        NSString *label = labels[entry[0]], *detail = entry[1];
+        [groups addObject:entry[0]];
+        [positions addObject:entry[1]];
+    }
+    NSArray<NSString *> *axes = GAFontAxisLabels(positions, groups);
+    NSMutableArray *failures = [NSMutableArray array];
+    for (NSUInteger i = 0; i < groups.count; i++) {
+        NSString *label = labels[groups[i][0]], *detail = groups[i][1];
+        if (axes[i].length) detail = detail.length ? [detail stringByAppendingFormat:@", %@", axes[i]] : axes[i];
         [failures addObject:detail.length ? [label stringByAppendingFormat:@" (%@)", detail] : label];
     }
     batch->_choices = ordered.copy;

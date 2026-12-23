@@ -130,14 +130,44 @@ static NSString *GAAxisTag(NSNumber *identifier) {
     return [[NSString alloc] initWithBytes:&tag length:sizeof(tag) encoding:NSASCIIStringEncoding];
 }
 
-NSString *GAFontAxisLabel(NSDictionary *axes, NSArray<NSString *> *keys) {
+static NSString *GAFontAxisLabel(NSDictionary *axes, NSNumberFormatter *formatter) {
     NSMutableArray *values = [NSMutableArray array];
-    for (NSString *key in [keys sortedArrayUsingSelector:@selector(compare:)]) {
+    for (NSString *key in [axes.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         NSString *tag = GAAxisTag(@(key.longLongValue)) ?: key;
         NSNumber *value = axes[key];
-        [values addObject:value ? [NSString stringWithFormat:@"%@ %@", tag, value] : tag];
+        // A newly required axis may have no saved value.
+        NSString *number = [value isKindOfClass:NSNumber.class]
+            ? [formatter stringFromNumber:value] ?: value.stringValue : nil;
+        [values addObject:number ? [NSString stringWithFormat:@"%@ %@", tag, number] : tag];
     }
     return [values componentsJoinedByString:@", "];
+}
+
+NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions, NSArray *groups) {
+    if (!positions.count) return @[];
+    NSNumberFormatter *formatter = GANewAxisValueFormatter();
+    NSMutableArray *labels = [NSMutableArray arrayWithCapacity:positions.count];
+    NSMutableArray *keys = [NSMutableArray arrayWithCapacity:positions.count];
+    NSSet *pending = nil;
+    while (YES) {
+        NSMutableDictionary *first = [NSMutableDictionary dictionary];
+        NSMutableSet *collisions = [NSMutableSet set];
+        for (NSUInteger i = 0; i < positions.count; i++) {
+            if (pending && ![pending containsObject:keys[i]]) continue;
+            NSString *label = GAFontAxisLabel(positions[i], formatter);
+            labels[i] = label;
+            if (!formatter) continue;
+            id key = groups ? (id)@[groups[i], label] : label;
+            keys[i] = key;
+            if (!first[key]) first[key] = positions[i];
+            else if (![first[key] isEqual:positions[i]]) [collisions addObject:key];
+        }
+        if (!collisions.count) return labels;
+        // Refine only ambiguous labels. Fall back to the exact number for very close doubles.
+        pending = collisions;
+        if (formatter.maximumFractionDigits < 17) formatter.maximumFractionDigits++;
+        else formatter = nil;
+    }
 }
 
 @implementation GAFontResource

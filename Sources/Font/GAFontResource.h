@@ -16,8 +16,9 @@ FOUNDATION_EXPORT NSError * _Nullable GACopyFontFile(NSURL * _Nullable reference
     NSURL *openedURL, NSURL *destination, BOOL replace);
 
 FOUNDATION_EXPORT NSNumberFormatter *GANewAxisValueFormatter(void);
-/// Axis tags and values for the specified keys of a comparison reference.
-FOUNDATION_EXPORT NSString *GAFontAxisLabel(NSDictionary *axes, NSArray<NSString *> *keys);
+/// Format the displayed axes in order. Only distinguish values within the same file and face.
+FOUNDATION_EXPORT NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions,
+                                                       NSArray * _Nullable groups);
 
 @interface GAFontInstance : NSObject
 @property (nonatomic, copy, readonly) NSString *name;

@@ -57,8 +57,14 @@
             if (![first[key] isEqual:axes[key]]) [different addObject:key];
     }
     if (!different.count) return;
-    for (GAComparisonSample *sample in group) {
-        NSString *values = GAFontAxisLabel(sample.choice.reference[@"axes"], different.allObjects);
+    NSArray *keys = different.allObjects;
+    NSMutableArray *positions = [NSMutableArray arrayWithCapacity:group.count];
+    for (GAComparisonSample *sample in group)
+        [positions addObject:[sample.choice.reference[@"axes"] dictionaryWithValuesForKeys:keys]];
+    NSArray *labels = GAFontAxisLabels(positions, nil);
+    for (NSUInteger i = 0; i < group.count; i++) {
+        GAComparisonSample *sample = group[i];
+        NSString *values = labels[i];
         sample.sourceLabel = sample.sourceLabel ? [sample.sourceLabel stringByAppendingFormat:@", %@", values] : values;
         if (sample.compactSourceLabel)
             sample.compactSourceLabel = [sample.compactSourceLabel stringByAppendingFormat:@", %@", values];
