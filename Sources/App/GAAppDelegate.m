@@ -360,7 +360,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion {
     BOOL reuseWindow = target != nil;
     // Capture the originating window before the background read can change focus.
-    NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
+    NSDictionary *colors = reuseWindow ? nil : (saved[@"colors"] ?: self.activeMainWindowController.previewColors.representation);
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
         return saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
@@ -815,8 +815,11 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     NSMutableDictionary *saved = [[self.preferences dictionaryForKey:GAComparisonsKey][sender.representedObject] mutableCopy];
     if (!saved) return;
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
-    // Both the toolbar and File menu use the normal full restore for Shift-open.
-    if (GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift)) owner = nil;
+    if (owner && GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift)) {
+        // This copy is only for opening. Saved lists stay independent of window colors.
+        saved[@"colors"] = owner.previewColors.representation;
+        owner = nil;
+    }
     if (!self.panelDestination) [self.openPanel cancel:nil];
     saved[@"name"] = sender.representedObject;
     [self readURLs:nil saved:saved addingTo:owner at:nil];
