@@ -358,13 +358,15 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     BOOL reuseWindow = target != nil;
     // Capture the originating window before the background read can change focus.
     NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
-    NSProgress *progress = target.fontReads;
+    NSProgress *progress = [target beginFontReadForListSwitch:saved != nil];
     __weak GAComparisonWindowController *weakTarget = target;
     if (!reuseWindow) self.pendingWindowOpens++;
     dispatch_async(self.fontOpenQueue, ^{
         GAFontBatch *batch = saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
                                    : [GAFontBatch readURLs:urls progress:progress];
         dispatch_block_t apply = ^{
+            // A newer switch can arrive while this result waits for a drag to end.
+            if (progress.cancelled) return;
             GAComparisonWindowController *destination = weakTarget;
             if (reuseWindow && ![self.comparisons containsObject:destination]) return;
             if (batch.choices.count) {
@@ -736,26 +738,38 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         NSString *name = trimmedName();
         if (response != NSAlertFirstButtonReturn || !name.length || !owner.hasListFonts) return;
-        NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy] ?: [NSMutableDictionary dictionary];
-        NSDictionary *snapshot = owner.snapshot;
-        NSDictionary *saved = lists[name];
-        if (saved && ![saved isEqual:snapshot]) {
-            NSAlert *replace = [NSAlert new];
-            replace.messageText = name;
-            NSUInteger before = [saved[@"fonts"] count], after = [snapshot[@"fonts"] count];
-            if (after < before) {
-                replace.informativeText = [NSString localizedStringWithFormat:
-                    NSLocalizedString(@"List size %lu → %lu", @"Saved and replacement comparison item counts"),
-                    (unsigned long)before, (unsigned long)after];
-            }
-            [replace addButtonWithTitle:NSLocalizedString(@"Replace", @"Replace")];
-            [replace addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
-            if ([replace runModal] != NSAlertFirstButtonReturn) return;
-        }
-        lists[name] = snapshot;
-        [self storeComparisons:lists newest:name];
-        owner.window.title = name;
+        [self saveSnapshot:owner.snapshot named:name forComparison:owner replacing:nil];
     }];
+}
+
+- (void)saveSnapshot:(NSDictionary *)snapshot named:(NSString *)name
+       forComparison:(GAComparisonWindowController *)owner replacing:(NSDictionary *)confirmed {
+    if (![self.comparisons containsObject:owner]) return;
+    // Other windows can save while the sheet is open. Only replace the version
+    // the user confirmed, and merge the snapshot into the latest collection.
+    NSDictionary *lists = [self.preferences dictionaryForKey:GAComparisonsKey];
+    NSDictionary *saved = lists[name];
+    if (saved && ![saved isEqual:snapshot] && ![saved isEqual:confirmed]) {
+        NSAlert *replace = [NSAlert new];
+        replace.messageText = name;
+        NSUInteger before = [saved[@"fonts"] count], after = [snapshot[@"fonts"] count];
+        if (after < before) {
+            replace.informativeText = [NSString localizedStringWithFormat:
+                NSLocalizedString(@"List size %lu → %lu", @"Saved and replacement comparison item counts"),
+                (unsigned long)before, (unsigned long)after];
+        }
+        [replace addButtonWithTitle:NSLocalizedString(@"Replace", @"Replace")];
+        [replace addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
+        [replace beginSheetModalForWindow:owner.window completionHandler:^(NSModalResponse response) {
+            if (response == NSAlertFirstButtonReturn)
+                [self saveSnapshot:snapshot named:name forComparison:owner replacing:saved];
+        }];
+        return;
+    }
+    NSMutableDictionary *updated = lists.mutableCopy ?: [NSMutableDictionary dictionary];
+    updated[name] = snapshot;
+    [self storeComparisons:updated newest:name];
+    owner.window.title = name;
 }
 
 - (void)restoreComparison:(NSMenuItem *)sender {

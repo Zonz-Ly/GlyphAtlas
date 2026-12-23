@@ -21,7 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
-@property (nonatomic, readonly) NSProgress *fontReads;
+- (NSProgress *)beginFontReadForListSwitch:(BOOL)switching;
 - (void)afterRowDrag:(dispatch_block_t)work;
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)insertion;
 - (BOOL)canZoomBy:(CGFloat)factor;

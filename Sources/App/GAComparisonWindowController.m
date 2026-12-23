@@ -82,9 +82,11 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, copy) void (^pendingPosition)(GAComparisonWindowController *);
 @property (nonatomic, weak) GAComparisonSample *pendingSelection;
 @property (nonatomic) CGFloat pinchBoundary;
+@property (nonatomic, strong) NSHashTable<NSProgress *> *fontReads;
+@property (nonatomic, weak) NSProgress *pendingSwitch;
 @property (nonatomic, strong) NSMutableArray<dispatch_block_t> *deferredLoads;
 @property (nonatomic, copy) NSIndexSet *dragSources;
-@property (nonatomic, strong) GAFontChoice *draggedChoice;
+@property (nonatomic, strong) GAComparisonSample *draggedSample;
 @property (nonatomic, copy) NSIndexSet *dragSlots;
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
@@ -207,9 +209,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     BOOL accepted;
     if (GAIsComparisonTransfer(sender, self)) {
         GAComparisonWindowController *owner = (id)self.windowController;
-        GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedChoice;
+        GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedSample.choice;
         accepted = choice != nil;
-        if (choice) [owner insertChoices:@[choice] at:owner.dropInsertion];
+        if (choice) {
+            owner.pendingSwitch = nil;
+            [owner insertChoices:@[choice] at:owner.dropInsertion];
+        }
     } else {
         accepted = [super performDragOperation:sender];
     }
@@ -610,7 +615,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _pendingInsertions = NSHashTable.weakObjectsHashTable;
-    _fontReads = [NSProgress discreteProgressWithTotalUnitCount:-1];
+    _fontReads = NSHashTable.weakObjectsHashTable;
     _listsMenu = menu;
     _displaySamples = @[];
     _depth = GAComparisonDepth([(settings[@"depth"] ?: defaults[@"depth"]) doubleValue] ?: GADefaultPreviewDepth);
@@ -946,6 +951,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)pinSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
     if (![self.displaySamples containsObject:sample]) return;
+    self.pendingSwitch = nil;
     if (sample == self.pinnedSample) {
         GAComparisonSample *selection = self.selectedRow;
         if (selection == sample) selection = nil;
@@ -1030,6 +1036,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // Keep the existing samples alive for undo, including duplicate rows and missing files.
 // A saved list restores its text and layout only when opening a new window.
 - (void)recordListChange:(GAComparisonChange)change {
+    // Reads already in flight must not interrupt a newer sequence of switches.
+    if (change != GAComparisonSwitchList && change != GAComparisonAddFonts) self.pendingSwitch = nil;
     NSString *action;
     switch (change) {
         case GAComparisonAddFonts: action = NSLocalizedString(@"Add Fonts", @"Undo adding comparison fonts"); break;
@@ -1039,16 +1047,19 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         case GAComparisonSwitchList: action = NSLocalizedString(@"Switch List", @"Undo switching comparison lists"); break;
     }
     NSArray *samples = self.samples.copy;
-    GAComparisonSample *selection = self.selectedRow;
+    // AppKit has already moved the selection to the drop slot, but displaySamples
+    // still has the original order until the move is committed.
+    BOOL moving = change == GAComparisonMoveFont && self.draggedSample;
+    GAComparisonSample *selection = moving ? self.draggedSample : self.selectedRow;
     GAComparisonSample *pin = self.pinnedSample;
     BOOL switching = change == GAComparisonSwitchList;
     NSString *title = switching ? self.window.title : nil;
     // Edge scrolling may have moved the list by the time a drop is accepted.
-    CGFloat position = change == GAComparisonMoveFont && self.dragSources
-        ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
+    CGFloat position = moving ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     [self.inputEditor breakUndoCoalescing];
     [self.window.undoManager registerUndoWithTarget:self handler:^(GAComparisonWindowController *target) {
+        target.pendingSwitch = nil;
         [target recordListChange:change];
         if (title) target.window.title = title;
         // Rows kept only by undo can have moved while they were off the list.
@@ -1367,6 +1378,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)updateInputText {
     NSString *text = GAModelStringFromFieldText(self.inputEditor.textStorage);
     if ([self.inputText isEqual:text]) return;
+    self.pendingSwitch = nil;
     [self endComparison];
     CGFloat first = self.pinnedSample ? 1 : 0;
     CGFloat fraction = 0.5;
@@ -1411,7 +1423,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)windowDidBecomeKey:(NSNotification *)notification { [self refreshFileLocations]; }
 - (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
 - (void)windowWillClose:(NSNotification *)notification {
-    [self.fontReads cancel];
+    for (NSProgress *read in self.fontReads) [read cancel];
     self.deferredLoads = nil;
     [self endComparison];
     self.currentFit = nil;
@@ -1758,18 +1770,30 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return item;
 }
 
-#pragma mark - Reordering
+#pragma mark - Background reads
+
+- (NSProgress *)beginFontReadForListSwitch:(BOOL)switching {
+    // Only adjacent switches supersede one another. An addition or edit
+    // detaches the previous request without cancelling it.
+    if (switching) [self.pendingSwitch cancel];
+    NSProgress *read = [NSProgress discreteProgressWithTotalUnitCount:-1];
+    self.pendingSwitch = switching ? read : nil;
+    [self.fontReads addObject:read];
+    return read;
+}
 
 - (void)afterRowDrag:(dispatch_block_t)work {
     if (self.deferredLoads) [self.deferredLoads addObject:work];
     else work();
 }
 
+#pragma mark - Reordering
+
 - (void)beginRowDrag:(NSIndexPath *)path {
     self.deferredLoads = [NSMutableArray array];
     self.dragStartPosition = [self readingPositionAtFraction:0.5];
     self.dragSources = [NSIndexSet indexSetWithIndex:path.item];
-    self.draggedChoice = self.displaySamples[[self oppositeIndex:path.item]].choice;
+    self.draggedSample = self.displaySamples[[self oppositeIndex:path.item]];
 }
 
 - (void)liftDraggedRow {
@@ -1985,7 +2009,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     self.dragPreview = nil;
     self.dragSlots = nil;
     self.dragSources = nil;
-    self.draggedChoice = nil;
+    self.draggedSample = nil;
     [self updateVisibleItemsRefreshingText:NO];
 }
 @end
