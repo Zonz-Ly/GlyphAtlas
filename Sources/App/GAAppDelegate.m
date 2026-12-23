@@ -365,7 +365,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         GAFontBatch *batch = saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
                                    : [GAFontBatch readURLs:urls progress:progress];
         dispatch_block_t apply = ^{
-            // A newer switch can arrive while this result waits for a drag to end.
+            // A newer switch can supersede a result waiting for a drag or save.
             if (progress.cancelled) return;
             GAComparisonWindowController *destination = weakTarget;
             if (reuseWindow && ![self.comparisons containsObject:destination]) return;
@@ -400,7 +400,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!reuseWindow) self.pendingWindowOpens--;
             if (!batch || progress.cancelled) return;
-            if (reuseWindow) [weakTarget afterRowDrag:apply];
+            if (reuseWindow) [weakTarget applyFontLoad:apply];
             else apply();
         });
     });
@@ -734,7 +734,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         usingBlock:^(__unused NSNotification *notification) {
             confirm.enabled = trimmedName().length > 0;
         }];
-    [alert beginSheetModalForWindow:owner.window completionHandler:^(NSModalResponse response) {
+    [owner presentSaveSheet:alert completion:^(NSModalResponse response) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         NSString *name = trimmedName();
         if (response != NSAlertFirstButtonReturn || !name.length || !owner.hasListFonts) return;
@@ -760,7 +760,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         }
         [replace addButtonWithTitle:NSLocalizedString(@"Replace", @"Replace")];
         [replace addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
-        [replace beginSheetModalForWindow:owner.window completionHandler:^(NSModalResponse response) {
+        [owner presentSaveSheet:replace completion:^(NSModalResponse response) {
             if (response == NSAlertFirstButtonReturn)
                 [self saveSnapshot:snapshot named:name forComparison:owner replacing:saved];
         }];

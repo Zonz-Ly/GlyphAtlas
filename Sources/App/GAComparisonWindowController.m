@@ -84,6 +84,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic) CGFloat pinchBoundary;
 @property (nonatomic, strong) NSHashTable<NSProgress *> *fontReads;
 @property (nonatomic, weak) NSProgress *pendingSwitch;
+@property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, strong) NSMutableArray<dispatch_block_t> *deferredLoads;
 @property (nonatomic, copy) NSIndexSet *dragSources;
 @property (nonatomic, strong) GAComparisonSample *draggedSample;
@@ -116,6 +117,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSRect)viewport;
 - (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
+- (nullable NSTextView *)focusInputEditor;
 - (void)pasteText;
 @end
 
@@ -534,6 +536,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     else [NSApp presentError:error];
 }
 - (void)paste:(id)sender { [self.owner pasteText]; }
+- (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
 
 - (void)scrollWheel:(NSEvent *)event {
     if (NSIsEmptyRect(self.owner.viewport)) return;
@@ -1058,7 +1061,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     CGFloat position = moving ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     [self.inputEditor breakUndoCoalescing];
-    [self.window.undoManager registerUndoWithTarget:self handler:^(GAComparisonWindowController *target) {
+    void (^restore)(GAComparisonWindowController *) = ^(GAComparisonWindowController *target) {
         target.pendingSwitch = nil;
         [target recordListChange:change];
         if (title) target.window.title = title;
@@ -1081,8 +1084,24 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         CGFloat restored = pin != target.pinnedSample && anchor && anchor != target.pinnedSample
             ? [target positionForSample:anchor previousPosition:position] : position;
         [target selectSample:selection restoringPosition:restored];
-    }];
-    [self.window.undoManager setActionName:action];
+    };
+    // A drop and several completed reads may all commit in the same event.
+    // Give each its own top-level group, leaving undo/redo and nested edits alone.
+    NSUndoManager *manager = self.window.undoManager;
+    BOOL isolate = manager.undoRegistrationEnabled && manager.groupsByEvent && manager.groupingLevel == 0;
+    if (isolate) {
+        manager.groupsByEvent = NO;
+        [manager beginUndoGrouping];
+    }
+    @try {
+        [manager registerUndoWithTarget:self handler:restore];
+        [manager setActionName:action];
+    } @finally {
+        if (isolate) {
+            [manager endUndoGrouping];
+            manager.groupsByEvent = YES;
+        }
+    }
 }
 
 - (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name {
@@ -1333,13 +1352,18 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (BOOL)canUseSavedText { return YES; }
 
-- (void)insertText:(NSString *)text append:(BOOL)append {
-    if (!GAEndInputEditingOutsideWindow(self.window)) return;
+- (NSTextView *)focusInputEditor {
+    if (!GAEndInputEditingOutsideWindow(self.window)) return nil;
     if (!self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
-    if (!self.input.currentEditor && ![self.window makeFirstResponder:self.input]) return;
+    if (!self.input.currentEditor && ![self.window makeFirstResponder:self.input]) return nil;
     [self prepareInputEditor];
+    return (NSTextView *)self.input.currentEditor;
+}
+
+- (void)insertText:(NSString *)text append:(BOOL)append {
+    NSTextView *editor = [self focusInputEditor];
+    if (!editor) return;
     // The editor may include marked text that hasn't reached the preview yet.
-    NSTextView *editor = (NSTextView *)self.input.currentEditor;
     NSUInteger length = editor.string.length;
     [editor insertText:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
 }
@@ -1782,15 +1806,35 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return read;
 }
 
-- (void)afterRowDrag:(dispatch_block_t)work {
-    if (self.deferredLoads) [self.deferredLoads addObject:work];
-    else work();
+- (void)applyFontLoad:(dispatch_block_t)work {
+    if (!self.loadDeferrals) {
+        work();
+        return;
+    }
+    if (!self.deferredLoads) self.deferredLoads = [NSMutableArray array];
+    [self.deferredLoads addObject:work];
+}
+
+- (void)resumeFontLoads {
+    if (--self.loadDeferrals) return;
+    NSArray *waiting = self.deferredLoads;
+    self.deferredLoads = nil;
+    for (dispatch_block_t work in waiting) work();
+}
+
+- (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse))completion {
+    self.loadDeferrals++;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        // The naming sheet can open a replacement sheet in its completion.
+        completion(response);
+        [self resumeFontLoads];
+    }];
 }
 
 #pragma mark - Reordering
 
 - (void)beginRowDrag:(NSIndexPath *)path {
-    self.deferredLoads = [NSMutableArray array];
+    self.loadDeferrals++;
     self.dragStartPosition = [self readingPositionAtFraction:0.5];
     self.dragSources = [NSIndexSet indexSetWithIndex:path.item];
     self.draggedSample = self.displaySamples[[self oppositeIndex:path.item]];
@@ -1967,13 +2011,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (moved) {
         [self recordListChange:GAComparisonMoveFont];
         self.positionBeforePin = nil;
-        self.displaySamples = self.dragPreview;
         if (self.pinnedSample) {
-            NSUInteger pin = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
-            self.samples = self.dragPreview.mutableCopy;
-            [self.samples removeObjectAtIndex:0];
-            if (pin != NSNotFound) [self.samples insertObject:self.pinnedSample atIndex:pin];
+            // Move past the same neighbor in the saved order. The pin stays
+            // between its original neighbors, even when the drag crosses it.
+            GAComparisonSample *neighbor = self.displaySamples[[self oppositeIndex:slots.firstIndex]];
+            NSUInteger target = [self.samples indexOfObjectIdenticalTo:neighbor];
+            [self.samples removeObjectIdenticalTo:self.draggedSample];
+            [self.samples insertObject:self.draggedSample atIndex:target];
         } else self.samples = self.dragPreview;
+        self.displaySamples = self.dragPreview;
         if (self.listChanged) self.listChanged();
     }
     [self finishReordering:YES];
@@ -1988,10 +2034,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         view.selectionIndexes = self.dragSources;
         [self finishReordering:NO];
     }
-    // An accepted move has already cleared dragSources in acceptDrop:.
-    NSArray *waiting = self.deferredLoads;
-    self.deferredLoads = nil;
-    for (dispatch_block_t work in waiting) work();
+    [self resumeFontLoads];
 }
 
 - (void)finishLanding:(BOOL)accepted {

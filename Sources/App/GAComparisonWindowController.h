@@ -22,7 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
 - (NSProgress *)beginFontReadForListSwitch:(BOOL)switching;
-- (void)afterRowDrag:(dispatch_block_t)work;
+- (void)applyFontLoad:(dispatch_block_t)work;
+- (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse response))completion;
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)insertion;
 - (BOOL)canZoomBy:(CGFloat)factor;
 - (void)zoomIn;
