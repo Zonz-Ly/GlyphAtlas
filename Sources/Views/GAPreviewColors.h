@@ -21,6 +21,7 @@ typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
 - (BOOL)followsSystemForRole:(GAPreviewColorRole)role;
 - (NSColor *)colorForRole:(GAPreviewColorRole)role;
 - (void)setColor:(NSColor *)color forRole:(GAPreviewColorRole)role;
+- (void)applyComparisonColors:(GAPreviewColors *)colors;
 - (void)followSystem;
 @end
 @protocol GAPreviewColorTarget <NSObject>

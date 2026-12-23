@@ -2128,6 +2128,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController applyPreviewColorRepresentation:representation];
 }
 
+- (void)applyComparisonColors:(GAPreviewColors *)colors {
+    [self.previewColors applyComparisonColors:colors];
+    [self.detailViewController refreshPreviewColors];
+}
+
 - (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
     [self.previewColors setColor:color forRole:role];
     [self.detailViewController refreshPreviewColors];

@@ -929,7 +929,7 @@ static NSWindow *GAFrontComparisonWindow(void) {
 - (void)refreshColors {
     [self updatePreviewBackground];
     self.list.backgroundView.needsDisplay = YES;
-    [self updateVisibleItemsRefreshingText:YES];
+    for (GAComparisonItem *item in self.list.visibleItems) [item refreshColors:self.previewColors];
 }
 
 - (void)applyPreviewColorRepresentation:(NSDictionary *)representation {

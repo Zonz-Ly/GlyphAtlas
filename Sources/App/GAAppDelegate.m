@@ -373,7 +373,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
             if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
             else if (reuseWindow) [destination insertChoices:batch.choices at:insertion preservingPosition:preservePosition];
             else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
-            else [self openChoice:batch.choices.firstObject text:nil hit:nil];
+            else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil];
             // A single folder must not add its first member to Open Recent.
             GAFontChoice *first = batch.choices.firstObject;
             if (destination && !saved && urls.count == 1 &&
@@ -443,15 +443,17 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     controller.listChanged = ^{ [weakSelf updateComparisonName:weakController]; };
     controller.listChanged();
     controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
-        [weakSelf openChoice:choice text:text hit:hit];
+        [weakSelf openChoice:choice text:text hit:hit comparisonColors:weakController.previewColors];
     };
     [controller showWindow:nil];
     [controller.window makeKeyAndOrderFront:nil];
     return controller;
 }
 
-- (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
+- (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit
+  comparisonColors:(GAPreviewColors *)colors {
     GAMainWindowController *controller = [[GAMainWindowController alloc] init];
+    if (colors) [controller applyComparisonColors:colors];
     [self.windowControllers addObject:controller];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(windowWillClose:)

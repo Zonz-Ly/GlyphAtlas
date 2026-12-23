@@ -23,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Commit an active VF value editor before capturing the fixed coordinates.
 - (nullable GAFontChoice *)fontChoiceForComparison;
 + (NSDictionary *)defaultPreviewColorRepresentation;
+- (void)applyComparisonColors:(GAPreviewColors *)colors;
 /// A comparison passes its text (possibly empty) to retain the chosen instance.
 - (void)loadChoice:(GAFontChoice *)choice comparisonText:(nullable NSString *)text
                hit:(nullable GAGlyphLayoutRun *)hit;

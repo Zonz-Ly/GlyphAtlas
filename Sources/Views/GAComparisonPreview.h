@@ -41,6 +41,7 @@ typedef NS_ENUM(NSInteger, GAComparisonPin) {
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
             colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin;
+- (void)refreshColors:(GAPreviewColors *)colors;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text;
 - (nullable GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text;
 - (void)showReference:(GAComparisonSample *)reference text:(NSString *)text pointSize:(CGFloat)pointSize

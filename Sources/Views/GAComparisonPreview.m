@@ -193,6 +193,15 @@
     return self;
 }
 
+- (void)refreshGlyphColor:(NSColor *)color {
+    if (_glyphColor == color) return;
+    _glyphColor = color;
+    // Preserve fixed glyphs, missing-glyph attachments and their source indices.
+    [self.textStorage addAttribute:NSForegroundColorAttributeName value:color
+                             range:NSMakeRange(0, self.textStorage.length)];
+    self.needsDisplay = YES;
+}
+
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text {
     return GAFontSampleIndexAtPoint(self, point, _sourceIndices, text);
 }
@@ -376,6 +385,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     GAComparisonTextView *_reference;
     NSString *_fullLabel;
     NSString *_compactSource;
+    NSUInteger _sourceSuffixLength;
 }
 - (void)loadView {
     self.view = [[GAComparisonRow alloc] initWithFrame:NSZeroRect];
@@ -439,6 +449,8 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
                              withString:_compactSource];
         fits = [self labelFits:label length:length];
     }
+    // Only the title can shrink from here. Keep the fitted suffix for recoloring.
+    _sourceSuffixLength = label.length - choice.title.length;
     // Preserve the distinguishing source, then the style or VF coordinates.
     if (!fits && title.length > family.length) {
         fits = [self shortenLabel:label range:NSMakeRange(0, family.length) length:length];
@@ -448,6 +460,27 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
         }
     }
     [_label setVertical:vertical length:length];
+}
+
+- (void)refreshColors:(GAPreviewColors *)colors {
+    NSColor *glyph = [colors colorForRole:GAPreviewColorGlyph];
+    [_preview refreshGlyphColor:glyph];
+    [_reference refreshGlyphColor:glyph];
+
+    NSTextStorage *label = _label.textStorage;
+    [label beginEditing];
+    [_label refreshGlyphColor:colors.comparisonTitleColor];
+    if (_sourceSuffixLength) {
+        [label addAttribute:NSForegroundColorAttributeName value:colors.comparisonSourceColor
+                      range:NSMakeRange(label.length - _sourceSuffixLength, _sourceSuffixLength)];
+    }
+    [label endEditing];
+    GAComparisonRow *row = (id)self.view;
+    if (row.pinnedColors) {
+        row.pinnedColors = colors;
+        row.needsDisplay = YES;
+        _pin.contentTintColor = colors.comparisonTitleColor;
+    }
 }
 
 static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14, GALabelGap = -2;
@@ -481,7 +514,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
             colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin {
     // Reused rows can enter a held comparison before AppKit sets their frame.
     _sampleSize = size;
-    // Any change to the sample, text, color or geometry invalidates the alternate.
+    // Any change to the sample, text or geometry invalidates the alternate.
     if (_reference) {
         [_reference.superview removeFromSuperview];
         _reference = nil;

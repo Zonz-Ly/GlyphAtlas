@@ -105,6 +105,12 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
     _overrides[@(role)] = role == GAPreviewColorBoundingBox ? color : [color colorWithAlphaComponent:1.0];
     if (role == GAPreviewColorGlyph) [self clearGlyphTints];
 }
+- (void)applyComparisonColors:(GAPreviewColors *)colors {
+    // Missing overrides restore system colors. Keep the receiving window's box color.
+    _overrides[@(GAPreviewColorGlyph)] = colors->_overrides[@(GAPreviewColorGlyph)];
+    _overrides[@(GAPreviewColorBackground)] = colors->_overrides[@(GAPreviewColorBackground)];
+    [self clearGlyphTints];
+}
 - (void)followSystem {
     [_overrides removeAllObjects];
     [self clearGlyphTints];
