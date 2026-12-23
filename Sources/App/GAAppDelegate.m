@@ -3,6 +3,7 @@
 #import "GAMainWindowController.h"
 #import "Font/GAFontResource.h"
 #import "Font/GAFontFeatures.h"
+#import "Views/GAAppKit.h"
 #import "Views/GAInput.h"
 #import "Views/GABoundingBoxView.h"
 #include <math.h>
@@ -359,19 +360,17 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     BOOL reuseWindow = target != nil;
     // Capture the originating window before the background read can change focus.
     NSDictionary *colors = reuseWindow ? nil : self.activeMainWindowController.previewColors.representation;
-    NSUInteger browsingGeneration = target.browsingGeneration;
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
         return saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
                      : [GAFontBatch readURLs:urls progress:progress];
     };
-    void (^apply)(GAFontBatch *) = ^(GAFontBatch *batch) {
+    void (^apply)(GAFontBatch *, BOOL) = ^(GAFontBatch *batch, BOOL preservePosition) {
         GAComparisonWindowController *destination = weakTarget;
         if (reuseWindow && ![self.comparisons containsObject:destination]) return;
         if (batch.choices.count) {
             if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
-            else if (reuseWindow) [destination insertChoices:batch.choices at:insertion
-                                         preservingPosition:destination.browsingGeneration != browsingGeneration];
+            else if (reuseWindow) [destination insertChoices:batch.choices at:insertion preservingPosition:preservePosition];
             else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
             else [self openChoice:batch.choices.firstObject text:nil hit:nil];
             // A single folder must not add its first member to Open Recent.
@@ -411,7 +410,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         GAFontBatch *batch = read(nil);
         dispatch_async(dispatch_get_main_queue(), ^{
             self.pendingWindowOpens--;
-            if (batch) apply(batch);
+            if (batch) apply(batch, NO);
         });
     });
 }
@@ -795,6 +794,8 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     if (!saved) return;
     GAComparisonMenu *menu = (id)sender.menu;
     GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
+    // Both the toolbar and File menu use the normal full restore for Shift-open.
+    if (GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift)) owner = nil;
     if (!self.panelDestination) [self.openPanel cancel:nil];
     saved[@"name"] = sender.representedObject;
     [self readURLs:nil saved:saved addingTo:owner at:nil];

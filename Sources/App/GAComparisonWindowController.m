@@ -56,7 +56,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // Reserve a place on the main thread before reading. A transferred face is ready immediately.
 @interface GAComparisonLoad : NSObject
 @property (nonatomic, strong) NSProgress *progress;
-@property (nonatomic, copy) dispatch_block_t apply;
+@property (nonatomic) BOOL preservePosition;
+@property (nonatomic, copy) void (^apply)(BOOL preservePosition);
 @end
 @implementation GAComparisonLoad
 @end
@@ -131,6 +132,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
+- (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
+- (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board;
 - (void)pasteFromClipboard;
 @end
 
@@ -315,24 +318,24 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 @end
 
 @implementation GAComparisonInputEditor
-- (GAFontChoice *)pasteableChoice {
-    return self.hasMarkedText ? nil : GAChoiceOnPasteboard(NSPasteboard.generalPasteboard);
+- (GAComparisonWindowController *)fontPasteTarget {
+    return self.hasMarkedText ? nil : (GAComparisonWindowController *)self.window.windowController;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(paste:) && self.pasteableChoice) return YES;
+    if (item.action == @selector(paste:) &&
+        [self.fontPasteTarget canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) return YES;
     return [super validateMenuItem:item];
 }
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(paste:) && self.pasteableChoice) return YES;
+    if (item.action == @selector(paste:) &&
+        [self.fontPasteTarget canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) return YES;
     return [super validateUserInterfaceItem:item];
 }
 
 - (void)paste:(id)sender {
-    GAFontChoice *choice = self.pasteableChoice;
-    if (choice) [(GAComparisonWindowController *)self.window.windowController insertChoice:choice at:nil];
-    else [super paste:sender];
+    if (![self.fontPasteTarget pasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) [super paste:sender];
 }
 @end
 
@@ -566,15 +569,8 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     if (item.action == @selector(copy:)) return self.copyableChoice != nil;
     if (item.action == @selector(paste:)) {
         NSPasteboard *board = NSPasteboard.generalPasteboard;
-        if (GAChoiceOnPasteboard(board)) return YES;
-        // Finder may also offer the file names as text. Prefer the files.
-        if (![board.types containsObject:NSPasteboardTypeFileURL])
-            return [board.types containsObject:NSPasteboardTypeString];
-        NSArray *types = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
-        return self.owner.addFonts && [board canReadObjectForClasses:@[NSURL.class] options:@{
-            NSPasteboardURLReadingFileURLsOnlyKey: @YES,
-            NSPasteboardURLReadingContentsConformToTypesKey: [types valueForKey:@"identifier"]
-        }];
+        return [self.owner canPasteFontsFromPasteboard:board] ||
+            (![board.types containsObject:NSPasteboardTypeFileURL] && [board.types containsObject:NSPasteboardTypeString]);
     }
     return YES;
 }
@@ -607,11 +603,9 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 - (void)scrollWheel:(NSEvent *)event {
     if (NSIsEmptyRect(self.owner.viewport)) return;
     NSPoint origin = self.enclosingScrollView.contentView.bounds.origin;
-    if (self.owner.vertical && GAScrollHorizontallyForWheel(self.enclosingScrollView, event, YES)) {
-        [self.owner noteScrollFromOrigin:origin];
-        return;
-    }
-    [super scrollWheel:event];
+    if (!self.owner.vertical || !GAScrollHorizontallyForWheel(self.enclosingScrollView, event, YES))
+        [super scrollWheel:event];
+    [self.owner noteScrollFromOrigin:origin];
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
@@ -1066,6 +1060,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)pinSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
     if (![self.displaySamples containsObject:sample]) return;
+    // A context click can leave the toolbar editor focused. Let Space work
+    // immediately after pinning without also moving focus on unpin.
+    if (sample != self.pinnedSample && ![self.window makeFirstResponder:self.list]) return;
+    [self noteBrowsing];
     self.pendingSwitch = nil;
     if (sample == self.pinnedSample) {
         GAComparisonSample *selection = self.selectedRow;
@@ -1081,9 +1079,6 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         [self selectSample:selection restoringPosition:position];
         return;
     }
-    // A context click alone leaves the toolbar editor focused. After pinning,
-    // Space should work immediately without a second click in the list.
-    if (![self.window makeFirstResponder:self.list]) return;
     // Replacing a carried reference also removes it from this window.
     if (self.pinnedSample && [self pinForSample:self.pinnedSample] == GAComparisonPinTemporary)
         [self recordListChange:GAComparisonRemoveTemporaryPin];
@@ -1179,6 +1174,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     [self.inputEditor breakUndoCoalescing];
     void (^restore)(GAComparisonWindowController *) = ^(GAComparisonWindowController *target) {
+        [target noteBrowsing];
         target.pendingSwitch = nil;
         [target recordListChange:change];
         if (switching) target.listName = title;
@@ -1241,12 +1237,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (void)insertChoice:(GAFontChoice *)choice at:(GAComparisonInsertion *)gap {
     self.pendingSwitch = nil;
-    NSUInteger generation = self.browsingGeneration;
     __weak typeof(self) weakSelf = self;
     GAComparisonLoad *load = [GAComparisonLoad new];
-    load.apply = ^{
-        GAComparisonWindowController *owner = weakSelf;
-        [owner insertChoices:@[choice] at:gap preservingPosition:owner.browsingGeneration != generation];
+    load.apply = ^(BOOL preservePosition) {
+        [weakSelf insertChoices:@[choice] at:gap preservingPosition:preservePosition];
     };
     [self.loads addObject:load];
     [self applyReadyLoads];
@@ -1293,11 +1287,19 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self selectSample:first ?: previous restoringPosition:position];
 }
 
+- (void)noteBrowsing {
+    // Only requests already waiting yield to the user's new position. A
+    // programmatic reveal or layout pass never marks subsequent additions.
+    for (GAComparisonLoad *load in self.loads.reverseObjectEnumerator) {
+        if (load.preservePosition) break;
+        load.preservePosition = YES;
+    }
+    self.pendingSelection = nil;
+}
+
 - (void)selectPathForBrowsing:(NSIndexPath *)path {
     // A click, drag or Return confirms a target even when it hasn't changed.
-    // Programmatic selection during a reload must not count as browsing.
-    _browsingGeneration++;
-    self.pendingSelection = nil;
+    [self noteBrowsing];
     if (path && [self.list.selectionIndexPaths containsObject:path]) return;
     self.list.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
 }
@@ -1326,6 +1328,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward {
     NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:sample];
     if (row == NSNotFound) return;
+    [self noteBrowsing];
     // Follow reading order, skipping the pinned reference even at the end.
     GAComparisonSample *previous = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
     GAComparisonSample *next = row + 1 < self.displaySamples.count ? self.displaySamples[row + 1] : nil;
@@ -1400,12 +1403,12 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 // AppKit reports live scrolling separately from layout and programmatic jumps.
 - (void)didLiveScroll:(NSNotification *)notification {
-    _browsingGeneration++;
+    [self noteBrowsing];
 }
 
-// Keyboard commands and converted vertical wheel events bypass live scrolling.
+// Also cover discrete wheel events, keyboard commands and drag scrolling.
 - (void)noteScrollFromOrigin:(NSPoint)origin {
-    if (!NSEqualPoints(origin, self.scroll.contentView.bounds.origin)) _browsingGeneration++;
+    if (!NSEqualPoints(origin, self.scroll.contentView.bounds.origin)) [self noteBrowsing];
 }
 
 // Navigation moves the viewport without changing the implicit keyboard target.
@@ -1528,17 +1531,35 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self insertText:text append:NO];
 }
 
-- (void)pasteFromClipboard {
-    NSPasteboard *board = NSPasteboard.generalPasteboard;
+- (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board {
+    if (GAChoiceOnPasteboard(board)) return YES;
+    if (!self.addFonts || ![board.types containsObject:NSPasteboardTypeFileURL]) return NO;
+    NSArray *types = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
+    return [board canReadObjectForClasses:@[NSURL.class] options:@{
+        NSPasteboardURLReadingFileURLsOnlyKey: @YES,
+        NSPasteboardURLReadingContentsConformToTypesKey: [types valueForKey:@"identifier"]
+    }];
+}
+
+- (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board {
     GAFontChoice *choice = GAChoiceOnPasteboard(board);
     if (choice) {
         [self insertChoice:choice at:nil];
-        return;
+        return YES;
     }
+    if (!self.addFonts || ![board.types containsObject:NSPasteboardTypeFileURL]) return NO;
+    NSArray *urls = GAFontURLsFromPasteboard(board);
+    if (!urls.count) return NO;
+    self.addFonts(urls, nil);
+    return YES;
+}
+
+- (void)pasteFromClipboard {
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    if ([self pasteFontsFromPasteboard:board]) return;
+    // The list should never append Finder's fallback file names as text.
     if ([board.types containsObject:NSPasteboardTypeFileURL]) {
-        NSArray *urls = GAFontURLsFromPasteboard(board);
-        if (urls.count && self.addFonts) self.addFonts(urls, nil);
-        else NSBeep();
+        NSBeep();
         return;
     }
     NSString *text = [board stringForType:NSPasteboardTypeString];
@@ -1707,6 +1728,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     depth = GAComparisonDepth(depth);
     CGFloat previous = self.depth;
     if (fabs(depth - previous) < 1e-9) return NO;
+    if (self.displaySamples.count) [self noteBrowsing];
     self.depth = depth;
     if (round(previous) == round(depth)) {
         // The point-size cap can change before the available area rounds up.
@@ -1720,6 +1742,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)toggleWritingDirection:(id)sender {
+    if (self.displaySamples.count) [self noteBrowsing];
     [self endComparison];
     CGFloat position = [self readingPositionAtFraction:0.5];
     id clicked = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
@@ -1963,7 +1986,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 #pragma mark - Background reads
 
 - (void)enqueueFontRead:(GAFontBatch *(^)(NSProgress *))read
-          switchingList:(BOOL)switching apply:(void (^)(GAFontBatch *))apply {
+          switchingList:(BOOL)switching apply:(void (^)(GAFontBatch *, BOOL))apply {
     // Only adjacent switches supersede one another, including during a drag or sheet.
     if (switching) [self.pendingSwitch cancel];
     GAComparisonLoad *load = [GAComparisonLoad new];
@@ -1974,7 +1997,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     dispatch_async(self.fontReadQueue, ^{
         GAFontBatch *batch = load.progress.cancelled ? nil : read(load.progress);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (batch) load.apply = ^{ apply(batch); };
+            if (batch) load.apply = ^(BOOL preservePosition) { apply(batch, preservePosition); };
             else [load.progress cancel];
             [weakSelf applyReadyLoads];
         });
@@ -1987,7 +2010,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         if (!load.progress.cancelled && !load.apply) break;
         [self.loads removeObjectAtIndex:0];
         if (load.progress == self.pendingSwitch) self.pendingSwitch = nil;
-        if (!load.progress.cancelled) load.apply();
+        if (!load.progress.cancelled) load.apply(load.preservePosition);
     }
 }
 
@@ -2075,9 +2098,11 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (distance < 1) return;
     self.lastPinScroll = now;
     NSRect bounds = self.scroll.contentView.bounds;
+    NSPoint origin = bounds.origin;
     if (self.vertical) bounds.origin.x += distance;
     else bounds.origin.y -= distance;
     GAScrollToProposedBounds(self.scroll, bounds);
+    [self noteScrollFromOrigin:origin];
 }
 
 - (void)updateCopyDrop:(id<NSDraggingInfo>)info {
@@ -2188,6 +2213,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     NSIndexSet *slots = self.dragSlots;
     BOOL moved = ![slots isEqualToIndexSet:self.dragSources];
     if (moved) {
+        [self noteBrowsing];
         [self recordListChange:GAComparisonMoveFont];
         self.positionBeforePin = nil;
         if (self.pinnedSample) {
