@@ -54,7 +54,7 @@ static NSArray<NSString *> *GAFontFailureLabels(NSOrderedSet<NSString *> *paths)
 @end
 
 static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrderedSet<NSString *> *failures,
-                                          NSProgress *progress) {
+                                          NSMutableIndexSet *emptyFolders, NSProgress *progress) {
     NSMutableArray *files = [NSMutableArray array];
     for (NSURL *url in urls) {
         if (progress.cancelled) return nil;
@@ -62,25 +62,41 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
             [files addObject:url.URLByStandardizingPath];
             continue;
         }
+        __block BOOL scanFailed = NO;
         NSDirectoryEnumerator *enumerator = [NSFileManager.defaultManager
             enumeratorAtURL:url includingPropertiesForKeys:@[NSURLContentTypeKey, NSURLIsRegularFileKey]
             options:NSDirectoryEnumerationSkipsHiddenFiles | NSDirectoryEnumerationSkipsPackageDescendants
             errorHandler:^BOOL(NSURL *entry, __unused NSError *error) {
+                scanFailed = YES;
                 [failures addObject:entry.URLByStandardizingPath.path];
                 return !progress.cancelled;
             }];
+        if (!enumerator) {
+            [failures addObject:url.URLByStandardizingPath.path];
+            continue;
+        }
         NSMutableArray<NSURL *> *found = [NSMutableArray array];
         for (NSURL *entry in enumerator) {
             if (progress.cancelled) return nil;
-            NSNumber *regular = nil;
-            [entry getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL];
-            if (regular.boolValue && GAFontURLIsFont(entry)) [found addObject:entry.URLByStandardizingPath];
+            NSNumber *regular;
+            UTType *type;
+            if (![entry getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL] ||
+                (regular.boolValue && ![entry getResourceValue:&type forKey:NSURLContentTypeKey error:NULL])) {
+                scanFailed = YES;
+                [failures addObject:entry.URLByStandardizingPath.path];
+            } else if (regular.boolValue && GAIsFontContentType(type)) {
+                [found addObject:entry.URLByStandardizingPath];
+            }
         }
         if (progress.cancelled) return nil;
         [found sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
             return [a.path localizedStandardCompare:b.path];
         }];
-        if (!found.count) [failures addObject:url.URLByStandardizingPath.path];
+        if (!found.count && !scanFailed) {
+            NSString *path = url.URLByStandardizingPath.path;
+            if (![failures containsObject:path]) [emptyFolders addIndex:failures.count];
+            [failures addObject:path];
+        }
         [files addObjectsFromArray:found];
     }
     return files;
@@ -91,7 +107,8 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
 + (instancetype)readURLs:(NSArray<NSURL *> *)urls progress:(NSProgress *)progress {
     GAFontBatch *batch = [self new];
     NSMutableOrderedSet<NSString *> *failures = [NSMutableOrderedSet orderedSet];
-    NSArray<NSURL *> *files = GAExpandFontURLs(urls, failures, progress);
+    NSMutableIndexSet *emptyFolders = [NSMutableIndexSet indexSet];
+    NSArray<NSURL *> *files = GAExpandFontURLs(urls, failures, emptyFolders, progress);
     if (!files) return nil;
     NSMutableArray *choices = [NSMutableArray array];
     batch->_compare = urls.count > 1 || files.count > 1;
@@ -124,6 +141,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
     }
     batch->_choices = choices.copy;
     batch->_failures = GAFontFailureLabels(failures);
+    batch->_emptyFolderIndexes = emptyFolders.copy;
     return batch;
 }
 

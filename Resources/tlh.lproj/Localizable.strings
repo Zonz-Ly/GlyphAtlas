@@ -50,6 +50,7 @@
 "Save Comparison…" = "DaH tetlh pol…";
 "No Saved Comparisons" = "tetlh polbe'lu'";
 "Cannot Open Font" = "ngutlh tu'qom poSmoHlaHbe'";
+"No Supported Fonts in Folder" = "De' ngaSwI'Daq lo'laHbogh ngutlh tu'qom tu'lu'be'";
 "This file does not contain a font that CoreText can read." = "ngutlh tu'qom'e' laDlaHbogh CoreText ngaSbe' De'vam.";
 "Cannot Read Font" = "ngutlh tu'qom laDlaHbe'";
 "CoreText could not create this font." = "ngutlh tu'qomvam chenmoHlaHbe' CoreText.";

@@ -49,6 +49,7 @@
 "Save Comparison…" = "Simpan Senarai Semasa…";
 "No Saved Comparisons" = "Tiada Senarai Disimpan";
 "Cannot Open Font" = "Tidak Dapat Membuka Fon";
+"No Supported Fonts in Folder" = "Tiada Fon yang Disokong dalam Folder";
 "This file does not contain a font that CoreText can read." = "Fail ini tidak mengandungi fon yang dapat dibaca oleh CoreText.";
 "Cannot Read Font" = "Tidak Dapat Membaca Fon";
 "CoreText could not create this font." = "CoreText tidak dapat mencipta fon ini.";

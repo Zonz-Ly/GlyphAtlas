@@ -49,6 +49,7 @@
 "Save Comparison…" = "保存这张清单…";
 "No Saved Comparisons" = "无保存的清单";
 "Cannot Open Font" = "字体开𠀾起";
+"No Supported Fonts in Folder" = "文件夹许底无支持个字体";
 "This file does not contain a font that CoreText can read." = "只个物件许底无 CoreText 有变读个字体。";
 "Cannot Read Font" = "字体读𠀾出";
 "CoreText could not create this font." = "CoreText 建𠀾出只个字体。";

@@ -49,6 +49,7 @@
 "Save Comparison…" = "वर्तमान सूची सहेजें…";
 "No Saved Comparisons" = "कोई सहेजी गई सूची नहीं है";
 "Cannot Open Font" = "फ़ॉन्ट नहीं खोला जा सका";
+"No Supported Fonts in Folder" = "फ़ोल्डर में कोई समर्थित फ़ॉन्ट नहीं है";
 "This file does not contain a font that CoreText can read." = "इस फ़ाइल में ऐसा कोई फ़ॉन्ट नहीं है जिसे CoreText पढ़ सके।";
 "Cannot Read Font" = "फ़ॉन्ट नहीं पढ़ा जा सका";
 "CoreText could not create this font." = "CoreText यह फ़ॉन्ट नहीं बना सका।";

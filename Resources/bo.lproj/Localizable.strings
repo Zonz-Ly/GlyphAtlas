@@ -49,6 +49,7 @@
 "Save Comparison…" = "ད་ལྟའི་ཐོ་གཞུང་ཉར།…";
 "No Saved Comparisons" = "ཉར་བའི་ཐོ་གཞུང་མེད།";
 "Cannot Open Font" = "ཡིག་གཟུགས་ཁ་ཕྱེ་མ་ཐུབ";
+"No Supported Fonts in Folder" = "ཡིག་སྣོད་ནང་རྒྱབ་སྐྱོར་བྱེད་པའི་ཡིག་གཟུགས་མེད།";
 "This file does not contain a font that CoreText can read." = "ཡིག་ཆ་འདིའི་ནང་ CoreText ཀྱིས་ཀློག་ཐུབ་པའི་ཡིག་གཟུགས་མེད།";
 "Cannot Read Font" = "ཡིག་གཟུགས་ཀློག་མ་ཐུབ";
 "CoreText could not create this font." = "CoreText ཀྱིས་ཡིག་གཟུགས་འདི་བཟོ་མ་ཐུབ།";

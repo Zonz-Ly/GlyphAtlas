@@ -49,6 +49,7 @@
 "Save Comparison…" = "현재 목록 저장…";
 "No Saved Comparisons" = "저장된 목록 없음";
 "Cannot Open Font" = "서체를 열 수 없음";
+"No Supported Fonts in Folder" = "폴더에 지원되는 서체가 없음";
 "This file does not contain a font that CoreText can read." = "이 파일에는 CoreText가 읽을 수 있는 서체가 없습니다.";
 "Cannot Read Font" = "서체를 읽을 수 없음";
 "CoreText could not create this font." = "CoreText가 이 서체를 생성하지 못했습니다.";

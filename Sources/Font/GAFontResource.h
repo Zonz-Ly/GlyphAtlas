@@ -6,6 +6,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSArray<UTType *> *GAFontContentTypes(void);
+FOUNDATION_EXPORT BOOL GAIsFontContentType(UTType *type);
 FOUNDATION_EXPORT BOOL GAFontURLIsFont(NSURL *url);
 /// Inspect the directory entry itself, including broken symlinks.
 FOUNDATION_EXPORT mode_t GAFontFileItemType(NSURL *url, NSError * _Nullable *error);

@@ -49,6 +49,7 @@
 "Save Comparison…" = "Comparationem servare…";
 "No Saved Comparisons" = "Nullae comparationes servatae";
 "Cannot Open Font" = "Typus aperiri non potest";
+"No Supported Fonts in Folder" = "Nullus typus qui adhiberi possit in plica est";
 "This file does not contain a font that CoreText can read." = "Hic fasciculus nullum typum continet quem CoreText legere possit.";
 "Cannot Read Font" = "Typus legi non potest";
 "CoreText could not create this font." = "CoreText hunc typum creare non potuit.";

@@ -49,6 +49,7 @@
 "Save Comparison…" = "حفظ المقارنة…";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";
 "Cannot Open Font" = "تعذر فتح الخط";
+"No Supported Fonts in Folder" = "لا توجد خطوط مدعومة في المجلد";
 "This file does not contain a font that CoreText can read." = "لا يحتوي هذا الملف على خط يمكن لـ CoreText قراءته.";
 "Cannot Read Font" = "تعذرت قراءة الخط";
 "CoreText could not create this font." = "تعذر على CoreText إنشاء هذا الخط.";

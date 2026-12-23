@@ -49,6 +49,7 @@
 "Save Comparison…" = "Lưu danh sách hiện tại…";
 "No Saved Comparisons" = "Không có danh sách đã lưu";
 "Cannot Open Font" = "Không thể mở phông chữ";
+"No Supported Fonts in Folder" = "Không có phông chữ được hỗ trợ trong thư mục";
 "This file does not contain a font that CoreText can read." = "Tệp này không chứa phông chữ mà CoreText có thể đọc.";
 "Cannot Read Font" = "Không thể đọc phông chữ";
 "CoreText could not create this font." = "CoreText không thể tạo phông chữ này.";

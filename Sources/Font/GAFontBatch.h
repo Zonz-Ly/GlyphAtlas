@@ -22,6 +22,8 @@ FOUNDATION_EXPORT NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<N
 @interface GAFontBatch : NSObject
 @property (nonatomic, readonly) NSArray<GAFontChoice *> *choices;
 @property (nonatomic, readonly) NSArray<NSString *> *failures;
+/// Entries in failures that were fully scanned but contained no supported fonts.
+@property (nonatomic, readonly) NSIndexSet *emptyFolderIndexes;
 @property (nonatomic, readonly) BOOL compare;
 + (nullable instancetype)readURLs:(NSArray<NSURL *> *)urls progress:(nullable NSProgress *)progress;
 + (nullable instancetype)restoreReferences:(NSArray<NSDictionary *> *)references progress:(nullable NSProgress *)progress;

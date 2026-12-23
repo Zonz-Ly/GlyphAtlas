@@ -49,6 +49,7 @@
 "Save Comparison…" = "บันทึกรายการปัจจุบัน…";
 "No Saved Comparisons" = "ไม่มีรายการที่บันทึกไว้";
 "Cannot Open Font" = "ไม่สามารถเปิดแบบอักษรได้";
+"No Supported Fonts in Folder" = "ไม่มีแบบอักษรที่รองรับในโฟลเดอร์";
 "This file does not contain a font that CoreText can read." = "ไฟล์นี้ไม่มีแบบอักษรที่ CoreText สามารถอ่านได้";
 "Cannot Read Font" = "ไม่สามารถอ่านแบบอักษรได้";
 "CoreText could not create this font." = "CoreText ไม่สามารถสร้างแบบอักษรนี้ได้";

@@ -19,12 +19,15 @@ NSArray<UTType *> *GAFontContentTypes(void) {
     return types;
 }
 
-BOOL GAFontURLIsFont(NSURL *url) {
-    UTType *type;
-    if (![url getResourceValue:&type forKey:NSURLContentTypeKey error:NULL]) return NO;
+BOOL GAIsFontContentType(UTType *type) {
     for (UTType *fontType in GAFontContentTypes())
         if ([type conformsToType:fontType]) return YES;
     return NO;
+}
+
+BOOL GAFontURLIsFont(NSURL *url) {
+    UTType *type;
+    return [url getResourceValue:&type forKey:NSURLContentTypeKey error:NULL] && GAIsFontContentType(type);
 }
 
 mode_t GAFontFileItemType(NSURL *url, NSError **error) {

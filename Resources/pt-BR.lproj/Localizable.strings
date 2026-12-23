@@ -49,6 +49,7 @@
 "Save Comparison…" = "Salvar Comparação…";
 "No Saved Comparisons" = "Nenhuma Comparação Salva";
 "Cannot Open Font" = "Não Foi Possível Abrir a Fonte";
+"No Supported Fonts in Folder" = "Nenhuma Fonte Compatível na Pasta";
 "This file does not contain a font that CoreText can read." = "Este arquivo não contém uma fonte que o CoreText possa ler.";
 "Cannot Read Font" = "Não Foi Possível Ler a Fonte";
 "CoreText could not create this font." = "O CoreText não pôde criar esta fonte.";
