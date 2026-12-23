@@ -48,6 +48,7 @@
 "Move Font" = "Movi tiparon";
 "Switch List" = "Ŝanĝi liston";
 "Save Comparison…" = "Konservi komparon…";
+"Duplicate Comparison Window" = "Duobligi la komparfenestron";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Nombro de eroj %lu → %lu";
 "No Saved Comparisons" = "Neniuj konservitaj komparoj";

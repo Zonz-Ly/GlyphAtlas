@@ -48,6 +48,7 @@
 "Move Font" = "Move Font";
 "Switch List" = "Switch List";
 "Save Comparison…" = "Save Comparison…";
+"Duplicate Comparison Window" = "Duplicate Comparison Window";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "List size %lu → %lu";
 "No Saved Comparisons" = "No Saved Comparisons";

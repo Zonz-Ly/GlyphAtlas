@@ -49,6 +49,7 @@
 "Move Font" = "ngutlh tu'qom yIvIHmoH";
 "Switch List" = "tetlh yIchoH";
 "Save Comparison…" = "DaH tetlh pol…";
+"Duplicate Comparison Window" = "ngutlh tu'qommey tapatlhmoHmeH jIHHom latlh chenmoH";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "tetlh Dochmey mI’ %lu → %lu";
 "No Saved Comparisons" = "tetlh polbe'lu'";

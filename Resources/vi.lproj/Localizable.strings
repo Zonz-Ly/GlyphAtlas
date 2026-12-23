@@ -48,6 +48,7 @@
 "Move Font" = "Di chuyển phông chữ";
 "Switch List" = "Chuyển danh sách";
 "Save Comparison…" = "Lưu danh sách hiện tại…";
+"Duplicate Comparison Window" = "Nhân đôi cửa sổ so sánh";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Số mục %lu → %lu";
 "No Saved Comparisons" = "Không có danh sách đã lưu";

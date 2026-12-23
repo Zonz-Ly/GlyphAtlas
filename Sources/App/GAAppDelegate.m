@@ -195,6 +195,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveComparisonFont": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
+                @"duplicateComparison:": @"plus.square.on.square",
                 @"pinSample:": @"pin",
                 @"UnpinComparisonFont": @"pin.slash",
                 @"revealSample:": @"folder",
@@ -420,9 +421,14 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     NSMutableDictionary *initial = settings.mutableCopy ?: [NSMutableDictionary dictionary];
     initial[@"colors"] = colors ?: GAMainWindowController.defaultPreviewColorRepresentation;
     GAComparisonMenu *menu = [GAComparisonMenu new];
-    menu.delegate = self;
     GAComparisonWindowController *controller = [[GAComparisonWindowController alloc]
         initWithChoices:choices settings:initial menu:menu];
+    return [self showComparison:controller menu:menu];
+}
+
+- (GAComparisonWindowController *)showComparison:(GAComparisonWindowController *)controller
+                                            menu:(GAComparisonMenu *)menu {
+    menu.delegate = self;
     menu.owner = controller;
     [self populateComparisonMenu:menu];
     [self.comparisons addObject:controller];
@@ -698,6 +704,11 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     } else if (owner) {
         GAAddMenuItem(menu, NSLocalizedString(@"Save Comparison…", @"Save ordered fonts"),
             @selector(saveComparison:), @"", self);
+        NSMenuItem *duplicate = GAAddMenuItem(menu,
+            NSLocalizedString(@"Duplicate Comparison Window", @"Duplicate the current comparison without saving"),
+            @selector(duplicateComparison:), @"", self);
+        duplicate.alternate = YES;
+        duplicate.keyEquivalentModifierMask = NSEventModifierFlagShift;
     } else if (self.activeMainWindowController) {
         GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
             @selector(compareCurrentFont:), @"", self);
@@ -723,9 +734,20 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
                               colors:source.previewColors.representation];
 }
 
+- (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
+    return [(GAComparisonMenu *)item.menu owner] ?: self.activeComparison;
+}
+
+- (void)duplicateComparison:(NSMenuItem *)sender {
+    GAComparisonWindowController *source = [self comparisonForItem:sender];
+    if (!source.hasFonts) return;
+    GAComparisonMenu *menu = [GAComparisonMenu new];
+    GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source menu:menu];
+    [self showComparison:copy menu:menu];
+}
+
 - (void)saveComparison:(NSMenuItem *)sender {
-    GAComparisonMenu *menu = (id)sender.menu;
-    GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
+    GAComparisonWindowController *owner = [self comparisonForItem:sender];
     if (!owner.hasListFonts) { NSBeep(); return; }
     NSAlert *alert = [NSAlert new];
     alert.messageText = sender.title;
@@ -792,8 +814,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 - (void)restoreComparison:(NSMenuItem *)sender {
     NSMutableDictionary *saved = [[self.preferences dictionaryForKey:GAComparisonsKey][sender.representedObject] mutableCopy];
     if (!saved) return;
-    GAComparisonMenu *menu = (id)sender.menu;
-    GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
+    GAComparisonWindowController *owner = [self comparisonForItem:sender];
     // Both the toolbar and File menu use the normal full restore for Shift-open.
     if (GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift)) owner = nil;
     if (!self.panelDestination) [self.openPanel cancel:nil];
@@ -1830,8 +1851,8 @@ static NSWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(compareCurrentFont:)) return self.activeMainWindowController.fontURL != nil;
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
-    if (action == @selector(saveComparison:))
-        return ([(GAComparisonMenu *)item.menu owner] ?: self.activeComparison).hasListFonts;
+    if (action == @selector(saveComparison:)) return [self comparisonForItem:item].hasListFonts;
+    if (action == @selector(duplicateComparison:)) return [self comparisonForItem:item].hasFonts;
     GAComparisonWindowController *comparison = self.activeComparison;
     if (comparison && action == @selector(toggleWritingDirection:)) {
         item.state = comparison.vertical ? NSControlStateValueOn : NSControlStateValueOff;

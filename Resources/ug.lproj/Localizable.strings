@@ -48,6 +48,7 @@
 "Move Font" = "خەت نۇسخىسىنى يۆتكەش";
 "Switch List" = "تىزىملىك ئالماشتۇرۇش";
 "Save Comparison…" = "نۆۋەتتىكى تىزىملىكنى ساقلاش…";
+"Duplicate Comparison Window" = "سېلىشتۇرۇش كۆزنىكىنى كۆپەيتىش";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "تۈر سانى %lu ← %lu";
 "No Saved Comparisons" = "ساقلانغان تىزىملىك يوق";

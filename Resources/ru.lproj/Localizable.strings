@@ -48,6 +48,7 @@
 "Move Font" = "Перемещение шрифта";
 "Switch List" = "Переключение списка";
 "Save Comparison…" = "Сохранить сравнение…";
+"Duplicate Comparison Window" = "Дублировать окно сравнения";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Количество элементов %lu → %lu";
 "No Saved Comparisons" = "Нет сохранённых сравнений";

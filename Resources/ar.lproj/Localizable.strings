@@ -48,6 +48,7 @@
 "Move Font" = "نقل الخط";
 "Switch List" = "تبديل القائمة";
 "Save Comparison…" = "حفظ المقارنة…";
+"Duplicate Comparison Window" = "تكرار نافذة المقارنة";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "عدد العناصر %lu ← %lu";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";

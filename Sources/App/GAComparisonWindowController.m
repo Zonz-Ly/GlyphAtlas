@@ -652,20 +652,33 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 }
 @end
 
+static NSWindow *GAFrontComparisonWindow(void) {
+    for (NSWindow *candidate in NSApp.orderedWindows) {
+        if ([candidate isKindOfClass:GAComparisonWindow.class] && candidate.isVisible &&
+            !candidate.miniaturized && !(candidate.styleMask & NSWindowStyleMaskFullScreen))
+            return candidate;
+    }
+    return nil;
+}
+
 @implementation GAComparisonWindowController
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings menu:(NSMenu *)menu {
+    return [self initWithChoices:choices settings:settings menu:menu duplicating:nil];
+}
+
+- (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu {
+    NSMutableDictionary *settings = [source previewSettings];
+    settings[@"colors"] = source.previewColors.representation;
+    return [self initWithChoices:nil settings:settings menu:menu duplicating:source];
+}
+
+- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
+                           menu:(NSMenu *)menu duplicating:(GAComparisonWindowController *)source {
     NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
     BOOL vertical = [(settings[@"vertical"] ?: defaults[@"vertical"]) boolValue];
     // Lay out at the final line length before trimming the stacking axis.
-    NSSize size = vertical ? NSMakeSize(1000, 750) : NSMakeSize(750, 1000);
-    NSWindow *previous = nil;
-    for (NSWindow *candidate in NSApp.orderedWindows) {
-        if ([candidate isKindOfClass:GAComparisonWindow.class] && candidate.isVisible &&
-            !candidate.miniaturized && !(candidate.styleMask & NSWindowStyleMaskFullScreen)) {
-            previous = candidate;
-            break;
-        }
-    }
+    NSWindow *previous = source.window ?: GAFrontComparisonWindow();
+    NSSize size = source ? previous.frame.size : (vertical ? NSMakeSize(1000, 750) : NSMakeSize(750, 1000));
     NSRect screen = (previous.screen ?: NSScreen.mainScreen).visibleFrame;
     if (!NSIsEmptyRect(screen)) {
         size.width = MIN(size.width, NSWidth(screen));
@@ -779,8 +792,9 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     CGFloat toolbarHeight = NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
     CGFloat stackInsets = vertical ? 0 : 2 * toolbarHeight;
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
-    _sizingOpeningBatch = minimum * choices.count + stackInsets < limit;
-    [self loadChoices:choices openingSettings:settings];
+    _sizingOpeningBatch = !source && minimum * choices.count + stackInsets < limit;
+    if (source) [self duplicateRowsFrom:source];
+    else [self loadChoices:choices openingSettings:settings];
     if (_sizingOpeningBatch) {
         _sizingOpeningBatch = NO;
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
@@ -875,10 +889,14 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     if (self.listChanged) self.listChanged();
 }
 
+- (NSMutableDictionary *)previewSettings {
+    return [@{@"vertical":@(self.vertical), @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
+}
+
 - (NSDictionary *)snapshot {
     [self refreshFileLocations];
-    NSMutableDictionary *snapshot = [@{@"fonts":self.fontReferences, @"vertical":@(self.vertical),
-                                       @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
+    NSMutableDictionary *snapshot = [self previewSettings];
+    snapshot[@"fonts"] = self.fontReferences;
     if (self.pinnedSample) {
         NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
         if (index != NSNotFound) snapshot[@"pinnedIndex"] = @(index);
@@ -1120,6 +1138,21 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         ? [samples arrayByAddingObject:pin] : samples];
     [self reloadDisplayKeepingComparison:keep pathsChanged:moved];
     if (self.listChanged) self.listChanged();
+}
+
+- (void)duplicateRowsFrom:(GAComparisonWindowController *)source {
+    // Share immutable choices only. A repeated choice can be pinned at any occurrence.
+    NSMutableArray *rows = [NSMutableArray arrayWithCapacity:source.samples.count];
+    for (GAComparisonSample *sample in source.samples) {
+        GAComparisonSample *row = [[GAComparisonSample alloc] initWithChoice:sample.choice];
+        [rows addObject:row];
+        if (sample == source.pinnedSample) self.pinnedSample = row;
+    }
+    // A carried reference stays outside the saved order, even when it is the only row.
+    if (source.pinnedSample && !self.pinnedSample)
+        self.pinnedSample = [[GAComparisonSample alloc] initWithChoice:source.pinnedSample.choice];
+    [self loadSamples:rows keepingComparison:NO];
+    [self restoreReadingPosition:[source readingPositionAtFraction:0] atFraction:0];
 }
 
 - (void)loadChoices:(NSArray *)choices openingSettings:(NSDictionary *)settings {

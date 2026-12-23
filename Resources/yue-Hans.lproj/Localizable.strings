@@ -48,6 +48,7 @@
 "Move Font" = "移动字体";
 "Switch List" = "切换清单";
 "Save Comparison…" = "保存呢张清单…";
+"Duplicate Comparison Window" = "复制比较窗口";
 "%@ (%lu)" = "%@（%lu 项）";
 "List size %lu → %lu" = "%lu 项 → %lu 项";
 "No Saved Comparisons" = "冇保存过清单";

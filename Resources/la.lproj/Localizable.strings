@@ -48,6 +48,7 @@
 "Move Font" = "Typum movere";
 "Switch List" = "Indicem mutare";
 "Save Comparison…" = "Comparationem servare…";
+"Duplicate Comparison Window" = "Fenestram comparationis duplicare";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Numerus elementorum %lu → %lu";
 "No Saved Comparisons" = "Nullae comparationes servatae";
