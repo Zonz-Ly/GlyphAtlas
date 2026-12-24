@@ -667,7 +667,7 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     if (GAIsGlyphDeletionKey(event)) {
         [self.owner removeSelectionForward:event.keyCode == GAForwardDeleteKeyCode];
     } else if (GAIsGlyphActivationKey(event)) {
-        [self.owner openSample:self.owner.visibleSelection hit:nil];
+        if (!event.isARepeat) [self.owner openSample:self.owner.visibleSelection hit:nil];
     } else {
         [super keyDown:event];
     }
