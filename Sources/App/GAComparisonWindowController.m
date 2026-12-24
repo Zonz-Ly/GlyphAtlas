@@ -75,9 +75,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     NSUInteger next = self.following ? [samples indexOfObjectIdenticalTo:self.following] : NSNotFound;
     if (next != NSNotFound) return next;
-    GAComparisonSample *tail = self.earlierRows.lastObject;
-    NSUInteger prior = tail ? [samples indexOfObjectIdenticalTo:tail] : NSNotFound;
-    if (prior == NSNotFound && self.preceding) prior = [samples indexOfObjectIdenticalTo:self.preceding];
+    // The following row and the tail of an earlier batch may both have been removed.
+    for (GAComparisonSample *row in self.earlierRows.reverseObjectEnumerator) {
+        NSUInteger prior = [samples indexOfObjectIdenticalTo:row];
+        if (prior != NSNotFound) return prior + 1;
+    }
+    NSUInteger prior = self.preceding ? [samples indexOfObjectIdenticalTo:self.preceding] : NSNotFound;
     return prior != NSNotFound ? prior + 1 : samples.count;
 }
 @end
@@ -1444,15 +1447,13 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     NSArray<GAComparisonSample *> *added = load.samples;
     GAComparisonInsertion *gap = load.insertion;
     NSUInteger index = gap ? [gap indexInSamples:self.samples pinned:self.pinnedSample] : self.samples.count;
-    // Preserve request order only for pending insertions that still land together.
-    // A moved neighbor can separate a drop and a paste that started in the same gap.
-    if (gap) {
-        for (GAComparisonLoad *pending in self.loads) {
-            GAComparisonInsertion *other = pending.insertion;
-            if (!other || [other indexInSamples:self.samples pinned:self.pinnedSample] != index) continue;
-            if (!other.earlierRows) other.earlierRows = [NSMutableOrderedSet orderedSet];
-            [other.earlierRows addObjectsFromArray:added];
-        }
+    // Compare actual slots before inserting. An ordinary append and Paste After
+    // the last row can share a slot even though only the latter has an anchor.
+    for (GAComparisonLoad *pending in self.loads) {
+        GAComparisonInsertion *other = pending.insertion;
+        if (!other || [other indexInSamples:self.samples pinned:self.pinnedSample] != index) continue;
+        if (!other.earlierRows) other.earlierRows = [NSMutableOrderedSet orderedSet];
+        [other.earlierRows addObjectsFromArray:added];
     }
     NSMutableArray *samples = self.samples.mutableCopy;
     [samples insertObjects:added
