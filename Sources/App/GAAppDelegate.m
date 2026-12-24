@@ -199,6 +199,8 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"copyClickedSample:": @"doc.on.doc",
                 @"pasteFonts:": @"doc.on.clipboard",
                 @"copyCurrentFont:": @"doc.on.doc",
+                @"saveComparison:": @"square.and.arrow.down",
+                @"clearComparisons:": @"trash",
                 @"duplicateComparison:": @"plus.square.on.square",
                 @"pinSample:": @"pin",
                 @"UnpinComparisonFont": @"pin.slash",
@@ -363,7 +365,7 @@ static NSString *GAComparisonSourceName(NSURL *source, NSArray<GAFontChoice *> *
     return family.length ? family : source.lastPathComponent;
 }
 
-static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary *saved, BOOL reuseWindow) {
+static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedComparison *saved, BOOL reuseWindow) {
     if (batch.failure == GAFontBatchSingleFileFailure) return GAFontOpenAlert(source);
     NSAlert *alert = [NSAlert new];
     if (batch.failure == GAFontBatchEmptyFolder) {
@@ -373,10 +375,10 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         alert.messageText = NSLocalizedString(@"Cannot Open Some Fonts", @"Partial font load");
         if (saved) alert.informativeText = [NSString localizedStringWithFormat:
             NSLocalizedString(@"Loaded %lu of %lu items.", @"Loaded and saved comparison row counts"),
-            (unsigned long)batch.choices.count, (unsigned long)[saved[@"fonts"] count]];
+            (unsigned long)batch.choices.count, (unsigned long)[saved.snapshot[@"fonts"] count]];
     } else if (saved) {
         alert.messageText = NSLocalizedString(@"Cannot Open List", @"No saved font could be loaded");
-        NSString *name = saved[@"name"];
+        NSString *name = saved.name;
         alert.informativeText = reuseWindow
             ? [name stringByAppendingFormat:@"\n%@", NSLocalizedString(@"The current list was kept.", @"Failed list switch")]
             : name;
@@ -386,7 +388,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     return alert;
 }
 
-- (void)readURLs:(NSArray<NSURL *> *)urls saved:(NSDictionary *)saved
+- (void)readURLs:(NSArray<NSURL *> *)urls saved:(GASavedComparison *)saved
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
             from:(NSWindowController<GAPreviewColorTarget> *)source {
     BOOL reuseWindow = target != nil;
@@ -395,7 +397,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     NSDictionary *colors = reuseWindow ? nil : (source ?: self.activeMainWindowController).previewColors.representation;
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
-        return saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
+        return saved ? [GAFontBatch restoreReferences:saved.snapshot[@"fonts"] progress:progress]
                      : [GAFontBatch readURLs:urls progress:progress];
     };
     void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
@@ -406,9 +408,9 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
                 // The source display may have disconnected during the read.
                 NSScreen *display = screen && ![NSScreen.screens containsObject:screen] ? NSScreen.mainScreen : screen;
                 if (batch.compare) {
-                    NSDictionary *settings = saved;
+                    NSDictionary *settings = saved ? @{@"savedList":saved} : nil;
                     if (!saved && urls.count == 1)
-                        settings = @{@"name":GAComparisonSourceName(urls.firstObject, batch.choices)};
+                        settings = @{@"sourceName":GAComparisonSourceName(urls.firstObject, batch.choices)};
                     destination = [self openComparison:batch.choices settings:settings colors:colors onScreen:display];
                 } else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil onScreen:display];
             }
@@ -426,7 +428,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         else [alert runModal];
     };
     if (target) {
-        [target enqueueFontRead:read listName:saved[@"name"] at:insertion completion:finish];
+        [target enqueueFontRead:read savedList:saved at:insertion completion:finish];
         return;
     }
     self.pendingWindowOpens++;
@@ -755,7 +757,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
 }
 
 - (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
-    return [(GAComparisonMenu *)item.menu owner] ?: self.activeComparison;
+    GAComparisonMenu *menu = [item.menu isKindOfClass:GAComparisonMenu.class] ? (id)item.menu : nil;
+    return menu.owner ?: self.activeComparison;
 }
 
 - (void)duplicateComparison:(NSMenuItem *)sender {
@@ -764,6 +767,19 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     GAComparisonMenu *menu = [GAComparisonMenu new];
     GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source menu:menu];
     [self showComparison:copy menu:menu];
+}
+
+- (void)saveCurrentComparison:(NSMenuItem *)sender {
+    GAComparisonWindowController *owner = self.activeComparison;
+    if (!owner.hasListFonts) return;
+    GASavedComparison *list = owner.savedList;
+    if (!list || ![self.preferences dictionaryForKey:GAComparisonsKey][list.name]) {
+        [self saveComparison:sender];
+        return;
+    }
+    // A partial restore never presented the missing rows for the user to remove.
+    NSDictionary *version = owner.hasMissingListFonts ? nil : list.snapshot;
+    [self saveSnapshot:owner.snapshot named:list.name forComparison:owner replacing:version];
 }
 
 - (void)saveComparison:(NSMenuItem *)sender {
@@ -813,27 +829,24 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         [replace addButtonWithTitle:NSLocalizedString(@"Replace", @"Replace")];
         [replace addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
         [owner presentSaveSheet:replace completion:^(NSModalResponse response) {
-            if (response == NSAlertFirstButtonReturn)
-                [self saveSnapshot:snapshot named:name forComparison:owner replacing:saved];
+            if (response != NSAlertFirstButtonReturn) return;
+            // Refresh paths moved during confirmation, keeping the settings offered.
+            NSMutableDictionary *resolved = snapshot.mutableCopy;
+            resolved[@"fonts"] = owner.snapshot[@"fonts"];
+            [self saveSnapshot:resolved named:name forComparison:owner replacing:saved];
         }];
         return;
     }
-    // The sheet holds the list stable. Refresh only the paths if a file moved
-    // while waiting for confirmation, preserving the settings originally offered.
     NSMutableDictionary *updated = lists.mutableCopy ?: [NSMutableDictionary dictionary];
-    if (confirmed) {
-        NSMutableDictionary *resolved = snapshot.mutableCopy;
-        resolved[@"fonts"] = owner.snapshot[@"fonts"];
-        snapshot = resolved;
-    }
     updated[name] = snapshot;
     [self storeComparisons:updated newest:name];
-    [owner didSaveListNamed:name];
+    [owner didSaveList:[[GASavedComparison alloc] initWithName:name snapshot:snapshot]];
 }
 
 - (void)restoreComparison:(NSMenuItem *)sender {
-    NSMutableDictionary *saved = [[self.preferences dictionaryForKey:GAComparisonsKey][sender.representedObject] mutableCopy];
-    if (!saved) return;
+    NSString *name = sender.representedObject;
+    NSDictionary *snapshot = [self.preferences dictionaryForKey:GAComparisonsKey][name];
+    if (!snapshot) return;
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
     NSWindowController<GAPreviewColorTarget> *source = owner ? nil : self.activeMainWindowController;
     if (owner && GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift)) {
@@ -841,7 +854,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         owner = nil;
     }
     if (!self.panelDestination) [self.openPanel cancel:nil];
-    saved[@"name"] = sender.representedObject;
+    GASavedComparison *saved = [[GASavedComparison alloc] initWithName:name snapshot:snapshot];
     [self readURLs:nil saved:saved addingTo:owner at:nil from:source];
 }
 
@@ -1173,6 +1186,15 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
             item.keyEquivalentModifierMask = NSEventModifierFlagOption;
         }
     }
+
+    // Bind both keys independently of the comparison submenu's Shift alternate.
+    NSMenuItem *save = GAAddMenuItem(fileMenu, NSLocalizedString(@"Save Comparison…", @"Save ordered fonts"),
+        @selector(saveCurrentComparison:), @"s", self);
+    save.hidden = YES;
+    save.allowsKeyEquivalentWhenHidden = YES;
+    NSMenuItem *saveAs = GAAddHiddenShortcut(save, @"s");
+    saveAs.action = @selector(saveComparison:);
+    saveAs.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
 
     GAAddMenuItem(fileMenu, NSLocalizedString(@"Copy to Font Book", @"Copy to Font Book"),
         @selector(copyToFontBook:), @"", self);
@@ -1875,7 +1897,8 @@ static NSWindowController *GAContentController(NSWindow *window) {
         return self.activeMainWindowController.fontURL != nil;
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
-    if (action == @selector(saveComparison:)) return [self comparisonForItem:item].hasListFonts;
+    if (action == @selector(saveComparison:) || action == @selector(saveCurrentComparison:))
+        return [self comparisonForItem:item].hasListFonts;
     if (action == @selector(duplicateComparison:)) return [self comparisonForItem:item].hasFonts;
     GAComparisonWindowController *comparison = self.activeComparison;
     if (comparison && action == @selector(toggleWritingDirection:)) {

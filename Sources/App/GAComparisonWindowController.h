@@ -6,6 +6,13 @@
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 
+/// The exact stored version this window opened or last wrote.
+@interface GASavedComparison : NSObject
+- (instancetype)initWithName:(NSString *)name snapshot:(NSDictionary *)snapshot;
+@property (nonatomic, copy, readonly) NSString *name;
+@property (nonatomic, copy, readonly) NSDictionary *snapshot;
+@end
+
 @class GAComparisonInsertion, GAGlyphLayoutRun;
 @interface GAComparisonWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
@@ -16,7 +23,9 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
 @property (nonatomic, readonly) BOOL vertical;
-- (void)didSaveListNamed:(NSString *)name;
+@property (nonatomic, readonly, nullable) GASavedComparison *savedList;
+@property (nonatomic, readonly) BOOL hasMissingListFonts;
+- (void)didSaveList:(GASavedComparison *)list;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
 @property (nonatomic, readonly) BOOL hasListFonts;
@@ -24,7 +33,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
 - (void)enqueueFontRead:(GAFontBatch * _Nullable (^)(NSProgress *progress))read
-               listName:(nullable NSString *)name at:(nullable GAComparisonInsertion *)insertion
+              savedList:(nullable GASavedComparison *)list at:(nullable GAComparisonInsertion *)insertion
              completion:(void (^)(GAFontBatch *batch))completion;
 - (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse response))completion;
 - (BOOL)canZoomBy:(CGFloat)factor;
