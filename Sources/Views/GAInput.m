@@ -530,6 +530,12 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   if ([[self.string substringWithRange:range] isEqualToString:inserted]) self.inputCommitRange = range;
 }
 
+- (NSDragOperation)dragOperationForDraggingInfo:(id<NSDraggingInfo>)info type:(NSPasteboardType)type {
+  // A comparison row's file URL is for other apps, not a path to insert.
+  if (GAIsLocalComparisonDrag(info)) return NSDragOperationNone;
+  return [super dragOperationForDraggingInfo:info type:type];
+}
+
 - (BOOL)readSelectionFromPasteboard:(NSPasteboard *)pasteboard type:(NSPasteboardType)type {
   if ([type isEqualToString:NSPasteboardTypeString] || [type isEqualToString:@"NSStringPboardType"]) {
     NSString *string = [pasteboard stringForType:type];

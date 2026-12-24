@@ -17,6 +17,12 @@ NS_INLINE BOOL GAViewOwnsPrimaryClick(NSView *view) {
     return [view conformsToProtocol:@protocol(GAPrimaryClickOwner)];
 }
 
+static NSPasteboardType const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-row";
+
+NS_INLINE BOOL GAIsLocalComparisonDrag(id<NSDraggingInfo> info) {
+    return info.draggingSource && [info.draggingPasteboard.types containsObject:GAComparisonDragType];
+}
+
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
 static const NSControlSize NSControlSizeExtraLarge API_AVAILABLE(macos(26.0)) = 4;
 

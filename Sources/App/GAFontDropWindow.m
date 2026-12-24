@@ -1,5 +1,6 @@
 #import "GAFontDropWindow.h"
 #import "Font/GAFontBatch.h"
+#import "Views/GAAppKit.h"
 
 BOOL GACanCascadeFromWindow(NSWindow *window, NSScreen *screen) {
     return window.isVisible && !window.miniaturized && !(window.styleMask & NSWindowStyleMaskFullScreen) &&
@@ -41,6 +42,12 @@ NSArray<NSURL *> *GAFontURLsFromPasteboard(NSPasteboard *board) {
     return fonts;
 }
 
+// Local comparison rows have their own destinations. Never reimport the entire
+// TTC or VF from the file URL supplied for other applications.
+static NSArray<NSURL *> *GAFontURLsFromDrop(id<NSDraggingInfo> sender) {
+    return GAIsLocalComparisonDrag(sender) ? @[] : GAFontURLsFromPasteboard(sender.draggingPasteboard);
+}
+
 @implementation GAFontDropWindow
 - (instancetype)initWithContentRect:(NSRect)rect styleMask:(NSWindowStyleMask)style
                            backing:(NSBackingStoreType)backing defer:(BOOL)flag {
@@ -50,11 +57,11 @@ NSArray<NSURL *> *GAFontURLsFromPasteboard(NSPasteboard *board) {
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return GAFontURLsFromPasteboard(sender.draggingPasteboard).count ? NSDragOperationCopy : NSDragOperationNone;
+    return GAFontURLsFromDrop(sender).count ? NSDragOperationCopy : NSDragOperationNone;
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL *> *urls = GAFontURLsFromPasteboard(sender.draggingPasteboard);
+    NSArray<NSURL *> *urls = GAFontURLsFromDrop(sender);
     if (!urls.count || !self.onFontDrop) return NO;
     self.onFontDrop(urls);
     return YES;

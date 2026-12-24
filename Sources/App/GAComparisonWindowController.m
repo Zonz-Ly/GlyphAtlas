@@ -9,7 +9,6 @@
 #import "Views/GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
-static NSString *const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-row";
 static NSPasteboardType const GAComparisonCopyType = @"com.zonz.GlyphAtlas.comparison-choice";
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
@@ -386,17 +385,21 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 static GAFontChoice *GACopiedChoice;
 static NSInteger GACopiedChoiceChangeCount;
 
-BOOL GACopyComparisonChoice(GAFontChoice *choice) {
-    if (!choice) return NO;
+static NSPasteboardItem *GAComparisonFileItem(GAFontChoice *choice, BOOL includeName) {
     NSPasteboardItem *item = [NSPasteboardItem new];
-    // Offer the original file and its name as representations of the same item.
     // A missing source must never expose a different file at the old path.
     NSError *error = nil;
     NSURL *file = GAResolveFontFileReference(choice.fileReference, choice.url, &error);
     if (file) {
-        if (![item setString:file.absoluteString forType:NSPasteboardTypeFileURL] ||
-            ![item setString:file.lastPathComponent forType:NSPasteboardTypeString]) return NO;
+        if (![item setString:file.absoluteString forType:NSPasteboardTypeFileURL]) return nil;
+        if (includeName && ![item setString:file.lastPathComponent forType:NSPasteboardTypeString]) return nil;
     }
+    return item;
+}
+
+BOOL GACopyComparisonChoice(GAFontChoice *choice) {
+    if (!choice) return NO;
+    NSPasteboardItem *item = GAComparisonFileItem(choice, YES);
     if (![item setData:NSData.data forType:GAComparisonCopyType]) return NO;
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
@@ -572,8 +575,9 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     [self.owner endComparison];
     if (sample == self.owner.pinnedSample) [self.owner noteBrowsing];
     else [self.owner selectPathForBrowsing:path];
-    NSPasteboardItem *writer = [NSPasteboardItem new];
-    [writer setString:@(path.item).stringValue forType:GAComparisonDragType];
+    // A row drag offers the file, but no plain text for an input field to insert.
+    NSPasteboardItem *writer = GAComparisonFileItem(sample.choice, NO);
+    if (![writer setString:@(path.item).stringValue forType:GAComparisonDragType]) return;
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
     item.draggingFrame = [row.view convertRect:row.view.bounds toView:self];
     NSArray *components = row.draggingImageComponents;
@@ -888,6 +892,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [_list registerClass:GAComparisonItem.class forItemWithIdentifier:@"Sample"];
     [_list registerForDraggedTypes:@[GAComparisonDragType]];
     [_list setDraggingSourceOperationMask:NSDragOperationMove | NSDragOperationCopy forLocal:YES];
+    [_list setDraggingSourceOperationMask:NSDragOperationCopy forLocal:NO];
     _list.dataSource = self;
     _list.delegate = self;
     _scroll.documentView = _list;
