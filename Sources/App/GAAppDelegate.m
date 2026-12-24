@@ -1,5 +1,6 @@
 #import "GAAppDelegate.h"
 #import "GAComparisonWindowController.h"
+#import "GAFontBookCopy.h"
 #import "GAFontDropWindow.h"
 #import "GAMainWindowController.h"
 #import "Font/GAFontResource.h"
@@ -8,7 +9,6 @@
 #import "Views/GAInput.h"
 #import "Views/GABoundingBoxView.h"
 #include <math.h>
-#include <sys/stat.h>
 
 static NSString *const GARecentFontPathsKey = @"GAPersistentRecentFontPaths";
 static NSString *const GASavedPalettesKey = @"GASavedPalettes";
@@ -272,6 +272,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 
 @interface GAAppDelegate () <NSMenuDelegate>
 @property (nonatomic, strong) NSMutableSet<GAComparisonWindowController *> *comparisons;
+@property (nonatomic, strong) NSMapTable<NSWindow *, GAFontBookCopy *> *fontCopies;
 @property (nonatomic, weak) GAComparisonWindowController *panelDestination;
 @property (nonatomic, strong) dispatch_queue_t fontOpenQueue;
 @property (nonatomic) NSUInteger pendingWindowOpens;
@@ -300,6 +301,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 - (void)applicationWillFinishLaunching:(NSNotification *)notification {
     self.preferences = NSUserDefaults.standardUserDefaults;
     self.comparisons = [NSMutableSet set];
+    self.fontCopies = [NSMapTable weakToStrongObjectsMapTable];
     self.fontOpenQueue = dispatch_queue_create("com.zonz.GlyphAtlas.open", DISPATCH_QUEUE_SERIAL);
     self.windowControllers = [NSMutableArray array];
     self.pendingFontURLs = [NSMutableArray array];
@@ -507,6 +509,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 
 - (void)windowWillClose:(NSNotification *)notification {
     NSWindow *window = notification.object;
+    [[self.fontCopies objectForKey:window] cancel];
+    [self.fontCopies removeObjectForKey:window];
     if ([window.windowController isKindOfClass:GAComparisonWindowController.class]) {
         if (self.panelDestination == window.windowController) {
             self.pendingOpenPanelDirectory = nil;
@@ -1659,16 +1663,6 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 
 #pragma mark - Active window
 
-- (GAMainWindowController *)fontCopyWindowController {
-    // A copy prompt belongs to its root font window,
-    // even when another font window is still the application's main window.
-    for (NSWindow *window = NSApp.keyWindow; window; window = window.sheetParent) {
-        if ([window.windowController isKindOfClass:GAMainWindowController.class])
-            return (GAMainWindowController *)window.windowController;
-    }
-    return self.activeMainWindowController;
-}
-
 static NSWindowController *GAContentController(NSWindow *window) {
     NSWindowController *controller = window.windowController;
     return [controller isKindOfClass:GAMainWindowController.class] ||
@@ -1690,6 +1684,19 @@ static NSWindowController *GAContentController(NSWindow *window) {
             if (candidate.window.isVisible && !candidate.window.attachedSheet) return candidate;
     }
     return nil;
+}
+
+- (NSWindowController *)fontCopyWindowController {
+    NSWindowController *owner = self.activeContentController;
+    // Keep the original font window as the owner of a nested font prompt.
+    for (NSWindow *window = NSApp.keyWindow; !owner && window; window = window.sheetParent) {
+        if ([window.windowController isKindOfClass:GAMainWindowController.class])
+            owner = window.windowController;
+    }
+    if (!owner || [self.fontCopies objectForKey:owner.window]) return nil;
+    if ([owner isKindOfClass:GAMainWindowController.class])
+        return [(GAMainWindowController *)owner fontFileURL] ? owner : nil;
+    return [(GAComparisonWindowController *)owner canCopyFonts] ? owner : nil;
 }
 
 - (GAMainWindowController *)activeMainWindowController {
@@ -1940,7 +1947,7 @@ static NSWindowController *GAContentController(NSWindow *window) {
         return YES;
     }
     if (action == @selector(copyToFontBook:)) {
-        return self.fontCopyWindowController.fontFileURL != nil;
+        return self.fontCopyWindowController != nil;
     }
     GAMainWindowController *controller = [self controllerForViewMenu:item.menu];
     if (action == @selector(toggleSidebar:)) {
@@ -2029,93 +2036,20 @@ static NSWindowController *GAContentController(NSWindow *window) {
 #pragma mark - File and application actions
 
 - (void)copyToFontBook:(NSMenuItem *)sender {
-    GAMainWindowController *controller = self.fontCopyWindowController;
-    NSURL *fontURL = controller.fontFileURL;
-    if (fontURL == nil)
-        return;
-    NSURL *reference = controller.fontFileReference;
-    NSWindow *presentationWindow = controller.window;
-    while (presentationWindow.attachedSheet)
-        presentationWindow = presentationWindow.attachedSheet;
-    NSError *error;
-    NSURL *source = GAResolveFontFileReference(reference, fontURL, &error);
-    if (!source) {
-        [NSApp presentError:error];
-        return;
+    NSWindowController *owner = self.fontCopyWindowController;
+    if (!owner) return;
+    GAFontBookCopy *copy = [[GAFontBookCopy alloc] initWithDirectory:GAFontFolderURL(sender.tag)
+                                                           allUsers:sender.tag == GAFontFolderAllUsers];
+    if ([owner isKindOfClass:GAMainWindowController.class]) {
+        GAMainWindowController *font = (id)owner;
+        [copy addFile:font.fontFileURL reference:font.fontFileReference];
+    } else {
+        [(GAComparisonWindowController *)owner addFilesToCopy:copy];
     }
-    GAFontFolder folder = sender.tag;
-    NSURL *directory = GAFontFolderURL(folder);
-    NSFileManager *files = [NSFileManager defaultManager];
-    NSURLRelationship relationship;
-    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES
-                         attributes:nil error:&error] ||
-        ![files getRelationship:&relationship ofDirectoryAtURL:directory.URLByResolvingSymlinksInPath
-                     toItemAtURL:source error:&error]) {
-        [NSApp presentError:error];
-        return;
-    }
-    if (relationship == NSURLRelationshipContains) {
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = [NSString localizedStringWithFormat:
-            NSLocalizedString(@"“%@” is already in Font Book.", @"Font already in user Fonts folder"),
-            fontURL.lastPathComponent];
-        if (folder == GAFontFolderAllUsers) alert.informativeText = directory.path;
-        [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
-        [alert beginSheetModalForWindow:presentationWindow completionHandler:nil];
-        return;
-    }
-    NSURL *destination = [directory URLByAppendingPathComponent:fontURL.lastPathComponent isDirectory:NO];
-    mode_t destinationType = GAFontFileItemType(destination, &error);
-    if (error) {
-        [NSApp presentError:error];
-        return;
-    }
-    if (!destinationType) {
-        error = GACopyFontFile(reference, fontURL, destination, NO);
-        if (error) [NSApp presentError:error];
-        return;
-    }
-
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString localizedStringWithFormat:
-        NSLocalizedString(@"An item named “%@” already exists in Font Book.", @"Font filename conflict"),
-        fontURL.lastPathComponent];
-    if (folder == GAFontFolderAllUsers) alert.informativeText = directory.path;
-    BOOL canReplace = destinationType != S_IFDIR;
-    if (canReplace) {
-        NSButton *replace = [alert addButtonWithTitle:NSLocalizedString(@"Replace", @"Finder file conflict button")];
-        replace.keyEquivalent = @"";
-    }
-    NSModalResponse keepBothResponse = canReplace ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn;
-    NSButton *keepBoth = [alert addButtonWithTitle:NSLocalizedString(@"Keep Both", @"Finder file conflict button")];
-    keepBoth.keyEquivalent = @"";
-    NSButton *stop = [alert addButtonWithTitle:NSLocalizedString(@"Stop", @"Finder file conflict button")];
-    stop.keyEquivalent = @"\033";
-    [alert layout];
-    alert.window.defaultButtonCell = stop.cell;
-    [alert beginSheetModalForWindow:presentationWindow completionHandler:^(NSModalResponse response) {
-        BOOL replace = canReplace && response == NSAlertFirstButtonReturn;
-        if (!replace && response != keepBothResponse)
-            return;
-        NSURL *target = destination;
-        if (!replace) {
-            NSError *nameError;
-            NSString *baseName = fontURL.lastPathComponent.stringByDeletingPathExtension;
-            NSString *extension = fontURL.pathExtension;
-            NSUInteger suffix = 2;
-            do {
-                NSString *name = [NSString stringWithFormat:@"%@ %lu", baseName, (unsigned long)suffix++];
-                if (extension.length)
-                    name = [name stringByAppendingPathExtension:extension];
-                target = [directory URLByAppendingPathComponent:name isDirectory:NO];
-            } while (GAFontFileItemType(target, &nameError));
-            if (nameError) {
-                [NSApp presentError:nameError];
-                return;
-            }
-        }
-        NSError *copyError = GACopyFontFile(reference, fontURL, target, replace);
-        if (copyError) [NSApp presentError:copyError];
+    [self.fontCopies setObject:copy forKey:owner.window];
+    __weak NSWindow *window = owner.window;
+    [copy beginForWindow:owner.window completion:^{
+        if (window) [self.fontCopies removeObjectForKey:window];
     }];
 }
 

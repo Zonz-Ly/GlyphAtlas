@@ -66,6 +66,13 @@
 "An item named “%@” already exists in Font Book." = "“%@” pong Degh ngutlh tu'qom paqDaq tu'lu'.";
 "“%@” is already in Font Book." = "“%@” ngutlh tu'qom paqDaq tu'lu'.";
 "Keep Both" = "cha' pol";
+"Copy fonts to Font Book (%lu)?" = "ngutlh tu'qom paqDaq latlhmey chenmoH'a' (%lu)?";
+"Already in Font Book: %lu" = "ngutlh tu'qom paqDaq bIHtaH: %lu";
+"These files are already in Font Book." = "ngutlh tu'qom paqDaq bIHtaH teywI'vam'e'.";
+"Apply to All" = "HochvaD yIlo'";
+"Skip" = "yIjuS";
+"Cannot Copy Some Fonts" = "ngutlh tu'qom puS velqa'mey luchenmoHlaHbe'";
+"Cannot Copy Any Fonts" = "pagh ngutlh tu'qom velqa' chenmoHlaH";
 "Stop" = "mev";
 "Replace" = "qa'";
 

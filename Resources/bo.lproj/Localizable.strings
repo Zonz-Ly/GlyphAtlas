@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "ཡིག་གཟུགས་དེབ་ནང་ «%@» ཞེས་པའི་རྣམ་གྲངས་ཡོད་ཟིན།";
 "“%@” is already in Font Book." = "«%@» དེ་ཡིག་གཟུགས་དེབ་ནང་ཡོད་ཟིན།";
 "Keep Both" = "གཉིས་ཀ་ཉར";
+"Copy fonts to Font Book (%lu)?" = "ཡིག་གཟུགས་ཀྱི་ཡིག་ཆ་ %lu ཡིག་གཟུགས་དེབ་ཏུ་འདྲ་བཤུ་བྱེད་དམ།";
+"Already in Font Book: %lu" = "ཡིག་གཟུགས་དེབ་ཏུ་ཡོད་པ། %lu";
+"These files are already in Font Book." = "ཡིག་ཆ་འདི་དག་ཡིག་གཟུགས་དེབ་ཏུ་ཡོད།";
+"Apply to All" = "ཚང་མར་སྤྱོད།";
+"Skip" = "མཆོང་བ།";
+"Cannot Copy Some Fonts" = "ཡིག་གཟུགས་ཁ་ཤས་འདྲ་བཤུ་བྱེད་མི་ཐུབ།";
+"Cannot Copy Any Fonts" = "ཡིག་གཟུགས་གཅིག་ཀྱང་འདྲ་བཤུ་བྱེད་མི་ཐུབ།";
 "Stop" = "མཚམས་འཇོག";
 "Replace" = "བརྗེ";
 

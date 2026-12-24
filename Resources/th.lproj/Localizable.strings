@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "รายการชื่อ “%@” มีอยู่แล้วในสมุดแบบอักษร";
 "“%@” is already in Font Book." = "“%@” อยู่ในสมุดแบบอักษรแล้ว";
 "Keep Both" = "เก็บไว้ทั้งคู่";
+"Copy fonts to Font Book (%lu)?" = "คัดลอกไฟล์แบบอักษร %lu ไฟล์ไปยังสมุดแบบอักษรหรือไม่";
+"Already in Font Book: %lu" = "มีอยู่ในสมุดแบบอักษรแล้ว %lu ไฟล์";
+"These files are already in Font Book." = "ไฟล์เหล่านี้อยู่ในสมุดแบบอักษรแล้ว";
+"Apply to All" = "ใช้กับทั้งหมด";
+"Skip" = "ข้าม";
+"Cannot Copy Some Fonts" = "ไม่สามารถคัดลอกแบบอักษรบางรายการได้";
+"Cannot Copy Any Fonts" = "ไม่สามารถคัดลอกแบบอักษรได้เลย";
 "Stop" = "หยุด";
 "Replace" = "แทนที่";
 

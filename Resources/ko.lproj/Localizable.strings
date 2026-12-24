@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "서체 관리자에 이미 이름이 ‘%@’인 항목이 있습니다.";
 "“%@” is already in Font Book." = "‘%@’ 항목이 이미 서체 관리자에 있습니다.";
 "Keep Both" = "모두 유지";
+"Copy fonts to Font Book (%lu)?" = "서체 파일 %lu개를 서체 관리자에 복사하겠습니까?";
+"Already in Font Book: %lu" = "나머지 파일 %lu개는 이미 서체 관리자에 있습니다.";
+"These files are already in Font Book." = "이 파일들은 이미 서체 관리자에 있습니다.";
+"Apply to All" = "모두에 적용";
+"Skip" = "건너뛰기";
+"Cannot Copy Some Fonts" = "일부 서체를 복사할 수 없음";
+"Cannot Copy Any Fonts" = "서체를 하나도 복사할 수 없음";
 "Stop" = "중단";
 "Replace" = "대치";
 

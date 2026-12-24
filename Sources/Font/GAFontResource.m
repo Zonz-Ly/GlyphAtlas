@@ -30,14 +30,22 @@ BOOL GAFontURLIsFont(NSURL *url) {
     return [url getResourceValue:&type forKey:NSURLContentTypeKey error:NULL] && GAIsFontContentType(type);
 }
 
-mode_t GAFontFileItemType(NSURL *url, NSError **error) {
+mode_t GAFontFileItemType(NSURL *url, struct stat *status, NSError **error) {
     struct stat item;
-    if (lstat(url.fileSystemRepresentation, &item) == 0)
+    if (lstat(url.fileSystemRepresentation, &item) == 0) {
+        if (status) *status = item;
         return item.st_mode & S_IFMT;
+    }
     int code = errno;
     if (code != ENOENT)
         *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:@{NSURLErrorKey: url}];
     return 0;
+}
+
+BOOL GAFontFileUnchanged(const struct stat *before, const struct stat *after) {
+    return before->st_dev == after->st_dev && before->st_ino == after->st_ino &&
+           before->st_ctimespec.tv_sec == after->st_ctimespec.tv_sec &&
+           before->st_ctimespec.tv_nsec == after->st_ctimespec.tv_nsec;
 }
 
 static NSError *GAUnavailableFontError(NSURL *openedURL) {
@@ -47,13 +55,13 @@ static NSError *GAUnavailableFontError(NSURL *openedURL) {
 
 NSURL *GAResolveFontFileReference(NSURL *reference, NSURL *openedURL, NSError **error) {
     NSURL *source = reference.filePathURL;
-    if (source && GAFontFileItemType(source, error) == S_IFREG &&
+    if (source && GAFontFileItemType(source, NULL, error) == S_IFREG &&
         [source.fileReferenceURL isEqual:reference]) return source;
     if (!*error) *error = GAUnavailableFontError(openedURL);
     return nil;
 }
 
-NSError *GACopyFontFile(NSURL *reference, NSURL *openedURL, NSURL *destination, BOOL replace) {
+NSError *GACopyFontFile(NSURL *reference, NSURL *openedURL, NSURL *destination, const struct stat *replacing) {
     NSError *error;
     NSURL *source = GAResolveFontFileReference(reference, openedURL, &error);
     if (!source) return error;
@@ -67,11 +75,16 @@ NSError *GACopyFontFile(NSURL *reference, NSURL *openedURL, NSURL *destination, 
         if ([files copyItemAtURL:source toURL:copy error:&error]) {
             // A fresh path URL avoids reusing the identity cached before the copy.
             NSURL *currentReference = [NSURL fileURLWithPath:source.path].fileReferenceURL;
-            if (GAFontFileItemType(copy, &error) != S_IFREG || ![currentReference isEqual:reference]) {
+            struct stat current;
+            if (GAFontFileItemType(copy, NULL, &error) != S_IFREG || ![currentReference isEqual:reference]) {
                 if (!error)
                     error = GAUnavailableFontError(openedURL);
+            } else if (replacing && (!GAFontFileItemType(destination, &current, &error) ||
+                                     !GAFontFileUnchanged(replacing, &current))) {
+                if (!error) error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteFileExistsError
+                                                    userInfo:@{NSURLErrorKey: destination}];
             } else {
-                int result = replace
+                int result = replacing
                     ? rename(copy.fileSystemRepresentation, destination.fileSystemRepresentation)
                     : renamex_np(copy.fileSystemRepresentation, destination.fileSystemRepresentation, RENAME_EXCL);
                 if (result != 0) {

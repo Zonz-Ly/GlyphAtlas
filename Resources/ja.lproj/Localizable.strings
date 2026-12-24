@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "Font Bookに“%@”という項目がすでにあります。";
 "“%@” is already in Font Book." = "“%@”はすでにFont Bookにあります。";
 "Keep Both" = "両方とも残す";
+"Copy fonts to Font Book (%lu)?" = "%lu個のフォントファイルをFont Bookにコピーしますか？";
+"Already in Font Book: %lu" = "ほかの%lu個のファイルはすでにFont Bookにあります。";
+"These files are already in Font Book." = "これらのファイルはすでにFont Bookにあります。";
+"Apply to All" = "すべてに適用";
+"Skip" = "スキップ";
+"Cannot Copy Some Fonts" = "一部のフォントをコピーできません";
+"Cannot Copy Any Fonts" = "どのフォントもコピーできません";
 "Stop" = "中止";
 "Replace" = "置き換える";
 

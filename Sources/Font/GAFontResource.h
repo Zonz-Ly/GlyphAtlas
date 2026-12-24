@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreText/CoreText.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#include <sys/types.h>
+#include <sys/stat.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -9,12 +9,13 @@ FOUNDATION_EXPORT NSArray<UTType *> *GAFontContentTypes(void);
 FOUNDATION_EXPORT BOOL GAIsFontContentType(UTType *type);
 FOUNDATION_EXPORT BOOL GAFontURLIsFont(NSURL *url);
 /// Inspect the directory entry itself, including broken symlinks.
-FOUNDATION_EXPORT mode_t GAFontFileItemType(NSURL *url, NSError * _Nullable *error);
+FOUNDATION_EXPORT mode_t GAFontFileItemType(NSURL *url, struct stat * _Nullable status, NSError * _Nullable *error);
+FOUNDATION_EXPORT BOOL GAFontFileUnchanged(const struct stat *before, const struct stat *after);
 FOUNDATION_EXPORT NSURL * _Nullable GAResolveFontFileReference(NSURL * _Nullable reference,
     NSURL *openedURL, NSError * _Nullable *error);
 /// Return the native file error on failure. Stage the copy on the destination volume.
 FOUNDATION_EXPORT NSError * _Nullable GACopyFontFile(NSURL * _Nullable reference,
-    NSURL *openedURL, NSURL *destination, BOOL replace);
+    NSURL *openedURL, NSURL *destination, const struct stat * _Nullable replacing);
 
 FOUNDATION_EXPORT NSNumberFormatter *GANewAxisValueFormatter(void);
 

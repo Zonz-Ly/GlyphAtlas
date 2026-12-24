@@ -13,7 +13,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 @property (nonatomic, copy, readonly) NSDictionary *snapshot;
 @end
 
-@class GAComparisonInsertion, GAGlyphLayoutRun;
+@class GAFontBookCopy, GAComparisonInsertion, GAGlyphLayoutRun;
 @interface GAComparisonWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
@@ -28,6 +28,8 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 - (void)didSaveList:(GASavedComparison *)list;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
+@property (nonatomic, readonly) BOOL canCopyFonts;
+- (void)addFilesToCopy:(GAFontBookCopy *)copy;
 @property (nonatomic, readonly) BOOL canSaveList;
 @property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;
 /// Refreshes the stored paths from live file references at save time.

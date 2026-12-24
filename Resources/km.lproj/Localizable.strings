@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "ធាតុឈ្មោះ «%@» មានរួចហើយក្នុងសៀវភៅពុម្ពអក្សរ។";
 "“%@” is already in Font Book." = "«%@» មានរួចហើយក្នុងសៀវភៅពុម្ពអក្សរ។";
 "Keep Both" = "រក្សាទុកទាំងពីរ";
+"Copy fonts to Font Book (%lu)?" = "ចម្លងឯកសារពុម្ពអក្សរ %lu ទៅសៀវភៅពុម្ពអក្សរ?";
+"Already in Font Book: %lu" = "មានក្នុងសៀវភៅពុម្ពអក្សររួចហើយ៖ %lu";
+"These files are already in Font Book." = "ឯកសារទាំងនេះមានក្នុងសៀវភៅពុម្ពអក្សររួចហើយ។";
+"Apply to All" = "អនុវត្តចំពោះទាំងអស់";
+"Skip" = "រំលង";
+"Cannot Copy Some Fonts" = "មិនអាចចម្លងពុម្ពអក្សរមួយចំនួនបានទេ";
+"Cannot Copy Any Fonts" = "មិនអាចចម្លងពុម្ពអក្សរណាមួយបានទេ";
 "Stop" = "បញ្ឈប់";
 "Replace" = "ជំនួស";
 

@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "Ya existe un ítem denominado “%@” en Catálogo Tipográfico.";
 "“%@” is already in Font Book." = "“%@” ya está en Catálogo Tipográfico.";
 "Keep Both" = "Guardar ambos";
+"Copy fonts to Font Book (%lu)?" = "¿Copiar tipos de letra al Catálogo Tipográfico (%lu)?";
+"Already in Font Book: %lu" = "Ya en el Catálogo Tipográfico: %lu";
+"These files are already in Font Book." = "Estos archivos ya están en el Catálogo Tipográfico.";
+"Apply to All" = "Aplicar a todos";
+"Skip" = "Omitir";
+"Cannot Copy Some Fonts" = "No se han podido copiar algunos tipos de letra";
+"Cannot Copy Any Fonts" = "No se ha podido copiar ningún tipo de letra";
 "Stop" = "Detener";
 "Replace" = "Reemplazar";
 

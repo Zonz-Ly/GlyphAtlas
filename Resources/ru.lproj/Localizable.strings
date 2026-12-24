@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "В приложении «Шрифты» уже есть объект «%@».";
 "“%@” is already in Font Book." = "«%@» уже находится в приложении «Шрифты».";
 "Keep Both" = "Оставить оба";
+"Copy fonts to Font Book (%lu)?" = "Скопировать файлы в «Шрифты» (%lu)?";
+"Already in Font Book: %lu" = "Уже в «Шрифтах»: %lu";
+"These files are already in Font Book." = "Эти файлы уже есть в «Шрифтах».";
+"Apply to All" = "Применить ко всем";
+"Skip" = "Пропустить";
+"Cannot Copy Some Fonts" = "Не удалось скопировать некоторые шрифты";
+"Cannot Copy Any Fonts" = "Не удалось скопировать ни один шрифт";
 "Stop" = "Остановить";
 "Replace" = "Заменить";
 

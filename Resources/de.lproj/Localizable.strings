@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "In der Schriftsammlung existiert bereits ein Objekt mit dem Namen „%@“.";
 "“%@” is already in Font Book." = "„%@“ befindet sich bereits in der Schriftsammlung.";
 "Keep Both" = "Beide behalten";
+"Copy fonts to Font Book (%lu)?" = "Schriften in die Schriftsammlung kopieren (%lu)?";
+"Already in Font Book: %lu" = "Bereits in der Schriftsammlung: %lu";
+"These files are already in Font Book." = "Diese Dateien sind bereits in der Schriftsammlung.";
+"Apply to All" = "Auf alle anwenden";
+"Skip" = "Überspringen";
+"Cannot Copy Some Fonts" = "Einige Schriften konnten nicht kopiert werden";
+"Cannot Copy Any Fonts" = "Keine Schrift konnte kopiert werden";
 "Stop" = "Stoppen";
 "Replace" = "Ersetzen";
 

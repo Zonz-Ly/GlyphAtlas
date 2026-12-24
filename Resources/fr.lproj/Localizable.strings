@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "Un élément nommé « %@ » existe déjà dans le Livre des polices.";
 "“%@” is already in Font Book." = "« %@ » se trouve déjà dans le Livre des polices.";
 "Keep Both" = "Garder les deux";
+"Copy fonts to Font Book (%lu)?" = "Copier les polices dans le Livre des polices (%lu) ?";
+"Already in Font Book: %lu" = "Fichiers déjà dans le Livre des polices : %lu";
+"These files are already in Font Book." = "Ces fichiers sont déjà dans le Livre des polices.";
+"Apply to All" = "Appliquer à tous";
+"Skip" = "Ignorer";
+"Cannot Copy Some Fonts" = "Impossible de copier certaines polices";
+"Cannot Copy Any Fonts" = "Impossible de copier les polices";
 "Stop" = "Arrêter";
 "Replace" = "Remplacer";
 

@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "Já existe um item chamado “%@” no Catálogo de Fontes.";
 "“%@” is already in Font Book." = "“%@” já está no Catálogo de Fontes.";
 "Keep Both" = "Manter Ambos";
+"Copy fonts to Font Book (%lu)?" = "Copiar fontes para o Catálogo de Fontes (%lu)?";
+"Already in Font Book: %lu" = "Já no Catálogo de Fontes: %lu";
+"These files are already in Font Book." = "Estes arquivos já estão no Catálogo de Fontes.";
+"Apply to All" = "Aplicar a Todos";
+"Skip" = "Ignorar";
+"Cannot Copy Some Fonts" = "Não foi possível copiar algumas fontes";
+"Cannot Copy Any Fonts" = "Não foi possível copiar nenhuma fonte";
 "Stop" = "Parar";
 "Replace" = "Substituir";
 

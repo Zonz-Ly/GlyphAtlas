@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "يوجد بالفعل عنصر باسم «\U2068%@\U2069» في دفتر الخطوط.";
 "“%@” is already in Font Book." = "«\U2068%@\U2069» موجود بالفعل في دفتر الخطوط.";
 "Keep Both" = "الاحتفاظ بالاثنين معًا";
+"Copy fonts to Font Book (%lu)?" = "هل تريد نسخ الخطوط إلى دفتر الخطوط (%lu)؟";
+"Already in Font Book: %lu" = "موجودة بالفعل في دفتر الخطوط: %lu";
+"These files are already in Font Book." = "هذه الملفات موجودة بالفعل في دفتر الخطوط.";
+"Apply to All" = "تطبيق على الكل";
+"Skip" = "تخطي";
+"Cannot Copy Some Fonts" = "يتعذر نسخ بعض الخطوط";
+"Cannot Copy Any Fonts" = "يتعذر نسخ أي خط";
 "Stop" = "إيقاف";
 "Replace" = "استبدال";
 

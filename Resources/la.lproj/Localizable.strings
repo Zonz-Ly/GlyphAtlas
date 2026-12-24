@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "Res nomine «%@» iam in Libro Typorum exstat.";
 "“%@” is already in Font Book." = "«%@» iam in Libro Typorum est.";
 "Keep Both" = "Utrumque servare";
+"Copy fonts to Font Book (%lu)?" = "Visne typos in Librum Typorum copiare (%lu)?";
+"Already in Font Book: %lu" = "Iam in Libro Typorum: %lu";
+"These files are already in Font Book." = "Haec documenta iam in Libro Typorum sunt.";
+"Apply to All" = "Omnibus applicare";
+"Skip" = "Praeterire";
+"Cannot Copy Some Fonts" = "Nonnulli typi copiari non possunt";
+"Cannot Copy Any Fonts" = "Nullus typus copiari potest";
 "Stop" = "Sistere";
 "Replace" = "Substituere";
 

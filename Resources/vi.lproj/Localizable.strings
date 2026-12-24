@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "Mục có tên “%@” đã tồn tại trong Sổ quản lý Phông chữ.";
 "“%@” is already in Font Book." = "“%@” đã có trong Sổ quản lý Phông chữ.";
 "Keep Both" = "Giữ cả hai";
+"Copy fonts to Font Book (%lu)?" = "Sao chép phông chữ vào Sổ quản lý Phông chữ (%lu)?";
+"Already in Font Book: %lu" = "Đã có trong Sổ quản lý Phông chữ: %lu";
+"These files are already in Font Book." = "Các tệp này đã có trong Sổ quản lý Phông chữ.";
+"Apply to All" = "Áp dụng cho tất cả";
+"Skip" = "Bỏ qua";
+"Cannot Copy Some Fonts" = "Không thể sao chép một số phông chữ";
+"Cannot Copy Any Fonts" = "Không thể sao chép bất kỳ phông chữ nào";
 "Stop" = "Dừng";
 "Replace" = "Thay thế";
 

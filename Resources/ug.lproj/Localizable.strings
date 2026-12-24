@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "خەت نۇسخىلىرى كىتابىدا «\U2068%@\U2069» ناملىق تۈر بار.";
 "“%@” is already in Font Book." = "«\U2068%@\U2069» خەت نۇسخىلىرى كىتابىدا بار.";
 "Keep Both" = "ئىككىسىنى ساقلاش";
+"Copy fonts to Font Book (%lu)?" = "%lu خەت نۇسخىسى ھۆججىتىنى خەت نۇسخىلىرى كىتابىغا كۆچۈرەمسىز؟";
+"Already in Font Book: %lu" = "خەت نۇسخىلىرى كىتابىدا بار: %lu";
+"These files are already in Font Book." = "بۇ ھۆججەتلەر خەت نۇسخىلىرى كىتابىدا بار.";
+"Apply to All" = "ھەممىگە قوللان";
+"Skip" = "ئاتلا";
+"Cannot Copy Some Fonts" = "بەزى خەت نۇسخىلىرىنى كۆچۈرەلمەيدۇ";
+"Cannot Copy Any Fonts" = "ھېچقانداق خەت نۇسخىسىنى كۆچۈرەلمەيدۇ";
 "Stop" = "توختىتىش";
 "Replace" = "ئالماشتۇرۇش";
 

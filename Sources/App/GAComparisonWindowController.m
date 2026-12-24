@@ -1,4 +1,5 @@
 #import "GAComparisonWindowController.h"
+#import "GAFontBookCopy.h"
 #import "GAFontDropWindow.h"
 #import "GAAppDelegate.h"
 #import "Views/GAComparisonPreview.h"
@@ -980,6 +981,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls, urls ? self.dropInsertion : nil); }
 
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
+- (BOOL)canCopyFonts { return self.samples.count > 0 && !self.loads.count; }
+
+- (void)addFilesToCopy:(GAFontBookCopy *)copy {
+    for (GAComparisonSample *sample in self.samples)
+        [copy addFile:sample.choice.url reference:sample.choice.fileReference];
+}
+
 - (BOOL)canSaveList { return self.samples.count > 0 && self.latestSwitchIndex == NSNotFound; }
 - (BOOL)hasMissingListFonts { return self.baseline.count < [self.savedList.snapshot[@"fonts"] count]; }
 

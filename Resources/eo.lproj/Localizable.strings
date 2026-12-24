@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "Ero kun la nomo «%@» jam ekzistas en Tipara Libro.";
 "“%@” is already in Font Book." = "«%@» jam estas en Tipara Libro.";
 "Keep Both" = "Konservi ambaŭ";
+"Copy fonts to Font Book (%lu)?" = "Ĉu kopii tiparojn al Tipara Libro (%lu)?";
+"Already in Font Book: %lu" = "Jam en Tipara Libro: %lu";
+"These files are already in Font Book." = "Ĉi tiuj dosieroj jam estas en Tipara Libro.";
+"Apply to All" = "Apliki al ĉiuj";
+"Skip" = "Preterpasi";
+"Cannot Copy Some Fonts" = "Ne eblas kopii kelkajn tiparojn";
+"Cannot Copy Any Fonts" = "Ne eblas kopii iun ajn tiparon";
 "Stop" = "Halti";
 "Replace" = "Anstataŭigi";
 

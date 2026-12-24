@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "फ़ॉन्ट बुक में “%@” नाम का एक आइटम पहले से मौजूद है।";
 "“%@” is already in Font Book." = "“%@” फ़ॉन्ट बुक में पहले से मौजूद है।";
 "Keep Both" = "दोनों रखें";
+"Copy fonts to Font Book (%lu)?" = "फ़ॉन्ट बुक में फ़ॉन्ट कॉपी करें (%lu)?";
+"Already in Font Book: %lu" = "फ़ॉन्ट बुक में पहले से मौजूद फ़ाइलें: %lu";
+"These files are already in Font Book." = "ये फ़ाइलें पहले से ही फ़ॉन्ट बुक में हैं।";
+"Apply to All" = "सभी पर लागू करें";
+"Skip" = "छोड़ें";
+"Cannot Copy Some Fonts" = "कुछ फ़ॉन्ट कॉपी नहीं किए जा सकते";
+"Cannot Copy Any Fonts" = "कोई भी फ़ॉन्ट कॉपी नहीं किया जा सकता";
 "Stop" = "रोकें";
 "Replace" = "बदलें";
 

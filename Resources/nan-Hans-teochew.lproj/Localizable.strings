@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "字体册许底有个叫做「%@」个物件了。";
 "“%@” is already in Font Book." = "「%@」已经在字体册许底。";
 "Keep Both" = "两个拢留那块";
+"Copy fonts to Font Book (%lu)?" = "爱将 %lu 个字体文件拷贝落字体册无？";
+"Already in Font Book: %lu" = "另外 %lu 个文件已经在字体册许底。";
+"These files are already in Font Book." = "只兮文件已经在字体册许底。";
+"Apply to All" = "套用到全部";
+"Skip" = "跳过";
+"Cannot Copy Some Fonts" = "有兮字体拷贝𠀾着";
+"Cannot Copy Any Fonts" = "全部字体拢拷贝𠀾着";
 "Stop" = "刹";
 "Replace" = "换掉";
 

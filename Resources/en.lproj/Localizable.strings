@@ -65,6 +65,13 @@
 "An item named “%@” already exists in Font Book." = "An item named “%@” already exists in Font Book.";
 "“%@” is already in Font Book." = "“%@” is already in Font Book.";
 "Keep Both" = "Keep Both";
+"Copy fonts to Font Book (%lu)?" = "Copy fonts to Font Book (%lu)?";
+"Already in Font Book: %lu" = "Already in Font Book: %lu";
+"These files are already in Font Book." = "These files are already in Font Book.";
+"Apply to All" = "Apply to All";
+"Skip" = "Skip";
+"Cannot Copy Some Fonts" = "Cannot Copy Some Fonts";
+"Cannot Copy Any Fonts" = "Cannot Copy Any Fonts";
 "Stop" = "Stop";
 "Replace" = "Replace";
 
