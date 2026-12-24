@@ -22,13 +22,14 @@ static void GAAddDisabledMenuItem(NSMenu *menu, NSString *title) {
     [menu addItemWithTitle:title action:nil keyEquivalent:@""].enabled = NO;
 }
 
-static void GAAddHiddenShortcut(NSMenuItem *item, NSString *keyEquivalent) {
+static NSMenuItem *GAAddHiddenShortcut(NSMenuItem *item, NSString *keyEquivalent) {
     NSMenuItem *shortcut = [item copy];
     shortcut.keyEquivalent = keyEquivalent;
     shortcut.alternate = NO;
     shortcut.hidden = YES;
     shortcut.allowsKeyEquivalentWhenHidden = YES;
     [item.menu addItem:shortcut];
+    return shortcut;
 }
 
 static const GAPreviewColorRole GAPaletteRoles[] = {
@@ -195,6 +196,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveComparisonFont": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
+                @"copyCurrentFont:": @"doc.on.doc",
                 @"duplicateComparison:": @"plus.square.on.square",
                 @"pinSample:": @"pin",
                 @"UnpinComparisonFont": @"pin.slash",
@@ -721,8 +723,15 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         duplicate.keyEquivalentModifierMask = NSEventModifierFlagShift;
     } else if (self.activeMainWindowController) {
         NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
-            @selector(compareCurrentFont:), @"n", self);
-        current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+            @selector(compareCurrentFont:), @"", self);
+        NSMenuItem *copyFont = GAAddMenuItem(menu, NSLocalizedString(@"Copy Font", @"Copy one comparison font"),
+            @selector(copyCurrentFont:), @"", self);
+        copyFont.alternate = YES;
+        copyFont.keyEquivalentModifierMask = NSEventModifierFlagShift;
+        // Both shortcuts use Shift. Keep them separate from the Shift-only menu alternate.
+        NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+        GAAddHiddenShortcut(current, @"n").keyEquivalentModifierMask = modifiers;
+        GAAddHiddenShortcut(copyFont, @"c").keyEquivalentModifierMask = modifiers;
     }
     if (!names.count) {
         if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Comparisons", @"Empty list"));
@@ -743,6 +752,10 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     GAFontChoice *choice = [source fontChoiceForComparison];
     if (choice) [self openComparison:@[choice] settings:@{@"text":source.inputText ?: @""}
                               colors:source.previewColors.representation];
+}
+
+- (void)copyCurrentFont:(id)sender {
+    GACopyComparisonChoice([self.activeMainWindowController fontChoiceForComparison]);
 }
 
 - (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
@@ -1862,7 +1875,8 @@ static NSWindowController *GAContentController(NSWindow *window) {
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
-    if (action == @selector(compareCurrentFont:)) return self.activeMainWindowController.fontURL != nil;
+    if (action == @selector(compareCurrentFont:) || action == @selector(copyCurrentFont:))
+        return self.activeMainWindowController.fontURL != nil;
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:)) return [self comparisonForItem:item].hasListFonts;

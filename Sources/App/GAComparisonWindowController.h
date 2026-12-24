@@ -4,6 +4,8 @@
 #import "Views/GAPreviewColors.h"
 
 NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
+
 @class GAComparisonInsertion, GAGlyphLayoutRun;
 @interface GAComparisonWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices

@@ -329,6 +329,15 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 static GAFontChoice *GACopiedChoice;
 static NSInteger GACopiedChoiceChangeCount;
 
+BOOL GACopyComparisonChoice(GAFontChoice *choice) {
+    if (!choice) return NO;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
+    GACopiedChoice = [board setData:NSData.data forType:GAComparisonCopyType] ? choice : nil;
+    GACopiedChoiceChangeCount = board.changeCount;
+    return GACopiedChoice != nil;
+}
+
 static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     if (GACopiedChoice && board.changeCount != GACopiedChoiceChangeCount) GACopiedChoice = nil;
     return GACopiedChoice;
@@ -610,22 +619,14 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     if (source) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[source]];
     else [NSApp presentError:error];
 }
-- (void)copy:(id)sender { [self copyChoice:self.owner.visibleSelection.choice]; }
+- (void)copy:(id)sender { GACopyComparisonChoice(self.owner.visibleSelection.choice); }
 - (void)copyClickedSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
-    if ([self.owner.displaySamples containsObject:sample]) [self copyChoice:sample.choice];
-}
-- (BOOL)copyChoice:(GAFontChoice *)choice {
-    if (!choice) return NO;
-    NSPasteboard *board = NSPasteboard.generalPasteboard;
-    [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
-    GACopiedChoice = [board setData:NSData.data forType:GAComparisonCopyType] ? choice : nil;
-    GACopiedChoiceChangeCount = board.changeCount;
-    return GACopiedChoice != nil;
+    if ([self.owner.displaySamples containsObject:sample]) GACopyComparisonChoice(sample.choice);
 }
 - (void)cut:(id)sender {
     GAComparisonSample *sample = self.owner.visibleSelection;
-    if ([self copyChoice:sample.choice]) [self.owner removeSample:sample forward:YES];
+    if (GACopyComparisonChoice(sample.choice)) [self.owner removeSample:sample forward:YES];
 }
 - (void)paste:(id)sender { [self.owner pasteFromClipboard]; }
 - (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
