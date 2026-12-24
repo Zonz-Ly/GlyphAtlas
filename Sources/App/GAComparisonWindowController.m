@@ -58,6 +58,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // A request survives an interrupted read. Once ready, every history entry
 // shares the same rows, including repeated occurrences of one font.
 @interface GAComparisonLoad : NSObject
+@property (nonatomic) GAComparisonChange change;
 @property (nonatomic, copy) NSString *listName;
 @property (nonatomic, strong) GAComparisonInsertion *insertion;
 @property (nonatomic, copy) GAFontBatch *(^read)(NSProgress *);
@@ -589,14 +590,9 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     return [super resignFirstResponder];
 }
 
-- (GAFontChoice *)copyableChoice {
-    GAComparisonSample *sample = self.owner.visibleSelection;
-    return sample == self.owner.pinnedSample ? nil : sample.choice;
-}
-
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(delete:)) return self.owner.visibleSelection != nil;
-    if (item.action == @selector(copy:)) return self.copyableChoice != nil;
+    if (item.action == @selector(delete:) || item.action == @selector(copy:))
+        return self.owner.visibleSelection != nil;
     if (item.action == @selector(paste:)) {
         NSPasteboard *board = NSPasteboard.generalPasteboard;
         return [self.owner canPasteFontsFromPasteboard:board] ||
@@ -614,11 +610,10 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     if (source) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[source]];
     else [NSApp presentError:error];
 }
-- (void)copy:(id)sender { [self copyChoice:self.copyableChoice]; }
+- (void)copy:(id)sender { [self copyChoice:self.owner.visibleSelection.choice]; }
 - (void)copyClickedSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
-    if (sample != self.owner.pinnedSample && [self.owner.displaySamples containsObject:sample])
-        [self copyChoice:sample.choice];
+    if ([self.owner.displaySamples containsObject:sample]) [self copyChoice:sample.choice];
 }
 - (void)copyChoice:(GAFontChoice *)choice {
     if (!choice) return;
@@ -655,12 +650,10 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
         pin.target = self.owner;
         pin.representedObject = sample;
         if (pinned) pin.identifier = @"UnpinComparisonFont";
-        if (!pinned) {
-            NSMenuItem *copy = [menu addItemWithTitle:NSLocalizedString(@"Copy Font", @"Copy one comparison font")
-                action:@selector(copyClickedSample:) keyEquivalent:@""];
-            copy.target = self;
-            copy.representedObject = sample;
-        }
+        NSMenuItem *copy = [menu addItemWithTitle:NSLocalizedString(@"Copy Font", @"Copy one comparison font")
+            action:@selector(copyClickedSample:) keyEquivalent:@""];
+        copy.target = self;
+        copy.representedObject = sample;
         if (state != GAComparisonPinTemporary) {
             NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
                 action:@selector(removeClickedSample:) keyEquivalent:@""];
@@ -1048,14 +1041,12 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)selectSample:(GAComparisonSample *)selection restoringPosition:(CGFloat)position {
-    // Only an explicit click should make the always-visible pin a keyboard target.
-    NSUInteger index = selection && selection != self.pinnedSample
-        ? [self.displaySamples indexOfObjectIdenticalTo:selection] : NSNotFound;
+    NSUInteger index = selection ? [self.displaySamples indexOfObjectIdenticalTo:selection] : NSNotFound;
     if (index != NSNotFound)
         self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:index]];
     if (isfinite(position)) {
         [self restoreReadingPosition:position atFraction:0.5];
-    } else if (index != NSNotFound) {
+    } else if (index != NSNotFound && selection != self.pinnedSample) {
         [self revealSelection];
         // A later batch may change the row height after the initial reveal.
         if ([self awaitingFinalFit]) self.pendingSelection = selection;
@@ -1234,13 +1225,13 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)recordListChange:(GAComparisonChange)change {
+    // Only a new edit breaks a sequence of switches. Queued work did so at enqueue time.
+    self.pendingSwitch = nil;
     [self recordListChange:change deferred:nil];
 }
 
 // Keep the existing samples alive for undo, including duplicate rows and missing files.
 - (void)recordListChange:(GAComparisonChange)change deferred:(GAComparisonLoad *)deferred {
-    // Reads already in flight must not interrupt a newer sequence of switches.
-    if (change != GAComparisonSwitchList && change != GAComparisonAddFonts) self.pendingSwitch = nil;
     NSString *action;
     switch (change) {
         case GAComparisonCopyFont:
@@ -1287,11 +1278,14 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             // Redo must adopt the original occurrence even if a Shift-copy precedes it.
             target.pinnedSample = pin;
         }
-        [target loadSamples:samples keepingComparison:NO matchingPinIn:target.pinnedSample == pin ? nil : samples];
+        BOOL matchPin = target.pinnedSample != pin && change != GAComparisonCopyFont;
+        [target loadSamples:samples keepingComparison:NO matchingPinIn:matchPin ? samples : nil];
         // A later pin can shift the restored row. If it is itself pinned, keep the old position.
         CGFloat restored = pin != target.pinnedSample && anchor && anchor != target.pinnedSample
             ? [target positionForSample:anchor previousPosition:position] : position;
-        [target selectSample:selection restoringPosition:restored];
+        // Restore an explicitly selected pin, never promote a later pin to a keyboard target.
+        BOOL newlyPinned = selection == target.pinnedSample && selection != pin;
+        [target selectSample:newlyPinned ? nil : selection restoringPosition:restored];
     };
     // A drop and several completed reads may all commit in the same event.
     // Give each its own top-level group, leaving undo/redo and nested edits alone.
@@ -1333,14 +1327,16 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)insertChoice:(GAFontChoice *)choice at:(GAComparisonInsertion *)gap {
     self.pendingSwitch = nil;
     GAComparisonLoad *load = [GAComparisonLoad new];
+    load.change = GAComparisonCopyFont;
     load.samples = [self samplesForChoices:@[choice]];
     load.insertion = gap;
     [self.loads addObject:load];
     [self applyReadyLoads];
 }
 
-- (void)insertSamples:(NSArray<GAComparisonSample *> *)added at:(GAComparisonInsertion *)gap
-    preservingPosition:(BOOL)preserve {
+- (void)insertLoadedSamples:(GAComparisonLoad *)load {
+    NSArray<GAComparisonSample *> *added = load.samples;
+    GAComparisonInsertion *gap = load.insertion;
     // Prefer the original following row. If it disappeared, keep earlier batches in front.
     NSUInteger index = gap ? [self.samples indexOfObjectIdenticalTo:gap.following] : NSNotFound;
     if (index == NSNotFound && gap) {
@@ -1358,16 +1354,14 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     BOOL selectedPin = previous && previous == self.pinnedSample;
     // Follow the same occurrence after browsing or while holding Space,
     // even when the new rows are inserted ahead of it.
-    preserve = preserve || self.comparing;
+    BOOL preserve = load.preservePosition || self.comparing;
     GAComparisonSample *anchor = preserve ? [self sampleAtReadingPosition:position] : nil;
-    [self loadSamples:samples keepingComparison:self.comparing matchingPinIn:added];
+    // Explicit copies keep their own slot even beside an identical temporary pin.
+    [self loadSamples:samples keepingComparison:self.comparing
+        matchingPinIn:load.change == GAComparisonAddFonts ? added : nil];
     if (preserve) {
         if (anchor) position = [self positionForSample:anchor previousPosition:position];
-        // Only a direct click could have selected the pin before this addition.
-        if (selectedPin) {
-            self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:0]];
-            [self restoreReadingPosition:position atFraction:0.5];
-        } else [self selectSample:previous restoringPosition:position];
+        [self selectSample:selectedPin ? self.pinnedSample : previous restoringPosition:position];
         return;
     }
     // Matching a temporary pin can absorb one of the new rows.
@@ -2078,6 +2072,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
                listName:(NSString *)name at:(GAComparisonInsertion *)insertion
              completion:(void (^)(GAFontBatch *))completion {
     GAComparisonLoad *load = [GAComparisonLoad new];
+    load.change = name ? GAComparisonSwitchList : GAComparisonAddFonts;
     load.read = read;
     load.listName = name;
     load.insertion = insertion;
@@ -2125,17 +2120,17 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         for (NSUInteger i = 0; i < index; i++) {
             GAComparisonLoad *older = self.loads[i];
             if (older.recorded || (older.samples && !older.samples.count)) continue;
-            [self recordListChange:older.listName ? GAComparisonSwitchList : GAComparisonAddFonts deferred:older];
+            [self recordListChange:older.change deferred:older];
             older.recorded = YES;
         }
-        [self recordListChange:load.listName ? GAComparisonSwitchList : GAComparisonAddFonts];
+        [self recordListChange:load.change deferred:nil];
     }
     [self.loads removeObjectsInRange:NSMakeRange(0, index + 1)];
-    if (load.listName) {
+    if (load.change == GAComparisonSwitchList) {
         self.listName = load.listName;
         [self openSamples:load.samples openingSettings:nil];
     } else {
-        [self insertSamples:load.samples at:load.insertion preservingPosition:load.preservePosition];
+        [self insertLoadedSamples:load];
     }
 }
 
@@ -2144,7 +2139,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         // Prioritize the newest switch. If it fails, the original queue is
         // still intact, including any additions requested after the switch.
         NSUInteger index = self.loads.count - 1;
-        while (index && !self.loads[index].listName) index--;
+        while (index && self.loads[index].change != GAComparisonSwitchList) index--;
         // A restored switch must also preempt an in-flight retry.
         for (NSUInteger i = 0; i < index; i++) [self.loads[i] interrupt];
         if (self.loadDeferrals) {
