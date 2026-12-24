@@ -1,6 +1,7 @@
 #import "GAComparisonPreview.h"
 #import "GAMultiGlyphView.h"
 #import "FontLayout/GASubstitutionEngine.h"
+#import <QuartzCore/QuartzCore.h>
 
 @interface GAComparisonSample ()
 @property (nonatomic, strong) GAFontChoice *choice;
@@ -397,13 +398,31 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [self.view addSubview:_preview];
 }
 
+- (NSArray<NSView *> *)draggingViews {
+    return ((GAComparisonRow *)self.view).pinnedColors ? @[_label, _preview, _pin] : @[self.view];
+}
+
+- (void)setDragHidden:(BOOL)hidden lifting:(BOOL)lifting {
+    CABasicAnimation *hold = nil;
+    if (lifting) {
+        // Bridge the first frame until AppKit presents the drag image.
+        hold = [CABasicAnimation animationWithKeyPath:@"hidden"];
+        hold.fromValue = hold.toValue = @NO;
+        hold.duration = 1.0 / MAX(60, self.view.window.screen.maximumFramesPerSecond);
+    }
+    for (NSView *part in self.draggingViews) {
+        part.hidden = hidden;
+        if (hold) [part.layer addAnimation:hold forKey:@"lift"];
+    }
+}
+
 - (NSArray<NSDraggingImageComponent *> *)draggingImageComponents {
     GAComparisonRow *row = (id)self.view;
     if (!row.pinnedColors) return super.draggingImageComponents;
 
     // Keep the opaque backdrop and separator on the stationary row.
     NSMutableArray *components = [NSMutableArray array];
-    for (NSView *part in @[_label, _preview, _pin]) {
+    for (NSView *part in self.draggingViews) {
         NSRect frame = NSIntersectionRect(row.bounds, part.frame);
         if (part.hidden || NSIsEmptyRect(frame)) continue;
         NSRect rect = [part convertRect:frame fromView:row];
@@ -549,6 +568,8 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     }
     GAComparisonRow *row = (id)self.view;
     BOOL pinned = pin != GAComparisonPinNone;
+    // Reuse can switch which views carry the hidden state.
+    if (pinned != (row.pinnedColors != nil)) [self setDragHidden:NO lifting:NO];
     if (pinned || row.pinnedColors) {
         row.pinnedColors = pinned ? colors : nil;
         row.vertical = vertical;

@@ -128,6 +128,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)noteBrowsing;
 - (void)noteScrollFromOrigin:(NSPoint)origin;
 - (void)beginRowDrag:(NSIndexPath *)path;
+- (BOOL)updateDragSourceForShift;
 - (NSDragOperation)updateLocalDrag:(id<NSDraggingInfo>)info;
 - (void)restoreDragPreview;
 - (void)scrollOverPinAtLocation:(NSPoint)location;
@@ -224,6 +225,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
     if (!self.receivingCopy) return NSDragOperationNone;
+    if (GAIsComparisonTransfer(sender, self))
+        [[(GAComparisonList *)sender.draggingSource owner] updateDragSourceForShift];
     GAComparisonWindowController *owner = (id)self.windowController;
     [owner scrollOverPinAtLocation:sender.draggingLocation];
     [owner updateInsertionLine:sender];
@@ -2056,7 +2059,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
                     size:self.flow.itemSize colors:self.previewColors pin:[self pinForSample:sample]];
         if (self.comparing) [self showReferenceInItem:item];
     }
-    item.view.hidden = !self.pendingLandings && [self.dragSlots containsIndex:index];
+    [item setDragHidden:!self.pendingLandings && [self.dragSlots containsIndex:index] lifting:NO];
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section {
@@ -2194,15 +2197,22 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     self.lastPinScroll = 0;
 }
 
-- (void)liftDraggedRow {
-    self.dragSlots = self.dragSources;
-    NSIndexPath *path = [NSIndexPath indexPathForItem:self.dragSources.firstIndex inSection:0];
-    NSView *row = [self.list itemAtIndexPath:path].view;
-    CABasicAnimation *hold = [CABasicAnimation animationWithKeyPath:@"hidden"];
-    hold.fromValue = hold.toValue = @NO;
-    hold.duration = 1.0 / MAX(60, self.window.screen.maximumFramesPerSecond);
-    row.hidden = YES;
-    [row.layer addAnimation:hold forKey:@"lift"];
+- (BOOL)updateDragSourceForShift {
+    BOOL copy = (NSEvent.modifierFlags & NSEventModifierFlagShift) != 0;
+    if (!self.dragSources || self.preparedDrop) return copy;
+    if (copy && self.dragSlots) {
+        // Shift can be pressed after the collection has already made room.
+        [self restoreDragPreview];
+        self.dragSlots = nil;
+        [self updateVisibleItemsRefreshingText:NO];
+    } else if (!copy && !self.dragSlots) {
+        // Wait for AppKit's first drag update before lifting either kind of row.
+        self.dragSlots = self.dragSources;
+        NSIndexPath *path = [NSIndexPath indexPathForItem:self.dragSources.firstIndex inSection:0];
+        GAComparisonItem *item = (id)[self.list itemAtIndexPath:path];
+        [item setDragHidden:YES lifting:YES];
+    }
+    return copy;
 }
 
 // Move empty slots, never a second copy of the glyphs riding under the pointer.
@@ -2312,14 +2322,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (!self.dragSources || info.draggingSource != self.list) return NSDragOperationNone;
     if (self.preparedDrop) return self.preparedDrop;
     BOOL pin = self.draggedSample == self.pinnedSample;
-    BOOL copy = (NSEvent.modifierFlags & NSEventModifierFlagShift) != 0;
+    BOOL copy = [self updateDragSourceForShift];
     if (pin || copy) {
-        // Shift can be pressed after the collection has already made room.
-        if (self.dragSlots) {
-            [self restoreDragPreview];
-            self.dragSlots = nil;
-            [self updateVisibleItemsRefreshingText:NO];
-        }
         NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
         if (pin && !NSPointInRect(point, self.viewport)) {
             [self updateInsertionLine:nil];
@@ -2332,8 +2336,6 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
     [self updateInsertionLine:nil];
     if (!self.dragPreview) self.dragPreview = [self.displaySamples mutableCopy];
-    // The session can exist before AppKit presents its drag image.
-    if (!self.dragSlots) [self liftDraggedRow];
     self.dragLocation = info.draggingLocation;
     [self updateDragSlots];
     return NSDragOperationMove;
