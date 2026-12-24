@@ -277,6 +277,20 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     GAGlyphOperationHistory,
     GAGlyphOperationRecordNavigation,
 };
+/// One physical press may enqueue several deletes before the first scan completes.
+@interface GAGlyphDeletion : NSObject
+@property (nonatomic) BOOL forward;
+@property (nonatomic) NSUInteger selectionRevision;
+@property (nonatomic) NSUInteger boundary;
+- (BOOL)allowsRange:(NSRange)range;
+@end
+@implementation GAGlyphDeletion
+- (BOOL)allowsRange:(NSRange)range {
+    if (_boundary == NSNotFound) return YES;
+    return _forward ? range.location >= _boundary : NSMaxRange(range) <= _boundary;
+}
+@end
+
 /// Writes, history commands and their departure records; native selection stays immediate.
 @interface GAGlyphOperation : NSObject
 @property (nonatomic) GAGlyphOperationKind kind;
@@ -290,7 +304,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) GAAllGlyphEntry *entry;
 @property (nonatomic, copy) NSString *pastedText;
 @property (nonatomic) BOOL insert;
-@property (nonatomic) BOOL deleteForward;
+@property (nonatomic, strong) GAGlyphDeletion *deletion;
 @property (nonatomic) BOOL applied;
 @property (nonatomic) NSUInteger selectionRevision;
 @property (nonatomic, copy) dispatch_block_t historyNavigation;
@@ -409,6 +423,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) NSUInteger glyphSelectionRevision;
 @property (nonatomic, strong) GAGlyphTarget *pendingLayoutSelection;
 @property (nonatomic, strong) GAGlyphTarget *glyphEditTarget;
+@property (nonatomic, strong) GAGlyphDeletion *repeatingDeletion;
 // Resolution and text settings
 @property (nonatomic, strong, nullable) NSProgress *historyLookup;
 @property(nonatomic, strong, nullable) NSPopover *glyphPopover;
@@ -661,12 +676,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
         }
         if (changed) [controller recordNavigation];
     };
-    self.sidebarViewController.onDeleteRequested = ^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL forward) {
+    self.sidebarViewController.onDeleteRequested = ^(GACharacterGroup *group, GAGlyphVariant *variant, NSEvent *event) {
         GAMainWindowController *controller = weakSelf;
-        BOOL hasChoice = group && variant;
+        BOOL hasChoice = group && variant && !event.isARepeat;
         if (hasChoice) [controller.sidebarViewController selectGlyphIdentity:variant.glyphIdentity
             textRange:GAExactGlyphSourceRange(variant, group)];
-        [controller requestGlyphDeletionForward:forward];
+        [controller requestGlyphDeletionForEvent:event];
         // Finish a ready candidate's delete in its key event, before the next key can reuse that row.
         if (hasChoice && controller.glyphPopover) [controller drainGlyphOperations];
     };
@@ -1099,10 +1114,21 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (target.completion) target.completion(target.candidateNavigationEvents);
 }
 
-- (void)requestGlyphDeletionForward:(BOOL)forward {
+- (void)requestGlyphDeletionForEvent:(NSEvent *)event {
+    BOOL forward = event.keyCode == GAForwardDeleteKeyCode;
+    GAGlyphDeletion *deletion = self.repeatingDeletion;
+    if (event.isARepeat) {
+        if (!deletion || deletion.forward != forward || deletion.selectionRevision != self.glyphSelectionRevision) return;
+    } else {
+        self.repeatingDeletion = nil;
+        deletion = [GAGlyphDeletion new];
+        deletion.forward = forward;
+        deletion.selectionRevision = self.glyphSelectionRevision;
+        deletion.boundary = NSNotFound;
+    }
     GAGlyphOperation *operation = [GAGlyphOperation new];
     operation.kind = GAGlyphOperationDelete;
-    operation.deleteForward = forward;
+    operation.deletion = deletion;
     [self requestGlyphEdit:operation];
 }
 
@@ -1128,6 +1154,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)enqueueGlyphOperation:(GAGlyphOperation *)operation {
+    self.repeatingDeletion = operation.deletion;
     if (!self.glyphOperations) self.glyphOperations = [NSMutableArray array];
     if (!operation.result) operation.result = [GAGlyphTarget new];
     if (operation.kind == GAGlyphOperationHistory) operation.target = [self currentGlyphEditTarget];
@@ -1185,6 +1212,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)cancelGlyphOperations {
     [self cancelGlyphLookups];
+    self.repeatingDeletion = nil;
     [self.glyphOperations removeAllObjects];
     self.pendingLayoutSelection = nil;
     self.glyphEditTarget = nil;
@@ -1285,6 +1313,16 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (![self prepareGlyphTarget:operation.target]) return;
         [self resolvePopoverCandidateForOperation:operation];
         if (operation.kind != GAGlyphOperationHistory && (!operation.target.row || operation.target.editSource.range.location == NSNotFound)) {
+            if (operation.deletion == self.repeatingDeletion) self.repeatingDeletion = nil;
+            [self finishGlyphOperation:operation];
+            return;
+        }
+        // A fallback selection can lie across the deletion boundary, including
+        // when analysis skipped a source with no glyph row. Keep it for a fresh key.
+        if (operation.deletion && ![operation.deletion allowsRange:operation.target.editSource.range]) {
+            if (self.repeatingDeletion == operation.deletion) self.repeatingDeletion = nil;
+            [self bindGlyphTarget:operation.result source:operation.target.source.range
+                         glyphIDs:operation.target.glyphIDs identity:operation.target.identity match:GAGlyphMatchExact];
             [self finishGlyphOperation:operation];
             return;
         }
@@ -1309,7 +1347,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSRange successor = NSMakeRange(NSNotFound, 0);
     switch (operation.kind) {
         case GAGlyphOperationDelete:
-            successor = [self.sidebarViewController deleteGlyphSourceRange:editedSource forward:operation.deleteForward];
+            successor = [self.sidebarViewController deleteGlyphSourceRange:editedSource forward:operation.deletion.forward];
+            operation.deletion.boundary = editedSource.location;
             break;
         case GAGlyphOperationActivate:
             [self applyGlyphVariant:variant sourceRange:editedSource insert:operation.insert];
@@ -1335,7 +1374,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         // A queued deletion follows its own source even if another row is now selected.
         if (operation.kind == GAGlyphOperationDelete)
             [self bindGlyphTarget:operation.result source:successor glyphIDs:@[] identity:nil
-                            match:operation.deleteForward ? GAGlyphMatchForward : GAGlyphMatchAutomatic];
+                            match:operation.deletion.forward ? GAGlyphMatchForward : GAGlyphMatchAutomatic];
         else if (!operation.insert)
             [self bindPendingSelectionToTarget:operation.result];
         if (operation.selectionRevision != self.glyphSelectionRevision)
@@ -1547,7 +1586,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (activate || GAIsGlyphDeletionKey(event)) {
             // Capture queued navigation before closing cancels the lookup.
             if (activate) [self requestGlyphActivationInserting:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
-            else [self requestGlyphDeletionForward:event.keyCode == GAForwardDeleteKeyCode];
+            else [self requestGlyphDeletionForEvent:event];
             [self closeGlyphPopover];
             return YES;
         }
@@ -2300,7 +2339,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return YES;
     }
     if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
-    if (GAIsGlyphDeletionKey(event)) [self requestGlyphDeletionForward:event.keyCode == GAForwardDeleteKeyCode];
+    if (GAIsGlyphDeletionKey(event)) [self requestGlyphDeletionForEvent:event];
     else if (GAIsGlyphActivationKey(event) &&
              (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph)) {
         [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
@@ -2412,6 +2451,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)windowDidResignKey:(NSNotification *)notification {
     if (notification.object != self.window) return;
+    self.repeatingDeletion = nil;
     if (!self.glyphPopover.shown) [self closeGlyphPopover];
     [self.sidebarViewController setGlyphListDimmed:YES];
 }

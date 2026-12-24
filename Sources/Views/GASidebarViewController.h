@@ -38,7 +38,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 /// A native/direct selection proceeds immediately. `changed` controls history recording.
 @property (nonatomic, copy, nullable) void (^onWillSelectGlyph)(BOOL changed);
-@property (nonatomic, copy, nullable) void (^onDeleteRequested)(GACharacterGroup * _Nullable, GAGlyphVariant * _Nullable, BOOL forward);
+@property (nonatomic, copy, nullable) void (^onDeleteRequested)(GACharacterGroup * _Nullable, GAGlyphVariant * _Nullable, NSEvent *event);
 @property (nonatomic, copy, nullable) void (^onSelectedGlyphActivationRequested)(BOOL insert);
 
 #pragma mark - Input state

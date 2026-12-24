@@ -759,12 +759,13 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         return;
     }
     if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
-    NSArray *fonts = menu.deleting ? nil : owner.fontReferences;
+    NSString *source = menu.deleting ? nil : owner.savedList.name;
     for (NSString *name in names) {
         SEL action = menu.deleting ? @selector(deleteComparison:) : @selector(restoreComparison:);
         NSMenuItem *item = GAAddMenuItem(menu, name, action, @"", self);
         item.representedObject = name;
-        if ([fonts isEqual:saved[name][@"fonts"]]) item.state = NSControlStateValueOn;
+        if ([source isEqualToString:name])
+            item.state = owner.listEdited ? NSControlStateValueMixed : NSControlStateValueOn;
     }
 }
 

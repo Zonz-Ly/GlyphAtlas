@@ -32,7 +32,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 - (void)copyFontsToPasteboard;
 - (void)addFilesToCopy:(GAFontBookCopy *)copy;
 @property (nonatomic, readonly) BOOL canSaveList;
-@property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;
+@property (nonatomic, readonly) BOOL listEdited;
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
 - (void)enqueueFontRead:(GAFontBatch * _Nullable (^)(NSProgress *progress))read

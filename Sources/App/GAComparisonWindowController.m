@@ -34,6 +34,8 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) NSEvent *mouseDownEvent;
 @property (nonatomic, weak) GAComparisonSample *mouseSample;
 @property (nonatomic, weak) GAComparisonSample *touchSample;
+@property (nonatomic, weak) GAComparisonSample *repeatDeleteTarget;
+@property (nonatomic) unsigned short repeatDeleteKey;
 @property (nonatomic) BOOL touchingBlank;
 @property (nonatomic) NSPoint touchStart;
 @property (nonatomic, strong) NSMenu *pressMenu;
@@ -182,8 +184,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (GAComparisonSample *)visibleSelection;
 - (void)selectPathForBrowsing:(nullable NSIndexPath *)path;
 - (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit;
-- (void)removeSelectionForward:(BOOL)forward;
-- (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
+- (GAComparisonSample *)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
 - (GAComparisonPin)pinForSample:(GAComparisonSample *)sample;
 - (void)pinSample:(NSMenuItem *)item;
 - (void)compareAtPoint:(NSPoint)point;
@@ -681,7 +682,11 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
     if ([self.owner scrollForCommand:GAPreviewCommandForEvent(event)]) return;
     [self.owner endComparison];
     if (GAIsGlyphDeletionKey(event)) {
-        [self.owner removeSelectionForward:event.keyCode == GAForwardDeleteKeyCode];
+        GAComparisonSample *sample = self.owner.visibleSelection;
+        BOOL continuing = event.keyCode == self.repeatDeleteKey && sample == self.repeatDeleteTarget;
+        self.repeatDeleteKey = event.keyCode;
+        self.repeatDeleteTarget = sample && (!event.isARepeat || continuing)
+            ? [self.owner removeSample:sample forward:event.keyCode == GAForwardDeleteKeyCode] : nil;
     } else if (GAIsGlyphActivationKey(event)) {
         if (!event.isARepeat) [self.owner openSample:self.owner.visibleSelection hit:nil];
     } else {
@@ -695,6 +700,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
 }
 
 - (BOOL)resignFirstResponder {
+    self.repeatDeleteTarget = nil;
     [self.owner endComparison];
     return [super resignFirstResponder];
 }
@@ -710,7 +716,10 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
     return YES;
 }
 
-- (void)delete:(id)sender { [self.owner removeSelectionForward:YES]; }
+- (void)delete:(id)sender {
+    GAComparisonSample *sample = self.owner.visibleSelection;
+    if (sample) [self.owner removeSample:sample forward:YES];
+}
 - (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject forward:YES]; }
 - (void)revealSample:(NSMenuItem *)item {
     GAFontChoice *choice = [item.representedObject choice];
@@ -1033,7 +1042,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     // Saving in place can leave the editor in the middle of a typing group.
     [self.inputEditor breakUndoCoalescing];
     [self useSavedList:list baseline:self.samples];
-    self.window.documentEdited = NO;
+    [self updateListEdited];
 }
 
 - (NSArray<NSDictionary *> *)fontReferences {
@@ -1133,11 +1142,14 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (void)updateListEdited {
     NSArray<GAComparisonSample *> *rows = self.samples, *original = self.baseline;
-    BOOL edited = rows.count > 0 && rows.count != original.count;
+    BOOL edited = rows.count != original.count;
     for (NSUInteger i = 0; !edited && i < rows.count; i++) {
         if (rows[i] != original[i]) edited = !GASameComparisonChoice(rows[i].choice, original[i].choice);
     }
-    if (self.window.documentEdited != edited) self.window.documentEdited = edited;
+    _listEdited = edited;
+    // Empty lists still differ from their source, but cannot be saved.
+    BOOL showDot = edited && rows.count;
+    if (self.window.documentEdited != showDot) self.window.documentEdited = showDot;
 }
 
 // Only an exact row belongs to the list. A carried pin can coexist with
@@ -1558,25 +1570,23 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     self.openChoice(sample.choice, self.inputText, hit);
 }
 
-- (void)removeSelectionForward:(BOOL)forward {
-    GAComparisonSample *sample = self.visibleSelection;
-    if (sample) [self removeSample:sample forward:forward];
-}
-
-- (void)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward {
+- (GAComparisonSample *)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward {
     NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:sample];
-    if (row == NSNotFound) return;
+    if (row == NSNotFound) return nil;
     [self noteBrowsing];
     // Follow reading order, skipping the pinned reference even at the end.
     GAComparisonSample *previous = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
     GAComparisonSample *next = row + 1 < self.displaySamples.count ? self.displaySamples[row + 1] : nil;
     BOOL removingPin = sample == self.pinnedSample;
-    [self removeSample:sample selecting:forward ? (next ?: previous) : (previous ?: next)];
+    // The fallback is selectable on a fresh press, never by auto-repeat.
+    GAComparisonSample *successor = forward ? next : previous;
+    [self removeSample:sample selecting:successor ?: (previous ?: next)];
     // Removing the pin preserves the reading position, even far from the first row.
     if (removingPin && next) {
         if (!self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
         else if (self.pendingPosition) self.pendingSelection = next;
     }
+    return successor;
 }
 
 - (void)removeSample:(GAComparisonSample *)sample selecting:(GAComparisonSample *)selection {

@@ -680,7 +680,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
     if (!GAIsGlyphDeletionKey(event) ||
         [self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
-    if (self.onDeleteRequested) self.onDeleteRequested(nil, nil, event.keyCode == GAForwardDeleteKeyCode);
+    if (self.onDeleteRequested) self.onDeleteRequested(nil, nil, event);
     return YES;
 }
 
@@ -1586,8 +1586,8 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
     __weak typeof(self) weakSelf = self;
     if (!controller) controller = [[GAGlyphChoicesController alloc] initWithNibName:nil bundle:nil];
     [controller updateRows:rows appliedRow:selected == NSNotFound ? -1 : (NSInteger)selected
-             maximumHeight:height onActivate:activate onDelete:^(GAGlyphListRow *row, BOOL forward) {
-        if (weakSelf.onDeleteRequested) weakSelf.onDeleteRequested(row.group, row.variant, forward);
+             maximumHeight:height onActivate:activate onDelete:^(GAGlyphListRow *row, NSEvent *event) {
+        if (weakSelf.onDeleteRequested) weakSelf.onDeleteRequested(row.group, row.variant, event);
     }];
     [controller view];
     return controller;

@@ -12,7 +12,7 @@
 @property(nonatomic, readonly) NSInteger appliedRow;
 @property(nonatomic, weak) NSPopover *popover;
 @property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *, BOOL);
-@property(nonatomic, copy) void (^deleteRow)(GAGlyphListRow *, BOOL forward);
+@property(nonatomic, copy) void (^deleteRow)(GAGlyphListRow *, NSEvent *event);
 @property(nonatomic, readonly) GAGlyphChoicesTableView *tableView;
 @property(nonatomic, readwrite, getter=isTrackingSelection) BOOL trackingSelection;
 - (BOOL)handleKeyEvent:(NSEvent *)event;
@@ -83,7 +83,7 @@
 - (void)updateRows:(NSArray<GAGlyphListRow *> *)rows appliedRow:(NSInteger)appliedRow
      maximumHeight:(CGFloat)height
         onActivate:(void (^)(GACharacterGroup *, GAGlyphVariant *, BOOL))activate
-          onDelete:(void (^)(GAGlyphListRow *, BOOL forward))deleteRow {
+          onDelete:(void (^)(GAGlyphListRow *, NSEvent *event))deleteRow {
     _rows = [rows copy];
     _appliedRow = appliedRow;
     _maximumHeight = height;
@@ -180,7 +180,7 @@
     }
     if (GAIsGlyphDeletionKey(event)) {
         GAGlyphListRow *row = self.selectedCandidate;
-        if (row) self.deleteRow(row, event.keyCode == GAForwardDeleteKeyCode);
+        if (row) self.deleteRow(row, event);
         return YES;
     }
     if (GAIsGlyphActivationKey(event)) {
