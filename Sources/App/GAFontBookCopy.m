@@ -30,7 +30,6 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
     NSMutableDictionary<NSString *, NSMutableSet<NSURL *> *> *_numbered;
     BOOL _caseSensitive;
     BOOL _batch;
-    NSString *_singleName;
     NSUInteger _index, _existing, _failed, _copied;
     NSError *_firstError;
     GAFileDecision _remaining;
@@ -64,7 +63,6 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
     _window = window;
     _completion = completion;
     _batch = _entries.count > 1;
-    if (!_batch) _singleName = _entries.firstObject.url.lastPathComponent;
     dispatch_async(_queue, ^{ [self prepare]; });
 }
 
@@ -136,11 +134,35 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
     NSError *error = nil;
     // Do not create a Fonts folder until the user confirms the batch.
     BOOL directoryExists = GAFontFileItemType(_directory, NULL, &error) != 0;
+    if (error) {
+        [self recordFailure:error];
+        [self finish];
+        return;
+    }
     NSNumber *caseSensitive;
     NSURL *volume = directoryExists ? _directory : _directory.URLByDeletingLastPathComponent;
     [volume getResourceValue:&caseSensitive forKey:NSURLVolumeSupportsCaseSensitiveNamesKey error:nil];
     _caseSensitive = caseSensitive.boolValue;
-    for (GAFontCopyEntry *entry in _entries) [_reserved addObject:[self keyForName:entry.url.lastPathComponent]];
+    // Freeze current names before indexing numbered copies or showing any sheet.
+    // Re-resolve each source at write time without redirecting a confirmed replacement.
+    NSMutableArray *resolved = [NSMutableArray arrayWithCapacity:_entries.count];
+    for (GAFontCopyEntry *entry in _entries) @autoreleasepool {
+        if (self.cancelled) return;
+        NSError *failure = nil;
+        NSURL *source = GAResolveFontFileReference(entry.reference, entry.url, &failure);
+        if (!source) {
+            [self recordFailure:failure];
+            continue;
+        }
+        entry.url = source;
+        [_reserved addObject:[self keyForName:source.lastPathComponent]];
+        [resolved addObject:entry];
+    }
+    _entries = resolved;
+    if (!_entries.count) {
+        [self finish];
+        return;
+    }
     if (directoryExists) {
         NSArray *files = [NSFileManager.defaultManager contentsOfDirectoryAtURL:_directory
                                                     includingPropertiesForKeys:nil options:0 error:nil];
@@ -149,33 +171,35 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
             [self indexNumberedFile:file];
         }
     }
-    // A single file needs no confirmation or preflight count.
-    if (!_batch && directoryExists) {
-        [self advance:GAAsk confirmed:(struct stat){0}];
+    if (!_batch) {
+        if (directoryExists) [self advance:GAAsk confirmed:(struct stat){0}];
+        else [self startCopying];
         return;
     }
-    NSMutableArray *pending = [NSMutableArray array];
+    if (directoryExists) [self excludeExistingFiles];
+    if (self.cancelled) return;
+    if (!_entries.count) [self finish];
+    else dispatch_async(dispatch_get_main_queue(), ^{ [self confirmBatch]; });
+}
+
+- (void)excludeExistingFiles {
+    NSMutableArray *pending = [NSMutableArray arrayWithCapacity:_entries.count];
     for (GAFontCopyEntry *entry in _entries) @autoreleasepool {
         if (self.cancelled) return;
-        NSError *failure = error;
-        NSURL *source = failure ? nil : GAResolveFontFileReference(entry.reference, entry.url, &failure);
-        if (source && directoryExists) {
-            NSURL *target = [_directory URLByAppendingPathComponent:entry.url.lastPathComponent isDirectory:NO];
-            struct stat status = {0};
-            mode_t type = GAFontFileItemType(target, &status, &failure);
-            if (!failure && [self alreadyPresent:source destination:target type:type error:&failure]) {
-                _existing++;
-                continue;
-            }
-            if (type) entry.originalDestination = status;
+        NSError *error = nil;
+        NSURL *target = [_directory URLByAppendingPathComponent:entry.url.lastPathComponent isDirectory:NO];
+        struct stat status = {0};
+        mode_t type = GAFontFileItemType(target, &status, &error);
+        if (!error && [self alreadyPresent:entry.url destination:target type:type error:&error]) {
+            _existing++;
+        } else if (error) {
+            [self recordFailure:error];
+        } else {
+            entry.originalDestination = status;
+            [pending addObject:entry];
         }
-        if (failure) [self recordFailure:failure];
-        else [pending addObject:entry];
     }
     _entries = pending;
-    if (!pending.count) [self finish];
-    else if (_batch) dispatch_async(dispatch_get_main_queue(), ^{ [self confirmBatch]; });
-    else [self startCopying];
 }
 
 - (void)startCopying {
@@ -330,7 +354,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
         } else if (self->_existing && self->_existing == self->_sources.count) {
             message = self->_batch ? NSLocalizedString(@"These files are already in Font Book.", @"All files already present")
                 : [NSString localizedStringWithFormat:NSLocalizedString(@"“%@” is already in Font Book.", @"Font already present"),
-                   self->_singleName];
+                   self->_entries.firstObject.url.lastPathComponent];
         }
         if (!message) {
             [self complete];
