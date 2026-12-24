@@ -723,6 +723,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
     NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
     NSArray *names = [self orderedComparisonNames:saved];
+    NSEventModifierFlags shortcut = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     if (menu.deleting) {
         if (names.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Comparisons", @"Delete all lists"),
             @selector(clearComparisons:), @"", self);
@@ -737,6 +738,11 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         duplicate.alternate = YES;
         duplicate.keyEquivalentModifierMask = NSEventModifierFlagShift;
         if (hasTarget) GAAddMenuItem(menu, GAComparisonNamingTitle(YES), @selector(saveComparison:), @"", self);
+        GAAddHiddenShortcut(duplicate, @"n").keyEquivalentModifierMask = shortcut;
+        NSMenuItem *copy = GAAddHiddenShortcut(duplicate, @"c");
+        copy.title = NSLocalizedString(@"Copy Font", @"Copy font files");
+        copy.action = @selector(copyComparisonFonts:);
+        copy.keyEquivalentModifierMask = shortcut;
     } else if (self.activeMainWindowController) {
         NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
             @selector(compareCurrentFont:), @"", self);
@@ -745,9 +751,8 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         copyFont.alternate = YES;
         copyFont.keyEquivalentModifierMask = NSEventModifierFlagShift;
         // Both shortcuts use Shift. Keep them separate from the Shift-only menu alternate.
-        NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagShift;
-        GAAddHiddenShortcut(current, @"n").keyEquivalentModifierMask = modifiers;
-        GAAddHiddenShortcut(copyFont, @"c").keyEquivalentModifierMask = modifiers;
+        GAAddHiddenShortcut(current, @"n").keyEquivalentModifierMask = shortcut;
+        GAAddHiddenShortcut(copyFont, @"c").keyEquivalentModifierMask = shortcut;
     }
     if (!names.count) {
         if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Comparisons", @"Empty list"));
@@ -777,6 +782,10 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 - (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
     GAComparisonMenu *menu = [item.menu isKindOfClass:GAComparisonMenu.class] ? (id)item.menu : nil;
     return menu.owner ?: self.activeComparison;
+}
+
+- (void)copyComparisonFonts:(NSMenuItem *)sender {
+    [[self comparisonForItem:sender] copyFontsToPasteboard];
 }
 
 - (void)duplicateComparison:(NSMenuItem *)sender {
@@ -1926,6 +1935,7 @@ static NSWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:) || action == @selector(saveCurrentComparison:))
         return [self comparisonForItem:item].canSaveList;
+    if (action == @selector(copyComparisonFonts:)) return [self comparisonForItem:item].canCopyFonts;
     if (action == @selector(duplicateComparison:)) return [self comparisonForItem:item].hasFonts;
     GAComparisonWindowController *comparison = self.activeComparison;
     if (comparison && action == @selector(toggleWritingDirection:)) {

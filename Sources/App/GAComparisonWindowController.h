@@ -29,6 +29,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
 @property (nonatomic, readonly) BOOL canCopyFonts;
+- (void)copyFontsToPasteboard;
 - (void)addFilesToCopy:(GAFontBookCopy *)copy;
 @property (nonatomic, readonly) BOOL canSaveList;
 @property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;

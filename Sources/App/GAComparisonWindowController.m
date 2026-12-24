@@ -167,7 +167,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (GAComparisonInsertion *)dropInsertion;
 - (nullable GAComparisonInsertion *)insertionAtRow:(NSUInteger)row pasteAfter:(BOOL)pasteAfter;
-- (void)insertChoice:(GAFontChoice *)choice at:(nullable GAComparisonInsertion *)gap;
+- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)gap;
 - (void)noteBrowsing;
 - (void)noteScrollFromOrigin:(NSPoint)origin;
 - (void)beginRowDrag:(NSIndexPath *)path;
@@ -309,7 +309,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         GAComparisonWindowController *owner = (id)self.windowController;
         GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedSample.choice;
         accepted = choice != nil;
-        if (choice) [owner insertChoice:choice at:owner.dropInsertion];
+        if (choice) [owner insertChoices:@[choice] at:owner.dropInsertion];
     } else {
         accepted = [super performDragOperation:sender];
     }
@@ -382,9 +382,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 @end
 
-// Keep the exact face and instance in process, even if the source window closes.
-static GAFontChoice *GACopiedChoice;
-static NSInteger GACopiedChoiceChangeCount;
+// Preserve exact instances and repeated rows even after the source window closes.
+static NSArray<GAFontChoice *> *GACopiedChoices;
+static NSInteger GACopiedChoicesChangeCount;
 
 static NSPasteboardItem *GAComparisonFileItem(GAFontChoice *choice, BOOL includeName) {
     NSPasteboardItem *item = [NSPasteboardItem new];
@@ -398,20 +398,36 @@ static NSPasteboardItem *GAComparisonFileItem(GAFontChoice *choice, BOOL include
     return item;
 }
 
-BOOL GACopyComparisonChoice(GAFontChoice *choice) {
-    if (!choice) return NO;
-    NSPasteboardItem *item = GAComparisonFileItem(choice, YES);
-    if (![item setData:NSData.data forType:GAComparisonCopyType]) return NO;
+static BOOL GACopyComparisonChoices(NSArray<GAFontChoice *> *choices) {
+    if (!choices.count) return NO;
+    // Finder needs one item per available file, in first-occurrence order.
+    NSMutableSet<NSURL *> *files = [NSMutableSet set];
+    NSMutableArray<NSPasteboardItem *> *items = [NSMutableArray array];
+    for (GAFontChoice *choice in choices) {
+        NSURL *reference = choice.fileReference;
+        if (!reference || [files containsObject:reference]) continue;
+        [files addObject:reference];
+        NSPasteboardItem *item = GAComparisonFileItem(choice, YES);
+        if (!item) return NO;
+        if (item.types.count) [items addObject:item];
+    }
+    // Attach the private marker to a file when possible, never an extra Finder item.
+    if (!items.count) [items addObject:[NSPasteboardItem new]];
+    if (![items.firstObject setData:NSData.data forType:GAComparisonCopyType]) return NO;
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
-    GACopiedChoice = [board writeObjects:@[item]] ? choice : nil;
-    GACopiedChoiceChangeCount = board.changeCount;
-    return GACopiedChoice != nil;
+    GACopiedChoices = [board writeObjects:items] ? choices.copy : nil;
+    GACopiedChoicesChangeCount = board.changeCount;
+    return GACopiedChoices != nil;
 }
 
-static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
-    if (GACopiedChoice && board.changeCount != GACopiedChoiceChangeCount) GACopiedChoice = nil;
-    return GACopiedChoice;
+BOOL GACopyComparisonChoice(GAFontChoice *choice) {
+    return choice && GACopyComparisonChoices(@[choice]);
+}
+
+static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
+    if (GACopiedChoices && board.changeCount != GACopiedChoicesChangeCount) GACopiedChoices = nil;
+    return GACopiedChoices;
 }
 
 // Limit font paste to this field editor. Text and IME composition stay native.
@@ -983,6 +999,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
 - (BOOL)canCopyFonts { return self.samples.count > 0 && !self.loads.count; }
 
+- (void)copyFontsToPasteboard {
+    if (!self.canCopyFonts) return;
+    NSMutableArray *choices = [NSMutableArray arrayWithCapacity:self.samples.count];
+    for (GAComparisonSample *sample in self.samples) [choices addObject:sample.choice];
+    GACopyComparisonChoices(choices);
+}
+
 - (void)addFilesToCopy:(GAFontBookCopy *)copy {
     for (GAComparisonSample *sample in self.samples)
         [copy addFile:sample.choice.url reference:sample.choice.fileReference];
@@ -1455,11 +1478,11 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return gap;
 }
 
-- (void)insertChoice:(GAFontChoice *)choice at:(GAComparisonInsertion *)gap {
+- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap {
     self.pendingSwitch = nil;
     GAComparisonLoad *load = [GAComparisonLoad new];
     load.change = GAComparisonCopyFont;
-    load.samples = [self samplesForChoices:@[choice]];
+    load.samples = [self samplesForChoices:choices];
     load.insertion = gap;
     [self.loads addObject:load];
     [self applyReadyLoads];
@@ -1747,7 +1770,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board {
-    if (GAChoiceOnPasteboard(board)) return YES;
+    if (GAChoicesOnPasteboard(board)) return YES;
     if (!self.addFonts || ![board.types containsObject:NSPasteboardTypeFileURL]) return NO;
     NSArray *types = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
     return [board canReadObjectForClasses:@[NSURL.class] options:@{
@@ -1757,9 +1780,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(GAComparisonInsertion *)gap {
-    GAFontChoice *choice = GAChoiceOnPasteboard(board);
-    if (choice) {
-        [self insertChoice:choice at:gap];
+    NSArray<GAFontChoice *> *choices = GAChoicesOnPasteboard(board);
+    if (choices) {
+        [self insertChoices:choices at:gap];
         return YES;
     }
     if (!self.addFonts || ![board.types containsObject:NSPasteboardTypeFileURL]) return NO;
