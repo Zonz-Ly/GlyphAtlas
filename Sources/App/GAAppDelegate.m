@@ -311,7 +311,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     if (self.pendingFontURLs.count > 0) {
         NSArray<NSURL *> *urls = [self.pendingFontURLs copy];
         [self.pendingFontURLs removeAllObjects];
-        [self openURLs:urls];
+        [self readURLs:urls saved:nil addingTo:nil at:nil from:nil];
         return;
     }
 
@@ -355,10 +355,6 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 }
 
 #pragma mark - Windows
-
-- (void)openURLs:(NSArray<NSURL *> *)urls {
-    [self readURLs:urls saved:nil addingTo:nil at:nil from:nil];
-}
 
 static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary *saved, BOOL reuseWindow) {
     if (batch.failure == GAFontBatchSingleFileFailure) return GAFontOpenAlert(source);
@@ -669,9 +665,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
 }
 
 - (void)openRecentFont:(NSMenuItem *)sender {
-    NSArray *urls = @[sender.representedObject];
-    if (self.panelDestination) [self acceptPanelURLs:urls];
-    else [self openURLs:urls];
+    [self acceptPanelURLs:@[sender.representedObject]];
 }
 
 - (void)clearRecentFonts:(id)sender {
