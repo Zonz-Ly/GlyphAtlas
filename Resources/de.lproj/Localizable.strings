@@ -38,6 +38,7 @@
 "Pin" = "Anheften";
 "Unpin" = "Loslösen";
 "Copy Font" = "Schrift kopieren";
+"Copy Fonts in List" = "Schriften der Liste kopieren";
 "Paste After" = "Danach einsetzen";
 "Remove from List" = "Aus der Liste entfernen";
 "Show in Finder" = "Im Finder anzeigen";

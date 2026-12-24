@@ -39,6 +39,7 @@
 "Pin" = "固定";
 "Unpin" = "取消固定";
 "Copy Font" = "拷贝字体";
+"Copy Fonts in List" = "拷贝列表中的字体";
 "Paste After" = "在此后面粘贴";
 "Remove from List" = "从列表中移除";
 "Show in Finder" = "在“访达”中显示";

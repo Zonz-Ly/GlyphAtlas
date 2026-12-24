@@ -198,7 +198,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"RemoveComparisonFont": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
                 @"pasteFonts:": @"doc.on.clipboard",
-                @"copyCurrentFont:": @"doc.on.doc",
+                @"copyFontsForComparison:": @"doc.on.doc",
                 @"saveCurrentComparison:": @"square.and.arrow.down",
                 @"saveComparison:": @"square.and.arrow.down",
                 @"clearComparisons:": @"trash",
@@ -731,28 +731,17 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         BOOL hasTarget = GAComparisonSaveTarget(owner, saved) != nil;
         NSString *title = hasTarget ? NSLocalizedString(@"Save Comparison", @"Save to the current comparison list")
                                     : GAComparisonNamingTitle(NO);
-        GAAddMenuItem(menu, title, @selector(saveCurrentComparison:), @"", self);
-        NSMenuItem *duplicate = GAAddMenuItem(menu,
-            NSLocalizedString(@"Duplicate Comparison Window", @"Duplicate the current comparison without saving"),
-            @selector(duplicateComparison:), @"", self);
-        duplicate.alternate = YES;
-        duplicate.keyEquivalentModifierMask = NSEventModifierFlagShift;
-        if (hasTarget) GAAddMenuItem(menu, GAComparisonNamingTitle(YES), @selector(saveComparison:), @"", self);
-        GAAddHiddenShortcut(duplicate, @"n").keyEquivalentModifierMask = shortcut;
-        NSMenuItem *copy = GAAddHiddenShortcut(duplicate, @"c");
-        copy.title = NSLocalizedString(@"Copy Font", @"Copy font files");
-        copy.action = @selector(copyComparisonFonts:);
-        copy.keyEquivalentModifierMask = shortcut;
+        NSMenuItem *save = GAAddMenuItem(menu, title, @selector(saveCurrentComparison:), @"s", self);
+        [self addCommandAlternateWithTitle:GAComparisonNamingTitle(hasTarget)
+            action:@selector(saveComparison:) keyEquivalent:@"s" modifier:NSEventModifierFlagShift toMenu:menu];
+        NSMenuItem *duplicate = GAAddHiddenShortcut(save, @"n");
+        duplicate.title = NSLocalizedString(@"Duplicate Comparison Window", @"Duplicate the current comparison without saving");
+        duplicate.action = @selector(duplicateComparison:);
+        duplicate.keyEquivalentModifierMask = shortcut;
     } else if (self.activeMainWindowController) {
         NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
             @selector(compareCurrentFont:), @"", self);
-        NSMenuItem *copyFont = GAAddMenuItem(menu, NSLocalizedString(@"Copy Font", @"Copy one comparison font"),
-            @selector(copyCurrentFont:), @"", self);
-        copyFont.alternate = YES;
-        copyFont.keyEquivalentModifierMask = NSEventModifierFlagShift;
-        // Both shortcuts use Shift. Keep them separate from the Shift-only menu alternate.
         GAAddHiddenShortcut(current, @"n").keyEquivalentModifierMask = shortcut;
-        GAAddHiddenShortcut(copyFont, @"c").keyEquivalentModifierMask = shortcut;
     }
     if (!names.count) {
         if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Comparisons", @"Empty list"));
@@ -776,17 +765,15 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
                               colors:source.previewColors.representation onScreen:source.window.screen];
 }
 
-- (void)copyCurrentFont:(id)sender {
-    GACopyComparisonChoice([self.activeMainWindowController fontChoiceForComparison]);
+- (void)copyFontsForComparison:(id)sender {
+    GAComparisonWindowController *comparison = self.activeComparison;
+    if (comparison) [comparison copyFontsToPasteboard];
+    else GACopyComparisonChoice([self.activeMainWindowController fontChoiceForComparison]);
 }
 
 - (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
     GAComparisonMenu *menu = [item.menu isKindOfClass:GAComparisonMenu.class] ? (id)item.menu : nil;
     return menu.owner ?: self.activeComparison;
-}
-
-- (void)copyComparisonFonts:(NSMenuItem *)sender {
-    [[self comparisonForItem:sender] copyFontsToPasteboard];
 }
 
 - (void)duplicateComparison:(NSMenuItem *)sender {
@@ -1220,16 +1207,6 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         }
     }
 
-    // Bind both keys independently of the comparison submenu's Shift alternate.
-    NSMenuItem *save = GAAddMenuItem(fileMenu, GAComparisonNamingTitle(NO),
-        @selector(saveCurrentComparison:), @"s", self);
-    save.hidden = YES;
-    save.allowsKeyEquivalentWhenHidden = YES;
-    NSMenuItem *saveAs = GAAddHiddenShortcut(save, @"s");
-    saveAs.title = GAComparisonNamingTitle(YES);
-    saveAs.action = @selector(saveComparison:);
-    saveAs.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
-
     GAAddMenuItem(fileMenu, NSLocalizedString(@"Copy to Font Book", @"Copy to Font Book"),
         @selector(copyToFontBook:), @"", self);
     NSMenuItem *copyToAllUsers = GAAddMenuItem(fileMenu, NSLocalizedString(@"Copy to All Users", @"Copy font to the shared Fonts folder"),
@@ -1259,6 +1236,8 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     [editMenu addItem:[NSMenuItem separatorItem]];
     [editMenu addItemWithTitle:NSLocalizedString(@"Cut", @"Cut") action:@selector(cut:) keyEquivalent:@"x"];
     [editMenu addItemWithTitle:NSLocalizedString(@"Copy", @"Copy") action:@selector(copy:) keyEquivalent:@"c"];
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Copy Font", @"Copy one comparison font")
+        action:@selector(copyFontsForComparison:) keyEquivalent:@"c" modifier:NSEventModifierFlagShift toMenu:editMenu];
     [editMenu addItemWithTitle:NSLocalizedString(@"Paste", @"Paste") action:@selector(paste:) keyEquivalent:@"v"];
     [editMenu addItemWithTitle:NSLocalizedString(@"Delete", @"Delete") action:@selector(delete:) keyEquivalent:@""];
     [editMenu addItemWithTitle:NSLocalizedString(@"Select All", @"Select All") action:@selector(selectAll:) keyEquivalent:@"a"];
@@ -1385,7 +1364,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     }
 }
 
-- (NSMenuItem *)addZoomAlternateWithTitle:(NSString *)title action:(SEL)action
+- (NSMenuItem *)addCommandAlternateWithTitle:(NSString *)title action:(SEL)action
                            keyEquivalent:(NSString *)key modifier:(NSEventModifierFlags)modifier
                                    toMenu:(NSMenu *)menu {
     NSMenuItem *item = GAAddMenuItem(menu, title, action, key, self);
@@ -1467,16 +1446,16 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 
     GAAddMenuItem(menu, NSLocalizedString(@"Make Text Bigger", @"Increase the preview text size"),
         @selector(zoomIn:), @"+", self);
-    [self addZoomAlternateWithTitle:NSLocalizedString(@"Expand Bounding Box", @"Expand the preview bounding box")
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Expand Bounding Box", @"Expand the preview bounding box")
         action:@selector(zoomMetricsIn:) keyEquivalent:@"+" modifier:NSEventModifierFlagOption toMenu:menu];
-    NSMenuItem *increaseLeading = [self addZoomAlternateWithTitle:NSLocalizedString(@"Increase Leading", @"Increase preview leading")
+    NSMenuItem *increaseLeading = [self addCommandAlternateWithTitle:NSLocalizedString(@"Increase Leading", @"Increase preview leading")
         action:@selector(increaseLineHeight:) keyEquivalent:@"+" modifier:NSEventModifierFlagControl toMenu:menu];
 
     GAAddMenuItem(menu, NSLocalizedString(@"Make Text Smaller", @"Decrease the preview text size"),
         @selector(zoomOut:), @"-", self);
-    [self addZoomAlternateWithTitle:NSLocalizedString(@"Shrink Bounding Box", @"Shrink the preview bounding box")
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Shrink Bounding Box", @"Shrink the preview bounding box")
         action:@selector(zoomMetricsOut:) keyEquivalent:@"-" modifier:NSEventModifierFlagOption toMenu:menu];
-    [self addZoomAlternateWithTitle:NSLocalizedString(@"Decrease Leading", @"Decrease preview leading")
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Decrease Leading", @"Decrease preview leading")
         action:@selector(decreaseLineHeight:) keyEquivalent:@"-" modifier:NSEventModifierFlagControl toMenu:menu];
 
     GAAddHiddenShortcut(increaseLeading, @"=");
@@ -1930,15 +1909,19 @@ static NSWindowController *GAContentController(NSWindow *window) {
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
-    if (action == @selector(compareCurrentFont:) || action == @selector(copyCurrentFont:))
+    if (action == @selector(compareCurrentFont:))
         return self.activeMainWindowController.fontURL != nil;
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:) || action == @selector(saveCurrentComparison:))
         return [self comparisonForItem:item].canSaveList;
-    if (action == @selector(copyComparisonFonts:)) return [self comparisonForItem:item].canCopyFonts;
     if (action == @selector(duplicateComparison:)) return [self comparisonForItem:item].hasFonts;
     GAComparisonWindowController *comparison = self.activeComparison;
+    if (action == @selector(copyFontsForComparison:)) {
+        item.title = comparison ? NSLocalizedString(@"Copy Fonts in List", @"Copy the fonts in the comparison list")
+                                : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
+        return comparison ? comparison.canCopyFonts : self.activeMainWindowController.fontURL != nil;
+    }
     if (comparison && action == @selector(toggleWritingDirection:)) {
         item.state = comparison.vertical ? NSControlStateValueOn : NSControlStateValueOff;
         return YES;

@@ -38,6 +38,7 @@
 "Pin" = "ピンで固定";
 "Unpin" = "ピン固定を解除";
 "Copy Font" = "フォントをコピー";
+"Copy Fonts in List" = "リスト内のフォントをコピー";
 "Paste After" = "この後にペースト";
 "Remove from List" = "リストから取り除く";
 "Show in Finder" = "Finderに表示";

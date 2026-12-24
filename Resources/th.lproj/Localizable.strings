@@ -38,6 +38,7 @@
 "Pin" = "ปักหมุด";
 "Unpin" = "เลิกปักหมุด";
 "Copy Font" = "คัดลอกแบบอักษร";
+"Copy Fonts in List" = "คัดลอกแบบอักษรในรายการ";
 "Paste After" = "วางหลังรายการนี้";
 "Remove from List" = "เอาออกจากรายการ";
 "Show in Finder" = "แสดงใน Finder";

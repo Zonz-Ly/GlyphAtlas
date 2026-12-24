@@ -38,6 +38,7 @@
 "Pin" = "Закрепить";
 "Unpin" = "Открепить";
 "Copy Font" = "Скопировать шрифт";
+"Copy Fonts in List" = "Скопировать шрифты из списка";
 "Paste After" = "Вставить после";
 "Remove from List" = "Убрать из списка";
 "Show in Finder" = "Показать в Finder";

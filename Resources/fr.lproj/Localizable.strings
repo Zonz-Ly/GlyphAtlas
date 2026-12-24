@@ -38,6 +38,7 @@
 "Pin" = "Épingler";
 "Unpin" = "Désépingler";
 "Copy Font" = "Copier la police";
+"Copy Fonts in List" = "Copier les polices de la liste";
 "Paste After" = "Coller après";
 "Remove from List" = "Retirer de la liste";
 "Show in Finder" = "Afficher dans le Finder";

@@ -38,6 +38,7 @@
 "Pin" = "고정";
 "Unpin" = "고정 해제";
 "Copy Font" = "서체 복사하기";
+"Copy Fonts in List" = "목록의 서체 복사하기";
 "Paste After" = "이 항목 뒤에 붙여넣기";
 "Remove from List" = "목록에서 제거";
 "Show in Finder" = "Finder에서 보기";

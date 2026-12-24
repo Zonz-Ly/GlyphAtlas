@@ -38,6 +38,7 @@
 "Pin" = "Fijar";
 "Unpin" = "Desfijar";
 "Copy Font" = "Copiar tipo de letra";
+"Copy Fonts in List" = "Copiar tipos de letra de la lista";
 "Paste After" = "Pegar a continuación";
 "Remove from List" = "Quitar de la lista";
 "Show in Finder" = "Mostrar en el Finder";

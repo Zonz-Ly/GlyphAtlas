@@ -38,6 +38,7 @@
 "Pin" = "ខ្ទាស់";
 "Unpin" = "ដោះខ្ទាស់";
 "Copy Font" = "ចម្លងពុម្ពអក្សរ";
+"Copy Fonts in List" = "ចម្លងពុម្ពអក្សរក្នុងបញ្ជី";
 "Paste After" = "បិទភ្ជាប់បន្ទាប់ពីនេះ";
 "Remove from List" = "ដកចេញពីបញ្ជី";
 "Show in Finder" = "បង្ហាញក្នុង Finder";
