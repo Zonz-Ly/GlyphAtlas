@@ -34,11 +34,13 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) NSEvent *mouseDownEvent;
 @property (nonatomic, weak) GAComparisonSample *mouseSample;
 @property (nonatomic, weak) GAComparisonSample *touchSample;
+@property (nonatomic) BOOL touchingBlank;
 @property (nonatomic) NSPoint touchStart;
 @property (nonatomic, strong) NSMenu *pressMenu;
 @property (nonatomic) BOOL slidingInMenu;
 @property (nonatomic, weak) GAComparisonWindowController *owner;
 - (GAComparisonSample *)sampleAtPath:(NSIndexPath *)path;
+- (BOOL)containsMenuPoint:(NSPoint)windowPoint;
 @end
 
 static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destination) {
@@ -46,13 +48,33 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return [source isKindOfClass:GAComparisonList.class] && source.window != destination;
 }
 
-// Concurrent reads dropped in the same gap share a tail until the last one finishes.
+// A drop targets the following row. Paste After targets the clicked occurrence.
 @interface GAComparisonInsertion : NSObject
 @property (nonatomic, strong) GAComparisonSample *following;
 @property (nonatomic, strong) GAComparisonSample *preceding;
-@property (nonatomic, weak) GAComparisonSample *tail;
+@property (nonatomic, strong) NSMutableOrderedSet<GAComparisonSample *> *earlierRows;
+@property (nonatomic) BOOL pasteAfter;
+- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples;
 @end
 @implementation GAComparisonInsertion
+- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples {
+    if (self.pasteAfter) {
+        NSUInteger row = [samples indexOfObjectIdenticalTo:self.preceding];
+        if (row != NSNotFound) {
+            // Follow the clicked row if it moves between two queued pastes.
+            // Skip only earlier results that are still adjacent to it.
+            NSUInteger index = row + 1;
+            while (index < samples.count && [self.earlierRows containsObject:samples[index]]) index++;
+            return index;
+        }
+    }
+    NSUInteger next = self.following ? [samples indexOfObjectIdenticalTo:self.following] : NSNotFound;
+    if (next != NSNotFound) return next;
+    GAComparisonSample *tail = self.earlierRows.lastObject;
+    NSUInteger prior = tail ? [samples indexOfObjectIdenticalTo:tail] : NSNotFound;
+    if (prior == NSNotFound && self.preceding) prior = [samples indexOfObjectIdenticalTo:self.preceding];
+    return prior != NSNotFound ? prior + 1 : samples.count;
+}
 @end
 
 // A request survives an interrupted read. Once ready, every history entry
@@ -125,7 +147,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonSample *dropBefore;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (GAComparisonInsertion *)dropInsertion;
-- (nullable GAComparisonInsertion *)insertionBeforeRow:(NSUInteger)row;
+- (nullable GAComparisonInsertion *)insertionAtRow:(NSUInteger)row pasteAfter:(BOOL)pasteAfter;
 - (void)insertChoice:(GAFontChoice *)choice at:(nullable GAComparisonInsertion *)gap;
 - (void)noteBrowsing;
 - (void)noteScrollFromOrigin:(NSPoint)origin;
@@ -272,8 +294,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             return;
         }
         GAComparisonList *list = owner.list;
-        NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
-        if (NSPointInRect(event.locationInWindow, self.contentLayoutRect) && NSPointInRect(point, list.visibleRect)) {
+        if ([list containsMenuPoint:event.locationInWindow]) {
             [NSMenu popUpContextMenu:[list menuForEvent:event] withEvent:event forView:list];
             return;
         }
@@ -377,6 +398,13 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     return path ? self.owner.displaySamples[[self.owner oppositeIndex:path.item]] : nil;
 }
 
+- (BOOL)containsMenuPoint:(NSPoint)windowPoint {
+    // The clip still covers the blank area when the document is short or empty.
+    NSClipView *clip = self.enclosingScrollView.contentView;
+    return NSPointInRect(windowPoint, self.window.contentLayoutRect) &&
+        NSPointInRect([clip convertPoint:windowPoint fromView:nil], clip.bounds);
+}
+
 - (void)installListGestures {
     NSClickGestureRecognizer *click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
     GAWindowDragPressRecognizer *press = [[GAWindowDragPressRecognizer alloc] initWithTarget:self action:@selector(holdMouse:)];
@@ -418,16 +446,18 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     self.touchStart = [touch locationInView:nil];
+    if (![self containsMenuPoint:self.touchStart]) return NO;
     NSIndexPath *path = [self.owner previewAtPoint:[touch locationInView:self] sourceIndex:NULL];
     self.touchSample = [self sampleAtPath:path];
-    return self.touchSample != nil;
+    self.touchingBlank = path == nil;
+    return YES;
 }
 
 - (void)holdRow:(NSPressGestureRecognizer *)press API_AVAILABLE(macos(27.0)) {
     if (press.state == NSGestureRecognizerStateBegan) {
         NSPoint point = [self convertPoint:self.touchStart fromView:nil];
         NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-        if (!self.touchSample || self.touchSample != [self sampleAtPath:path]) return;
+        if (self.touchingBlank != (path == nil) || self.touchSample != [self sampleAtPath:path]) return;
         [self.owner endComparison];
         self.slidingInMenu = NO;
         NSMenu *menu = [self menuAtPoint:point];
@@ -461,7 +491,7 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
         // Use the actual menu bounds after AppKit has adjusted for screen edges.
         if (!NSPointInRect(screen, menu.accessibilityFrame)) {
             [self dismissPressMenu];
-            [self dragSample:self.touchSample atWindowPoint:self.touchStart press:press];
+            if (self.touchSample) [self dragSample:self.touchSample atWindowPoint:self.touchStart press:press];
             return;
         }
         self.slidingInMenu = YES;
@@ -625,11 +655,13 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     GAComparisonSample *sample = item.representedObject;
     if ([self.owner.displaySamples containsObject:sample]) GACopyComparisonChoice(sample.choice);
 }
-- (void)pasteAfterSample:(NSMenuItem *)item {
-    // Resolve the clicked occurrence in reading order, even in a right-to-left list.
-    NSUInteger row = [self.owner.displaySamples indexOfObjectIdenticalTo:item.representedObject];
-    if (row == NSNotFound) return;
-    GAComparisonInsertion *gap = [self.owner insertionBeforeRow:row + 1];
+- (void)pasteFonts:(NSMenuItem *)item {
+    GAComparisonInsertion *gap = nil;
+    if (item.representedObject) {
+        NSUInteger row = [self.owner.displaySamples indexOfObjectIdenticalTo:item.representedObject];
+        if (row == NSNotFound) return;
+        gap = [self.owner insertionAtRow:row + 1 pasteAfter:YES];
+    }
     [self.owner pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:gap];
 }
 - (void)cut:(id)sender {
@@ -655,8 +687,8 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
     GAComparisonSample *sample = [self sampleAtPath:path];
     NSMenu *menu = [NSMenu new];
+    GAComparisonPin state = sample ? [self.owner pinForSample:sample] : GAComparisonPinNone;
     if (path) {
-        GAComparisonPin state = [self.owner pinForSample:sample];
         BOOL pinned = state != GAComparisonPinNone;
         NSString *title = pinned ? NSLocalizedString(@"Unpin", @"Unpin reference font")
                                  : NSLocalizedString(@"Pin", @"Pin reference font");
@@ -668,12 +700,15 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
             action:@selector(copyClickedSample:) keyEquivalent:@""];
         copy.target = self;
         copy.representedObject = sample;
-        if ([self.owner canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) {
-            NSMenuItem *paste = [menu addItemWithTitle:NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")
-                action:@selector(pasteAfterSample:) keyEquivalent:@""];
-            paste.target = self;
-            paste.representedObject = sample;
-        }
+    }
+    if ([self.owner canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) {
+        NSString *title = sample ? NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")
+                                 : NSLocalizedString(@"Paste", @"Paste");
+        NSMenuItem *paste = [menu addItemWithTitle:title action:@selector(pasteFonts:) keyEquivalent:@""];
+        paste.target = self;
+        paste.representedObject = sample;
+    }
+    if (path) {
         if (state != GAComparisonPinTemporary) {
             NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
                 action:@selector(removeClickedSample:) keyEquivalent:@""];
@@ -685,8 +720,8 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
             action:@selector(revealSample:) keyEquivalent:@""];
         reveal.target = self;
         reveal.representedObject = sample;
-        [menu addItem:NSMenuItem.separatorItem];
     }
+    if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *vertical = GAAddVerticalLayoutItem(menu, self.owner);
     vertical.representedObject = sample;
     vertical.state = self.owner.vertical ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1332,21 +1367,16 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (GAComparisonInsertion *)dropInsertion {
     if (!self.dropBefore) return nil;
-    return [self insertionBeforeRow:[self.displaySamples indexOfObjectIdenticalTo:self.dropBefore]];
+    return [self insertionAtRow:[self.displaySamples indexOfObjectIdenticalTo:self.dropBefore] pasteAfter:NO];
 }
 
-- (GAComparisonInsertion *)insertionBeforeRow:(NSUInteger)row {
-    if (row >= self.displaySamples.count) return nil;
-    GAComparisonSample *before = self.displaySamples[row];
-    GAComparisonSample *after = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
-    // Historical requests retain their gaps. Only share one with a pending insertion.
-    for (GAComparisonLoad *load in self.loads) {
-        GAComparisonInsertion *gap = load.insertion;
-        if (gap.following == before && gap.preceding == after) return gap;
-    }
+- (GAComparisonInsertion *)insertionAtRow:(NSUInteger)row pasteAfter:(BOOL)pasteAfter {
+    if (row > self.displaySamples.count) return nil;
     GAComparisonInsertion *gap = [GAComparisonInsertion new];
-    gap.following = before;
-    gap.preceding = after;
+    if (row < self.displaySamples.count) gap.following = self.displaySamples[row];
+    // The pin is a display header. Its saved position is not the start of the list.
+    if (row > (self.pinnedSample ? 1 : 0)) gap.preceding = self.displaySamples[row - 1];
+    gap.pasteAfter = pasteAfter && gap.preceding != nil;
     return gap;
 }
 
@@ -1363,16 +1393,18 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)insertLoadedSamples:(GAComparisonLoad *)load {
     NSArray<GAComparisonSample *> *added = load.samples;
     GAComparisonInsertion *gap = load.insertion;
-    // Prefer the original following row. If it disappeared, keep earlier batches in front.
-    NSUInteger index = gap ? [self.samples indexOfObjectIdenticalTo:gap.following] : NSNotFound;
-    if (index == NSNotFound && gap) {
-        NSUInteger prior = gap.tail ? [self.samples indexOfObjectIdenticalTo:gap.tail] : NSNotFound;
-        if (prior == NSNotFound && gap.preceding) prior = [self.samples indexOfObjectIdenticalTo:gap.preceding];
-        if (prior != NSNotFound) index = prior + 1;
+    NSUInteger index = gap ? [gap indexInSamples:self.samples] : self.samples.count;
+    // Preserve request order only for pending insertions that still land together.
+    // A moved neighbor can separate a drop and a paste that started in the same gap.
+    if (gap) {
+        for (GAComparisonLoad *pending in self.loads) {
+            GAComparisonInsertion *other = pending.insertion;
+            if (!other || [other indexInSamples:self.samples] != index) continue;
+            if (!other.earlierRows) other.earlierRows = [NSMutableOrderedSet orderedSet];
+            [other.earlierRows addObjectsFromArray:added];
+        }
     }
-    if (index == NSNotFound) index = self.samples.count;
     NSMutableArray *samples = self.samples.mutableCopy;
-    gap.tail = added.lastObject;
     [samples insertObjects:added
                  atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, added.count)]];
     CGFloat position = [self readingPositionAtFraction:0.5];
