@@ -356,6 +356,13 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 
 #pragma mark - Windows
 
+static NSString *GAComparisonSourceName(NSURL *source, NSArray<GAFontChoice *> *choices) {
+    NSString *family = choices.firstObject.resource.familyName;
+    for (GAFontChoice *choice in choices)
+        if (![family isEqualToString:choice.resource.familyName]) return source.lastPathComponent;
+    return family.length ? family : source.lastPathComponent;
+}
+
 static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary *saved, BOOL reuseWindow) {
     if (batch.failure == GAFontBatchSingleFileFailure) return GAFontOpenAlert(source);
     NSAlert *alert = [NSAlert new];
@@ -398,8 +405,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
             if (!reuseWindow) {
                 // The source display may have disconnected during the read.
                 NSScreen *display = screen && ![NSScreen.screens containsObject:screen] ? NSScreen.mainScreen : screen;
-                if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors onScreen:display];
-                else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil onScreen:display];
+                if (batch.compare) {
+                    NSDictionary *settings = saved;
+                    if (!saved && urls.count == 1)
+                        settings = @{@"name":GAComparisonSourceName(urls.firstObject, batch.choices)};
+                    destination = [self openComparison:batch.choices settings:settings colors:colors onScreen:display];
+                } else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil onScreen:display];
             }
             // A single folder must not add its first member to Open Recent.
             GAFontChoice *first = batch.choices.firstObject;
@@ -443,7 +454,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
                                             menu:(GAComparisonMenu *)menu {
     menu.delegate = self;
     menu.owner = controller;
-    [self populateComparisonMenu:menu];
     [self.comparisons addObject:controller];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowWillClose:)
         name:NSWindowWillCloseNotification object:controller.window];
@@ -453,8 +463,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         if (urls.count) [weakSelf readURLs:urls saved:nil addingTo:weakController at:insertion from:nil];
         else [weakSelf showFontOpenPanelAddingTo:weakController directory:nil restoringFrame:nil];
     };
-    controller.listChanged = ^{ [weakSelf updateComparisonName:weakController]; };
-    controller.listChanged();
     controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
         [weakSelf openChoice:choice text:text hit:hit comparisonColors:weakController.previewColors
                    onScreen:weakController.window.screen];
@@ -652,7 +660,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     NSArray<NSURL *> *urls = [self recentFontURLs];
     if (!urls.count) {
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Recent Fonts", @"No Recent Fonts"));
-        return;
+        if (![self.preferences arrayForKey:GARecentFontPathsKey].count) return;
     }
     for (NSURL *url in urls) {
         NSString *title = url.lastPathComponent.length ? url.lastPathComponent : url.path;
@@ -683,19 +691,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     return names;
 }
 
-- (void)updateComparisonName:(GAComparisonWindowController *)owner {
-    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
-    NSArray *fonts = owner.fontReferences;
-    NSString *match = nil;
-    for (NSString *name in [self orderedComparisonNames:saved]) {
-        if ([fonts isEqual:saved[name][@"fonts"]]) {
-            match = name;
-            break;
-        }
-    }
-    [owner setMatchingName:match listNameExists:owner.listName && saved[owner.listName]];
-}
-
 - (void)storeComparisons:(NSDictionary *)lists newest:(NSString *)name {
     NSMutableArray *order = [[self orderedComparisonNames:lists] mutableCopy];
     if (name) {
@@ -704,7 +699,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     }
     [self.preferences setObject:lists forKey:GAComparisonsKey];
     [self.preferences setObject:order forKey:GAComparisonOrderKey];
-    for (GAComparisonWindowController *owner in self.comparisons) [self updateComparisonName:owner];
 }
 
 - (void)populateComparisonMenu:(GAComparisonMenu *)menu {
@@ -740,12 +734,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         return;
     }
     if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
-    NSArray *fonts = owner.fontReferences;
+    NSArray *fonts = menu.deleting ? nil : owner.fontReferences;
     for (NSString *name in names) {
         SEL action = menu.deleting ? @selector(deleteComparison:) : @selector(restoreComparison:);
         NSMenuItem *item = GAAddMenuItem(menu, name, action, @"", self);
         item.representedObject = name;
-        if (!menu.deleting && [fonts isEqual:saved[name][@"fonts"]]) item.state = NSControlStateValueOn;
+        if ([fonts isEqual:saved[name][@"fonts"]]) item.state = NSControlStateValueOn;
     }
 }
 
@@ -833,8 +827,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         snapshot = resolved;
     }
     updated[name] = snapshot;
-    owner.listName = name;
     [self storeComparisons:updated newest:name];
+    [owner didSaveListNamed:name];
 }
 
 - (void)restoreComparison:(NSMenuItem *)sender {

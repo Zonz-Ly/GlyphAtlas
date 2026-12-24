@@ -33,6 +33,7 @@ FOUNDATION_EXPORT NSArray<NSArray<NSString *> *> *GAFontAxisLabels(
 @interface GAFontResource : NSObject
 @property (nonatomic, readonly) CTFontDescriptorRef defaultDescriptor;
 @property (nonatomic, copy, readonly) NSString *name;
+@property (nonatomic, copy, readonly, nullable) NSString *familyName;
 /// Family prefix of the display name, or the intact name if it cannot be split.
 @property (nonatomic, copy, readonly) NSString *displayFamily;
 /// Whether this VF uses a localized family name unique among the remaining resources.

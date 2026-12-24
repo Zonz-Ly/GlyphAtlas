@@ -212,7 +212,8 @@ NSArray<NSArray<NSString *> *> *GAFontAxisLabels(NSArray<GAFontInstance *> *inst
         resource->_name = CFBridgingRelease(CTFontCopyDisplayName(base));
         if (!resource->_name.length)
             resource->_name = NSLocalizedString(@"Untitled Font", @"Font name fallback");
-        NSString *familyName = CFBridgingRelease(CTFontCopyLocalizedName(base, kCTFontFamilyNameKey, NULL));
+        resource->_familyName = CFBridgingRelease(CTFontCopyLocalizedName(base, kCTFontFamilyNameKey, NULL));
+        NSString *familyName = resource.familyName;
         NSRange prefix = familyName.length ? [resource.name rangeOfString:familyName options:NSAnchoredSearch]
                                            : NSMakeRange(0, 0);
         resource->_displayFamily = prefix.length ? [resource.name substringToIndex:prefix.length] : resource.name;

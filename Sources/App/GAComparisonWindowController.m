@@ -110,7 +110,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
 @property (nonatomic, strong) NSNumber *positionBeforePin;
-@property (nonatomic) BOOL listNameExists;
+@property (nonatomic, copy) NSString *listName;
+@property (nonatomic, copy) NSArray<GAComparisonSample *> *baseline;
 @property (nonatomic, strong) GAComparisonSample *comparisonSample;
 @property (nonatomic) NSUInteger comparisonIndex;
 @property (nonatomic, strong) GAComparisonList *list;
@@ -802,7 +803,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     window.releasedWhenClosed = NO;
     window.autorecalculatesKeyViewLoop = YES;
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
-    self.listName = settings[@"name"];
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
@@ -820,7 +820,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _fits = [NSMutableDictionary dictionary];
 
     _input = [GAGlyphInputField toolbarInputWithDelegate:self];
-    _input.placeholderString = GAInputPlaceholder();
     _inputWidthLimit = [_input.widthAnchor constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
     _inputWidthLimit.active = YES;
     _inputEditor = [[GAComparisonInputEditor alloc] initWithTextKit2];
@@ -939,7 +938,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         add.accessibilityLabel = item.label;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {
-        item.label = self.input.placeholderString;
+        item.label = GAInputPlaceholder();
         item.view = self.input;
         if (@available(macOS 26.0, *)) item.bordered = YES;
         item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
@@ -953,22 +952,23 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
 - (BOOL)hasListFonts { return self.samples.count > 0; }
 
-- (void)setListName:(NSString *)name {
-    _listName = name.copy;
-    self.window.title = name ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
+// The name and original order belong to this window, independent of other saved lists.
+- (void)useListName:(NSString *)name baseline:(NSArray<GAComparisonSample *> *)samples {
+    self.listName = name;
+    self.baseline = samples;
+    self.input.placeholderString = name ?: GAInputPlaceholder();
+    NSString *title = name;
+    if (!title && samples.count) {
+        title = [NSString localizedStringWithFormat:
+            NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed comparison"),
+            samples.firstObject.choice.title, (unsigned long)samples.count];
+    }
+    self.window.title = title ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
 }
 
-- (void)updateWindowMenu {
-    // A deleted name still pre-fills Save, but no longer identifies a saved list.
-    if (!self.window.isVisible && !self.window.isMiniaturized) return;
-    NSString *title = self.listNameExists ? self.listName : nil;
-    if (!title && self.samples.count) {
-        GAComparisonSample *first = self.samples.firstObject;
-        title = [NSString localizedStringWithFormat:
-            NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed comparison in the Window menu"),
-            first.choice.title, (unsigned long)self.samples.count];
-    }
-    [NSApp changeWindowsItem:self.window title:title ?: NSLocalizedString(@"Font Comparison", @"Comparison window") filename:NO];
+- (void)didSaveListNamed:(NSString *)name {
+    [self useListName:name baseline:self.samples];
+    self.window.documentEdited = NO;
 }
 
 - (NSArray<NSDictionary *> *)fontReferences {
@@ -981,7 +981,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     if (![GAComparisonSample refreshFileLocations:self.displaySamples]) return;
     [GAComparisonSample updateSourceLabels:self.displaySamples];
     [self updateVisibleItemsRefreshingText:YES];
-    if (self.listChanged) self.listChanged();
 }
 
 - (NSMutableDictionary *)previewSettings {
@@ -997,13 +996,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         if (index != NSNotFound) snapshot[@"pinnedIndex"] = @(index);
     }
     return snapshot;
-}
-
-- (void)setMatchingName:(NSString *)name listNameExists:(BOOL)exists {
-    self.listNameExists = exists;
-    [self updateWindowMenu];
-    NSString *placeholder = name ?: GAInputPlaceholder();
-    if (![self.input.placeholderString isEqualToString:placeholder]) self.input.placeholderString = placeholder;
 }
 
 - (void)saveOpeningSettings {
@@ -1072,6 +1064,15 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return [a.fileReference isEqual:b.fileReference] &&
            [a.reference[@"face"] isEqual:b.reference[@"face"]] &&
            [a.reference[@"axes"] isEqual:b.reference[@"axes"]];
+}
+
+- (void)updateListEdited {
+    NSArray<GAComparisonSample *> *rows = self.samples, *original = self.baseline;
+    BOOL edited = rows.count != original.count;
+    for (NSUInteger i = 0; !edited && i < rows.count; i++) {
+        if (rows[i] != original[i]) edited = !GASameComparisonChoice(rows[i].choice, original[i].choice);
+    }
+    if (self.window.documentEdited != edited) self.window.documentEdited = edited;
 }
 
 // Only an exact row belongs to the list. A carried pin can coexist with
@@ -1244,7 +1245,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         }
     }
     [self reloadDisplayKeepingComparison:keep pathsChanged:moved];
-    if (self.listChanged) self.listChanged();
+    [self updateListEdited];
 }
 
 - (void)duplicateRowsFrom:(GAComparisonWindowController *)source {
@@ -1258,11 +1259,13 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // A carried reference stays outside the saved order, even when it is the only row.
     if (source.pinnedSample && !self.pinnedSample)
         self.pinnedSample = [[GAComparisonSample alloc] initWithChoice:source.pinnedSample.choice];
+    [self useListName:nil baseline:rows];
     [self loadSamples:rows keepingComparison:NO matchingPinIn:nil];
     [self restoreReadingPosition:[source readingPositionAtFraction:0] atFraction:0];
 }
 
 - (void)openSamples:(NSArray *)samples openingSettings:(NSDictionary *)settings {
+    [self useListName:settings[@"name"] baseline:samples];
     NSNumber *pin = settings[@"pinnedIndex"];
     NSArray *refs = settings[@"fonts"];
     if (pin && pin.unsignedIntegerValue < refs.count) {
@@ -1337,7 +1340,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         ? self.draggedSample : self.selectedRow;
     GAComparisonSample *pin = self.pinnedSample;
     BOOL switching = change == GAComparisonSwitchList;
-    NSString *title = switching ? self.listName : nil;
+    NSString *name = switching ? self.listName : nil;
+    NSArray *baseline = switching ? self.baseline : nil;
     // Edge scrolling may have moved the list by the time a drop is accepted.
     CGFloat position = dragging ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
@@ -1349,7 +1353,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         target.pendingSwitch = nil;
         [target recordListChange:change deferred:deferred];
         [target restoreRecordedLoads:loads];
-        if (switching) target.listName = title;
+        if (switching) [target useListName:name baseline:baseline];
         // Pinning is a viewing choice. Only restore it when the edit itself
         // changed the reference, or when restoring a different list.
         GAComparisonSample *current = target.pinnedSample;
@@ -1798,7 +1802,6 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
     [self refreshFileLocations];
-    [self updateWindowMenu];
 }
 - (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
 - (void)windowWillClose:(NSNotification *)notification {
@@ -2222,8 +2225,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
     [self.loads removeObjectsInRange:NSMakeRange(0, index + 1)];
     if (load.change == GAComparisonSwitchList) {
-        self.listName = load.listName;
-        [self openSamples:load.samples openingSettings:nil];
+        [self openSamples:load.samples openingSettings:@{@"name":load.listName}];
     } else {
         [self insertLoadedSamples:load];
     }
@@ -2504,7 +2506,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             [self.samples insertObject:self.draggedSample atIndex:target];
         } else self.samples = self.dragPreview;
         self.displaySamples = self.dragPreview;
-        if (self.listChanged) self.listChanged();
+        [self updateListEdited];
     }
     [self finishReordering:YES];
     if (![view.selectionIndexes isEqualToIndexSet:slots]) view.selectionIndexes = slots;
