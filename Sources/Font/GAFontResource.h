@@ -17,13 +17,17 @@ FOUNDATION_EXPORT NSError * _Nullable GACopyFontFile(NSURL * _Nullable reference
     NSURL *openedURL, NSURL *destination, BOOL replace);
 
 FOUNDATION_EXPORT NSNumberFormatter *GANewAxisValueFormatter(void);
-/// Distinguish same-named instances within one file and face.
-FOUNDATION_EXPORT NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions);
 
 @interface GAFontInstance : NSObject
 @property (nonatomic, copy, readonly) NSString *name;
 @property (nonatomic, copy, readonly) NSDictionary<NSNumber *, NSNumber *> *coordinates;
+/// Non-default axes used to compose a custom name, in VF control order.
+@property (nonatomic, copy, readonly, nullable) NSArray<NSNumber *> *nameAxes;
 @end
+
+/// One component per axis, ordered by nameAxes for custom names and by keys otherwise.
+FOUNDATION_EXPORT NSArray<NSArray<NSString *> *> *GAFontAxisLabels(
+    NSArray<GAFontInstance *> *instances, NSArray<NSNumber *> *keys);
 
 /// One font resource and the named-instance descriptors which resolve to it.
 @interface GAFontResource : NSObject

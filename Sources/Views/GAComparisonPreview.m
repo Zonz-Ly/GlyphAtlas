@@ -22,6 +22,8 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
 
 @interface GAComparisonSample ()
 @property (nonatomic, strong) GAFontChoice *choice;
+@property (nonatomic, copy) NSString *preciseTitle;
+@property (nonatomic, copy) NSString *compactAxes;
 @property (nonatomic, copy) NSString *sourceLabel;
 @property (nonatomic, copy) NSString *compactSourceLabel;
 @end
@@ -61,22 +63,34 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
 // Same-named instances in one face need only the axes that distinguish them.
 + (void)appendAxisLabels:(NSArray<GAComparisonSample *> *)group {
     if (group.count < 2) return;
-    NSDictionary *first = group.firstObject.choice.reference[@"axes"];
+    NSMutableArray<GAFontInstance *> *instances = [NSMutableArray arrayWithCapacity:group.count];
+    NSDictionary *first = group.firstObject.choice.instance.coordinates;
     NSMutableSet *different = [NSMutableSet set];
     for (GAComparisonSample *sample in group) {
-        NSDictionary *axes = sample.choice.reference[@"axes"];
-        for (NSString *key in first)
-            if (![first[key] isEqual:axes[key]]) [different addObject:key];
+        GAFontInstance *instance = sample.choice.instance;
+        [instances addObject:instance];
+        for (NSNumber *key in first)
+            if (![first[key] isEqual:instance.coordinates[key]]) [different addObject:key];
     }
     if (!different.count) return;
-    NSArray *keys = different.allObjects;
-    NSMutableArray *positions = [NSMutableArray arrayWithCapacity:group.count];
-    for (GAComparisonSample *sample in group)
-        [positions addObject:[sample.choice.reference[@"axes"] dictionaryWithValuesForKeys:keys]];
-    NSArray *labels = GAFontAxisLabels(positions);
+    NSArray *labels = GAFontAxisLabels(instances, [different.allObjects sortedArrayUsingSelector:@selector(compare:)]);
     for (NSUInteger i = 0; i < group.count; i++) {
         GAComparisonSample *sample = group[i];
-        NSString *values = labels[i];
+        NSArray *parts = labels[i];
+        NSString *values = [parts componentsJoinedByString:@", "];
+        NSArray *axes = instances[i].nameAxes;
+        if (axes.count) {
+            // The coordinates already are the style name. Only refine the row heading.
+            sample.preciseTitle = [sample.choice.resource.name stringByAppendingFormat:@" %@", values];
+            // A narrow row can omit shared axes before truncating the distinguishing digits.
+            if (axes.count > different.count) {
+                NSMutableArray *compact = [NSMutableArray array];
+                for (NSUInteger j = 0; j < axes.count; j++)
+                    if ([different containsObject:axes[j]]) [compact addObject:parts[j]];
+                sample.compactAxes = [compact componentsJoinedByString:@", "];
+            }
+            continue;
+        }
         sample.sourceLabel = sample.sourceLabel ? [sample.sourceLabel stringByAppendingFormat:@", %@", values] : values;
         if (sample.compactSourceLabel)
             sample.compactSourceLabel = [sample.compactSourceLabel stringByAppendingFormat:@", %@", values];
@@ -86,6 +100,8 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
 + (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples {
     NSMutableDictionary<NSString *, NSMutableArray *> *groups = [NSMutableDictionary dictionary];
     for (GAComparisonSample *sample in samples) {
+        sample.preciseTitle = nil;
+        sample.compactAxes = nil;
         sample.sourceLabel = nil;
         sample.compactSourceLabel = nil;
         NSString *title = sample.choice.title;
@@ -404,6 +420,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     __weak GAComparisonSample *_referenceSample;
     NSString *_fullLabel;
     NSString *_compactSource;
+    NSString *_compactAxes;
     NSUInteger _sourceSuffixLength;
 }
 - (void)loadView {
@@ -487,14 +504,17 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 - (void)showLabelForSample:(GAComparisonSample *)sample vertical:(BOOL)vertical length:(CGFloat)length
                     colors:(GAPreviewColors *)colors {
     GAFontChoice *choice = sample.choice;
+    NSString *name = sample.preciseTitle ?: choice.title;
     NSString *source = sample.sourceLabel;
-    NSString *title = source ? [choice.title stringByAppendingFormat:@" (%@)", source] : choice.title;
+    NSString *title = source ? [name stringByAppendingFormat:@" (%@)", source] : name;
     if (_label.glyphColor == colors.comparisonTitleColor && [_fullLabel isEqual:title] &&
+        (_compactAxes == sample.compactAxes || [_compactAxes isEqual:sample.compactAxes]) &&
         (_compactSource == sample.compactSourceLabel || [_compactSource isEqual:sample.compactSourceLabel]) &&
         _label.textContainer.containerSize.width == length &&
         (_label.layoutOrientation == NSTextLayoutOrientationVertical) == vertical) return;
     _fullLabel = title;
     _compactSource = sample.compactSourceLabel;
+    _compactAxes = sample.compactAxes;
     _label.glyphColor = colors.comparisonTitleColor;
     [self.view setAccessibilityLabel:title];
     NSString *family = choice.resource.displayFamily;
@@ -505,21 +525,27 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [label addAttribute:NSFontAttributeName value:[NSFont systemFontOfSize:size weight:NSFontWeightMedium]
                   range:NSMakeRange(0, family.length)];
     if (source) [label addAttribute:NSForegroundColorAttributeName value:colors.comparisonSourceColor
-                             range:NSMakeRange(choice.title.length, title.length - choice.title.length)];
+                             range:NSMakeRange(name.length, title.length - name.length)];
     [_label setVertical:vertical length:0];
     BOOL fits = [self labelFits:label length:length];
     if (!fits && _compactSource) {
-        [label replaceCharactersInRange:NSMakeRange(choice.title.length + 2, source.length)
+        [label replaceCharactersInRange:NSMakeRange(name.length + 2, source.length)
                              withString:_compactSource];
         fits = [self labelFits:label length:length];
     }
     // Only the title can shrink from here. Keep the fitted suffix for recoloring.
-    _sourceSuffixLength = label.length - choice.title.length;
+    _sourceSuffixLength = label.length - name.length;
     // Preserve the distinguishing source, then the style or VF coordinates.
     if (!fits && title.length > family.length) {
         fits = [self shortenLabel:label range:NSMakeRange(0, family.length) length:length];
-        if (!fits && source && choice.title.length > family.length) {
-            NSUInteger styleLength = choice.title.length - family.length;
+        // If the family has shrunk to an ellipsis, preserve the differing axes first.
+        if (!fits && _compactAxes.length) {
+            NSRange style = NSMakeRange(1, name.length - family.length);
+            [label replaceCharactersInRange:style withString:[@" " stringByAppendingString:_compactAxes]];
+            fits = [self labelFits:label length:length];
+        }
+        if (!fits && source && name.length > family.length) {
+            NSUInteger styleLength = label.length - _sourceSuffixLength - 1;
             [self shortenLabel:label range:NSMakeRange(1, styleLength) length:length];
         }
     }

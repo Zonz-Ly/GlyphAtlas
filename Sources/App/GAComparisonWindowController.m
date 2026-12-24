@@ -180,6 +180,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
 - (NSUInteger)latestSwitchIndex;
+- (void)resumeFontLoads;
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
 - (void)pasteFromClipboard;
@@ -249,7 +250,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 @implementation GAComparisonWindow
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    self.receivingCopy = GAIsComparisonTransfer(sender, self) || [super draggingEntered:sender] == NSDragOperationCopy;
+    if (!GAIsComparisonTransfer(sender, self) && [super draggingEntered:sender] != NSDragOperationCopy)
+        return NSDragOperationNone;
+    // Keep the destination stable through the drop, even without an insertion line.
+    if (!self.receivingCopy) {
+        self.receivingCopy = YES;
+        GAComparisonWindowController *owner = (id)self.windowController;
+        owner.loadDeferrals++;
+    }
     return [self draggingUpdated:sender];
 }
 
@@ -258,18 +266,26 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (GAIsComparisonTransfer(sender, self))
         [[(GAComparisonList *)sender.draggingSource owner] updateDragSourceForShift];
     GAComparisonWindowController *owner = (id)self.windowController;
-    [owner scrollOverPinAtLocation:sender.draggingLocation];
-    [owner updateInsertionLine:sender];
+    if (owner.latestSwitchIndex == NSNotFound) {
+        [owner scrollOverPinAtLocation:sender.draggingLocation];
+        [owner updateInsertionLine:sender];
+    } else {
+        // As with Paste, the old list cannot supply a position in the new one.
+        [owner updateInsertionLine:nil];
+    }
     return NSDragOperationCopy;
 }
 
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
+    if (!self.receivingCopy) return;
     self.receivingCopy = NO;
-    [(GAComparisonWindowController *)self.windowController updateInsertionLine:nil];
+    GAComparisonWindowController *owner = (id)self.windowController;
+    [owner updateInsertionLine:nil];
+    [owner resumeFontLoads];
 }
 
 - (void)draggingEnded:(id<NSDraggingInfo>)sender {
-    if (self.receivingCopy) [self draggingExited:sender];
+    [self draggingExited:sender];
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
@@ -575,6 +591,7 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 
 - (BOOL)autoscroll:(NSEvent *)event {
     if (self.owner.dragSources && !self.owner.dragLeftPin) return NO;
+    if ([(GAComparisonWindow *)self.window receivingCopy] && self.owner.latestSwitchIndex != NSNotFound) return NO;
     return [super autoscroll:event];
 }
 
@@ -2381,14 +2398,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         }
     }
     if (NSEqualRects(line, self.insertionLine)) return;
-    // Both Finder and comparison drags may move the line many times.
-    // Only showing or clearing it changes the destination's load deferral.
-    BOOL wasVisible = !NSIsEmptyRect(self.insertionLine);
     [self.list.backgroundView setNeedsDisplayInRect:self.insertionLine];
     self.insertionLine = line;
     [self.list.backgroundView setNeedsDisplayInRect:line];
-    if (!wasVisible && !NSIsEmptyRect(line)) self.loadDeferrals++;
-    else if (wasVisible && NSIsEmptyRect(line)) [self resumeFontLoads];
 }
 
 - (void)updateDragSlots {

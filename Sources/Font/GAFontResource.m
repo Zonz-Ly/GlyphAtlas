@@ -90,6 +90,7 @@ NSError *GACopyFontFile(NSURL *reference, NSURL *openedURL, NSURL *destination, 
 
 @interface GAFontInstance ()
 @property (nonatomic, copy, readwrite) NSString *name;
+@property (nonatomic, copy, readwrite) NSArray<NSNumber *> *nameAxes;
 @property (nonatomic, copy, readwrite) NSDictionary<NSNumber *, NSNumber *> *coordinates;
 @end
 @implementation GAFontInstance
@@ -133,33 +134,36 @@ static NSString *GAAxisTag(NSNumber *identifier) {
     return [[NSString alloc] initWithBytes:&tag length:sizeof(tag) encoding:NSASCIIStringEncoding];
 }
 
-static NSString *GAFontAxisLabel(NSDictionary *axes, NSNumberFormatter *formatter) {
-    NSMutableArray *values = [NSMutableArray array];
-    for (NSString *key in [axes.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        NSString *tag = GAAxisTag(@(key.longLongValue)) ?: key;
-        NSNumber *value = axes[key];
-        NSString *number = [value isKindOfClass:NSNumber.class]
-            ? [formatter stringFromNumber:value] ?: value.stringValue : nil;
+static NSArray<NSString *> *GAAxisComponents(GAFontInstance *instance, NSArray<NSNumber *> *different,
+                                             NSNumberFormatter *standard, NSNumberFormatter *precise) {
+    NSArray *keys = instance.nameAxes.count ? instance.nameAxes : different;
+    NSMutableArray *values = [NSMutableArray arrayWithCapacity:keys.count];
+    for (NSNumber *key in keys) {
+        NSNumberFormatter *formatter = [different containsObject:key] ? precise : standard;
+        NSNumber *value = instance.coordinates[key];
+        NSString *tag = GAAxisTag(key) ?: key.stringValue;
+        NSString *number = value ? [formatter stringFromNumber:value] ?: value.stringValue : nil;
         [values addObject:number ? [NSString stringWithFormat:@"%@ %@", tag, number] : tag];
     }
-    return [values componentsJoinedByString:@", "];
+    return values;
 }
 
-NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions) {
-    if (!positions.count) return @[];
-    NSNumberFormatter *formatter = GANewAxisValueFormatter();
-    NSMutableArray *labels = [NSMutableArray arrayWithCapacity:positions.count];
+NSArray<NSArray<NSString *> *> *GAFontAxisLabels(NSArray<GAFontInstance *> *instances, NSArray<NSNumber *> *keys) {
+    NSNumberFormatter *standard = GANewAxisValueFormatter();
+    NSNumberFormatter *formatter = standard.copy;
+    NSMutableArray *labels = [NSMutableArray arrayWithCapacity:instances.count];
     NSSet *pending = nil;
     while (YES) {
         NSMutableDictionary *first = [NSMutableDictionary dictionary];
         NSMutableSet *collisions = [NSMutableSet set];
-        for (NSUInteger i = 0; i < positions.count; i++) {
+        for (NSUInteger i = 0; i < instances.count; i++) {
             if (pending && ![pending containsObject:labels[i]]) continue;
-            NSString *label = GAFontAxisLabel(positions[i], formatter);
+            GAFontInstance *instance = instances[i];
+            NSArray *label = GAAxisComponents(instance, keys, standard, formatter);
             labels[i] = label;
             if (!formatter) continue;
-            if (!first[label]) first[label] = positions[i];
-            else if (![first[label] isEqual:positions[i]]) [collisions addObject:label];
+            if (!first[label]) first[label] = instance.coordinates;
+            else if (![first[label] isEqual:instance.coordinates]) [collisions addObject:label];
         }
         if (!collisions.count) return labels;
         // Refine only ambiguous labels. Fall back to the exact number for very close doubles.
@@ -285,18 +289,18 @@ NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions) {
         if ([instance.coordinates isEqual:coordinates]) return instance;
     // Keep the axis order and precision of the VF controls. Only the name
     // is formatted; the descriptor and saved reference retain the exact values.
-    NSNumberFormatter *formatter = GANewAxisValueFormatter();
-    NSMutableArray *values = [NSMutableArray array];
+    NSMutableArray *keys = [NSMutableArray array];
     for (NSDictionary *axis in self.axes) {
         NSNumber *key = axis[(__bridge NSString *)kCTFontVariationAxisIdentifierKey];
         NSNumber *value = coordinates[key];
-        if (!value || [value isEqualToNumber:self.defaultCoordinates[key]]) continue;
-        [values addObject:[NSString stringWithFormat:@"%@ %@", GAAxisTag(key), [formatter stringFromNumber:value]]];
+        if (value && ![value isEqualToNumber:self.defaultCoordinates[key]]) [keys addObject:key];
     }
     GAFontInstance *custom = [GAFontInstance new];
     custom.coordinates = coordinates;
-    custom.name = values.count ? [values componentsJoinedByString:@", "]
-                               : NSLocalizedString(@"Custom", @"Custom variation coordinates");
+    custom.nameAxes = keys;
+    custom.name = keys.count
+        ? [GAAxisComponents(custom, nil, GANewAxisValueFormatter(), nil) componentsJoinedByString:@", "]
+        : NSLocalizedString(@"Custom", @"Custom variation coordinates");
     return custom;
 }
 
