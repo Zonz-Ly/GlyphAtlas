@@ -183,7 +183,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex;
 - (GAComparisonSample *)visibleSelection;
 - (void)selectPathForBrowsing:(nullable NSIndexPath *)path;
-- (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit;
+- (void)openSampleAtPath:(NSIndexPath *)path hit:(GAGlyphLayoutRun *)hit;
 - (GAComparisonSample *)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
 - (GAComparisonPin)pinForSample:(GAComparisonSample *)sample;
 - (void)pinSample:(NSMenuItem *)item;
@@ -348,8 +348,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                 hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
             }
             [self makeFirstResponder:list];
-            [owner selectPathForBrowsing:path];
-            [owner openSample:owner.displaySamples[[owner oppositeIndex:path.item]] hit:hit];
+            [owner openSampleAtPath:path hit:hit];
             return;
         }
     }
@@ -688,7 +687,8 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
         self.repeatDeleteTarget = sample && (!event.isARepeat || continuing)
             ? [self.owner removeSample:sample forward:event.keyCode == GAForwardDeleteKeyCode] : nil;
     } else if (GAIsGlyphActivationKey(event)) {
-        if (!event.isARepeat) [self.owner openSample:self.owner.visibleSelection hit:nil];
+        if (!event.isARepeat && self.owner.visibleSelection)
+            [self.owner openSampleAtPath:self.selectionIndexPaths.anyObject hit:nil];
     } else {
         [super keyDown:event];
     }
@@ -1564,8 +1564,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         ? sample : nil;
 }
 
-- (void)openSample:(GAComparisonSample *)sample hit:(GAGlyphLayoutRun *)hit {
+- (void)openSampleAtPath:(NSIndexPath *)path hit:(GAGlyphLayoutRun *)hit {
+    GAComparisonSample *sample = [self.list sampleAtPath:path];
     if (!sample) return;
+    [self selectPathForBrowsing:path];
     if (![sample.choice.currentURL.path isEqual:sample.choice.url.path]) [self refreshFileLocations];
     self.openChoice(sample.choice, self.inputText, hit);
 }
