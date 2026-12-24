@@ -179,6 +179,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)scrollForCommand:(nullable SEL)command;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
+- (NSUInteger)latestSwitchIndex;
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
 - (void)pasteFromClipboard;
@@ -528,6 +529,8 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     NSCollectionViewItem *row = [self itemAtIndexPath:path];
     if (!row || !GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeFirstResponder:self];
+    // Space can start a comparison during the hold. Snapshot the row being dragged.
+    [self.owner endComparison];
     if (sample == self.owner.pinnedSample) [self.owner noteBrowsing];
     else [self.owner selectPathForBrowsing:path];
     NSPasteboardItem *writer = [NSPasteboardItem new];
@@ -707,11 +710,13 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
         copy.representedObject = sample;
     }
     if ([self.owner canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) {
-        NSString *title = sample ? NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")
+        // A queued switch can replace the displayed rows before the paste lands.
+        GAComparisonSample *anchor = self.owner.latestSwitchIndex == NSNotFound ? sample : nil;
+        NSString *title = anchor ? NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")
                                  : NSLocalizedString(@"Paste", @"Paste");
         NSMenuItem *paste = [menu addItemWithTitle:title action:@selector(pasteFonts:) keyEquivalent:@""];
         paste.target = self;
-        paste.representedObject = sample;
+        paste.representedObject = anchor;
     }
     if (path) {
         if (state != GAComparisonPinTemporary) {
@@ -2216,12 +2221,19 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
 }
 
+// pendingSwitch only tracks switches that a subsequent switch may cancel.
+- (NSUInteger)latestSwitchIndex {
+    for (NSUInteger i = self.loads.count; i > 0; i--)
+        if (self.loads[i - 1].change == GAComparisonSwitchList) return i - 1;
+    return NSNotFound;
+}
+
 - (void)applyReadyLoads {
     while (self.loads.count) {
         // Prioritize the newest switch. If it fails, the original queue is
         // still intact, including any additions requested after the switch.
-        NSUInteger index = self.loads.count - 1;
-        while (index && self.loads[index].change != GAComparisonSwitchList) index--;
+        NSUInteger index = self.latestSwitchIndex;
+        if (index == NSNotFound) index = 0;
         // A restored switch must also preempt an in-flight retry.
         for (NSUInteger i = 0; i < index; i++) [self.loads[i] interrupt];
         if (self.loadDeferrals) {
