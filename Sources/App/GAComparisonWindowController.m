@@ -58,7 +58,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 @implementation GAComparisonInsertion
 - (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples {
-    if (self.pasteAfter) {
+    if (self.pasteAfter && self.preceding) {
         NSUInteger row = [samples indexOfObjectIdenticalTo:self.preceding];
         if (row != NSNotFound) {
             // Follow the clicked row if it moves between two queued pastes.
@@ -1087,11 +1087,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self.list reloadData];
     [self setToolbarJoined:self.pinnedSample && !self.vertical];
     self.list.backgroundView.needsDisplay = YES;
-    if (!reordered) {
-        // A previous limiting font may no longer be in this list.
-        self.currentFit = nil;
-        [self fitText];
-    }
+    if (!reordered) [self fitText];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 
@@ -1376,7 +1372,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (row < self.displaySamples.count) gap.following = self.displaySamples[row];
     // The pin is a display header. Its saved position is not the start of the list.
     if (row > (self.pinnedSample ? 1 : 0)) gap.preceding = self.displaySamples[row - 1];
-    gap.pasteAfter = pasteAfter && gap.preceding != nil;
+    gap.pasteAfter = pasteAfter;
     return gap;
 }
 
@@ -1956,14 +1952,18 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)fitText {
     [self.fits removeAllObjects];
     self.otherDirectionFit = nil;
-    // With the same rows, fitDepth remeasures the previous limiting fonts
-    // first. Only their identities carry over to the new text.
     [self fitDepth];
 }
 
-// Width variants may be grouped at the end of a large VF. Measure the widest
-// styles early, without changing display order or omitting any later checks.
 - (NSArray<GAComparisonSample *> *)initialSamples {
+    // Remeasure up to three surviving rows. Never carry their old size limits
+    // into a new layout or let a removed font constrain the remaining rows.
+    NSMutableArray *first = [NSMutableArray arrayWithCapacity:3];
+    for (GAComparisonSample *sample in self.currentFit.limitingSamples)
+        if ([self.displaySamples indexOfObjectIdenticalTo:sample] != NSNotFound) [first addObject:sample];
+    if (first.count) return first;
+
+    // Width variants may be grouped at the end of a large VF.
     NSMutableArray<GAComparisonSample *> *wide = [NSMutableArray array];
     CGFloat maxWidth = 0;
     for (GAComparisonSample *sample in self.displaySamples) {
@@ -1996,7 +1996,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)fitDepth {
     self.pendingPosition = nil;
     self.pendingSelection = nil;
-    if (!self.displaySamples.count) return;
+    if (!self.displaySamples.count) {
+        self.currentFit = nil;
+        return;
+    }
     NSSize area = [GAComparisonItem previewAreaForSize:self.maximumItemSize vertical:self.vertical];
     NSNumber *depth = @(self.vertical ? area.width : area.height);
     if ([self.otherDirectionFit matchesArea:area vertical:self.vertical])
@@ -2012,8 +2015,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         }
         return;
     }
-    NSArray *first = self.currentFit.limitingSamples;
-    if (!first.count) first = self.initialSamples;
+    NSArray *first = self.initialSamples;
     GAComparisonFit *fit = [[GAComparisonFit alloc] initWithArea:area vertical:self.vertical];
     self.currentFit = fit;
     for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
@@ -2131,7 +2133,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
                listName:(NSString *)name at:(GAComparisonInsertion *)insertion
              completion:(void (^)(GAFontBatch *))completion {
     GAComparisonLoad *load = [GAComparisonLoad new];
-    load.change = name ? GAComparisonSwitchList : GAComparisonAddFonts;
+    // Paste After keeps every imported row, even when the clicked pin has no saved slot.
+    if (name) load.change = GAComparisonSwitchList;
+    else load.change = insertion.pasteAfter ? GAComparisonCopyFont : GAComparisonAddFonts;
     load.read = read;
     load.listName = name;
     load.insertion = insertion;
