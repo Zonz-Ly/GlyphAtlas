@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "%lu 項目 → %lu 項目";
 "No Saved Comparisons" = "保存済みのリストはありません";
 "Cannot Open Font" = "フォントを開けません";
+"Cannot Open Some Fonts" = "一部のフォントを開けません";
+"Cannot Open Any Fonts" = "どのフォントも開けません";
+"Cannot Open List" = "リストを開けません";
+"Loaded %lu of %lu items." = "%2$lu項目中%1$lu項目を読み込みました。";
+"The current list was kept." = "現在のリストを保持しました。";
 "No Supported Fonts in Folder" = "フォルダに対応しているフォントがありません";
-"This file does not contain a font that CoreText can read." = "このファイルには CoreText で読み込めるフォントが含まれていません。";
-"Cannot Read Font" = "フォントを読み込めません";
-"CoreText could not create this font." = "CoreText でこのフォントを作成できませんでした。";
 "An item named “%@” already exists in Font Book." = "Font Bookに“%@”という項目がすでにあります。";
 "“%@” is already in Font Book." = "“%@”はすでにFont Bookにあります。";
 "Keep Both" = "両方とも残す";

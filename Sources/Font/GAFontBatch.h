@@ -3,8 +3,6 @@
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT BOOL GAIsFontFolder(NSURL *url);
-/// Shortest suffix that identifies each file among the supplied paths.
-FOUNDATION_EXPORT NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> *paths);
 
 /// A file, collection member and, for variable fonts, a fixed set of coordinates.
 @interface GAFontChoice : NSObject
@@ -21,11 +19,16 @@ FOUNDATION_EXPORT NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<N
 - (CTFontDescriptorRef)copyDescriptor CF_RETURNS_RETAINED;
 @end
 
+typedef NS_ENUM(NSInteger, GAFontBatchFailure) {
+    GAFontBatchNoFailure,
+    GAFontBatchSingleFileFailure,
+    GAFontBatchEmptyFolder,
+    GAFontBatchLoadFailure,
+};
+
 @interface GAFontBatch : NSObject
 @property (nonatomic, readonly) NSArray<GAFontChoice *> *choices;
-@property (nonatomic, readonly) NSArray<NSString *> *failures;
-/// Entries in failures that were fully scanned but contained no supported fonts.
-@property (nonatomic, readonly) NSIndexSet *emptyFolderIndexes;
+@property (nonatomic, readonly) GAFontBatchFailure failure;
 @property (nonatomic, readonly) BOOL compare;
 + (nullable instancetype)readURLs:(NSArray<NSURL *> *)urls progress:(nullable NSProgress *)progress;
 + (nullable instancetype)restoreReferences:(NSArray<NSDictionary *> *)references progress:(nullable NSProgress *)progress;

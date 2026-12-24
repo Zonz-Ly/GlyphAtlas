@@ -138,7 +138,6 @@ static NSString *GAFontAxisLabel(NSDictionary *axes, NSNumberFormatter *formatte
     for (NSString *key in [axes.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         NSString *tag = GAAxisTag(@(key.longLongValue)) ?: key;
         NSNumber *value = axes[key];
-        // A newly required axis may have no saved value.
         NSString *number = [value isKindOfClass:NSNumber.class]
             ? [formatter stringFromNumber:value] ?: value.stringValue : nil;
         [values addObject:number ? [NSString stringWithFormat:@"%@ %@", tag, number] : tag];
@@ -146,24 +145,21 @@ static NSString *GAFontAxisLabel(NSDictionary *axes, NSNumberFormatter *formatte
     return [values componentsJoinedByString:@", "];
 }
 
-NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions, NSArray *groups) {
+NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions) {
     if (!positions.count) return @[];
     NSNumberFormatter *formatter = GANewAxisValueFormatter();
     NSMutableArray *labels = [NSMutableArray arrayWithCapacity:positions.count];
-    NSMutableArray *keys = [NSMutableArray arrayWithCapacity:positions.count];
     NSSet *pending = nil;
     while (YES) {
         NSMutableDictionary *first = [NSMutableDictionary dictionary];
         NSMutableSet *collisions = [NSMutableSet set];
         for (NSUInteger i = 0; i < positions.count; i++) {
-            if (pending && ![pending containsObject:keys[i]]) continue;
+            if (pending && ![pending containsObject:labels[i]]) continue;
             NSString *label = GAFontAxisLabel(positions[i], formatter);
             labels[i] = label;
             if (!formatter) continue;
-            id key = groups ? (id)@[groups[i], label] : label;
-            keys[i] = key;
-            if (!first[key]) first[key] = positions[i];
-            else if (![first[key] isEqual:positions[i]]) [collisions addObject:key];
+            if (!first[label]) first[label] = positions[i];
+            else if (![first[label] isEqual:positions[i]]) [collisions addObject:label];
         }
         if (!collisions.count) return labels;
         // Refine only ambiguous labels. Fall back to the exact number for very close doubles.

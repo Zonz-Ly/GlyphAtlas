@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "Количество элементов %lu → %lu";
 "No Saved Comparisons" = "Нет сохранённых сравнений";
 "Cannot Open Font" = "Не удается открыть шрифт";
+"Cannot Open Some Fonts" = "Не удается открыть некоторые шрифты";
+"Cannot Open Any Fonts" = "Не удается открыть ни один шрифт";
+"Cannot Open List" = "Не удается открыть список";
+"Loaded %lu of %lu items." = "Загружено %lu из %lu.";
+"The current list was kept." = "Текущий список сохранен без изменений.";
 "No Supported Fonts in Folder" = "В папке нет поддерживаемых шрифтов";
-"This file does not contain a font that CoreText can read." = "В этом файле нет шрифта, который может прочитать CoreText.";
-"Cannot Read Font" = "Не удается прочитать шрифт";
-"CoreText could not create this font." = "CoreText не удалось создать этот шрифт.";
 "An item named “%@” already exists in Font Book." = "В приложении «Шрифты» уже есть объект «%@».";
 "“%@” is already in Font Book." = "«%@» уже находится в приложении «Шрифты».";
 "Keep Both" = "Оставить оба";

@@ -356,6 +356,29 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
     [self readURLs:urls saved:nil addingTo:nil at:nil];
 }
 
+static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary *saved, BOOL reuseWindow) {
+    if (batch.failure == GAFontBatchSingleFileFailure) return GAFontOpenAlert(source);
+    NSAlert *alert = [NSAlert new];
+    if (batch.failure == GAFontBatchEmptyFolder) {
+        alert.messageText = NSLocalizedString(@"No Supported Fonts in Folder", @"Folder scanned successfully");
+        alert.informativeText = source.lastPathComponent;
+    } else if (batch.choices.count) {
+        alert.messageText = NSLocalizedString(@"Cannot Open Some Fonts", @"Partial font load");
+        if (saved) alert.informativeText = [NSString localizedStringWithFormat:
+            NSLocalizedString(@"Loaded %lu of %lu items.", @"Loaded and saved comparison row counts"),
+            (unsigned long)batch.choices.count, (unsigned long)[saved[@"fonts"] count]];
+    } else if (saved) {
+        alert.messageText = NSLocalizedString(@"Cannot Open List", @"No saved font could be loaded");
+        NSString *name = saved[@"name"];
+        alert.informativeText = reuseWindow
+            ? [name stringByAppendingFormat:@"\n%@", NSLocalizedString(@"The current list was kept.", @"Failed list switch")]
+            : name;
+    } else {
+        alert.messageText = NSLocalizedString(@"Cannot Open Any Fonts", @"All fonts failed to load");
+    }
+    return alert;
+}
+
 - (void)readURLs:(NSArray<NSURL *> *)urls saved:(NSDictionary *)saved
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion {
     BOOL reuseWindow = target != nil;
@@ -382,25 +405,10 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
                 if (GAFontURLIsFont(source)) [self noteRecentFontURL:source];
             }
         }
-        if (batch.failures.count) {
-            NSAlert *alert = [NSAlert new];
-            NSString *emptyFolder = NSLocalizedString(@"No Supported Fonts in Folder", @"Folder scanned successfully");
-            BOOL onlyEmptyFolders = batch.emptyFolderIndexes.count == batch.failures.count;
-            alert.messageText = onlyEmptyFolders ? emptyFolder : NSLocalizedString(@"Cannot Open Font", @"Cannot Open Font");
-            NSMutableArray *names = [NSMutableArray array];
-            for (NSUInteger i = 0; i < MIN(batch.failures.count, 8); i++) {
-                NSString *name = batch.failures[i];
-                if (!onlyEmptyFolders && [batch.emptyFolderIndexes containsIndex:i])
-                    name = [name stringByAppendingFormat:@" (%@)", emptyFolder];
-                [names addObject:name];
-            }
-            alert.informativeText = [[names componentsJoinedByString:@"\n"]
-                stringByAppendingString:names.count < batch.failures.count ? @"\n…" : @""];
-            if (!saved && !onlyEmptyFolders && urls.count == 1 && !batch.choices.count && GAFontURLIsFont(urls.firstObject))
-                alert.informativeText = NSLocalizedString(@"This file does not contain a font that CoreText can read.", @"Cannot read font file");
-            if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
-            else [alert runModal];
-        }
+        if (batch.failure == GAFontBatchNoFailure) return;
+        NSAlert *alert = GAFontBatchAlert(batch, urls.firstObject, saved, reuseWindow);
+        if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
+        else [alert runModal];
     };
     if (target) {
         [target enqueueFontRead:read listName:saved[@"name"] at:insertion completion:finish];

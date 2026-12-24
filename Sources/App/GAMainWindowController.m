@@ -2868,8 +2868,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         dispatch_async(dispatch_get_main_queue(), ^{
             if (request != self.fontLoadGeneration) return;
             if (document == nil) {
-                [self showErrorWithTitle:NSLocalizedString(@"Cannot Read Font", @"Cannot Read Font")
-                                 message:NSLocalizedString(@"CoreText could not create this font.", @"Cannot create font")];
+                [self showFontOpenError:url];
                 return;
             }
             if (![self hasPendingGlyphDeletion]) {
@@ -3390,10 +3389,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Errors
 
-- (void)showErrorWithTitle:(NSString *)title message:(NSString *)message {
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = title;
-    alert.informativeText = message;
+- (void)showFontOpenError:(NSURL *)url {
+    NSAlert *alert = GAFontOpenAlert(url);
     [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
     __weak typeof(self) weakSelf = self;
     void (^dismiss)(NSModalResponse) = ^(NSModalResponse response) {

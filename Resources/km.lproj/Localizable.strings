@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "ចំនួនធាតុ %lu → %lu";
 "No Saved Comparisons" = "គ្មានបញ្ជីដែលបានរក្សាទុក";
 "Cannot Open Font" = "មិនអាចបើកពុម្ពអក្សរបានទេ";
+"Cannot Open Some Fonts" = "មិនអាចបើកពុម្ពអក្សរមួយចំនួនបានទេ";
+"Cannot Open Any Fonts" = "មិនអាចបើកពុម្ពអក្សរណាមួយបានទេ";
+"Cannot Open List" = "មិនអាចបើកបញ្ជីបានទេ";
+"Loaded %lu of %lu items." = "បានផ្ទុក %lu ក្នុងចំណោម %lu ធាតុ។";
+"The current list was kept." = "បានរក្សាបញ្ជីបច្ចុប្បន្ន។";
 "No Supported Fonts in Folder" = "គ្មានពុម្ពអក្សរដែលបានគាំទ្រនៅក្នុងថតនេះទេ";
-"This file does not contain a font that CoreText can read." = "ឯកសារនេះមិនមានពុម្ពអក្សរដែល CoreText អាចអានបានទេ។";
-"Cannot Read Font" = "មិនអាចអានពុម្ពអក្សរបានទេ";
-"CoreText could not create this font." = "CoreText មិនអាចបង្កើតពុម្ពអក្សរនេះបានទេ។";
 "An item named “%@” already exists in Font Book." = "ធាតុឈ្មោះ «%@» មានរួចហើយក្នុងសៀវភៅពុម្ពអក្សរ។";
 "“%@” is already in Font Book." = "«%@» មានរួចហើយក្នុងសៀវភៅពុម្ពអក្សរ។";
 "Keep Both" = "រក្សាទុកទាំងពីរ";

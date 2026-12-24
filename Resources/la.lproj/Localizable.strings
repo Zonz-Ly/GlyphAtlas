@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "Numerus elementorum %lu → %lu";
 "No Saved Comparisons" = "Nullae comparationes servatae";
 "Cannot Open Font" = "Typus aperiri non potest";
+"Cannot Open Some Fonts" = "Nonnulli typi aperiri non possunt";
+"Cannot Open Any Fonts" = "Nullus typus aperiri potest";
+"Cannot Open List" = "Index aperiri non potest";
+"Loaded %lu of %lu items." = "Ex %2$lu elementis %1$lu recepta sunt.";
+"The current list was kept." = "Index praesens servatus est.";
 "No Supported Fonts in Folder" = "Nullus typus qui adhiberi possit in plica est";
-"This file does not contain a font that CoreText can read." = "Hic fasciculus nullum typum continet quem CoreText legere possit.";
-"Cannot Read Font" = "Typus legi non potest";
-"CoreText could not create this font." = "CoreText hunc typum creare non potuit.";
 "An item named “%@” already exists in Font Book." = "Res nomine «%@» iam in Libro Typorum exstat.";
 "“%@” is already in Font Book." = "«%@» iam in Libro Typorum est.";
 "Keep Both" = "Utrumque servare";

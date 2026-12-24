@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "عدد العناصر %lu ← %lu";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";
 "Cannot Open Font" = "تعذر فتح الخط";
+"Cannot Open Some Fonts" = "تعذر فتح بعض الخطوط";
+"Cannot Open Any Fonts" = "تعذر فتح أي خط";
+"Cannot Open List" = "تعذر فتح القائمة";
+"Loaded %lu of %lu items." = "تم تحميل %lu من أصل %lu.";
+"The current list was kept." = "تم الاحتفاظ بالقائمة الحالية.";
 "No Supported Fonts in Folder" = "لا توجد خطوط مدعومة في المجلد";
-"This file does not contain a font that CoreText can read." = "لا يحتوي هذا الملف على خط يمكن لـ CoreText قراءته.";
-"Cannot Read Font" = "تعذرت قراءة الخط";
-"CoreText could not create this font." = "تعذر على CoreText إنشاء هذا الخط.";
 "An item named “%@” already exists in Font Book." = "يوجد بالفعل عنصر باسم «\U2068%@\U2069» في دفتر الخطوط.";
 "“%@” is already in Font Book." = "«\U2068%@\U2069» موجود بالفعل في دفتر الخطوط.";
 "Keep Both" = "الاحتفاظ بالاثنين معًا";

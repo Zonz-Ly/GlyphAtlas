@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "%lu 项 → %lu 项";
 "No Saved Comparisons" = "冇保存的清单";
 "Cannot Open Font" = "字体打不开";
+"Cannot Open Some Fonts" = "有些字体打不开";
+"Cannot Open Any Fonts" = "全部字体都打不开";
+"Cannot Open List" = "清单打不开";
+"Loaded %lu of %lu items." = "已经载入 %lu 项，一共 %lu 项。";
+"The current list was kept." = "保留咯这张清单。";
 "No Supported Fonts in Folder" = "文件夹里头冇得支持的字体";
-"This file does not contain a font that CoreText can read." = "箇只文件里头冇得 CoreText 读得出的字体。";
-"Cannot Read Font" = "字体读不出";
-"CoreText could not create this font." = "CoreText 冇办法创建箇只字体。";
 "An item named “%@” already exists in Font Book." = "字体册里头已经有只叫「%@」的项目著。";
 "“%@” is already in Font Book." = "「%@」已经在字体册里头著。";
 "Keep Both" = "两只咸留到";

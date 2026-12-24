@@ -2,6 +2,13 @@
 
 static const CGFloat GAMinimumPreviewDimension = 300;
 
+NS_INLINE NSAlert *GAFontOpenAlert(NSURL *url) {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = NSLocalizedString(@"Cannot Open Font", @"Open a single font");
+    alert.informativeText = url.lastPathComponent;
+    return alert;
+}
+
 /// Views that handle primary activation and its navigation cleanup themselves.
 @protocol GAPrimaryClickOwner <NSObject>
 @end

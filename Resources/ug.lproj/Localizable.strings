@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "تۈر سانى %lu ← %lu";
 "No Saved Comparisons" = "ساقلانغان تىزىملىك يوق";
 "Cannot Open Font" = "خەت نۇسخىسىنى ئاچقىلى بولمىدى";
+"Cannot Open Some Fonts" = "بەزى خەت نۇسخىلىرىنى ئاچقىلى بولمىدى";
+"Cannot Open Any Fonts" = "ھېچقانداق خەت نۇسخىسىنى ئاچقىلى بولمىدى";
+"Cannot Open List" = "تىزىمنى ئاچقىلى بولمىدى";
+"Loaded %lu of %lu items." = "%2$lu تۈردىن %1$lu تۈر يۈكلەندى.";
+"The current list was kept." = "نۆۋەتتىكى تىزىم ساقلاپ قېلىندى.";
 "No Supported Fonts in Folder" = "قىسقۇچتا قوللايدىغان خەت نۇسخىسى يوق";
-"This file does not contain a font that CoreText can read." = "بۇ ھۆججەتتە CoreText ئوقۇيالايدىغان خەت نۇسخىسى يوق.";
-"Cannot Read Font" = "خەت نۇسخىسىنى ئوقۇغىلى بولمىدى";
-"CoreText could not create this font." = "CoreText بۇ خەت نۇسخىسىنى قۇرالمىدى.";
 "An item named “%@” already exists in Font Book." = "خەت نۇسخىلىرى كىتابىدا «\U2068%@\U2069» ناملىق تۈر بار.";
 "“%@” is already in Font Book." = "«\U2068%@\U2069» خەت نۇسخىلىرى كىتابىدا بار.";
 "Keep Both" = "ئىككىسىنى ساقلاش";

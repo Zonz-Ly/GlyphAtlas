@@ -17,9 +17,8 @@ FOUNDATION_EXPORT NSError * _Nullable GACopyFontFile(NSURL * _Nullable reference
     NSURL *openedURL, NSURL *destination, BOOL replace);
 
 FOUNDATION_EXPORT NSNumberFormatter *GANewAxisValueFormatter(void);
-/// Format the displayed axes in order. Only distinguish values within the same file and face.
-FOUNDATION_EXPORT NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions,
-                                                       NSArray * _Nullable groups);
+/// Distinguish same-named instances within one file and face.
+FOUNDATION_EXPORT NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions);
 
 @interface GAFontInstance : NSObject
 @property (nonatomic, copy, readonly) NSString *name;

@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "Nombro de eroj %lu → %lu";
 "No Saved Comparisons" = "Neniuj konservitaj komparoj";
 "Cannot Open Font" = "Ne eblas malfermi la tiparon";
+"Cannot Open Some Fonts" = "Ne eblas malfermi kelkajn tiparojn";
+"Cannot Open Any Fonts" = "Ne eblas malfermi iun ajn tiparon";
+"Cannot Open List" = "Ne eblas malfermi la liston";
+"Loaded %lu of %lu items." = "Ŝargitaj eroj: %lu el %lu.";
+"The current list was kept." = "La nuna listo restis senŝanĝa.";
 "No Supported Fonts in Folder" = "Neniu subtenata tiparo en la dosierujo";
-"This file does not contain a font that CoreText can read." = "Ĉi tiu dosiero ne enhavas tiparon legeblan per CoreText.";
-"Cannot Read Font" = "Ne eblas legi la tiparon";
-"CoreText could not create this font." = "CoreText ne povis krei ĉi tiun tiparon.";
 "An item named “%@” already exists in Font Book." = "Ero kun la nomo «%@» jam ekzistas en Tipara Libro.";
 "“%@” is already in Font Book." = "«%@» jam estas en Tipara Libro.";
 "Keep Both" = "Konservi ambaŭ";

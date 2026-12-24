@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "%lu 項 → %lu 項";
 "No Saved Comparisons" = "無儲存的清單";
 "Cannot Open Font" = "字體開𠀾起";
+"Cannot Open Some Fonts" = "有兮字體開𠀾起";
+"Cannot Open Any Fonts" = "全部字體攏開𠀾起";
+"Cannot Open List" = "清單開𠀾起";
+"Loaded %lu of %lu items." = "已經載入 %lu 項，總共 %lu 項。";
+"The current list was kept." = "已經保留這張清單。";
 "No Supported Fonts in Folder" = "檔案夾許底無支援个字體";
-"This file does not contain a font that CoreText can read." = "只個物件許底無 CoreText 有變讀个字體。";
-"Cannot Read Font" = "字體讀𠀾出";
-"CoreText could not create this font." = "CoreText 建𠀾出只個字體。";
 "An item named “%@” already exists in Font Book." = "字體簿許底有個叫做「%@」个物件了。";
 "“%@” is already in Font Book." = "「%@」已經在字體簿許底。";
 "Keep Both" = "兩個攏留那塊";

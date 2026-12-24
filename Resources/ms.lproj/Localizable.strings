@@ -53,10 +53,12 @@
 "List size %lu → %lu" = "Bilangan item %lu → %lu";
 "No Saved Comparisons" = "Tiada Senarai Disimpan";
 "Cannot Open Font" = "Tidak Dapat Membuka Fon";
+"Cannot Open Some Fonts" = "Sesetengah Fon Tidak Dapat Dibuka";
+"Cannot Open Any Fonts" = "Tiada Fon Dapat Dibuka";
+"Cannot Open List" = "Senarai Tidak Dapat Dibuka";
+"Loaded %lu of %lu items." = "%lu daripada %lu item dimuatkan.";
+"The current list was kept." = "Senarai semasa dikekalkan.";
 "No Supported Fonts in Folder" = "Tiada Fon yang Disokong dalam Folder";
-"This file does not contain a font that CoreText can read." = "Fail ini tidak mengandungi fon yang dapat dibaca oleh CoreText.";
-"Cannot Read Font" = "Tidak Dapat Membaca Fon";
-"CoreText could not create this font." = "CoreText tidak dapat mencipta fon ini.";
 "An item named “%@” already exists in Font Book." = "Item bernama “%@” sudah wujud dalam Buku Fon.";
 "“%@” is already in Font Book." = "“%@” sudah ada dalam Buku Fon.";
 "Keep Both" = "Simpan Kedua-dua";

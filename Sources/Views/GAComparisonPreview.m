@@ -3,6 +3,23 @@
 #import "FontLayout/GASubstitutionEngine.h"
 #import <QuartzCore/QuartzCore.h>
 
+// Extend only matching suffixes until each path is distinguishable.
+static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> *paths) {
+    NSMutableDictionary *labels = [NSMutableDictionary dictionary];
+    for (NSString *path in paths) labels[path] = path.lastPathComponent;
+    while (YES) {
+        NSCountedSet *counts = [[NSCountedSet alloc] initWithArray:labels.allValues];
+        if (counts.count == paths.count) break;
+        for (NSString *path in paths) {
+            NSString *suffix = labels[path];
+            if ([counts countForObject:suffix] == 1) continue;
+            NSString *parent = [path substringToIndex:path.length - suffix.length];
+            labels[path] = [parent.lastPathComponent stringByAppendingPathComponent:suffix];
+        }
+    }
+    return labels;
+}
+
 @interface GAComparisonSample ()
 @property (nonatomic, strong) GAFontChoice *choice;
 @property (nonatomic, copy) NSString *sourceLabel;
@@ -56,7 +73,7 @@
     NSMutableArray *positions = [NSMutableArray arrayWithCapacity:group.count];
     for (GAComparisonSample *sample in group)
         [positions addObject:[sample.choice.reference[@"axes"] dictionaryWithValuesForKeys:keys]];
-    NSArray *labels = GAFontAxisLabels(positions, nil);
+    NSArray *labels = GAFontAxisLabels(positions);
     for (NSUInteger i = 0; i < group.count; i++) {
         GAComparisonSample *sample = group[i];
         NSString *values = labels[i];
