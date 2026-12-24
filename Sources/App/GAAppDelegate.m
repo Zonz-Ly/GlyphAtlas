@@ -371,7 +371,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
     NSAlert *alert = [NSAlert new];
     if (batch.failure == GAFontBatchEmptyFolder) {
         alert.messageText = NSLocalizedString(@"No Supported Fonts in Folder", @"Folder scanned successfully");
-        alert.informativeText = source.lastPathComponent;
+        if (source) alert.informativeText = source.lastPathComponent;
     } else if (batch.choices.count) {
         alert.messageText = NSLocalizedString(@"Cannot Open Some Fonts", @"Partial font load");
         if (saved) alert.informativeText = [NSString localizedStringWithFormat:
@@ -424,7 +424,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
             }
         }
         if (batch.failure == GAFontBatchNoFailure) return;
-        NSAlert *alert = GAFontBatchAlert(batch, urls.firstObject, saved, reuseWindow);
+        NSAlert *alert = GAFontBatchAlert(batch, urls.count == 1 ? urls.firstObject : nil, saved, reuseWindow);
         if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
         else [alert runModal];
     };
@@ -785,7 +785,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 
 - (void)saveCurrentComparison:(NSMenuItem *)sender {
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
-    if (!owner.hasListFonts) return;
+    if (!owner.canSaveList) return;
     GASavedComparison *list = GAComparisonSaveTarget(owner, [self.preferences dictionaryForKey:GAComparisonsKey]);
     if (!list) {
         [self promptForComparisonName:owner savingAs:NO];
@@ -798,7 +798,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 
 - (void)saveComparison:(NSMenuItem *)sender {
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
-    if (!owner.hasListFonts) { NSBeep(); return; }
+    if (!owner.canSaveList) return;
     BOOL hasTarget = GAComparisonSaveTarget(owner, [self.preferences dictionaryForKey:GAComparisonsKey]) != nil;
     [self promptForComparisonName:owner savingAs:hasTarget];
 }
@@ -824,14 +824,14 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     [owner presentSaveSheet:alert completion:^(NSModalResponse response) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         NSString *name = trimmedName();
-        if (response != NSAlertFirstButtonReturn || !name.length || !owner.hasListFonts) return;
+        if (response != NSAlertFirstButtonReturn || !name.length) return;
         [self saveSnapshot:owner.snapshot named:name forComparison:owner replacing:nil];
     }];
 }
 
 - (void)saveSnapshot:(NSDictionary *)snapshot named:(NSString *)name
        forComparison:(GAComparisonWindowController *)owner replacing:(NSDictionary *)confirmed {
-    if (![self.comparisons containsObject:owner]) return;
+    if (![self.comparisons containsObject:owner] || !owner.canSaveList) return;
     // Other windows can save while the sheet is open. Only replace the version
     // the user confirmed, and merge the snapshot into the latest collection.
     NSDictionary *lists = [self.preferences dictionaryForKey:GAComparisonsKey];
@@ -1918,7 +1918,7 @@ static NSWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:) || action == @selector(saveCurrentComparison:))
-        return [self comparisonForItem:item].hasListFonts;
+        return [self comparisonForItem:item].canSaveList;
     if (action == @selector(duplicateComparison:)) return [self comparisonForItem:item].hasFonts;
     GAComparisonWindowController *comparison = self.activeComparison;
     if (comparison && action == @selector(toggleWritingDirection:)) {

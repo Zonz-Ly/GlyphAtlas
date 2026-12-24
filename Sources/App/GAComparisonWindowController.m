@@ -963,7 +963,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls, urls ? self.dropInsertion : nil); }
 
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
-- (BOOL)hasListFonts { return self.samples.count > 0; }
+- (BOOL)canSaveList { return self.samples.count > 0 && self.latestSwitchIndex == NSNotFound; }
 - (BOOL)hasMissingListFonts { return self.baseline.count < [self.savedList.snapshot[@"fonts"] count]; }
 
 // The name and original order belong to this window, independent of other saved lists.
@@ -982,6 +982,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (void)didSaveList:(GASavedComparison *)list {
+    // Saving in place can leave the editor in the middle of a typing group.
+    [self.inputEditor breakUndoCoalescing];
     [self useSavedList:list baseline:self.samples];
     self.window.documentEdited = NO;
 }
@@ -1083,7 +1085,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (void)updateListEdited {
     NSArray<GAComparisonSample *> *rows = self.samples, *original = self.baseline;
-    BOOL edited = self.hasListFonts && rows.count != original.count;
+    BOOL edited = rows.count > 0 && rows.count != original.count;
     for (NSUInteger i = 0; !edited && i < rows.count; i++) {
         if (rows[i] != original[i]) edited = !GASameComparisonChoice(rows[i].choice, original[i].choice);
     }

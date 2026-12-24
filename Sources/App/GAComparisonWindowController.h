@@ -28,7 +28,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 - (void)didSaveList:(GASavedComparison *)list;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
-@property (nonatomic, readonly) BOOL hasListFonts;
+@property (nonatomic, readonly) BOOL canSaveList;
 @property (nonatomic, readonly) NSArray<NSDictionary *> *fontReferences;
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;

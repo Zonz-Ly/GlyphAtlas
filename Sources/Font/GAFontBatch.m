@@ -76,10 +76,12 @@ BOOL GAIsFontFolder(NSURL *url) {
         [found sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
             return [a.path localizedStandardCompare:b.path];
         }];
-        if (scanFailed || !found.count)
-            _failure = !scanFailed && urls.count == 1 ? GAFontBatchEmptyFolder : GAFontBatchLoadFailure;
+        if (scanFailed) _failure = GAFontBatchLoadFailure;
         [files addObjectsFromArray:found];
     }
+    // A successfully scanned folder contributes zero or more fonts to the batch.
+    if (urls.count && !files.count && _failure == GAFontBatchNoFailure)
+        _failure = GAFontBatchEmptyFolder;
     return files;
 }
 
