@@ -54,16 +54,21 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonSample *preceding;
 @property (nonatomic, strong) NSMutableOrderedSet<GAComparisonSample *> *earlierRows;
 @property (nonatomic) BOOL pasteAfter;
-- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples;
+- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples pinned:(GAComparisonSample *)pin;
 @end
 @implementation GAComparisonInsertion
-- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples {
+- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples pinned:(GAComparisonSample *)pin {
     if (self.pasteAfter && self.preceding) {
-        NSUInteger row = [samples indexOfObjectIdenticalTo:self.preceding];
-        if (row != NSNotFound) {
-            // Follow the clicked row if it moves between two queued pastes.
-            // Skip only earlier results that are still adjacent to it.
-            NSUInteger index = row + 1;
+        NSUInteger index;
+        if (self.preceding == pin) {
+            // The pin heads the display regardless of its slot in the saved order.
+            index = samples.firstObject == pin ? 1 : 0;
+        } else {
+            index = [samples indexOfObjectIdenticalTo:self.preceding];
+            if (index != NSNotFound) index++;
+        }
+        if (index != NSNotFound) {
+            // Skip only earlier results that are still adjacent to the clicked row.
             while (index < samples.count && [self.earlierRows containsObject:samples[index]]) index++;
             return index;
         }
@@ -1193,6 +1198,20 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return samples;
 }
 
+// An import and its undo/redo can swap the row behind the same visible pin.
+// Only transfer references to that exact occurrence, never to another copy.
+- (void)replacePinWithSample:(GAComparisonSample *)row {
+    GAComparisonSample *pin = self.pinnedSample;
+    if (pin && row && pin != row) {
+        if (self.comparisonSample == pin) self.comparisonSample = row;
+        for (GAComparisonLoad *pending in self.loads) {
+            GAComparisonInsertion *gap = pending.insertion;
+            if (gap.pasteAfter && gap.preceding == pin) gap.preceding = row;
+        }
+    }
+    self.pinnedSample = row;
+}
+
 - (void)loadSamples:(NSArray *)samples keepingComparison:(BOOL)keep matchingPinIn:(NSArray *)incoming {
     self.positionBeforePin = nil;
     self.samples = samples.mutableCopy;
@@ -1207,8 +1226,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (carried) {
         for (GAComparisonSample *row in incoming) {
             if (!GASameComparisonChoice(row.choice, pin.choice)) continue;
-            if (self.comparisonSample == pin) self.comparisonSample = row;
-            self.pinnedSample = row;
+            [self replacePinWithSample:row];
             break;
         }
     }
@@ -1326,11 +1344,11 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             target.pinnedSample = pin;
         } else if (current && [target.samples containsObject:current] && ![samples containsObject:current]) {
             // Undoing an addition can turn an in-list reference back into a temporary one.
-            target.pinnedSample = GASameComparisonChoice(pin.choice, current.choice) ? pin : nil;
+            [target replacePinWithSample:GASameComparisonChoice(pin.choice, current.choice) ? pin : nil];
         } else if (pin && [samples containsObject:pin] && ![target.samples containsObject:pin] &&
                    (!current || (![target.samples containsObject:current] && GASameComparisonChoice(pin.choice, current.choice)))) {
             // Redo must adopt the original occurrence even if a Shift-copy precedes it.
-            target.pinnedSample = pin;
+            [target replacePinWithSample:pin];
         }
         BOOL matchPin = target.pinnedSample != pin && change != GAComparisonCopyFont;
         [target loadSamples:samples keepingComparison:NO matchingPinIn:matchPin ? samples : nil];
@@ -1370,8 +1388,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (row > self.displaySamples.count) return nil;
     GAComparisonInsertion *gap = [GAComparisonInsertion new];
     if (row < self.displaySamples.count) gap.following = self.displaySamples[row];
-    // The pin is a display header. Its saved position is not the start of the list.
-    if (row > (self.pinnedSample ? 1 : 0)) gap.preceding = self.displaySamples[row - 1];
+    // Only Paste After targets the pin. A drop before the first row follows that row.
+    if (row && (pasteAfter || row > 1 || !self.pinnedSample)) gap.preceding = self.displaySamples[row - 1];
     gap.pasteAfter = pasteAfter;
     return gap;
 }
@@ -1389,13 +1407,13 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)insertLoadedSamples:(GAComparisonLoad *)load {
     NSArray<GAComparisonSample *> *added = load.samples;
     GAComparisonInsertion *gap = load.insertion;
-    NSUInteger index = gap ? [gap indexInSamples:self.samples] : self.samples.count;
+    NSUInteger index = gap ? [gap indexInSamples:self.samples pinned:self.pinnedSample] : self.samples.count;
     // Preserve request order only for pending insertions that still land together.
     // A moved neighbor can separate a drop and a paste that started in the same gap.
     if (gap) {
         for (GAComparisonLoad *pending in self.loads) {
             GAComparisonInsertion *other = pending.insertion;
-            if (!other || [other indexInSamples:self.samples] != index) continue;
+            if (!other || [other indexInSamples:self.samples pinned:self.pinnedSample] != index) continue;
             if (!other.earlierRows) other.earlierRows = [NSMutableOrderedSet orderedSet];
             [other.earlierRows addObjectsFromArray:added];
         }
@@ -1414,9 +1432,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // Explicit copies keep their own slot even beside an identical temporary pin.
     [self loadSamples:samples keepingComparison:comparing
         matchingPinIn:load.change == GAComparisonAddFonts ? added : nil];
+    if (selectedPin) previous = self.pinnedSample;
     if (preserve) {
         if (anchor) position = [self positionForSample:anchor previousPosition:position];
-        [self selectSample:selectedPin ? self.pinnedSample : previous restoringPosition:position];
+        [self selectSample:previous restoringPosition:position];
         return;
     }
     // Matching a temporary pin can absorb one of the new rows.
