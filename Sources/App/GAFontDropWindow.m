@@ -1,6 +1,36 @@
 #import "GAFontDropWindow.h"
 #import "Font/GAFontBatch.h"
 
+BOOL GACanCascadeFromWindow(NSWindow *window, NSScreen *screen) {
+    return window.isVisible && !window.miniaturized && !(window.styleMask & NSWindowStyleMaskFullScreen) &&
+           (!screen || [window.screen isEqual:screen]);
+}
+
+void GAPlaceFontWindow(NSWindow *window, NSScreen *screen, NSWindow *previous, NSRectEdge edge) {
+    const CGFloat offset = 24;
+    NSRect frame = window.frame;
+    if (previous) {
+        // Comparisons align their top edges. Font windows align their bottom edges.
+        frame.origin.x = NSMinX(previous.frame) + offset;
+        frame.origin.y = (edge == NSMaxYEdge ? NSMaxY(previous.frame) - NSHeight(frame)
+                                             : NSMinY(previous.frame)) - offset;
+    }
+    NSRect area = screen ? screen.visibleFrame : NSZeroRect;
+    if (!NSIsEmptyRect(area) && !NSContainsRect(area, frame)) {
+        frame.size.width = MIN(NSWidth(frame), NSWidth(area));
+        frame.size.height = MIN(NSHeight(frame), NSHeight(area));
+        if (previous) {
+            frame.origin.x = MIN(NSMinX(area) + offset, NSMaxX(area) - NSWidth(frame));
+            frame.origin.y = MAX(NSMinY(area), NSMaxY(area) - offset - NSHeight(frame));
+        } else {
+            // AppKit may have centered the first window on a different display.
+            frame.origin.x = floor(NSMidX(area) - NSWidth(frame) / 2);
+            frame.origin.y = floor(NSMidY(area) - NSHeight(frame) / 2);
+        }
+    }
+    if (!NSEqualRects(frame, window.frame)) [window setFrame:frame display:NO];
+}
+
 NSArray<NSURL *> *GAFontURLsFromPasteboard(NSPasteboard *board) {
     NSArray *urls = [board readObjectsForClasses:@[NSURL.class]
                                         options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];

@@ -10,7 +10,8 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 @interface GAComparisonWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
-                           menu:(NSMenu *)menu;
+                           menu:(NSMenu *)menu
+                       onScreen:(nullable NSScreen *)screen;
 - (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);

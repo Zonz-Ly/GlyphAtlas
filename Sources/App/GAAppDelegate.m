@@ -1,5 +1,6 @@
 #import "GAAppDelegate.h"
 #import "GAComparisonWindowController.h"
+#import "GAFontDropWindow.h"
 #import "GAMainWindowController.h"
 #import "Font/GAFontResource.h"
 #import "Font/GAFontFeatures.h"
@@ -356,7 +357,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
 #pragma mark - Windows
 
 - (void)openURLs:(NSArray<NSURL *> *)urls {
-    [self readURLs:urls saved:nil addingTo:nil at:nil];
+    [self readURLs:urls saved:nil addingTo:nil at:nil from:nil];
 }
 
 static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary *saved, BOOL reuseWindow) {
@@ -383,10 +384,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
 }
 
 - (void)readURLs:(NSArray<NSURL *> *)urls saved:(NSDictionary *)saved
-        addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion {
+        addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
+            from:(NSWindowController<GAPreviewColorTarget> *)source {
     BOOL reuseWindow = target != nil;
-    // Capture the originating window before the background read can change focus.
-    NSDictionary *colors = reuseWindow ? nil : (saved[@"colors"] ?: self.activeMainWindowController.previewColors.representation);
+    // Snapshot both values at the request, without retaining the source during the read.
+    NSScreen *screen = source.window.screen;
+    NSDictionary *colors = reuseWindow ? nil : (source ?: self.activeMainWindowController).previewColors.representation;
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
         return saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
@@ -397,8 +400,10 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         if (reuseWindow && ![self.comparisons containsObject:destination]) return;
         if (batch.choices.count) {
             if (!reuseWindow) {
-                if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
-                else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil];
+                // The source display may have disconnected during the read.
+                NSScreen *display = screen && ![NSScreen.screens containsObject:screen] ? NSScreen.mainScreen : screen;
+                if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors onScreen:display];
+                else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil onScreen:display];
             }
             // A single folder must not add its first member to Open Recent.
             GAFontChoice *first = batch.choices.firstObject;
@@ -428,12 +433,13 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
 }
 
 - (GAComparisonWindowController *)openComparison:(NSArray<GAFontChoice *> *)choices
-                                       settings:(NSDictionary *)settings colors:(NSDictionary *)colors {
+                                       settings:(NSDictionary *)settings colors:(NSDictionary *)colors
+                                       onScreen:(NSScreen *)screen {
     NSMutableDictionary *initial = settings.mutableCopy ?: [NSMutableDictionary dictionary];
     initial[@"colors"] = colors ?: GAMainWindowController.defaultPreviewColorRepresentation;
     GAComparisonMenu *menu = [GAComparisonMenu new];
     GAComparisonWindowController *controller = [[GAComparisonWindowController alloc]
-        initWithChoices:choices settings:initial menu:menu];
+        initWithChoices:choices settings:initial menu:menu onScreen:screen];
     return [self showComparison:controller menu:menu];
 }
 
@@ -448,13 +454,14 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     __weak typeof(self) weakSelf = self;
     __weak GAComparisonWindowController *weakController = controller;
     controller.addFonts = ^(NSArray<NSURL *> *urls, GAComparisonInsertion *insertion) {
-        if (urls.count) [weakSelf readURLs:urls saved:nil addingTo:weakController at:insertion];
+        if (urls.count) [weakSelf readURLs:urls saved:nil addingTo:weakController at:insertion from:nil];
         else [weakSelf showFontOpenPanelAddingTo:weakController directory:nil restoringFrame:nil];
     };
     controller.listChanged = ^{ [weakSelf updateComparisonName:weakController]; };
     controller.listChanged();
     controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
-        [weakSelf openChoice:choice text:text hit:hit comparisonColors:weakController.previewColors];
+        [weakSelf openChoice:choice text:text hit:hit comparisonColors:weakController.previewColors
+                   onScreen:weakController.window.screen];
     };
     [controller showWindow:nil];
     [controller.window makeKeyAndOrderFront:nil];
@@ -462,9 +469,15 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
 }
 
 - (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit
-  comparisonColors:(GAPreviewColors *)colors {
+  comparisonColors:(GAPreviewColors *)colors onScreen:(NSScreen *)screen {
     GAMainWindowController *controller = [[GAMainWindowController alloc] init];
     if (colors) [controller applyComparisonColors:colors];
+    NSWindow *previous = nil;
+    for (GAMainWindowController *candidate in self.windowControllers.reverseObjectEnumerator) {
+        if (screen && !GACanCascadeFromWindow(candidate.window, screen)) continue;
+        previous = candidate.window;
+        break;
+    }
     [self.windowControllers addObject:controller];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(windowWillClose:)
@@ -474,19 +487,13 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     controller.onFontLoaded = ^(NSURL *loadedURL) {
         [weakSelf noteRecentFontURL:loadedURL];
     };
+    __weak GAMainWindowController *weakController = controller;
     controller.onFontDropRequest = ^(NSArray<NSURL *> *urls) {
-        [weakSelf openURLs:urls];
+        [weakSelf readURLs:urls saved:nil addingTo:nil at:nil from:weakController];
     };
 
+    GAPlaceFontWindow(controller.window, screen, previous, NSMinYEdge);
     [controller showWindow:nil];
-    NSUInteger count = self.windowControllers.count;
-    if (count > 1) {
-        GAMainWindowController *previous = self.windowControllers[count - 2];
-        NSRect frame = controller.window.frame;
-        frame.origin.x = previous.window.frame.origin.x + 24;
-        frame.origin.y = previous.window.frame.origin.y - 24;
-        [controller.window setFrame:frame display:NO];
-    }
     [controller.window makeKeyAndOrderFront:nil];
     [controller loadChoice:choice comparisonText:text hit:hit];
 }
@@ -524,7 +531,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     GAComparisonWindowController *destination = self.panelDestination;
     self.pendingOpenPanelDirectory = nil;
     [self.openPanel cancel:nil];
-    [self readURLs:urls saved:nil addingTo:destination at:nil];
+    [self readURLs:urls saved:nil addingTo:destination at:nil from:nil];
 }
 
 - (void)showFontOpenPanelAddingTo:(GAComparisonWindowController *)destination
@@ -598,7 +605,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         GAComparisonWindowController *destination = self.panelDestination;
         self.panelDestination = nil;
         if (result == NSModalResponseOK)
-            [self readURLs:[panel.URLs copy] saved:nil addingTo:destination at:nil];
+            [self readURLs:[panel.URLs copy] saved:nil addingTo:destination at:nil from:nil];
     }];
 }
 
@@ -752,7 +759,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     GAMainWindowController *source = self.activeMainWindowController;
     GAFontChoice *choice = [source fontChoiceForComparison];
     if (choice) [self openComparison:@[choice] settings:@{@"text":source.inputText ?: @""}
-                              colors:source.previewColors.representation];
+                              colors:source.previewColors.representation onScreen:source.window.screen];
 }
 
 - (void)copyCurrentFont:(id)sender {
@@ -840,14 +847,14 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
     NSMutableDictionary *saved = [[self.preferences dictionaryForKey:GAComparisonsKey][sender.representedObject] mutableCopy];
     if (!saved) return;
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
+    NSWindowController<GAPreviewColorTarget> *source = owner ? nil : self.activeMainWindowController;
     if (owner && GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift)) {
-        // This copy is only for opening. Saved lists stay independent of window colors.
-        saved[@"colors"] = owner.previewColors.representation;
+        source = owner;
         owner = nil;
     }
     if (!self.panelDestination) [self.openPanel cancel:nil];
     saved[@"name"] = sender.representedObject;
-    [self readURLs:nil saved:saved addingTo:owner at:nil];
+    [self readURLs:nil saved:saved addingTo:owner at:nil from:source];
 }
 
 - (void)deleteComparison:(NSMenuItem *)sender {

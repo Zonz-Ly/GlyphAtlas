@@ -757,34 +757,35 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 }
 @end
 
-static NSWindow *GAFrontComparisonWindow(void) {
+static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     for (NSWindow *candidate in NSApp.orderedWindows) {
-        if ([candidate isKindOfClass:GAComparisonWindow.class] && candidate.isVisible &&
-            !candidate.miniaturized && !(candidate.styleMask & NSWindowStyleMaskFullScreen))
+        if ([candidate isKindOfClass:GAComparisonWindow.class] && GACanCascadeFromWindow(candidate, screen))
             return candidate;
     }
     return nil;
 }
 
 @implementation GAComparisonWindowController
-- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings menu:(NSMenu *)menu {
-    return [self initWithChoices:choices settings:settings menu:menu duplicating:nil];
+- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
+                           menu:(NSMenu *)menu onScreen:(NSScreen *)screen {
+    return [self initWithChoices:choices settings:settings menu:menu onScreen:screen duplicating:nil];
 }
 
 - (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu {
     NSMutableDictionary *settings = [source previewSettings];
     settings[@"colors"] = source.previewColors.representation;
-    return [self initWithChoices:nil settings:settings menu:menu duplicating:source];
+    return [self initWithChoices:nil settings:settings menu:menu onScreen:source.window.screen duplicating:source];
 }
 
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
-                           menu:(NSMenu *)menu duplicating:(GAComparisonWindowController *)source {
+                           menu:(NSMenu *)menu onScreen:(NSScreen *)display duplicating:(GAComparisonWindowController *)source {
     NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
     BOOL vertical = [(settings[@"vertical"] ?: defaults[@"vertical"]) boolValue];
     // Lay out at the final line length before trimming the stacking axis.
-    NSWindow *previous = source.window ?: GAFrontComparisonWindow();
+    NSWindow *previous = source.window ?: GAFrontComparisonWindow(display);
     NSSize size = source ? previous.frame.size : (vertical ? NSMakeSize(1000, 750) : NSMakeSize(750, 1000));
-    NSRect screen = (previous.screen ?: NSScreen.mainScreen).visibleFrame;
+    display = display ?: previous.screen ?: NSScreen.mainScreen;
+    NSRect screen = display.visibleFrame;
     if (!NSIsEmptyRect(screen)) {
         size.width = MIN(size.width, NSWidth(screen));
         size.height = MIN(size.height, NSHeight(screen));
@@ -911,18 +912,8 @@ static NSWindow *GAFrontComparisonWindow(void) {
     }
     [self updateToolbarAppearance];
     window.initialFirstResponder = _input;
-    if (previous) {
-        // Cascade from the top-left corner even when batch sizes differ.
-        const CGFloat offset = 24;
-        NSRect next = window.frame;
-        next.origin.x = NSMinX(previous.frame) + offset;
-        next.origin.y = NSMaxY(previous.frame) - offset - NSHeight(next);
-        if (!NSContainsRect(screen, next)) {
-            next.origin.x = MIN(NSMinX(screen) + offset, NSMaxX(screen) - NSWidth(next));
-            next.origin.y = MAX(NSMinY(screen), NSMaxY(screen) - offset - NSHeight(next));
-        }
-        [window setFrameOrigin:next.origin];
-    } else [window center];
+    if (!previous) [window center];
+    GAPlaceFontWindow(window, display, previous, NSMaxYEdge);
     return self;
 }
 
