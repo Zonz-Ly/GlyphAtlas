@@ -397,6 +397,33 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [self.view addSubview:_preview];
 }
 
+- (NSArray<NSDraggingImageComponent *> *)draggingImageComponents {
+    GAComparisonRow *row = (id)self.view;
+    if (!row.pinnedColors) return super.draggingImageComponents;
+
+    // Keep the opaque backdrop and separator on the stationary row.
+    NSMutableArray *components = [NSMutableArray array];
+    for (NSView *part in @[_label, _preview, _pin]) {
+        NSRect frame = NSIntersectionRect(row.bounds, part.frame);
+        if (part.hidden || NSIsEmptyRect(frame)) continue;
+        NSRect rect = [part convertRect:frame fromView:row];
+        NSBitmapImageRep *bitmap = [part bitmapImageRepForCachingDisplayInRect:rect];
+        if (!bitmap) continue;
+        [part cacheDisplayInRect:rect toBitmapImageRep:bitmap];
+        NSImage *image = [[NSImage alloc] initWithSize:frame.size];
+        [image addRepresentation:bitmap];
+        NSDraggingImageComponentKey key = part == _preview ? NSDraggingImageComponentIconKey :
+                                          part == _label ? NSDraggingImageComponentLabelKey : @"pin";
+        NSDraggingImageComponent *component = [NSDraggingImageComponent draggingImageComponentWithKey:key];
+        // AppKit measures drag components from the bottom left of the item.
+        frame.origin.y = NSMaxY(row.bounds) - NSMaxY(frame);
+        component.frame = frame;
+        component.contents = image;
+        [components addObject:component];
+    }
+    return components;
+}
+
 // Use the actual TextKit writing direction, with native truncation disabled
 // until the most useful parts of the title have been fitted.
 - (BOOL)labelFits:(NSAttributedString *)label length:(CGFloat)length {

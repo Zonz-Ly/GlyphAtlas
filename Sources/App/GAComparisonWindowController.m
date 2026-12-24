@@ -479,22 +479,14 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     NSCollectionViewItem *row = [self itemAtIndexPath:path];
     if (!row || !GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeFirstResponder:self];
-    BOOL pinned = sample == self.owner.pinnedSample;
-    if (pinned) [self.owner noteBrowsing];
+    if (sample == self.owner.pinnedSample) [self.owner noteBrowsing];
     else [self.owner selectPathForBrowsing:path];
     NSPasteboardItem *writer = [NSPasteboardItem new];
     [writer setString:@(path.item).stringValue forType:GAComparisonDragType];
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
-    if (pinned) {
-        // The reference stays visible. Only the file icon follows the pointer.
-        NSPoint start = [self convertPoint:point fromView:nil];
-        NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:sample.choice.url.path];
-        [item setDraggingFrame:NSMakeRect(start.x + 4, start.y + 4, 24, 24) contents:icon];
-    } else {
-        item.draggingFrame = [row.view convertRect:row.view.bounds toView:self];
-        NSArray *components = row.draggingImageComponents;
-        item.imageComponentsProvider = ^{ return components; };
-    }
+    item.draggingFrame = [row.view convertRect:row.view.bounds toView:self];
+    NSArray *components = row.draggingImageComponents;
+    item.imageComponentsProvider = ^{ return components; };
     NSDraggingSession *session;
     if (@available(macOS 27.0, *))
         session = [self beginDraggingSessionWithItems:@[item] gesture:press source:self];
