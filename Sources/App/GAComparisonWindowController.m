@@ -382,16 +382,25 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 @end
 
-// Share the exact face and instance across windows, even if the source closes.
-// The pasteboard carries only a marker, never the file or its path.
+// Keep the exact face and instance in process, even if the source window closes.
 static GAFontChoice *GACopiedChoice;
 static NSInteger GACopiedChoiceChangeCount;
 
 BOOL GACopyComparisonChoice(GAFontChoice *choice) {
     if (!choice) return NO;
+    NSPasteboardItem *item = [NSPasteboardItem new];
+    // Offer the original file and its name as representations of the same item.
+    // A missing source must never expose a different file at the old path.
+    NSError *error = nil;
+    NSURL *file = GAResolveFontFileReference(choice.fileReference, choice.url, &error);
+    if (file) {
+        if (![item setString:file.absoluteString forType:NSPasteboardTypeFileURL] ||
+            ![item setString:file.lastPathComponent forType:NSPasteboardTypeString]) return NO;
+    }
+    if (![item setData:NSData.data forType:GAComparisonCopyType]) return NO;
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
-    GACopiedChoice = [board setData:NSData.data forType:GAComparisonCopyType] ? choice : nil;
+    GACopiedChoice = [board writeObjects:@[item]] ? choice : nil;
     GACopiedChoiceChangeCount = board.changeCount;
     return GACopiedChoice != nil;
 }
