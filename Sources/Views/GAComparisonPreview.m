@@ -401,6 +401,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     GAComparisonTextView *_label;
     GAComparisonTextView *_preview;
     GAComparisonTextView *_reference;
+    __weak GAComparisonSample *_referenceSample;
     NSString *_fullLabel;
     NSString *_compactSource;
     NSUInteger _sourceSuffixLength;
@@ -581,6 +582,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     if (_reference) {
         [_reference.superview removeFromSuperview];
         _reference = nil;
+        _referenceSample = nil;
         _preview.hidden = NO;
     }
     GAComparisonRow *row = (id)self.view;
@@ -661,8 +663,12 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         _reference.wantsLayer = YES;
         [clip addSubview:_reference];
         _reference.glyphColor = _preview.glyphColor;
+    }
+    // Consecutive Space presses can use different rows without a layout change.
+    if (_referenceSample != reference) {
         NSSize area = [GAComparisonItem previewAreaForSize:_sampleSize vertical:vertical];
         [_reference layoutSample:reference text:text title:_preview.string vertical:vertical area:area pointSize:pointSize];
+        _referenceSample = reference;
     }
     NSPoint target, source;
     CGFloat along = 0, across = _preview.firstLineBaseline - _reference.firstLineBaseline;

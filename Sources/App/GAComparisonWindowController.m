@@ -84,7 +84,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
 @property (nonatomic, strong) NSNumber *positionBeforePin;
 @property (nonatomic) BOOL listNameExists;
-@property (nonatomic) BOOL comparing;
+@property (nonatomic, strong) GAComparisonSample *comparisonSample;
 @property (nonatomic) NSUInteger comparisonIndex;
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
@@ -564,7 +564,7 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 }
 
 - (void)keyDown:(NSEvent *)event {
-    if (event.keyCode == 49 && self.owner.pinnedSample && GAModifiersAre(event.modifierFlags, 0)) {
+    if (event.keyCode == 49 && GAModifiersAre(event.modifierFlags, 0)) {
         if (!event.isARepeat)
             [self.owner compareAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
         return;
@@ -581,7 +581,7 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 }
 
 - (void)keyUp:(NSEvent *)event {
-    if (event.keyCode == 49 && self.owner.comparing) [self.owner endComparison];
+    if (event.keyCode == 49 && self.owner.comparisonSample) [self.owner endComparison];
     else [super keyUp:event];
 }
 
@@ -591,7 +591,7 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 }
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(delete:) || item.action == @selector(copy:))
+    if (item.action == @selector(delete:) || item.action == @selector(copy:) || item.action == @selector(cut:))
         return self.owner.visibleSelection != nil;
     if (item.action == @selector(paste:)) {
         NSPasteboard *board = NSPasteboard.generalPasteboard;
@@ -615,12 +615,17 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     GAComparisonSample *sample = item.representedObject;
     if ([self.owner.displaySamples containsObject:sample]) [self copyChoice:sample.choice];
 }
-- (void)copyChoice:(GAFontChoice *)choice {
-    if (!choice) return;
+- (BOOL)copyChoice:(GAFontChoice *)choice {
+    if (!choice) return NO;
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
     GACopiedChoice = [board setData:NSData.data forType:GAComparisonCopyType] ? choice : nil;
     GACopiedChoiceChangeCount = board.changeCount;
+    return GACopiedChoice != nil;
+}
+- (void)cut:(id)sender {
+    GAComparisonSample *sample = self.owner.visibleSelection;
+    if ([self copyChoice:sample.choice]) [self.owner removeSample:sample forward:YES];
 }
 - (void)paste:(id)sender { [self.owner pasteFromClipboard]; }
 - (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
@@ -1054,8 +1059,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)showReferenceInItem:(GAComparisonItem *)item {
-    if (item.representedObject == self.pinnedSample) return;
-    [item showReference:self.pinnedSample text:self.inputText pointSize:self.pointSize
+    if (item.representedObject == self.comparisonSample) return;
+    [item showReference:self.comparisonSample text:self.inputText pointSize:self.pointSize
           atSourceIndex:self.comparisonIndex];
 }
 
@@ -1072,18 +1077,20 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)compareAtPoint:(NSPoint)point {
-    if (!self.pinnedSample || self.dragSources) return;
+    if (self.dragSources || self.comparisonSample) return;
     NSUInteger sourceIndex;
-    if (![self previewAtPoint:point sourceIndex:&sourceIndex]) return;
-    self.comparing = YES;
+    NSIndexPath *path = [self previewAtPoint:point sourceIndex:&sourceIndex];
+    if (!path) return;
+    // Keep the exact occurrence under the pointer even if it scrolls out of view.
+    self.comparisonSample = self.pinnedSample ?: [self.list sampleAtPath:path];
     self.comparisonIndex = sourceIndex;
     // Include the row beneath the pin. Scrolling can expose it without reuse.
     for (GAComparisonItem *item in self.list.visibleItems) [self showReferenceInItem:item];
 }
 
 - (void)endComparison {
-    if (!self.comparing) return;
-    self.comparing = NO;
+    if (!self.comparisonSample) return;
+    self.comparisonSample = nil;
     for (GAComparisonItem *item in self.list.visibleItems) [item hideReference];
 }
 
@@ -1154,6 +1161,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (carried) {
         for (GAComparisonSample *row in incoming) {
             if (!GASameComparisonChoice(row.choice, pin.choice)) continue;
+            if (self.comparisonSample == pin) self.comparisonSample = row;
             self.pinnedSample = row;
             break;
         }
@@ -1354,10 +1362,11 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     BOOL selectedPin = previous && previous == self.pinnedSample;
     // Follow the same occurrence after browsing or while holding Space,
     // even when the new rows are inserted ahead of it.
-    BOOL preserve = load.preservePosition || self.comparing;
+    BOOL comparing = self.comparisonSample != nil;
+    BOOL preserve = load.preservePosition || comparing;
     GAComparisonSample *anchor = preserve ? [self sampleAtReadingPosition:position] : nil;
     // Explicit copies keep their own slot even beside an identical temporary pin.
-    [self loadSamples:samples keepingComparison:self.comparing
+    [self loadSamples:samples keepingComparison:comparing
         matchingPinIn:load.change == GAComparisonAddFonts ? added : nil];
     if (preserve) {
         if (anchor) position = [self positionForSample:anchor previousPosition:position];
@@ -2051,7 +2060,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         item.representedObject = sample;
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
                     size:self.flow.itemSize colors:self.previewColors pin:[self pinForSample:sample]];
-        if (self.comparing) [self showReferenceInItem:item];
+        if (self.comparisonSample) [self showReferenceInItem:item];
     }
     [item setDragHidden:!self.pendingLandings && [self.dragSlots containsIndex:index] lifting:NO];
 }

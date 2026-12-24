@@ -720,8 +720,9 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, NSDictionary
         duplicate.alternate = YES;
         duplicate.keyEquivalentModifierMask = NSEventModifierFlagShift;
     } else if (self.activeMainWindowController) {
-        GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
-            @selector(compareCurrentFont:), @"", self);
+        NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
+            @selector(compareCurrentFont:), @"n", self);
+        current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     }
     if (!names.count) {
         if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Comparisons", @"Empty list"));
