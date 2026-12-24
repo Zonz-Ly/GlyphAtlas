@@ -369,6 +369,20 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @implementation GAHistoryGlyphResolution
 @end
 
+/// A duplicate installs its own document and query model. Keep only the state
+/// needed until its first rows are published, never the originating window.
+@interface GADuplicateViewState : NSObject
+@property (nonatomic, strong) GAFontFeatures *features;
+@property (nonatomic, copy) NSString *filterTag;
+@property (nonatomic, copy) NSIndexSet *filterOutputs;
+@property (nonatomic, copy) NSDictionary *sidebarAnchor;
+@property (nonatomic) NSPoint previewOrigin;
+@property (nonatomic) NSRange inputSelection;
+@property (nonatomic) GAViewMode mode;
+@end
+@implementation GADuplicateViewState
+@end
+
 @interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
 // Window components and toolbar
 @property (nonatomic) BOOL didFocusInitialField;
@@ -396,6 +410,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) NSUInteger installedFontGeneration;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingFontInstallation;
 @property (nonatomic, strong, nullable) GAGlyphLayoutRun *openingGlyphHit;
+@property (nonatomic, strong, nullable) GADuplicateViewState *duplicateState;
 // Queues
 @property (nonatomic, strong) dispatch_queue_t fontQueue;
 @property (nonatomic, strong) dispatch_queue_t analysisQueue;
@@ -406,6 +421,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong, nullable) GAGlyphNavigationStep *pendingFilterNavigationStep;
 @property (nonatomic, copy, readwrite, nullable) NSString *allGlyphFeatureTag;
 @property (nonatomic, weak, nullable) GAFontDocument *appliedGlyphFilterDocument;
+@property (nonatomic, copy, nullable) NSIndexSet *appliedGlyphFilterOutputs;
 // Analysis-queue state, independent of the main-thread display document.
 @property(nonatomic, strong, nullable) GATextQueryModel *queryModel;
 @property (nonatomic, strong, nullable) GAFontDocument *workerFontDocument;
@@ -470,6 +486,33 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 static const NSSize GADefaultWindowSize = {600, 400};
 
 - (instancetype)init {
+    return [self initWithOpeningSettings:[NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey]];
+}
+
+- (instancetype)initDuplicating:(GAMainWindowController *)source {
+    GAFontChoice *choice = [source fontChoiceForComparison];
+    if (!choice || !source.fontURL) return nil;
+    GAGlyphInputEditor *editor = (GAGlyphInputEditor *)source.window.firstResponder;
+    if ([editor isKindOfClass:GAGlyphInputEditor.class] && editor.hasMarkedText &&
+        ![source.window makeFirstResponder:nil]) return nil;
+    GADuplicateViewState *state = [GADuplicateViewState new];
+    state.features = source.fontFeatures.copy;
+    state.filterTag = source.allGlyphFeatureTag;
+    state.filterOutputs = source.appliedGlyphFilterOutputs;
+    state.mode = source.viewMode;
+    state.previewOrigin = source.detailViewController.previewScrollOrigin;
+    state.sidebarAnchor = [source.sidebarViewController captureScrollAnchor];
+    state.inputSelection = source.sidebarViewController.inputSelectionRange;
+    self = [self initWithOpeningSettings:source.currentOpeningSettings];
+    if (self) {
+        self.duplicateState = state;
+        [self.sidebarViewController seedInputFromSidebar:source.sidebarViewController];
+        [self loadChoice:choice usingInstance:YES];
+    }
+    return self;
+}
+
+- (instancetype)initWithOpeningSettings:(NSDictionary *)settings {
     NSRect frame = {NSZeroPoint, GADefaultWindowSize};
     GADropWindow *window = [[GADropWindow alloc] initWithContentRect:frame
                                                           styleMask:(NSWindowStyleMaskTitled |
@@ -488,7 +531,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
     self = [super initWithWindow:window];
     if (self) {
-        NSDictionary *settings = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey];
         _navigation = [GAGlyphNavigationHistory new];
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
         _viewMode = (GAViewMode)[settings[@"viewMode"] integerValue];
@@ -647,6 +689,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     };
     self.sidebarViewController.onTextChanged = ^{
         GAMainWindowController *controller = weakSelf;
+        controller.duplicateState.sidebarAnchor = nil;
         if (!controller.applyingGlyphOperation &&
             controller.sidebarViewController.pendingInputSelectionRange.location != NSNotFound) {
             controller.glyphEditTarget = nil;
@@ -754,6 +797,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)revealGlyphForVariant:(GAGlyphVariant *)variant quick:(BOOL)quick {
     if (self.viewMode != GAViewModeAllGlyphs) return;
+    if (self.presentingGlyphState && self.duplicateState.sidebarAnchor && self.duplicateState.mode == self.viewMode) return;
     NSNumber *glyphID = self.navigation.restoredStep.mode == GAViewModeAllGlyphs
         ? self.navigation.restoredStep.glyphIDs.firstObject : nil;
     glyphID = glyphID ?: variant.glyphIDs.firstObject;
@@ -829,6 +873,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self closeGlyphPopover];
     self.allGlyphFeatureTag = tag;
     self.appliedGlyphFilterDocument = tag ? self.fontDocument : nil;
+    self.appliedGlyphFilterOutputs = outputs;
     [self.detailViewController setAllGlyphVisibleIDs:outputs];
 }
 
@@ -2087,10 +2132,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController resetZoom];
 }
 
-- (void)saveOpeningSettings {
+- (NSMutableDictionary *)currentOpeningSettings {
     NSMutableDictionary *settings = [self.detailViewController.currentPreviewSettings mutableCopy];
-    BOOL fullScreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    NSSize windowSize = fullScreen ? self.windowedSize : self.window.frame.size;
     CGFloat sidebarWidth = self.sidebarHidden ? self.sidebarExpandedWidth
         : NSWidth(self.sidebarViewController.view.frame);
     [settings addEntriesFromDictionary:@{
@@ -2100,11 +2143,19 @@ static const NSSize GADefaultWindowSize = {600, 400};
         @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),
         @"outlined":@(self.outlined), @"baseWritingDirection":@(self.baseWritingDirection),
         @"typesettingLanguageTag":self.typesettingLanguageTag,
-        @"windowSize":NSStringFromSize(windowSize), @"fullScreen":@(fullScreen),
+        @"windowSize":NSStringFromSize(self.window.frame.size),
         @"sidebarHidden":@(self.sidebarHidden),
         @"glyphGalleryOpen":@(self.glyphGalleryOpen),
         @"sidebarWidth":@(sidebarWidth),
     }];
+    return settings;
+}
+
+- (void)saveOpeningSettings {
+    NSMutableDictionary *settings = self.currentOpeningSettings;
+    BOOL fullScreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    settings[@"fullScreen"] = @(fullScreen);
+    if (fullScreen) settings[@"windowSize"] = NSStringFromSize(self.windowedSize);
     [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAOpeningSettingsKey];
 }
 
@@ -2446,7 +2497,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return;
     }
     self.didFocusInitialField = YES;
-    [self.sidebarViewController focusInput];
+    if (!self.duplicateState) [self.sidebarViewController focusInput];
+    else if (self.duplicateState.inputSelection.location != NSNotFound)
+        [self.sidebarViewController restoreInputSelection:self.duplicateState.inputSelection];
+    else [self.sidebarViewController focusGlyphList];
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
@@ -2867,7 +2921,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)loadChoice:(GAFontChoice *)choice comparisonText:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
     if (text.length) [self replaceInputText:text];
     self.openingGlyphHit = hit && [self.inputText isEqualToString:text] ? hit : nil;
-    BOOL useInstance = text != nil;
+    [self loadChoice:choice usingInstance:text != nil];
+}
+
+- (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance {
     GAFontResource *resource = choice.resource;
     _fontFileURL = choice.currentURL;
     _fontFileReference = choice.fileReference;
@@ -2953,7 +3010,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (![document.typesettingLanguageTags containsObject:languageTag] ||
         !GAIdentifierForOpenTypeLanguage(languageTag)) languageTag = @"";
     [self setTypesettingLanguageTag:languageTag];
-    if (!preserve) self.fontFeatures = [[GAFontFeatures alloc] initWithFont:document.fontBox.font];
+    GADuplicateViewState *duplicate = preserve ? nil : self.duplicateState;
+    if (!preserve) self.fontFeatures = duplicate.features ?: [[GAFontFeatures alloc] initWithFont:document.fontBox.font];
     [self applyFontFeatureChoices];
     [self invalidateWorkerQueries];
     // Swap all model-owned state on its queue after the old batch yields.
@@ -2986,9 +3044,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (filter.length && ![tags containsObject:filter])
             filter = self.allGlyphFeatureTag;
     }
-    if (!preserve || filter || self.allGlyphFeatureTag || self.glyphFilterRequest)
+    if (duplicate) {
+        [self applyGlyphFilter:duplicate.filterTag outputs:duplicate.filterOutputs];
+        // The grid is ready before text analysis. Don't undo a later manual scroll.
+        if (duplicate.sidebarAnchor && duplicate.mode == self.viewMode && self.viewMode == GAViewModeAllGlyphs)
+            self.detailViewController.previewScrollOrigin = duplicate.previewOrigin;
+    } else if (!preserve || filter || self.allGlyphFeatureTag || self.glyphFilterRequest)
         [self filterAllGlyphsByFeature:preserve ? filter : nil recordingNavigation:NO];
-    if (!preserve && self.onFontLoaded != nil) self.onFontLoaded(document.fontURL ?: url);
+    if (!preserve && !duplicate && self.onFontLoaded != nil) self.onFontLoaded(document.fontURL ?: url);
     NSString *displayName = self.fontResource.usesFamilyName ? self.fontResource.name : document.fullName;
     self.window.title = displayName;
     self.window.subtitle = document.fontURL.lastPathComponent ?: @"";
@@ -3000,7 +3063,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (self.titleFontNameField.window == self.window)
             [self.window invalidateCursorRectsForView:self.titleFontNameField];
     }
-    if (!preserve) {
+    if (!preserve && !duplicate) {
         [self.sidebarViewController clearGroupsForFontChange:YES];
         // The font reset clears pending selections. Queue the clicked glyph
         // afterwards so the first published list selects it directly.
@@ -3262,6 +3325,18 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.sidebarViewController clearGroupsForFontChange:NO];
     [self.detailViewController setVariant:nil];
     [self.detailViewController setMultiText:@"" groups:@[]];
+    [self restoreDuplicatePosition];
+}
+
+- (void)restoreDuplicatePosition {
+    GADuplicateViewState *state = self.duplicateState;
+    if (!state) return;
+    self.duplicateState = nil;
+    if (!state.sidebarAnchor || state.mode != self.viewMode) return;
+    [self.window.contentView.superview layoutSubtreeIfNeeded];
+    [self.sidebarViewController restoreScrollAnchor:state.sidebarAnchor];
+    if (self.viewMode == GAViewModeMultiCharacter)
+        self.detailViewController.previewScrollOrigin = state.previewOrigin;
 }
 
 #pragma mark - Worker (analysisQueue only)
@@ -3404,6 +3479,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     else publishRows();
     if (!didSetMultiText)
         [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+    [self restoreDuplicatePosition];
     GAPendingNavigation *pending = self.pendingNavigation;
     self.pendingNavigation = nil;
     if (pending && self.glyphNavigationEnabled) {

@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)adjustLineHeight:(NSInteger)steps;
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
+@property (nonatomic) NSPoint previewScrollOrigin;
 @property (nonatomic) GAViewMode viewMode;
 @property (nonatomic, strong, readonly) GABoundingBoxView *boundingBoxView;
 @property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;

@@ -52,7 +52,7 @@
 "Save Comparison" = "حفظ المقارنة";
 "Save Comparison…" = "حفظ المقارنة…";
 "Save Comparison As…" = "حفظ المقارنة باسم…";
-"Duplicate Comparison Window" = "تكرار نافذة المقارنة";
+"Duplicate Window" = "تكرار النافذة";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "عدد العناصر %lu ← %lu";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";

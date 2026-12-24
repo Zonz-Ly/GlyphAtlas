@@ -52,7 +52,7 @@
 "Save Comparison" = "រក្សាទុកបញ្ជីបច្ចុប្បន្ន";
 "Save Comparison…" = "រក្សាទុកបញ្ជីបច្ចុប្បន្ន…";
 "Save Comparison As…" = "រក្សាទុកបញ្ជីជា…";
-"Duplicate Comparison Window" = "ស្ទួនបង្អួចប្រៀបធៀប";
+"Duplicate Window" = "ស្ទួនបង្អួច";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "ចំនួនធាតុ %lu → %lu";
 "No Saved Comparisons" = "គ្មានបញ្ជីដែលបានរក្សាទុក";

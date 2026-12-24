@@ -52,7 +52,7 @@
 "Save Comparison" = "نۆۋەتتىكى تىزىملىكنى ساقلاش";
 "Save Comparison…" = "نۆۋەتتىكى تىزىملىكنى ساقلاش…";
 "Save Comparison As…" = "تىزىمنى باشقا ئاتتا ساقلاش…";
-"Duplicate Comparison Window" = "سېلىشتۇرۇش كۆزنىكىنى كۆپەيتىش";
+"Duplicate Window" = "كۆزنەكنى كۆپەيتىش";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "تۈر سانى %lu ← %lu";
 "No Saved Comparisons" = "ساقلانغان تىزىملىك يوق";

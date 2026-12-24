@@ -185,6 +185,20 @@
     return nil;
 }
 
+- (NSPoint)previewScrollOrigin {
+    NSScrollView *scroll = self.activePreviewScrollView;
+    return scroll ? scroll.contentView.bounds.origin : NSZeroPoint;
+}
+
+- (void)setPreviewScrollOrigin:(NSPoint)origin {
+    NSScrollView *scroll = self.activePreviewScrollView;
+    if (!scroll) return;
+    [self.view layoutSubtreeIfNeeded];
+    NSRect bounds = scroll.contentView.bounds;
+    bounds.origin = origin;
+    GAScrollToProposedBounds(scroll, bounds);
+}
+
 - (BOOL)performPreviewScrollCommand:(SEL)command {
     NSScrollView *scrollView = [self activePreviewScrollView];
     if (!scrollView) return NO;

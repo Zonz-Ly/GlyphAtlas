@@ -52,7 +52,7 @@
 "Save Comparison" = "บันทึกรายการปัจจุบัน";
 "Save Comparison…" = "บันทึกรายการปัจจุบัน…";
 "Save Comparison As…" = "บันทึกรายการเป็น…";
-"Duplicate Comparison Window" = "ทำสำเนาหน้าต่างเปรียบเทียบ";
+"Duplicate Window" = "ทำสำเนาหน้าต่าง";
 "%@ (%lu)" = "%@ (%lu รายการ)";
 "List size %lu → %lu" = "%lu รายการ → %lu รายการ";
 "No Saved Comparisons" = "ไม่มีรายการที่บันทึกไว้";

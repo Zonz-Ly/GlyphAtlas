@@ -52,7 +52,7 @@
 "Save Comparison" = "Comparationem servare";
 "Save Comparison…" = "Comparationem servare…";
 "Save Comparison As…" = "Comparationem alio nomine servare…";
-"Duplicate Comparison Window" = "Fenestram comparationis duplicare";
+"Duplicate Window" = "Fenestram duplicare";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Numerus elementorum %lu → %lu";
 "No Saved Comparisons" = "Nullae comparationes servatae";

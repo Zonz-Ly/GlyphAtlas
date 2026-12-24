@@ -202,7 +202,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"saveCurrentComparison:": @"square.and.arrow.down",
                 @"saveComparison:": @"square.and.arrow.down",
                 @"clearComparisons:": @"trash",
-                @"duplicateComparison:": @"plus.square.on.square",
+                @"duplicateWindow:": @"plus.square.on.square",
                 @"pinSample:": @"pin",
                 @"UnpinComparisonFont": @"pin.slash",
                 @"revealSample:": @"folder",
@@ -487,6 +487,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
         previous = candidate.window;
         break;
     }
+    [self showFontWindow:controller onScreen:screen afterWindow:previous];
+    [controller loadChoice:choice comparisonText:text hit:hit];
+}
+
+- (void)showFontWindow:(GAMainWindowController *)controller onScreen:(NSScreen *)screen afterWindow:(NSWindow *)previous {
     [self.windowControllers addObject:controller];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(windowWillClose:)
@@ -504,7 +509,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
     GAPlaceFontWindow(controller.window, screen, previous, NSMinYEdge);
     [controller showWindow:nil];
     [controller.window makeKeyAndOrderFront:nil];
-    [controller loadChoice:choice comparisonText:text hit:hit];
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
@@ -723,7 +727,6 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
     NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
     NSArray *names = [self orderedComparisonNames:saved];
-    NSEventModifierFlags shortcut = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     if (menu.deleting) {
         if (names.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Comparisons", @"Delete all lists"),
             @selector(clearComparisons:), @"", self);
@@ -731,17 +734,13 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         BOOL hasTarget = GAComparisonSaveTarget(owner, saved) != nil;
         NSString *title = hasTarget ? NSLocalizedString(@"Save Comparison", @"Save to the current comparison list")
                                     : GAComparisonNamingTitle(NO);
-        NSMenuItem *save = GAAddMenuItem(menu, title, @selector(saveCurrentComparison:), @"s", self);
+        GAAddMenuItem(menu, title, @selector(saveCurrentComparison:), @"s", self);
         [self addCommandAlternateWithTitle:GAComparisonNamingTitle(hasTarget)
             action:@selector(saveComparison:) keyEquivalent:@"s" modifier:NSEventModifierFlagShift toMenu:menu];
-        NSMenuItem *duplicate = GAAddHiddenShortcut(save, @"n");
-        duplicate.title = NSLocalizedString(@"Duplicate Comparison Window", @"Duplicate the current comparison without saving");
-        duplicate.action = @selector(duplicateComparison:);
-        duplicate.keyEquivalentModifierMask = shortcut;
     } else if (self.activeMainWindowController) {
         NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
-            @selector(compareCurrentFont:), @"", self);
-        GAAddHiddenShortcut(current, @"n").keyEquivalentModifierMask = shortcut;
+            @selector(compareCurrentFont:), @"n", self);
+        current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     }
     if (!names.count) {
         if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Comparisons", @"Empty list"));
@@ -776,8 +775,14 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     return menu.owner ?: self.activeComparison;
 }
 
-- (void)duplicateComparison:(NSMenuItem *)sender {
-    GAComparisonWindowController *source = [self comparisonForItem:sender];
+- (void)duplicateWindow:(NSMenuItem *)sender {
+    GAMainWindowController *font = self.activeMainWindowController;
+    if (font) {
+        GAMainWindowController *copy = [[GAMainWindowController alloc] initDuplicating:font];
+        if (copy) [self showFontWindow:copy onScreen:font.window.screen afterWindow:font.window];
+        return;
+    }
+    GAComparisonWindowController *source = self.activeComparison;
     if (!source.hasFonts) return;
     GAComparisonMenu *menu = [GAComparisonMenu new];
     GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source menu:menu];
@@ -1264,6 +1269,8 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 
     [windowMenu addItemWithTitle:NSLocalizedString(@"Minimize", @"Minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
     [windowMenu addItemWithTitle:NSLocalizedString(@"Zoom", @"Zoom") action:@selector(performZoom:) keyEquivalent:@""];
+    GAAddMenuItem(windowMenu, NSLocalizedString(@"Duplicate Window", @"Duplicate the active font or comparison window"),
+        @selector(duplicateWindow:), @"d", self);
     [windowMenu addItem:[NSMenuItem separatorItem]];
     [windowMenu addItemWithTitle:NSLocalizedString(@"Bring All to Front", @"Bring All to Front") action:@selector(arrangeInFront:) keyEquivalent:@""];
 
@@ -1915,8 +1922,8 @@ static NSWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:) || action == @selector(saveCurrentComparison:))
         return [self comparisonForItem:item].canSaveList;
-    if (action == @selector(duplicateComparison:)) return [self comparisonForItem:item].hasFonts;
     GAComparisonWindowController *comparison = self.activeComparison;
+    if (action == @selector(duplicateWindow:)) return comparison ? comparison.hasFonts : self.activeMainWindowController.hasFonts;
     if (action == @selector(copyFontsForComparison:)) {
         item.title = comparison ? NSLocalizedString(@"Copy Fonts in List", @"Copy the fonts in the comparison list")
                                 : NSLocalizedString(@"Copy Font", @"Copy one comparison font");

@@ -51,6 +51,11 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Validation needs the model string and glyph selections only.
 @property (nonatomic, readonly) NSMutableAttributedString *attributedTextForAnalysis;
 
+/// Seed a new window without copying navigation IDs or registering an edit.
+- (void)seedInputFromSidebar:(GASidebarViewController *)source;
+- (NSDictionary *)captureScrollAnchor;
+- (void)restoreScrollAnchor:(NSDictionary *)anchor;
+
 /// Selected range in the field editor, or NSNotFound when the field is not
 /// being edited.
 @property (nonatomic, readonly) NSRange inputSelectionRange;

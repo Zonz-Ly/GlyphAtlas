@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - Font and loading
 
+- (nullable instancetype)initDuplicating:(GAMainWindowController *)source;
+
 @property (nonatomic, readonly, nullable) NSURL *fontURL;
 
 /// Original file for copy and reveal operations.

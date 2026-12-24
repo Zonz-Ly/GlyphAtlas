@@ -52,7 +52,7 @@
 "Save Comparison" = "Simpan Senarai Semasa";
 "Save Comparison…" = "Simpan Senarai Semasa…";
 "Save Comparison As…" = "Simpan Senarai Sebagai…";
-"Duplicate Comparison Window" = "Duplikasikan Tetingkap Perbandingan";
+"Duplicate Window" = "Duplikasikan Tetingkap";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Bilangan item %lu → %lu";
 "No Saved Comparisons" = "Tiada Senarai Disimpan";

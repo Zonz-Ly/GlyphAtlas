@@ -52,7 +52,7 @@
 "Save Comparison" = "Save Comparison";
 "Save Comparison…" = "Save Comparison…";
 "Save Comparison As…" = "Save Comparison As…";
-"Duplicate Comparison Window" = "Duplicate Comparison Window";
+"Duplicate Window" = "Duplicate Window";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "List size %lu → %lu";
 "No Saved Comparisons" = "No Saved Comparisons";

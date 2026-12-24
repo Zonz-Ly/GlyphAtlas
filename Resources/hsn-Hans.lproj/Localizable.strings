@@ -52,7 +52,7 @@
 "Save Comparison" = "保存这张清单";
 "Save Comparison…" = "保存这张清单…";
 "Save Comparison As…" = "清单另存为…";
-"Duplicate Comparison Window" = "复制比较窗口";
+"Duplicate Window" = "复制窗口";
 "%@ (%lu)" = "%@（%lu 项）";
 "List size %lu → %lu" = "%lu 项 → %lu 项";
 "No Saved Comparisons" = "冇保存的清单";

@@ -52,7 +52,7 @@
 "Save Comparison" = "Lưu danh sách hiện tại";
 "Save Comparison…" = "Lưu danh sách hiện tại…";
 "Save Comparison As…" = "Lưu danh sách dưới tên…";
-"Duplicate Comparison Window" = "Nhân đôi cửa sổ so sánh";
+"Duplicate Window" = "Nhân đôi cửa sổ";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Số mục %lu → %lu";
 "No Saved Comparisons" = "Không có danh sách đã lưu";

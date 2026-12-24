@@ -53,7 +53,7 @@
 "Save Comparison" = "DaH tetlh pol";
 "Save Comparison…" = "DaH tetlh pol…";
 "Save Comparison As…" = "tetlh polmeH pong chu' yIlo'…";
-"Duplicate Comparison Window" = "ngutlh tu'qommey tapatlhmoHmeH jIHHom latlh chenmoH";
+"Duplicate Window" = "jIHHom latlh chenmoH";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "tetlh Dochmey mI’ %lu → %lu";
 "No Saved Comparisons" = "tetlh polbe'lu'";

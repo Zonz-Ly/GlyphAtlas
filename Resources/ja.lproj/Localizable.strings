@@ -52,7 +52,7 @@
 "Save Comparison" = "現在のリストを保存";
 "Save Comparison…" = "現在のリストを保存…";
 "Save Comparison As…" = "リストを別名で保存…";
-"Duplicate Comparison Window" = "比較ウインドウを複製";
+"Duplicate Window" = "ウインドウを複製";
 "%@ (%lu)" = "%@（%lu 項目）";
 "List size %lu → %lu" = "%lu 項目 → %lu 項目";
 "No Saved Comparisons" = "保存済みのリストはありません";

@@ -442,6 +442,16 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return GAAnalysisTextFromFieldText(self.inputEditor.textStorage);
 }
 
+- (void)seedInputFromSidebar:(GASidebarViewController *)source {
+    self.inputEditor.textStorage.attributedString =
+        GANormalizedSidebarInput(source.inputEditor.textStorage, self.inputFont, self.inputTextColor, NO);
+    [self syncDetachedInput];
+    GAUndoGlyphSelection *selection = source.currentUndoSelection;
+    if (!selection.glyphIDs) return;
+    [self prepareGlyphSelection:selection.glyphIDs textRange:selection.range
+                         scroll:GAPendingSelectionScrollGroup replay:selection];
+}
+
 - (BOOL)hasInputText {
     // Each visible line-break marker replaces one UTF-16 unit.
     return self.inputEditor.textStorage.length != 0;

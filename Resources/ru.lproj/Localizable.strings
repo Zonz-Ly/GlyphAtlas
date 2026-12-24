@@ -52,7 +52,7 @@
 "Save Comparison" = "Сохранить сравнение";
 "Save Comparison…" = "Сохранить сравнение…";
 "Save Comparison As…" = "Сохранить сравнение как…";
-"Duplicate Comparison Window" = "Дублировать окно сравнения";
+"Duplicate Window" = "Дублировать окно";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Количество элементов %lu → %lu";
 "No Saved Comparisons" = "Нет сохранённых сравнений";

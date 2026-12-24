@@ -52,7 +52,7 @@
 "Save Comparison" = "현재 목록 저장";
 "Save Comparison…" = "현재 목록 저장…";
 "Save Comparison As…" = "목록을 다른 이름으로 저장…";
-"Duplicate Comparison Window" = "비교 윈도우 복제";
+"Duplicate Window" = "윈도우 복제";
 "%@ (%lu)" = "%@ (%lu개)";
 "List size %lu → %lu" = "%lu개 → %lu개";
 "No Saved Comparisons" = "저장된 목록 없음";
