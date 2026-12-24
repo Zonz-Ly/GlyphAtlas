@@ -48,7 +48,9 @@
 "Add Fonts" = "Aggiungi font";
 "Move Font" = "Sposta font";
 "Switch List" = "Cambia elenco";
+"Save Comparison" = "Salva confronto";
 "Save Comparison…" = "Salva confronto…";
+"Save Comparison As…" = "Salva confronto come…";
 "Duplicate Comparison Window" = "Duplica finestra di confronto";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Numero di elementi %lu → %lu";

@@ -48,7 +48,9 @@
 "Add Fonts" = "خەت نۇسخىسى قوشۇش";
 "Move Font" = "خەت نۇسخىسىنى يۆتكەش";
 "Switch List" = "تىزىملىك ئالماشتۇرۇش";
+"Save Comparison" = "نۆۋەتتىكى تىزىملىكنى ساقلاش";
 "Save Comparison…" = "نۆۋەتتىكى تىزىملىكنى ساقلاش…";
+"Save Comparison As…" = "تىزىمنى باشقا ئاتتا ساقلاش…";
 "Duplicate Comparison Window" = "سېلىشتۇرۇش كۆزنىكىنى كۆپەيتىش";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "تۈر سانى %lu ← %lu";

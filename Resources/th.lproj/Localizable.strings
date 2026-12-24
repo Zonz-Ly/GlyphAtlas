@@ -48,7 +48,9 @@
 "Add Fonts" = "เพิ่มแบบอักษร";
 "Move Font" = "ย้ายแบบอักษร";
 "Switch List" = "สลับรายการ";
+"Save Comparison" = "บันทึกรายการปัจจุบัน";
 "Save Comparison…" = "บันทึกรายการปัจจุบัน…";
+"Save Comparison As…" = "บันทึกรายการเป็น…";
 "Duplicate Comparison Window" = "ทำสำเนาหน้าต่างเปรียบเทียบ";
 "%@ (%lu)" = "%@ (%lu รายการ)";
 "List size %lu → %lu" = "%lu รายการ → %lu รายการ";

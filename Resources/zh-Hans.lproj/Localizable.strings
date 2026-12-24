@@ -49,7 +49,9 @@
 "Add Fonts" = "添加字体";
 "Move Font" = "移动字体";
 "Switch List" = "切换列表";
+"Save Comparison" = "保存当前列表";
 "Save Comparison…" = "保存当前列表…";
+"Save Comparison As…" = "列表另存为…";
 "Duplicate Comparison Window" = "复制比较窗口";
 "%@ (%lu)" = "%@（%lu 项）";
 "List size %lu → %lu" = "%lu 项 → %lu 项";

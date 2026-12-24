@@ -48,7 +48,9 @@
 "Add Fonts" = "Aldoni tiparojn";
 "Move Font" = "Movi tiparon";
 "Switch List" = "Ŝanĝi liston";
+"Save Comparison" = "Konservi komparon";
 "Save Comparison…" = "Konservi komparon…";
+"Save Comparison As…" = "Konservi komparon kiel…";
 "Duplicate Comparison Window" = "Duobligi la komparfenestron";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Nombro de eroj %lu → %lu";

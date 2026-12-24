@@ -48,7 +48,9 @@
 "Add Fonts" = "フォントを追加";
 "Move Font" = "フォントを移動";
 "Switch List" = "リストを切り替える";
+"Save Comparison" = "現在のリストを保存";
 "Save Comparison…" = "現在のリストを保存…";
+"Save Comparison As…" = "リストを別名で保存…";
 "Duplicate Comparison Window" = "比較ウインドウを複製";
 "%@ (%lu)" = "%@（%lu 項目）";
 "List size %lu → %lu" = "%lu 項目 → %lu 項目";

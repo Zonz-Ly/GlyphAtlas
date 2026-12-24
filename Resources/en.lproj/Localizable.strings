@@ -48,7 +48,9 @@
 "Add Fonts" = "Add Fonts";
 "Move Font" = "Move Font";
 "Switch List" = "Switch List";
+"Save Comparison" = "Save Comparison";
 "Save Comparison…" = "Save Comparison…";
+"Save Comparison As…" = "Save Comparison As…";
 "Duplicate Comparison Window" = "Duplicate Comparison Window";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "List size %lu → %lu";

@@ -48,7 +48,9 @@
 "Add Fonts" = "Ajouter des polices";
 "Move Font" = "Déplacer la police";
 "Switch List" = "Changer de liste";
+"Save Comparison" = "Enregistrer la comparaison";
 "Save Comparison…" = "Enregistrer la comparaison…";
+"Save Comparison As…" = "Enregistrer la comparaison sous…";
 "Duplicate Comparison Window" = "Dupliquer la fenêtre de comparaison";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Nombre d’éléments %lu → %lu";

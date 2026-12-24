@@ -48,7 +48,9 @@
 "Add Fonts" = "加字體";
 "Move Font" = "移動字體";
 "Switch List" = "切換清單";
+"Save Comparison" = "保存搿張清單";
 "Save Comparison…" = "保存搿張清單⋯";
+"Save Comparison As…" = "另存清單⋯";
 "Duplicate Comparison Window" = "複製比較視窗";
 "%@ (%lu)" = "%@（%lu 項）";
 "List size %lu → %lu" = "%lu 項 → %lu 項";

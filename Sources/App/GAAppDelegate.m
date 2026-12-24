@@ -199,6 +199,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"copyClickedSample:": @"doc.on.doc",
                 @"pasteFonts:": @"doc.on.clipboard",
                 @"copyCurrentFont:": @"doc.on.doc",
+                @"saveCurrentComparison:": @"square.and.arrow.down",
                 @"saveComparison:": @"square.and.arrow.down",
                 @"clearComparisons:": @"trash",
                 @"duplicateComparison:": @"plus.square.on.square",
@@ -686,6 +687,16 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 
 #pragma mark - Comparison lists
 
+static GASavedComparison *GAComparisonSaveTarget(GAComparisonWindowController *owner, NSDictionary *saved) {
+    GASavedComparison *list = owner.savedList;
+    return list && saved[list.name] ? list : nil;
+}
+
+static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
+    return hasTarget ? NSLocalizedString(@"Save Comparison As…", @"Name a copy of the current comparison")
+                     : NSLocalizedString(@"Save Comparison…", @"Save ordered fonts");
+}
+
 - (NSArray<NSString *> *)orderedComparisonNames:(NSDictionary *)saved {
     NSMutableArray *names = [NSMutableArray array];
     for (NSString *name in [self.preferences arrayForKey:GAComparisonOrderKey])
@@ -712,13 +723,16 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
         if (names.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Comparisons", @"Delete all lists"),
             @selector(clearComparisons:), @"", self);
     } else if (owner) {
-        GAAddMenuItem(menu, NSLocalizedString(@"Save Comparison…", @"Save ordered fonts"),
-            @selector(saveComparison:), @"", self);
+        BOOL hasTarget = GAComparisonSaveTarget(owner, saved) != nil;
+        NSString *title = hasTarget ? NSLocalizedString(@"Save Comparison", @"Save to the current comparison list")
+                                    : GAComparisonNamingTitle(NO);
+        GAAddMenuItem(menu, title, @selector(saveCurrentComparison:), @"", self);
         NSMenuItem *duplicate = GAAddMenuItem(menu,
             NSLocalizedString(@"Duplicate Comparison Window", @"Duplicate the current comparison without saving"),
             @selector(duplicateComparison:), @"", self);
         duplicate.alternate = YES;
         duplicate.keyEquivalentModifierMask = NSEventModifierFlagShift;
+        if (hasTarget) GAAddMenuItem(menu, GAComparisonNamingTitle(YES), @selector(saveComparison:), @"", self);
     } else if (self.activeMainWindowController) {
         NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
             @selector(compareCurrentFont:), @"", self);
@@ -770,11 +784,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 }
 
 - (void)saveCurrentComparison:(NSMenuItem *)sender {
-    GAComparisonWindowController *owner = self.activeComparison;
+    GAComparisonWindowController *owner = [self comparisonForItem:sender];
     if (!owner.hasListFonts) return;
-    GASavedComparison *list = owner.savedList;
-    if (!list || ![self.preferences dictionaryForKey:GAComparisonsKey][list.name]) {
-        [self saveComparison:sender];
+    GASavedComparison *list = GAComparisonSaveTarget(owner, [self.preferences dictionaryForKey:GAComparisonsKey]);
+    if (!list) {
+        [self promptForComparisonName:owner savingAs:NO];
         return;
     }
     // A partial restore never presented the missing rows for the user to remove.
@@ -785,8 +799,13 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 - (void)saveComparison:(NSMenuItem *)sender {
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
     if (!owner.hasListFonts) { NSBeep(); return; }
+    BOOL hasTarget = GAComparisonSaveTarget(owner, [self.preferences dictionaryForKey:GAComparisonsKey]) != nil;
+    [self promptForComparisonName:owner savingAs:hasTarget];
+}
+
+- (void)promptForComparisonName:(GAComparisonWindowController *)owner savingAs:(BOOL)savingAs {
     NSAlert *alert = [NSAlert new];
-    alert.messageText = sender.title;
+    alert.messageText = GAComparisonNamingTitle(savingAs);
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
     field.stringValue = owner.window.title;
     alert.accessoryView = field;
@@ -1188,11 +1207,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
     }
 
     // Bind both keys independently of the comparison submenu's Shift alternate.
-    NSMenuItem *save = GAAddMenuItem(fileMenu, NSLocalizedString(@"Save Comparison…", @"Save ordered fonts"),
+    NSMenuItem *save = GAAddMenuItem(fileMenu, GAComparisonNamingTitle(NO),
         @selector(saveCurrentComparison:), @"s", self);
     save.hidden = YES;
     save.allowsKeyEquivalentWhenHidden = YES;
     NSMenuItem *saveAs = GAAddHiddenShortcut(save, @"s");
+    saveAs.title = GAComparisonNamingTitle(YES);
     saveAs.action = @selector(saveComparison:);
     saveAs.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
 

@@ -48,7 +48,9 @@
 "Add Fonts" = "서체 추가";
 "Move Font" = "서체 이동";
 "Switch List" = "목록 전환";
+"Save Comparison" = "현재 목록 저장";
 "Save Comparison…" = "현재 목록 저장…";
+"Save Comparison As…" = "목록을 다른 이름으로 저장…";
 "Duplicate Comparison Window" = "비교 윈도우 복제";
 "%@ (%lu)" = "%@ (%lu개)";
 "List size %lu → %lu" = "%lu개 → %lu개";

@@ -1161,6 +1161,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     NSUInteger sourceIndex;
     NSIndexPath *path = [self previewAtPoint:point sourceIndex:&sourceIndex];
     if (!path) return;
+    // A pending addition should respect this position even after Space is released.
+    [self noteBrowsing];
     // Keep the exact occurrence under the pointer even if it scrolls out of view.
     self.comparisonSample = self.pinnedSample ?: [self.list sampleAtPath:path];
     self.comparisonIndex = sourceIndex;
