@@ -125,6 +125,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonSample *dropBefore;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (GAComparisonInsertion *)dropInsertion;
+- (nullable GAComparisonInsertion *)insertionBeforeRow:(NSUInteger)row;
 - (void)insertChoice:(GAFontChoice *)choice at:(nullable GAComparisonInsertion *)gap;
 - (void)noteBrowsing;
 - (void)noteScrollFromOrigin:(NSPoint)origin;
@@ -152,7 +153,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
-- (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board;
+- (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
 - (void)pasteFromClipboard;
 @end
 
@@ -365,7 +366,7 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
 }
 
 - (void)paste:(id)sender {
-    if (![self.fontPasteTarget pasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) [super paste:sender];
+    if (![self.fontPasteTarget pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:nil]) [super paste:sender];
 }
 @end
 
@@ -624,6 +625,13 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
     GAComparisonSample *sample = item.representedObject;
     if ([self.owner.displaySamples containsObject:sample]) GACopyComparisonChoice(sample.choice);
 }
+- (void)pasteAfterSample:(NSMenuItem *)item {
+    // Resolve the clicked occurrence in reading order, even in a right-to-left list.
+    NSUInteger row = [self.owner.displaySamples indexOfObjectIdenticalTo:item.representedObject];
+    if (row == NSNotFound) return;
+    GAComparisonInsertion *gap = [self.owner insertionBeforeRow:row + 1];
+    [self.owner pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:gap];
+}
 - (void)cut:(id)sender {
     GAComparisonSample *sample = self.owner.visibleSelection;
     if (GACopyComparisonChoice(sample.choice)) [self.owner removeSample:sample forward:YES];
@@ -660,6 +668,12 @@ static GAFontChoice *GAChoiceOnPasteboard(NSPasteboard *board) {
             action:@selector(copyClickedSample:) keyEquivalent:@""];
         copy.target = self;
         copy.representedObject = sample;
+        if ([self.owner canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) {
+            NSMenuItem *paste = [menu addItemWithTitle:NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")
+                action:@selector(pasteAfterSample:) keyEquivalent:@""];
+            paste.target = self;
+            paste.representedObject = sample;
+        }
         if (state != GAComparisonPinTemporary) {
             NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
                 action:@selector(removeClickedSample:) keyEquivalent:@""];
@@ -1317,12 +1331,15 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (GAComparisonInsertion *)dropInsertion {
-    GAComparisonSample *before = self.dropBefore;
-    if (!before) return nil;
-    NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:before];
-    if (row == NSNotFound) return nil;
+    if (!self.dropBefore) return nil;
+    return [self insertionBeforeRow:[self.displaySamples indexOfObjectIdenticalTo:self.dropBefore]];
+}
+
+- (GAComparisonInsertion *)insertionBeforeRow:(NSUInteger)row {
+    if (row >= self.displaySamples.count) return nil;
+    GAComparisonSample *before = self.displaySamples[row];
     GAComparisonSample *after = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
-    // Historical requests retain their gaps. Only share one with a live drop.
+    // Historical requests retain their gaps. Only share one with a pending insertion.
     for (GAComparisonLoad *load in self.loads) {
         GAComparisonInsertion *gap = load.insertion;
         if (gap.following == before && gap.preceding == after) return gap;
@@ -1633,22 +1650,22 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }];
 }
 
-- (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board {
+- (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(GAComparisonInsertion *)gap {
     GAFontChoice *choice = GAChoiceOnPasteboard(board);
     if (choice) {
-        [self insertChoice:choice at:nil];
+        [self insertChoice:choice at:gap];
         return YES;
     }
     if (!self.addFonts || ![board.types containsObject:NSPasteboardTypeFileURL]) return NO;
     NSArray *urls = GAFontURLsFromPasteboard(board);
     if (!urls.count) return NO;
-    self.addFonts(urls, nil);
+    self.addFonts(urls, gap);
     return YES;
 }
 
 - (void)pasteFromClipboard {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
-    if ([self pasteFontsFromPasteboard:board]) return;
+    if ([self pasteFontsFromPasteboard:board at:nil]) return;
     // The list should never append Finder's fallback file names as text.
     if ([board.types containsObject:NSPasteboardTypeFileURL]) {
         NSBeep();

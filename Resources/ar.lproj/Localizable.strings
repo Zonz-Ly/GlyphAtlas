@@ -38,6 +38,7 @@
 "Pin" = "تثبيت";
 "Unpin" = "إلغاء التثبيت";
 "Copy Font" = "نسخ الخط";
+"Paste After" = "لصق بعد هذا العنصر";
 "Remove from List" = "إزالة من القائمة";
 "Show in Finder" = "إظهار في Finder";
 "Delete Comparisons" = "حذف قوائم المقارنة";

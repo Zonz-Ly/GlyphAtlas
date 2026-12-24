@@ -196,6 +196,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveComparisonFont": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
+                @"pasteAfterSample:": @"doc.on.clipboard",
                 @"copyCurrentFont:": @"doc.on.doc",
                 @"duplicateComparison:": @"plus.square.on.square",
                 @"pinSample:": @"pin",
