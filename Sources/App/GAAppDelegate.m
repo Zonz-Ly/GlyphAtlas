@@ -366,14 +366,14 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         return saved ? [GAFontBatch restoreReferences:saved[@"fonts"] progress:progress]
                      : [GAFontBatch readURLs:urls progress:progress];
     };
-    void (^apply)(GAFontBatch *, BOOL) = ^(GAFontBatch *batch, BOOL preservePosition) {
+    void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
         GAComparisonWindowController *destination = weakTarget;
         if (reuseWindow && ![self.comparisons containsObject:destination]) return;
         if (batch.choices.count) {
-            if (reuseWindow && saved) [destination replaceChoices:batch.choices name:saved[@"name"]];
-            else if (reuseWindow) [destination insertChoices:batch.choices at:insertion preservingPosition:preservePosition];
-            else if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
-            else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil];
+            if (!reuseWindow) {
+                if (batch.compare) destination = [self openComparison:batch.choices settings:saved colors:colors];
+                else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil];
+            }
             // A single folder must not add its first member to Open Recent.
             GAFontChoice *first = batch.choices.firstObject;
             if (destination && !saved && urls.count == 1 &&
@@ -403,7 +403,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         }
     };
     if (target) {
-        [target enqueueFontRead:read switchingList:saved != nil apply:apply];
+        [target enqueueFontRead:read listName:saved[@"name"] at:insertion completion:finish];
         return;
     }
     self.pendingWindowOpens++;
@@ -411,7 +411,7 @@ static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
         GAFontBatch *batch = read(nil);
         dispatch_async(dispatch_get_main_queue(), ^{
             self.pendingWindowOpens--;
-            if (batch) apply(batch, NO);
+            if (batch) finish(batch);
         });
     });
 }

@@ -16,7 +16,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *listName;
 @property (nonatomic, copy) void (^listChanged)(void);
 - (void)setMatchingName:(nullable NSString *)name listNameExists:(BOOL)exists;
-- (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
 @property (nonatomic, readonly) BOOL hasListFonts;
@@ -24,10 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Refreshes the stored paths from live file references at save time.
 @property (nonatomic, readonly) NSDictionary *snapshot;
 - (void)enqueueFontRead:(GAFontBatch * _Nullable (^)(NSProgress *progress))read
-          switchingList:(BOOL)switching apply:(void (^)(GAFontBatch *batch, BOOL preservePosition))apply;
+               listName:(nullable NSString *)name at:(nullable GAComparisonInsertion *)insertion
+             completion:(void (^)(GAFontBatch *batch))completion;
 - (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse response))completion;
-- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)insertion
-    preservingPosition:(BOOL)preserve;
 - (BOOL)canZoomBy:(CGFloat)factor;
 - (void)zoomIn;
 - (void)zoomOut;

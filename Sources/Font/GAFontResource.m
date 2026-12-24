@@ -175,11 +175,12 @@ NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions, NSArra
 
 @implementation GAFontResource
 
-+ (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors {
++ (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors progress:(NSProgress *)progress {
     NSMutableArray *remaining = [descriptors mutableCopy];
     NSMutableArray<GAFontResource *> *resources = [NSMutableArray array];
     NSMutableDictionary<NSString *, NSMutableArray<GAFontResource *> *> *families = [NSMutableDictionary dictionary];
     while (remaining.count > 0) {
+        if (progress.cancelled) return nil;
         id first = remaining.firstObject;
         CTFontRef original = CTFontCreateWithFontDescriptor(
             (__bridge CTFontDescriptorRef)first, 16, NULL);
@@ -228,6 +229,7 @@ NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions, NSArra
             NSMutableArray *members = [NSMutableArray arrayWithObject:first];
             NSMutableIndexSet *matches = [NSMutableIndexSet indexSet];
             for (NSUInteger i = 0; i < remaining.count; i++) {
+                if (progress.cancelled) break;
                 CTFontRef candidate = GANormalizedFont(
                     (__bridge CTFontDescriptorRef)remaining[i], probe, defaults);
                 if (CFEqual(base, candidate)) {
@@ -239,6 +241,7 @@ NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions, NSArra
             [remaining removeObjectsAtIndexes:matches];
             BOOL containsDefault = NO;
             for (id member in members) {
+                if (progress.cancelled) break;
                 CTFontDescriptorRef descriptor = CTFontDescriptorCreateCopyWithAttributes(
                     (__bridge CTFontDescriptorRef)member,
                     (__bridge CFDictionaryRef)@{(__bridge NSString *)kCTFontOpticalSizeAttribute: @"none"});
@@ -268,6 +271,7 @@ NSArray<NSString *> *GAFontAxisLabels(NSArray<NSDictionary *> *positions, NSArra
         CFRelease(base);
         CFRelease(original);
     }
+    if (progress.cancelled) return nil;
     for (NSString *familyName in families) {
         NSArray<GAFontResource *> *members = families[familyName];
         if (members.count != 1) continue;

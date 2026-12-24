@@ -129,7 +129,8 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
                 [failures addObject:file.path];
                 continue;
             }
-            NSArray<GAFontResource *> *resources = [GAFontResource resourcesFromDescriptors:descriptors];
+            NSArray<GAFontResource *> *resources = [GAFontResource resourcesFromDescriptors:descriptors progress:progress];
+            if (!resources) return nil;
             NSString *ext = file.pathExtension.lowercaseString;
             if (resources.count > 1 || [ext isEqual:@"ttc"] || [ext isEqual:@"otc"]) batch->_compare = YES;
             for (GAFontResource *resource in resources) {
@@ -146,6 +147,7 @@ static NSArray<NSURL *> *GAExpandFontURLs(NSArray<NSURL *> *urls, NSMutableOrder
             }
         }
     }
+    if (progress.cancelled) return nil;
     batch->_choices = choices.copy;
     batch->_failures = GAFontFailureLabels(failures);
     batch->_emptyFolderIndexes = emptyFolders.copy;
@@ -224,15 +226,18 @@ static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes,
         }
         [ordered addObject:choice];
     }
+    if (progress.cancelled) return nil;
     NSDictionary *labels = GAFontPathLabels(missingPaths);
     NSMutableArray *groups = [NSMutableArray array], *positions = [NSMutableArray array];
     for (NSArray *entry in missing) {
+        if (progress.cancelled) return nil;
         [groups addObject:entry[0]];
         [positions addObject:entry[1]];
     }
     NSArray<NSString *> *axes = GAFontAxisLabels(positions, groups);
     NSMutableArray *failures = [NSMutableArray array];
     for (NSUInteger i = 0; i < groups.count; i++) {
+        if (progress.cancelled) return nil;
         NSString *label = labels[groups[i][0]], *detail = groups[i][1];
         if (axes[i].length) detail = detail.length ? [detail stringByAppendingFormat:@", %@", axes[i]] : axes[i];
         [failures addObject:detail.length ? [label stringByAppendingFormat:@" (%@)", detail] : label];

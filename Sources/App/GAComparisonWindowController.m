@@ -53,13 +53,25 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @implementation GAComparisonInsertion
 @end
 
-// Reserve a place on the main thread before reading. A transferred face is ready immediately.
+// A request survives an interrupted read. Once ready, every history entry
+// shares the same rows, including repeated occurrences of one font.
 @interface GAComparisonLoad : NSObject
+@property (nonatomic, copy) NSString *listName;
+@property (nonatomic, strong) GAComparisonInsertion *insertion;
+@property (nonatomic, copy) GAFontBatch *(^read)(NSProgress *);
 @property (nonatomic, strong) NSProgress *progress;
+@property (nonatomic, strong) GAFontBatch *batch;
+@property (nonatomic, copy) NSArray<GAComparisonSample *> *samples;
+@property (nonatomic, copy) void (^completion)(GAFontBatch *);
 @property (nonatomic) BOOL preservePosition;
-@property (nonatomic, copy) void (^apply)(BOOL preservePosition);
+@property (nonatomic) BOOL recorded;
+- (void)interrupt;
 @end
 @implementation GAComparisonLoad
+- (void)interrupt {
+    [_progress cancel];
+    _progress = nil;
+}
 @end
 
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
@@ -95,7 +107,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic) CGFloat pinchBoundary;
 @property (nonatomic, strong) dispatch_queue_t fontReadQueue;
 @property (nonatomic, strong) NSMutableArray<GAComparisonLoad *> *loads;
-@property (nonatomic, weak) NSProgress *pendingSwitch;
+@property (nonatomic, weak) GAComparisonLoad *pendingSwitch;
 @property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, copy) NSIndexSet *dragSources;
 @property (nonatomic, strong) GAComparisonSample *draggedSample;
@@ -106,7 +118,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic) CFTimeInterval lastPinScroll;
 @property (nonatomic) NSRect insertionLine;
 @property (nonatomic, strong) GAComparisonSample *dropBefore;
-@property (nonatomic, strong) NSHashTable<GAComparisonInsertion *> *pendingInsertions;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 - (GAComparisonInsertion *)dropInsertion;
 - (void)insertChoice:(GAFontChoice *)choice at:(nullable GAComparisonInsertion *)gap;
@@ -700,7 +711,6 @@ static NSWindow *GAFrontComparisonWindow(void) {
     window.titleVisibility = NSWindowTitleHidden;
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
-    _pendingInsertions = NSHashTable.weakObjectsHashTable;
     _fontReadQueue = dispatch_queue_create("com.zonz.GlyphAtlas.comparison", DISPATCH_QUEUE_SERIAL);
     _loads = [NSMutableArray array];
     _listsMenu = menu;
@@ -726,7 +736,7 @@ static NSWindow *GAFrontComparisonWindow(void) {
         _input.font, NSColor.controlTextColor);
     _inputEditor.textStorage.attributedString = _input.attributedStringValue;
     for (NSNotificationName name in @[NSUndoManagerDidUndoChangeNotification, NSUndoManagerDidRedoChangeNotification])
-        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inputUndoDidChange:)
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(undoDidChange:)
             name:name object:window.undoManager];
     window.delegate = self;
     NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:NSUUID.UUID.UUIDString];
@@ -794,7 +804,7 @@ static NSWindow *GAFrontComparisonWindow(void) {
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
     _sizingOpeningBatch = !source && minimum * choices.count + stackInsets < limit;
     if (source) [self duplicateRowsFrom:source];
-    else [self loadChoices:choices openingSettings:settings];
+    else [self openSamples:[self samplesForChoices:choices] openingSettings:settings];
     if (_sizingOpeningBatch) {
         _sizingOpeningBatch = NO;
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
@@ -1155,8 +1165,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self restoreReadingPosition:[source readingPositionAtFraction:0] atFraction:0];
 }
 
-- (void)loadChoices:(NSArray *)choices openingSettings:(NSDictionary *)settings {
-    NSArray *samples = [self samplesForChoices:choices];
+- (void)openSamples:(NSArray *)samples openingSettings:(NSDictionary *)settings {
     NSNumber *pin = settings[@"pinnedIndex"];
     NSArray *refs = settings[@"fonts"];
     if (pin && pin.unsignedIntegerValue < refs.count) {
@@ -1181,9 +1190,34 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self restoreReadingPosition:first atFraction:0];
 }
 
-// Keep the existing samples alive for undo, including duplicate rows and missing files.
-// A saved list restores its text and layout only when opening a new window.
+// Only interrupted work already in the undo history travels with a snapshot.
+// Fresh requests made after it must keep their own place in the queue.
+- (NSArray<GAComparisonLoad *> *)recordedLoads {
+    NSMutableArray *recorded = [NSMutableArray array];
+    for (GAComparisonLoad *load in self.loads)
+        if (load.recorded) [recorded addObject:load];
+    return recorded;
+}
+
+- (void)restoreRecordedLoads:(NSArray<GAComparisonLoad *> *)loads {
+    NSArray *previous = self.recordedLoads;
+    for (GAComparisonLoad *load in previous)
+        if (![loads containsObject:load]) [load interrupt];
+    [self.loads removeObjectsInArray:previous];
+    NSUInteger index = 0;
+    for (GAComparisonLoad *load in loads) {
+        // A later replay may have established that this request failed entirely.
+        if (load.samples && !load.samples.count) continue;
+        [self.loads insertObject:load atIndex:index++];
+    }
+}
+
 - (void)recordListChange:(GAComparisonChange)change {
+    [self recordListChange:change deferred:nil];
+}
+
+// Keep the existing samples alive for undo, including duplicate rows and missing files.
+- (void)recordListChange:(GAComparisonChange)change deferred:(GAComparisonLoad *)deferred {
     // Reads already in flight must not interrupt a newer sequence of switches.
     if (change != GAComparisonSwitchList && change != GAComparisonAddFonts) self.pendingSwitch = nil;
     NSString *action;
@@ -1195,6 +1229,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         case GAComparisonSwitchList: action = NSLocalizedString(@"Switch List", @"Undo switching comparison lists"); break;
     }
     NSArray *samples = self.samples.copy;
+    NSArray *loads = self.recordedLoads;
     // AppKit has already moved the selection to the drop slot, but displaySamples
     // still has the original order until the move is committed.
     BOOL moving = change == GAComparisonMoveFont && self.draggedSample;
@@ -1206,10 +1241,13 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     CGFloat position = moving ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     [self.inputEditor breakUndoCoalescing];
-    void (^restore)(GAComparisonWindowController *) = ^(GAComparisonWindowController *target) {
+    __weak typeof(self) weakSelf = self;
+    void (^restore)(id) = ^(__unused id sender) {
+        GAComparisonWindowController *target = weakSelf;
         [target noteBrowsing];
         target.pendingSwitch = nil;
-        [target recordListChange:change];
+        [target recordListChange:change deferred:deferred];
+        [target restoreRecordedLoads:loads];
         if (switching) target.listName = title;
         // Pinning is a viewing choice. Only restore it when the edit itself
         // changed the reference, or when restoring a different list.
@@ -1237,7 +1275,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         [manager beginUndoGrouping];
     }
     @try {
-        [manager registerUndoWithTarget:self handler:restore];
+        // A failed retry can remove just its own step without disturbing redo.
+        [manager registerUndoWithTarget:deferred ?: (id)self handler:restore];
         [manager setActionName:action];
     } @finally {
         if (isolate) {
@@ -1247,42 +1286,34 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
 }
 
-- (void)replaceChoices:(NSArray<GAFontChoice *> *)choices name:(NSString *)name {
-    [self recordListChange:GAComparisonSwitchList];
-    self.listName = name;
-    [self loadChoices:choices openingSettings:nil];
-}
-
 - (GAComparisonInsertion *)dropInsertion {
     GAComparisonSample *before = self.dropBefore;
     if (!before) return nil;
     NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:before];
     if (row == NSNotFound) return nil;
     GAComparisonSample *after = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
-    for (GAComparisonInsertion *gap in self.pendingInsertions)
+    // Historical requests retain their gaps. Only share one with a live drop.
+    for (GAComparisonLoad *load in self.loads) {
+        GAComparisonInsertion *gap = load.insertion;
         if (gap.following == before && gap.preceding == after) return gap;
+    }
     GAComparisonInsertion *gap = [GAComparisonInsertion new];
     gap.following = before;
     gap.preceding = after;
-    [self.pendingInsertions addObject:gap];
     return gap;
 }
 
 - (void)insertChoice:(GAFontChoice *)choice at:(GAComparisonInsertion *)gap {
     self.pendingSwitch = nil;
-    __weak typeof(self) weakSelf = self;
     GAComparisonLoad *load = [GAComparisonLoad new];
-    load.apply = ^(BOOL preservePosition) {
-        [weakSelf insertChoices:@[choice] at:gap preservingPosition:preservePosition];
-    };
+    load.samples = [self samplesForChoices:@[choice]];
+    load.insertion = gap;
     [self.loads addObject:load];
     [self applyReadyLoads];
 }
 
-- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap
+- (void)insertSamples:(NSArray<GAComparisonSample *> *)added at:(GAComparisonInsertion *)gap
     preservingPosition:(BOOL)preserve {
-    if (!choices.count) return;
-    [self recordListChange:GAComparisonAddFonts];
     // Prefer the original following row. If it disappeared, keep earlier batches in front.
     NSUInteger index = gap ? [self.samples indexOfObjectIdenticalTo:gap.following] : NSNotFound;
     if (index == NSNotFound && gap) {
@@ -1292,10 +1323,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
     if (index == NSNotFound) index = self.samples.count;
     NSMutableArray *samples = self.samples.mutableCopy;
-    NSArray<GAComparisonSample *> *added = [self samplesForChoices:choices];
     gap.tail = added.lastObject;
     [samples insertObjects:added
-                 atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, choices.count)]];
+                 atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, added.count)]];
     CGFloat position = [self readingPositionAtFraction:0.5];
     GAComparisonSample *previous = self.selectedRow;
     BOOL selectedPin = previous && previous == self.pinnedSample;
@@ -1323,10 +1353,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)noteBrowsing {
     // Only requests already waiting yield to the user's new position. A
     // programmatic reveal or layout pass never marks subsequent additions.
-    for (GAComparisonLoad *load in self.loads.reverseObjectEnumerator) {
-        if (load.preservePosition) break;
-        load.preservePosition = YES;
-    }
+    // Undo can put an older unmarked request ahead of a marked one.
+    for (GAComparisonLoad *load in self.loads) load.preservePosition = YES;
     self.pendingSelection = nil;
 }
 
@@ -1609,9 +1637,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self prepareInputEditor];
 }
 
-- (void)inputUndoDidChange:(NSNotification *)notification {
+- (void)undoDidChange:(NSNotification *)notification {
     if (!self.input.currentEditor) self.input.attributedStringValue = self.inputEditor.textStorage;
     [self updateInputText];
+    [self applyReadyLoads];
 }
 
 - (void)updateInputText {
@@ -1665,7 +1694,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 - (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
 - (void)windowWillClose:(NSNotification *)notification {
-    for (GAComparisonLoad *load in self.loads) [load.progress cancel];
+    for (GAComparisonLoad *load in self.loads) [load interrupt];
     [self.loads removeAllObjects];
     [self endComparison];
     self.currentFit = nil;
@@ -2019,31 +2048,100 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 #pragma mark - Background reads
 
 - (void)enqueueFontRead:(GAFontBatch *(^)(NSProgress *))read
-          switchingList:(BOOL)switching apply:(void (^)(GAFontBatch *, BOOL))apply {
-    // Only adjacent switches supersede one another, including during a drag or sheet.
-    if (switching) [self.pendingSwitch cancel];
+               listName:(NSString *)name at:(GAComparisonInsertion *)insertion
+             completion:(void (^)(GAFontBatch *))completion {
     GAComparisonLoad *load = [GAComparisonLoad new];
-    load.progress = [NSProgress discreteProgressWithTotalUnitCount:-1];
-    self.pendingSwitch = switching ? load.progress : nil;
+    load.read = read;
+    load.listName = name;
+    load.insertion = insertion;
+    load.completion = completion;
+    // Only consecutive switches with no intervening edit supersede each other.
+    if (name && self.pendingSwitch) {
+        [self.pendingSwitch interrupt];
+        [self.loads removeObjectIdenticalTo:self.pendingSwitch];
+    }
+    self.pendingSwitch = name ? load : nil;
     [self.loads addObject:load];
+    [self applyReadyLoads];
+}
+
+- (void)startReading:(GAComparisonLoad *)load {
+    if (load.progress) return;
+    NSProgress *attempt = [NSProgress discreteProgressWithTotalUnitCount:-1];
+    load.progress = attempt;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.fontReadQueue, ^{
-        GAFontBatch *batch = load.progress.cancelled ? nil : read(load.progress);
+        if (attempt.cancelled) return;
+        // A completed batch may still be waiting for its main-thread callback
+        // when interrupted. The serial reader can reuse it on the next attempt.
+        if (!load.batch) {
+            GAFontBatch *batch = load.read(attempt);
+            if (attempt.cancelled) return;
+            load.batch = batch;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (batch) load.apply = ^(BOOL preservePosition) { apply(batch, preservePosition); };
-            else [load.progress cancel];
-            [weakSelf applyReadyLoads];
+            GAComparisonWindowController *owner = weakSelf;
+            if (!owner || load.progress != attempt) return;
+            load.progress = nil;
+            load.samples = [owner samplesForChoices:load.batch.choices];
+            load.read = nil;
+            [owner applyReadyLoads];
         });
     });
 }
 
+- (void)commitLoad:(GAComparisonLoad *)load atIndex:(NSUInteger)index {
+    // Reserve a separate undo step for each earlier request. The switch's
+    // snapshot includes these steps, so finishing a replay never registers an
+    // edit on top of a user's redo stack.
+    if (!load.recorded) {
+        for (NSUInteger i = 0; i < index; i++) {
+            GAComparisonLoad *older = self.loads[i];
+            if (older.recorded || (older.samples && !older.samples.count)) continue;
+            [self recordListChange:older.listName ? GAComparisonSwitchList : GAComparisonAddFonts deferred:older];
+            older.recorded = YES;
+        }
+        [self recordListChange:load.listName ? GAComparisonSwitchList : GAComparisonAddFonts];
+    }
+    [self.loads removeObjectsInRange:NSMakeRange(0, index + 1)];
+    if (load.listName) {
+        self.listName = load.listName;
+        [self openSamples:load.samples openingSettings:nil];
+    } else {
+        [self insertSamples:load.samples at:load.insertion preservingPosition:load.preservePosition];
+    }
+}
+
 - (void)applyReadyLoads {
-    while (!self.loadDeferrals && self.loads.count) {
-        GAComparisonLoad *load = self.loads.firstObject;
-        if (!load.progress.cancelled && !load.apply) break;
-        [self.loads removeObjectAtIndex:0];
-        if (load.progress == self.pendingSwitch) self.pendingSwitch = nil;
-        if (!load.progress.cancelled) load.apply(load.preservePosition);
+    while (self.loads.count) {
+        // Prioritize the newest switch. If it fails, the original queue is
+        // still intact, including any additions requested after the switch.
+        NSUInteger index = self.loads.count - 1;
+        while (index && !self.loads[index].listName) index--;
+        // A restored switch must also preempt an in-flight retry.
+        for (NSUInteger i = 0; i < index; i++) [self.loads[i] interrupt];
+        if (self.loadDeferrals) {
+            // A drag or sheet defers presentation, not the background reads.
+            for (NSUInteger i = index; i < self.loads.count; i++)
+                if (!self.loads[i].samples) [self startReading:self.loads[i]];
+            return;
+        }
+        GAComparisonLoad *load = self.loads[index];
+        if (!load.samples) {
+            [self startReading:load];
+            return;
+        }
+        if (load == self.pendingSwitch) self.pendingSwitch = nil;
+        if (load.samples.count) {
+            [self commitLoad:load atIndex:index];
+        } else {
+            [self.loads removeObjectAtIndex:index];
+            if (load.recorded) [self.window.undoManager removeAllActionsWithTarget:load];
+        }
+        // Report failures and update Open Recent only on the first application.
+        if (load.completion && load.batch) load.completion(load.batch);
+        load.completion = nil;
+        load.batch = nil;
     }
 }
 
