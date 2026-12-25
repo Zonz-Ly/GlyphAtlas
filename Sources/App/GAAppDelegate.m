@@ -1,4 +1,5 @@
 #import "GAAppDelegate.h"
+#import "GAComparisonPasteboard.h"
 #import "GAComparisonWindowController.h"
 #import "GAFontBookCopy.h"
 #import "GAFontDropWindow.h"

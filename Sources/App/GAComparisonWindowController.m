@@ -1,4 +1,5 @@
 #import "GAComparisonWindowController.h"
+#import "GAComparisonPasteboard.h"
 #import "GAFontBookCopy.h"
 #import "GAFontDropWindow.h"
 #import "GAAppDelegate.h"
@@ -10,7 +11,6 @@
 #import "Views/GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
-static NSPasteboardType const GAComparisonCopyType = @"com.zonz.GlyphAtlas.comparison-choice";
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
@@ -434,54 +434,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
 }
 @end
-
-// Preserve exact instances and repeated rows even after the source window closes.
-static NSArray<GAFontChoice *> *GACopiedChoices;
-static NSInteger GACopiedChoicesChangeCount;
-
-static NSPasteboardItem *GAComparisonFileItem(GAFontChoice *choice, BOOL includeName) {
-    NSPasteboardItem *item = [NSPasteboardItem new];
-    // A missing source must never expose a different file at the old path.
-    NSError *error = nil;
-    NSURL *file = GAResolveFontFileReference(choice.fileReference, choice.url, &error);
-    if (file) {
-        if (![item setString:file.absoluteString forType:NSPasteboardTypeFileURL]) return nil;
-        if (includeName && ![item setString:file.lastPathComponent forType:NSPasteboardTypeString]) return nil;
-    }
-    return item;
-}
-
-static BOOL GACopyComparisonChoices(NSArray<GAFontChoice *> *choices) {
-    if (!choices.count) return NO;
-    // Finder needs one item per available file, in first-occurrence order.
-    NSMutableSet<NSURL *> *files = [NSMutableSet set];
-    NSMutableArray<NSPasteboardItem *> *items = [NSMutableArray array];
-    for (GAFontChoice *choice in choices) {
-        NSURL *reference = choice.fileReference;
-        if (!reference || [files containsObject:reference]) continue;
-        [files addObject:reference];
-        NSPasteboardItem *item = GAComparisonFileItem(choice, YES);
-        if (!item) return NO;
-        if (item.types.count) [items addObject:item];
-    }
-    // Attach the private marker to a file when possible, never an extra Finder item.
-    if (!items.count) [items addObject:[NSPasteboardItem new]];
-    if (![items.firstObject setData:NSData.data forType:GAComparisonCopyType]) return NO;
-    NSPasteboard *board = NSPasteboard.generalPasteboard;
-    [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
-    GACopiedChoices = [board writeObjects:items] ? choices.copy : nil;
-    GACopiedChoicesChangeCount = board.changeCount;
-    return GACopiedChoices != nil;
-}
-
-BOOL GACopyComparisonChoice(GAFontChoice *choice) {
-    return choice && GACopyComparisonChoices(@[choice]);
-}
-
-static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
-    if (GACopiedChoices && board.changeCount != GACopiedChoicesChangeCount) GACopiedChoices = nil;
-    return GACopiedChoices;
-}
 
 // Limit font paste to this field editor. Text and IME composition stay native.
 @interface GAComparisonInputEditor : GAGlyphInputEditor

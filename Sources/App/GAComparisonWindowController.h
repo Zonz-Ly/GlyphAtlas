@@ -4,7 +4,6 @@
 #import "Views/GAPreviewColors.h"
 
 NS_ASSUME_NONNULL_BEGIN
-FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 
 /// The exact stored version this window opened or last wrote.
 @interface GASavedComparison : NSObject

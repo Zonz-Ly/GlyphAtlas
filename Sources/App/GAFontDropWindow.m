@@ -32,20 +32,17 @@ void GAPlaceFontWindow(NSWindow *window, NSScreen *screen, NSWindow *previous, N
     if (!NSEqualRects(frame, window.frame)) [window setFrame:frame display:NO];
 }
 
+static BOOL GAIsFontSource(NSURL *url) {
+    return GAFontURLIsFont(url) || GAIsFontFolder(url);
+}
+
 NSArray<NSURL *> *GAFontURLsFromPasteboard(NSPasteboard *board) {
     NSArray *urls = [board readObjectsForClasses:@[NSURL.class]
                                         options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
     NSMutableArray *fonts = [NSMutableArray array];
-    for (NSURL *url in urls) {
-        if (GAFontURLIsFont(url) || GAIsFontFolder(url)) [fonts addObject:url];
-    }
+    for (NSURL *url in urls)
+        if (GAIsFontSource(url)) [fonts addObject:url];
     return fonts;
-}
-
-// Local comparison rows have their own destinations. Never reimport the entire
-// TTC or VF from the file URL supplied for other applications.
-static NSArray<NSURL *> *GAFontURLsFromDrop(id<NSDraggingInfo> sender) {
-    return GAIsLocalComparisonDrag(sender) ? @[] : GAFontURLsFromPasteboard(sender.draggingPasteboard);
 }
 
 @implementation GAFontDropWindow
@@ -57,12 +54,23 @@ static NSArray<NSURL *> *GAFontURLsFromDrop(id<NSDraggingInfo> sender) {
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return GAFontURLsFromDrop(sender).count ? NSDragOperationCopy : NSDragOperationNone;
+    // Local rows carry the entire TTC or VF for other apps only. For Finder
+    // drags, stop at the first usable URL and collect the full batch on drop.
+    if (GAIsLocalComparisonDrag(sender)) return NSDragOperationNone;
+    __block BOOL accepted = NO;
+    [sender enumerateDraggingItemsWithOptions:0 forView:nil classes:@[NSURL.class]
+        searchOptions:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}
+        usingBlock:^(NSDraggingItem *item, __unused NSInteger index, BOOL *stop) {
+            accepted = GAIsFontSource(item.item);
+            *stop = accepted;
+        }];
+    return accepted ? NSDragOperationCopy : NSDragOperationNone;
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL *> *urls = GAFontURLsFromDrop(sender);
-    if (!urls.count || !self.onFontDrop) return NO;
+    if (!self.onFontDrop || GAIsLocalComparisonDrag(sender)) return NO;
+    NSArray<NSURL *> *urls = GAFontURLsFromPasteboard(sender.draggingPasteboard);
+    if (!urls.count) return NO;
     self.onFontDrop(urls);
     return YES;
 }
