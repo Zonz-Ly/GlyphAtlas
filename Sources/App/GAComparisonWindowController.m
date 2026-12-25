@@ -488,7 +488,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         GAGlyphPressRecognizer *touch = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(holdRow:)];
         touch.glyphView = self;
         touch.buttonMask = 0;
-        touch.allowedTouchTypes = NSTouchTypeMaskDirect;
         touch.cancellableByScrollGesture = YES;
         touch.delegate = self;
         // As in the main preview, leave AppKit's tap emulation on the document.
@@ -885,7 +884,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     __weak typeof(self) weakSelf = self;
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
     [window registerForDraggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType, NSPasteboardTypeString]];
-    window.releasedWhenClosed = NO;
     window.autorecalculatesKeyViewLoop = YES;
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
     window.titleVisibility = NSWindowTitleHidden;
@@ -967,8 +965,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _list.backgroundViewScrollsWithContent = YES;
     _list.backgroundView = separators;
     _list.selectable = YES;
-    _list.allowsEmptySelection = YES;
-    _list.allowsMultipleSelection = NO;
     [_list registerClass:GAComparisonItem.class forItemWithIdentifier:@"Sample"];
     [_list registerForDraggedTypes:@[GAComparisonDragType]];
     [_list setDraggingSourceOperationMask:NSDragOperationMove | NSDragOperationCopy forLocal:YES];
@@ -993,7 +989,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     ]];
     // Resolve the native toolbar inset before laying out a restored vertical list.
     [window.contentView.superview layoutSubtreeIfNeeded];
-    _scroll.contentView.postsBoundsChangedNotifications = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(clipBoundsDidChange:)
         name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didLiveScroll:)
@@ -1150,14 +1145,12 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
                 initWithTarget:self action:@selector(showAddMenu:)];
             press.delaysPrimaryMouseButtonEvents = YES;
             [button addGestureRecognizer:press];
-            item.bordered = NO;
             item.view = button;
             return item;
         }
         NSSegmentedControl *add = [NSSegmentedControl segmentedControlWithImages:@[image]
             trackingMode:NSSegmentSwitchTrackingMomentary target:self action:@selector(chooseFonts:)];
         [add setMenu:self.listsMenu forSegment:0];
-        [add setShowsMenuIndicator:NO forSegment:0];
         add.toolTip = item.label;
         add.accessibilityLabel = item.label;
         item.view = add;

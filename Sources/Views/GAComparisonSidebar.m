@@ -91,7 +91,6 @@
     [super viewDidLoad];
     GAComparisonNamesTable *table = [GAComparisonNamesTable new];
     [self installTable:table inputDelegate:self.inputDelegate];
-    table.allowsMultipleSelection = NO;
     table.doubleAction = @selector(renameClickedRow:);
     table.pressureConfiguration = [[NSPressureConfiguration alloc]
         initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
@@ -161,11 +160,16 @@
     if (name && ![old isEqual:name]) self.renameList(old, name);
 }
 
+- (void)cancelRenaming {
+    if (!self.originalName) return;
+    self.nameField.delegate = nil;
+    [self.nameField abortEditing];
+    [self finishRenaming:NO];
+}
+
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
     if (command != @selector(cancelOperation:) || editor.hasMarkedText) return NO;
-    self.nameField.delegate = nil;
-    [control abortEditing];
-    [self finishRenaming:NO];
+    [self cancelRenaming];
     [self.tableView.window makeFirstResponder:self.tableView];
     return YES;
 }
@@ -182,11 +186,7 @@
     for (NSString *name in names) [counts addObject:@([lists[name][@"fonts"] count])];
     if ([self.names isEqual:names] && [self.counts isEqual:counts]) return;
     // Never apply the field editor to a different row after a cross-window update.
-    if (self.originalName) {
-        self.nameField.delegate = nil;
-        [self.nameField abortEditing];
-        [self finishRenaming:NO];
-    }
+    [self cancelRenaming];
     self.names = names;
     self.counts = counts;
     self.updating = YES;
