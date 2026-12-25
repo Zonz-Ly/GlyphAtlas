@@ -101,6 +101,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 @implementation GAComparisonWindowController
+@synthesize sidebarHidden = _sidebarHidden;
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
                            menu:(NSMenu *)menu onScreen:(NSScreen *)screen {
     return [self initWithChoices:choices settings:settings menu:menu onScreen:screen duplicating:nil];

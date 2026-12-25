@@ -11,6 +11,8 @@
 #import "Views/GABoundingBoxView.h"
 #include <math.h>
 
+typedef NSWindowController<GAWindowContent> GAContentWindowController;
+
 static NSString *const GARecentFontPathsKey = @"GAPersistentRecentFontPaths";
 static NSString *const GASavedPalettesKey = @"GASavedPalettes";
 
@@ -813,9 +815,10 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 }
 
 - (void)copyFontsForComparison:(id)sender {
-    GAComparisonWindowController *comparison = self.activeComparison;
+    GAContentWindowController *owner = self.activeContentController;
+    GAComparisonWindowController *comparison = GAComparisonController(owner);
     if (comparison) [comparison copyFontsToPasteboard];
-    else GACopyComparisonChoice([self.activeMainWindowController fontChoiceForComparison]);
+    else GACopyComparisonChoice([GAFontController(owner) fontChoiceForComparison]);
 }
 
 - (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
@@ -830,14 +833,15 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 }
 
 - (void)duplicateWindow:(NSMenuItem *)sender {
-    GAMainWindowController *font = self.activeMainWindowController;
+    GAContentWindowController *owner = self.activeContentController;
+    if (!owner.hasFonts) return;
+    GAMainWindowController *font = GAFontController(owner);
     if (font) {
         GAMainWindowController *copy = [[GAMainWindowController alloc] initDuplicating:font];
         if (copy) [self showFontWindow:copy onScreen:font.window.screen afterWindow:font.window];
         return;
     }
-    GAComparisonWindowController *source = self.activeComparison;
-    if (!source.hasFonts) return;
+    GAComparisonWindowController *source = GAComparisonController(owner);
     GAComparisonMenu *menu = [GAComparisonMenu new];
     NSSet *names = [self comparisonNamesIncludingLists:self.comparisonSnapshots];
     GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source
@@ -1164,7 +1168,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     if (menu == self.trackedSavedItemsRootMenu) self.trackedSavedItemsRootMenu = nil;
 }
 
-- (void)bindSavedItemsInRoot:(NSMenu *)root controller:(GAMainWindowController *)controller {
+- (void)bindSavedItemsInRoot:(NSMenu *)root controller:(GAContentWindowController *)controller {
     if (root == self.trackedSavedItemsRootMenu) return;
     BOOL isEditMenu = root == self.editMenu;
     NSMenuItem *apply = isEditMenu ? self.savedTextItem : self.colorsItem;
@@ -1172,14 +1176,11 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     GASavedItemsMenu *items = (GASavedItemsMenu *)apply.submenu;
     GASavedItemsMenu *deleting = (GASavedItemsMenu *)alternate.submenu;
     if (isEditMenu) {
-        id<GASavedTextTarget> target = self.activeComparison;
-        if (!target) target = controller;
-        items.textTarget = deleting.textTarget = target;
-        apply.enabled = target.canUseSavedText;
+        items.textTarget = deleting.textTarget = controller;
+        apply.enabled = controller.canUseSavedText;
     } else {
-        NSWindowController<GAPreviewColorTarget> *target = self.activeComparison;
-        items.controller = deleting.controller = target ?: controller;
-        apply.enabled = items.controller.hasFonts;
+        items.controller = deleting.controller = controller;
+        apply.enabled = controller.hasFonts;
     }
 }
 
@@ -1203,7 +1204,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     }
     if (menu == self.editMenu) {
         // Keep both native alternatives bound to the window that opened the menu.
-        [self bindSavedItemsInRoot:menu controller:self.activeMainWindowController];
+        [self bindSavedItemsInRoot:menu controller:self.activeContentController];
         return;
     }
     if ([menu isKindOfClass:GASavedItemsMenu.class]) {
@@ -1227,8 +1228,9 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
         return;
     }
     if (menu == self.viewMenu) {
-        GAMainWindowController *controller = self.activeMainWindowController;
-        [self bindSavedItemsInRoot:menu controller:controller];
+        GAContentWindowController *owner = self.activeContentController;
+        [self bindSavedItemsInRoot:menu controller:owner];
+        GAMainWindowController *controller = GAFontController(owner);
         BOOL textLayoutAvailable = controller && GAViewModeSupportsTextLayout(controller.viewMode);
         for (NSMenuItem *item in menu.itemArray) {
             if (item.action == @selector(toggleWritingDirection:) ||
@@ -1238,7 +1240,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
                 [item.identifier isEqualToString:@"FontFeatures"] ||
                 [item.identifier isEqualToString:@"TextDecorations"]) {
                 item.enabled = textLayoutAvailable ||
-                    (item.action == @selector(toggleWritingDirection:) && self.activeComparison);
+                    (item.action == @selector(toggleWritingDirection:) && GAComparisonController(owner));
             }
             if ([item.identifier isEqualToString:@"WritingDirection"])
                 item.hidden = !controller.hasRightToLeftLanguages;
@@ -1787,29 +1789,42 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     return menu;
 }
 
-- (GAMainWindowController *)controllerForViewMenu:(NSMenu *)menu {
-    for (NSMenu *ancestor = menu; ancestor; ancestor = ancestor.supermenu) {
-        if ([ancestor isKindOfClass:GAContextViewMenu.class])
-            return (GAMainWindowController *)[(GAContextViewMenu *)ancestor contextView].window.windowController;
-    }
-    return self.activeMainWindowController;
-}
-
 #pragma mark - Active window
 
-static NSWindowController *GAContentController(NSWindow *window) {
-    NSWindowController *controller = window.windowController;
-    return [controller isKindOfClass:GAMainWindowController.class] ||
-           [controller isKindOfClass:GAComparisonWindowController.class] ? controller : nil;
+static GAMainWindowController *GAFontController(NSWindowController *owner) {
+    return [owner isKindOfClass:GAMainWindowController.class] ? (id)owner : nil;
 }
 
-- (NSWindowController *)activeContentController {
+static GAComparisonWindowController *GAComparisonController(NSWindowController *owner) {
+    return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
+}
+
+static GAContentWindowController *GAContentController(NSWindow *window) {
+    NSWindowController *controller = window.windowController;
+    return GAFontController(controller) ?: (id)GAComparisonController(controller);
+}
+
+// A contextual menu belongs to the clicked window even when another window
+// remains key. A detached context must not forward its actions elsewhere.
+- (GAContentWindowController *)contentForViewMenu:(NSMenu *)menu {
+    for (NSMenu *ancestor = menu; ancestor; ancestor = ancestor.supermenu) {
+        if ([ancestor isKindOfClass:GAContextViewMenu.class])
+            return GAContentController([(GAContextViewMenu *)ancestor contextView].window);
+    }
+    return self.activeContentController;
+}
+
+- (GAMainWindowController *)controllerForViewMenu:(NSMenu *)menu {
+    return GAFontController([self contentForViewMenu:menu]);
+}
+
+- (GAContentWindowController *)activeContentController {
     NSWindow *key = NSApp.keyWindow;
     // A sheet or the modeless chooser must not pass commands to the window behind it.
     if (key.sheetParent || (self.openPanel && (!key || key == self.openPanel))) return nil;
 
     // Floating panels can take keyboard focus without changing the main document.
-    NSWindowController *owner = GAContentController(key) ?: GAContentController(NSApp.mainWindow);
+    GAContentWindowController *owner = GAContentController(key) ?: GAContentController(NSApp.mainWindow);
     if (owner) return owner.window.attachedSheet ? nil : owner;
 
     // Preserve the font-only fallback without guessing between window types.
@@ -1834,13 +1849,11 @@ static NSWindowController *GAContentController(NSWindow *window) {
 }
 
 - (GAMainWindowController *)activeMainWindowController {
-    NSWindowController *owner = self.activeContentController;
-    return [owner isKindOfClass:GAMainWindowController.class] ? (id)owner : nil;
+    return GAFontController(self.activeContentController);
 }
 
 - (GAComparisonWindowController *)activeComparison {
-    NSWindowController *owner = self.activeContentController;
-    return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
+    return GAComparisonController(self.activeContentController);
 }
 
 - (Class)openingSettingsClass {
@@ -1869,8 +1882,7 @@ static NSWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)toggleSidebar:(NSMenuItem *)sender {
-    if (self.activeComparison) [self.activeComparison toggleSidebar];
-    else [[self controllerForViewMenu:sender.menu] toggleSidebar];
+    [[self contentForViewMenu:sender.menu] toggleSidebar];
 }
 
 - (void)toggleShowMetrics:(id)sender {
@@ -1878,13 +1890,11 @@ static NSWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)zoomIn:(id)sender {
-    if (self.activeComparison) [self.activeComparison zoomIn];
-    else [self.activeMainWindowController zoomIn];
+    [self.activeContentController zoomIn];
 }
 
 - (void)zoomOut:(id)sender {
-    if (self.activeComparison) [self.activeComparison zoomOut];
-    else [self.activeMainWindowController zoomOut];
+    [self.activeContentController zoomOut];
 }
 
 - (void)zoomMetricsIn:(id)sender {
@@ -1967,13 +1977,11 @@ static NSWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)resetZoom:(id)sender {
-    if (self.activeComparison) [self.activeComparison resetZoom];
-    else [self.activeMainWindowController resetZoom];
+    [self.activeContentController resetZoom];
 }
 
 - (void)saveOpeningSettings:(NSMenuItem *)sender {
-    if (self.activeComparison) [self.activeComparison saveOpeningSettings];
-    else [[self controllerForViewMenu:sender.menu] saveOpeningSettings];
+    [[self contentForViewMenu:sender.menu] saveOpeningSettings];
 }
 
 - (void)restoreOpeningSettings:(id)sender {
@@ -2057,28 +2065,36 @@ static NSWindowController *GAContentController(NSWindow *window) {
     }
 }
 
-- (void)toggleWritingDirection:(id)sender {
-    if (self.activeComparison) { [self.activeComparison toggleWritingDirection:sender]; return; }
-    GAMainWindowController *controller = [self controllerForViewMenu:[sender menu]];
-    [controller setVerticalWriting:!controller.verticalWriting];
+- (void)toggleWritingDirection:(NSMenuItem *)sender {
+    GAContentWindowController *owner = [self contentForViewMenu:sender.menu];
+    GAMainWindowController *font = GAFontController(owner);
+    if (font) [font setVerticalWriting:!font.verticalWriting];
+    else [GAComparisonController(owner) toggleWritingDirection:sender];
 }
 
 #pragma mark - Menu validation
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
+    // Application-level commands do not require an open font window.
+    if (action == @selector(showHelp:) || action == @selector(openFont:) ||
+        action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:)) return YES;
+    if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
+    if (action == @selector(copyToFontBook:)) return self.fontCopyWindowController != nil;
     if (action == @selector(compareCurrentFont:))
         return self.activeMainWindowController.fontURL != nil;
     if (action == @selector(clearComparisons:)) return YES;
     if (action == @selector(restoreComparison:) || action == @selector(deleteComparison:)) return YES;
     if (action == @selector(saveComparison:) || action == @selector(saveCurrentComparison:))
         return [self comparisonForItem:item].canSaveList;
-    GAComparisonWindowController *comparison = self.activeComparison;
-    if (action == @selector(duplicateWindow:)) return comparison ? comparison.hasFonts : self.activeMainWindowController.hasFonts;
+    GAContentWindowController *owner = [self contentForViewMenu:item.menu];
+    GAMainWindowController *controller = GAFontController(owner);
+    GAComparisonWindowController *comparison = GAComparisonController(owner);
+    if (action == @selector(duplicateWindow:)) return owner.hasFonts;
     if (action == @selector(copyFontsForComparison:)) {
         item.title = comparison ? NSLocalizedString(@"Copy Fonts in List", @"Copy the fonts in the comparison list")
                                 : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
-        return comparison ? comparison.canCopyFonts : self.activeMainWindowController.fontURL != nil;
+        return comparison ? comparison.canCopyFonts : controller.fontURL != nil;
     }
     if (comparison && action == @selector(toggleWritingDirection:)) {
         item.state = comparison.vertical ? NSControlStateValueOn : NSControlStateValueOff;
@@ -2087,26 +2103,14 @@ static NSWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(zoomIn:) || action == @selector(zoomOut:)) {
         CGFloat factor = action == @selector(zoomIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep;
         return comparison ? [comparison canZoomBy:factor]
-                          : [[self controllerForViewMenu:item.menu] canZoom:GAZoomPreview by:factor];
+                          : [controller canZoom:GAZoomPreview by:factor];
     }
-    if (comparison && (action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:))) return YES;
-    if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
-    // Application-level commands do not require an open font window.
-    if (action == @selector(showHelp:) ||
-        action == @selector(openFont:) ||
-        action == @selector(openRecentFont:) ||
-        action == @selector(clearRecentFonts:)) {
-        return YES;
-    }
-    if (action == @selector(copyToFontBook:)) {
-        return self.fontCopyWindowController != nil;
-    }
-    GAMainWindowController *controller = [self controllerForViewMenu:item.menu];
+    if (action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:)) return owner != nil;
     if (action == @selector(toggleSidebar:)) {
-        item.title = (comparison ? comparison.isSidebarHidden : controller.isSidebarHidden)
+        item.title = owner.isSidebarHidden
             ? NSLocalizedString(@"Show Sidebar", @"Show the glyph sidebar")
             : NSLocalizedString(@"Hide Sidebar", @"Hide the glyph sidebar");
-        return comparison != nil || controller != nil;
+        return owner != nil;
     }
     if (action == @selector(toggleGlyphNavigation:)) {
         item.state = controller.glyphNavigationEnabled ? NSControlStateValueOn : NSControlStateValueOff;

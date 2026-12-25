@@ -1,7 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import "Font/GAFontBatch.h"
 #import "Views/GAComparisonSidebar.h"
-#import "Views/GAPreviewColors.h"
+#import "GAWindowContent.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -15,7 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @class GAFontBookCopy, GAComparisonInsertion, GAGlyphLayoutRun;
-@interface GAComparisonWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
+@interface GAComparisonWindowController : NSWindowController <GAWindowContent>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
                            menu:(NSMenu *)menu
@@ -24,8 +24,6 @@ NS_ASSUME_NONNULL_BEGIN
                  avoidingNames:(NSSet<NSString *> *)names;
 + (NSString *)nextTitle:(NSString *)title numbered:(BOOL)numbered avoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, readonly) GAComparisonSidebar *sidebar;
-@property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
-- (void)toggleSidebar;
 @property (nonatomic, copy) void (^createList)(NSDictionary *snapshot);
 - (void)reloadListNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
 - (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names;
@@ -35,8 +33,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) GASavedComparison *savedList;
 @property (nonatomic, readonly) BOOL hasMissingListFonts;
 - (void)didSaveList:(GASavedComparison *)list;
-- (void)saveOpeningSettings;
-+ (void)restoreOpeningSettings;
 @property (nonatomic, readonly) BOOL canCopyFonts;
 - (void)copyFontsToPasteboard;
 - (void)addFilesToCopy:(GAFontBookCopy *)copy;
@@ -50,9 +46,6 @@ NS_ASSUME_NONNULL_BEGIN
              completion:(void (^)(GAFontBatch *batch))completion;
 - (void)presentSaveSheet:(NSAlert *)alert completion:(void (^)(NSModalResponse response))completion;
 - (BOOL)canZoomBy:(CGFloat)factor;
-- (void)zoomIn;
-- (void)zoomOut;
-- (void)resetZoom;
 - (void)toggleWritingDirection:(nullable id)sender;
 @end
 NS_ASSUME_NONNULL_END

@@ -1,14 +1,13 @@
 #import <AppKit/AppKit.h>
 #import "Views/GAAppKit.h"
-#import "Views/GAPreviewColors.h"
+#import "GAWindowContent.h"
 #import "Font/GAFontFeatures.h"
-#import "Views/GAInput.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class GAFontChoice, GAGlyphLayoutRun;
 
-@interface GAMainWindowController : NSWindowController <GASavedTextTarget, GAPreviewColorTarget>
+@interface GAMainWindowController : NSWindowController <GAWindowContent>
 
 #pragma mark - Font and loading
 
@@ -31,15 +30,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)loadChoice:(GAFontChoice *)choice comparisonText:(nullable NSString *)text
                hit:(nullable GAGlyphLayoutRun *)hit;
 
-#pragma mark - Views and sidebar
+#pragma mark - Views
 
 @property (nonatomic, readonly) GAViewMode viewMode;
 
 - (void)setViewMode:(GAViewMode)viewMode;
-
-@property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
-
-- (void)toggleSidebar;
 
 #pragma mark - Glyph navigation
 
@@ -71,11 +66,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)toggleShowsMetrics;
 
 - (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor;
-- (void)zoomIn;
-
-- (void)zoomOut;
-
-- (void)resetZoom;
 
 - (void)zoomMetricsIn;
 
@@ -120,12 +110,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applyFontFeatureChoices;
 
 - (void)adjustLineHeight:(NSInteger)steps;
-
-#pragma mark - Opening settings
-
-- (void)saveOpeningSettings;
-
-+ (void)restoreOpeningSettings;
 
 #pragma mark - Callbacks
 
