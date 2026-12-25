@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - Font and loading
 
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithFontName:(NSString *)fontName;
 - (nullable instancetype)initDuplicating:(GAMainWindowController *)source;
 
 @property (nonatomic, readonly, nullable) NSURL *fontURL;

@@ -484,8 +484,9 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 static const NSSize GADefaultWindowSize = {600, 400};
 
-- (instancetype)init {
-    return [self initWithOpeningSettings:[NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey]];
+- (instancetype)initWithFontName:(NSString *)fontName {
+    NSDictionary *settings = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey];
+    return [self initWithOpeningSettings:settings fontName:fontName];
 }
 
 - (instancetype)initDuplicating:(GAMainWindowController *)source {
@@ -502,7 +503,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     state.previewOrigin = source.detailViewController.previewScrollOrigin;
     state.sidebarAnchor = [source.sidebarViewController captureScrollAnchor];
     state.inputSelection = source.sidebarViewController.inputSelectionRange;
-    self = [self initWithOpeningSettings:source.currentOpeningSettings];
+    self = [self initWithOpeningSettings:source.currentOpeningSettings fontName:source.titleFontNameField.stringValue];
     if (self) {
         self.duplicateState = state;
         [self.sidebarViewController seedInputFromSidebar:source.sidebarViewController];
@@ -511,7 +512,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self;
 }
 
-- (instancetype)initWithOpeningSettings:(NSDictionary *)settings {
+- (instancetype)initWithOpeningSettings:(NSDictionary *)settings fontName:(NSString *)fontName {
     NSRect frame = {NSZeroPoint, GADefaultWindowSize};
     GADropWindow *window = [[GADropWindow alloc] initWithContentRect:frame
                                                           styleMask:(NSWindowStyleMaskTitled |
@@ -568,7 +569,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [window setFrame:windowFrame display:NO];
         CGFloat sidebarWidth = settings[@"sidebarWidth"] ? [settings[@"sidebarWidth"] doubleValue] : GAMinimumSidebarWidth;
         [self initializeSidebarWithWidth:sidebarWidth];
-        if ([settings[@"sidebarHidden"] boolValue]) [self toggleSidebar];
+        if ([settings[@"sidebarHidden"] boolValue]) {
+            [self toggleSidebar];
+            [self.sidebarViewController setToolbarInputPlaceholder:fontName];
+        }
         [self setGlyphNavigationEnabled:[settings[@"glyphNavigation"] boolValue]];
         [window center];
     }
@@ -2741,7 +2745,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
             self.toolbarInputWidthLimit.active = YES;
         }
         self.toolbarInputWidthLimit.constant = NSWidth(window.frame);
-        [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
+        if (self.fontDocument)
+            [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
     }
     [self invalidateBackToolbarItem];
     while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];

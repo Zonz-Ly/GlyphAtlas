@@ -511,7 +511,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 
 - (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit
   comparisonColors:(GAPreviewColors *)colors onScreen:(NSScreen *)screen recordRecent:(BOOL)recordRecent {
-    GAMainWindowController *controller = [[GAMainWindowController alloc] init];
+    GAMainWindowController *controller = [[GAMainWindowController alloc] initWithFontName:choice.resource.name];
     if (colors) [controller applyPreviewColorRepresentation:colors.representation];
     if (recordRecent) {
         __weak typeof(self) weakSelf = self;
