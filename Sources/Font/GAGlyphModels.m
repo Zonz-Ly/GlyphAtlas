@@ -17,10 +17,7 @@ BOOL GAGlyphIdentityFieldsEqual(id<GAGlyphIdentityFields> first, id<GAGlyphIdent
 
 const CGFloat GAFontShapingSize = 200.0;
 
-#pragma mark - GAAllGlyphEntry
-
-@implementation GAAllGlyphEntry
-@end
+#pragma mark - GAGlyphIdentity
 
 @implementation GAGlyphIdentity
 - (instancetype)initWithGlyphIDs:(NSArray<NSNumber *> *)glyphIDs markComponents:(NSArray<NSNumber *> *)components

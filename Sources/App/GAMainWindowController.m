@@ -300,7 +300,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) GAGlyphVariant *variant;
 @property (nonatomic, copy) NSArray<NSEvent *> *candidateNavigationEvents;
 @property (nonatomic, strong) GAInputSourceAnchor *candidateSource;
-@property (nonatomic, strong) GAAllGlyphEntry *entry;
+@property (nonatomic, strong) NSNumber *gridGlyphID;
 @property (nonatomic, copy) NSString *pastedText;
 @property (nonatomic) BOOL insert;
 @property (nonatomic, strong) GAGlyphDeletion *deletion;
@@ -446,7 +446,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property(nonatomic, strong, nullable) NSProgress *glyphPopoverLookup;
 @property(nonatomic) NSUInteger glyphPopoverRequest;
 @property(nonatomic, strong) GAGlyphLayoutRun *glyphPopoverHit;
-@property(nonatomic, strong) GAAllGlyphEntry *glyphPopoverEntry;
+@property(nonatomic, strong) NSNumber *glyphPopoverGridID;
 @property(nonatomic, weak) NSView *glyphPopoverAnchorView;
 @property(nonatomic) NSRect glyphPopoverAnchorRect;
 @property(nonatomic) BOOL updatingGlyphPopover;
@@ -729,8 +729,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [weakSelf editGlyphVariant:variant inGroup:group insert:insert];
     };
     self.detailViewController.onDismissGlyphPopover = ^{ [weakSelf closeGlyphPopover]; };
-    self.detailViewController.onAllGlyphPressed = ^(GAAllGlyphEntry *entry, NSRect rect, NSView *view) {
-        [weakSelf showGlyphInformationForEntry:entry rect:rect inView:view];
+    self.detailViewController.onAllGlyphPressed = ^(NSNumber *glyphID, NSRect rect, NSView *view) {
+        [weakSelf showGlyphInformationForGlyphID:glyphID rect:rect inView:view];
     };
     self.detailViewController.onMultiGlyphPressed = ^(GAGlyphLayoutRun *hit, NSRect rect, NSView *view) {
         [weakSelf showGlyphChoicesForHit:hit rect:rect inView:view];
@@ -741,8 +741,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphPreviewGeometryChanged:)
                                                   name:name object:nil];
     }
-    self.detailViewController.onAllGlyphDoubleClick = ^(GAAllGlyphEntry *entry) {
-        [weakSelf appendAllGlyphEntry:entry];
+    self.detailViewController.onAllGlyphDoubleClick = ^(NSNumber *glyphID) {
+        [weakSelf appendGridGlyphID:glyphID];
     };
     self.detailViewController.onGlyphSelected = ^(GAGlyphLayoutRun *hit, BOOL doubleClick) {
         [weakSelf selectLayoutGlyphHit:hit doubleClick:doubleClick completion:nil];
@@ -1392,7 +1392,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             }
             GAGlyphNavigationStep *departure = operation.departure;
             operation.departure = nil;
-            [self applyAllGlyphEntry:operation.entry navigationOrigin:departure];
+            [self applyGridGlyphID:operation.gridGlyphID navigationOrigin:departure];
             break;
         }
         case GAGlyphOperationHistory:
@@ -1440,7 +1440,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)closeGlyphPopover {
     if (!self.glyphPopover && !self.glyphPopoverLookup && !self.glyphPopoverScrollView) return;
     self.glyphPopoverHit = nil;
-    self.glyphPopoverEntry = nil;
+    self.glyphPopoverGridID = nil;
     self.glyphPopoverAnchorView = nil;
     [self cancelGlyphPopoverLookup];
     self.glyphPopoverScrollView = nil;
@@ -1523,9 +1523,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (updating) popover.animates = YES;
 }
 
-- (void)showGlyphInformationForEntry:(GAAllGlyphEntry *)entry rect:(NSRect)rect inView:(NSView *)view {
+- (void)showGlyphInformationForGlyphID:(NSNumber *)glyphID rect:(NSRect)rect inView:(NSView *)view {
     [self prepareGlyphPopoverInView:view];
-    self.glyphPopoverEntry = entry;
+    self.glyphPopoverGridID = glyphID;
     self.glyphPopoverAnchorView = view;
     GAFontDocument *document = self.fontDocument;
     NSUInteger request = self.glyphPopoverRequest;
@@ -1534,7 +1534,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.glyphPopoverScrollView = view.enclosingScrollView;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.glyphFilterQueue, ^{
-        GAGlyphVariant *variant = [document informationForGlyphID:entry.glyphID
+        GAGlyphVariant *variant = [document informationForGlyphID:glyphID
             cancelled:^BOOL { return progress.cancelled; }];
         dispatch_async(dispatch_get_main_queue(), ^{
             GAMainWindowController *controller = weakSelf;
@@ -1594,7 +1594,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)navigateGlyphPopoverForEvent:(NSEvent *)event {
     if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
-        if (self.glyphPopoverHit || self.glyphPopoverEntry) {
+        if (self.glyphPopoverHit || self.glyphPopoverGridID) {
             [self closeGlyphPopover];
             return YES;
         }
@@ -1604,7 +1604,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             return YES;
         }
     }
-    if (!self.glyphPopoverHit && !self.glyphPopoverEntry) return NO;
+    if (!self.glyphPopoverHit && !self.glyphPopoverGridID) return NO;
     GAGlyphTarget *pending = self.pendingLayoutSelection;
     // Route keys to the requested candidates even before the first table appears.
     if (pending.completion) {
@@ -1628,17 +1628,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (!GAModifiersAre(event.modifierFlags, 0) || (self.glyphPopoverHit && !sideways)) return NO;
     NSView *view = self.glyphPopoverAnchorView;
     NSRect rect;
-    GAAllGlyphEntry *entry;
+    NSNumber *glyphID;
     GAGlyphLayoutRun *hit;
-    if (self.glyphPopoverEntry)
-        entry = [self.detailViewController neighborOfAllGlyphEntry:self.glyphPopoverEntry
+    if (self.glyphPopoverGridID)
+        glyphID = [self.detailViewController neighborOfGridGlyphID:self.glyphPopoverGridID
             keyCode:event.keyCode rect:&rect inView:&view];
     else
         hit = [self.detailViewController neighborOfMultiGlyphHit:self.glyphPopoverHit
             rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
-    if (!entry && !hit) return YES;
+    if (!glyphID && !hit) return YES;
     self.updatingGlyphPopover = YES;
-    if (entry) [self showGlyphInformationForEntry:entry rect:rect inView:view];
+    if (glyphID) [self showGlyphInformationForGlyphID:glyphID rect:rect inView:view];
     else [self showGlyphChoicesForHit:hit rect:rect inView:view];
     self.updatingGlyphPopover = NO;
     return YES;
@@ -2228,9 +2228,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController setFeatureSettings:self.fontFeatures.settings ?: @[]];
 }
 
-- (void)appendAllGlyphEntry:(GAAllGlyphEntry *)entry {
+- (void)appendGridGlyphID:(NSNumber *)glyphID {
     GAGlyphOperation *operation = [GAGlyphOperation new];
-    operation.entry = entry;
+    operation.gridGlyphID = glyphID;
     if (self.glyphNavigationEnabled) operation.departure = [self currentNavigationStep];
     [self enqueueAppend:operation];
 }
@@ -2241,17 +2241,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.glyphOperations.firstObject.kind == GAGlyphOperationAppend) [self drainGlyphOperations];
 }
 
-- (void)applyAllGlyphEntry:(GAAllGlyphEntry *)entry navigationOrigin:(GAGlyphNavigationStep *)origin {
-    NSNumber *scalar = GAInputScalarForGlyph(entry.unicodeScalars);
+- (void)applyGridGlyphID:(NSNumber *)glyphID navigationOrigin:(GAGlyphNavigationStep *)origin {
+    NSArray<NSNumber *> *glyphIDs = @[glyphID];
+    NSNumber *scalar = GAInputScalarForGlyph([self.fontDocument unicodeScalarsForGlyphIDs:glyphIDs]);
     BOOL needsSelection = scalar == nil;
     if (needsSelection) {
         // The clicked glyph has no Unicode mapping of its own. Borrow the first
         // mapping from its replacement set and pin the clicked glyph with a run.
-        scalar = [self.fontDocument unicodeScalarForReplacementOfGlyph:entry.glyphID];
+        scalar = [self.fontDocument unicodeScalarForReplacementOfGlyph:glyphID];
     }
     NSString *string = scalar != nil ? GAStringFromUnicodeScalars(@[scalar]) : @"\uFFFD";
     if (!string.length) return;
-    NSArray<NSNumber *> *glyphIDs = @[entry.glyphID];
     GAGlyphSelection *selection;
     if (needsSelection) {
         selection = [[GAGlyphSelection alloc] initWithSourceText:string

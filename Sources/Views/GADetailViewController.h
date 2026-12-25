@@ -28,11 +28,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
 - (BOOL)performPreviewScrollCommand:(nullable SEL)command;
-@property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(GAAllGlyphEntry *entry);
+@property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(NSNumber *glyphID);
 @property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
-@property(nonatomic, copy, nullable) void (^onAllGlyphPressed)(GAAllGlyphEntry *entry, NSRect rect, NSView *view);
+@property(nonatomic, copy, nullable) void (^onAllGlyphPressed)(NSNumber *glyphID, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onMultiGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)setVariant:(nullable GAGlyphVariant *)variant;
@@ -53,7 +53,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
                                              forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;
-- (nullable GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+- (nullable NSNumber *)neighborOfGridGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                                rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;
 - (void)setTextAlignment:(NSTextAlignment)alignment;
 - (void)setBaseWritingDirection:(NSWritingDirection)direction;

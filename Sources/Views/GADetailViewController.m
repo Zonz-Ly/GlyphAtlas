@@ -146,15 +146,15 @@
     self.allGlyphsView.onDismissGlyphPopover = self.multiView.onDismissGlyphPopover = ^{
         if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover();
     };
-    self.allGlyphsView.onGlyphPressed = ^(GAAllGlyphEntry *entry, NSRect rect, NSView *view) {
-        if (weakSelf.onAllGlyphPressed) weakSelf.onAllGlyphPressed(entry, rect, view);
+    self.allGlyphsView.onGlyphPressed = ^(NSNumber *glyphID, NSRect rect, NSView *view) {
+        if (weakSelf.onAllGlyphPressed) weakSelf.onAllGlyphPressed(glyphID, rect, view);
     };
     self.multiView.onGlyphPressed = ^(GAGlyphLayoutRun *hit, NSRect rect, NSView *view) {
         if (weakSelf.onMultiGlyphPressed) weakSelf.onMultiGlyphPressed(hit, rect, view);
     };
-    self.allGlyphsView.onGlyphDoubleClick = ^(GAAllGlyphEntry *entry) {
+    self.allGlyphsView.onGlyphDoubleClick = ^(NSNumber *glyphID) {
         if (weakSelf.onAllGlyphDoubleClick != nil) {
-            weakSelf.onAllGlyphDoubleClick(entry);
+            weakSelf.onAllGlyphDoubleClick(glyphID);
         }
     };
     self.multiView.onGlyphSelected = ^(GAGlyphLayoutRun *hit, BOOL doubleClick) {
@@ -446,9 +446,9 @@
     return [self.multiView neighborOfGlyphHit:hit rect:rect forward:forward neighborRect:neighborRect];
 }
 
-- (GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+- (NSNumber *)neighborOfGridGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                        rect:(NSRect *)rect inView:(NSView **)view {
-    return [self.allGlyphsView neighborOfEntry:entry keyCode:keyCode rect:rect inView:view];
+    return [self.allGlyphsView neighborOfGlyphID:glyphID keyCode:keyCode rect:rect inView:view];
 }
 
 - (GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range {

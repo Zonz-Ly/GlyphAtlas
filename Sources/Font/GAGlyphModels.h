@@ -29,12 +29,6 @@ FOUNDATION_EXPORT NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphIDs);
 @property (nonatomic, readonly) CTFontRef font;
 @end
 
-/// Minimal glyph inventory used by the all-glyphs grid.
-@interface GAAllGlyphEntry : NSObject
-@property (nonatomic, copy) NSNumber *glyphID;
-@property (nonatomic, copy) NSArray<NSNumber *> *unicodeScalars;
-@end
-
 /// Immutable candidate identity; positions and mutable labels are not part of it.
 @interface GAGlyphIdentity : NSObject <NSCopying, GAGlyphIdentityFields>
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;

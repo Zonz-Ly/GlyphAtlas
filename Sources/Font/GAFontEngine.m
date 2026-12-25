@@ -143,8 +143,7 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
     GAFontBox *_fontBox;
     GASubstitutionEngine *_substitutionEngine;
     GAGlyphLabels *_glyphLabels;
-    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *_unicodeMap;
-    NSArray<GAAllGlyphEntry *> *_allGlyphEntries;
+    GAGlyphInventory *_glyphInventory;
 }
 
 - (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor URL:(NSURL *)url {
@@ -195,8 +194,7 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
                                 hasTypoMetrics:hasTypoMetrics];
     if (source) {
         @synchronized(source) {
-            _unicodeMap = source->_unicodeMap;
-            _allGlyphEntries = source->_allGlyphEntries;
+            _glyphInventory = source->_glyphInventory;
         }
     }
     return self;
@@ -253,62 +251,10 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
     return [self positionVariant:variant content:content cancelled:cancelled] ? variant : nil;
 }
 
-- (NSDictionary<NSNumber *, NSArray<NSNumber *> *> *)unicodeMap {
-    @synchronized(self) {
-        if (_unicodeMap != nil) {
-            return _unicodeMap;
-        }
-
-        NSMutableDictionary<NSNumber *, NSMutableArray<NSNumber *> *> *map =
-            [NSMutableDictionary dictionary];
-        CFCharacterSetRef characterSet = CTFontCopyCharacterSet(_font);
-        if (characterSet != NULL) {
-            for (uint32_t scalar = 0; scalar <= 0x10FFFF; scalar++) {
-                // Native character sets report empty planes without scanning
-                // every scalar; nominal glyph mapping remains CoreText-owned.
-                if ((scalar & 0xFFFF) == 0 &&
-                    !CFCharacterSetHasMemberInPlane(characterSet, scalar >> 16)) {
-                    scalar += 0xFFFF;
-                    continue;
-                }
-                if (scalar >= 0xD800 && scalar <= 0xDFFF) {
-                    continue;
-                }
-                if (!CFCharacterSetIsLongCharacterMember(characterSet, scalar)) {
-                    continue;
-                }
-
-                UniChar units[2];
-                CFIndex length = CFStringGetSurrogatePairForLongCharacter(scalar, units) ? 2 : 1;
-
-                CGGlyph glyphs[2] = {0, 0};
-                if (!CTFontGetGlyphsForCharacters(_font, units, glyphs, length)) {
-                    continue;
-                }
-                if (glyphs[0] == 0) {
-                    continue;
-                }
-                NSNumber *key = @(glyphs[0]);
-                NSMutableArray<NSNumber *> *scalars = map[key];
-                if (scalars == nil) {
-                    scalars = [NSMutableArray array];
-                    map[key] = scalars;
-                }
-                [scalars addObject:@(scalar)];
-            }
-            CFRelease(characterSet);
-        }
-
-        NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *frozen =
-            [NSMutableDictionary dictionaryWithCapacity:map.count];
-        [map enumerateKeysAndObjectsUsingBlock:^(NSNumber *key,
-                                                 NSMutableArray<NSNumber *> *value,
-                                                 BOOL *stop) {
-            (void)stop;
-            frozen[key] = [value copy];
-        }];
-        _unicodeMap = [frozen copy];
-        return _unicodeMap;
+- (GAGlyphInventory *)glyphInventory {
+    @synchronized (self) {
+        if (!_glyphInventory) _glyphInventory = [[GAGlyphInventory alloc] initWithFont:_font];
+        return _glyphInventory;
     }
 }
 
@@ -319,12 +265,11 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
 
 - (NSArray<NSNumber *> *)unicodeScalarsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs {
     if (!glyphIDs.count) return @[];
-    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *map = self.unicodeMap;
-    // unicodeMap already stores unique aliases in ascending scalar order.
-    if (glyphIDs.count == 1) return map[glyphIDs.firstObject] ?: @[];
+    GAGlyphInventory *inventory = self.glyphInventory;
+    if (glyphIDs.count == 1) return [inventory scalarsForGlyph:glyphIDs.firstObject];
     NSMutableSet<NSNumber *> *scalars = [NSMutableSet set];
     for (NSNumber *glyph in glyphIDs)
-        [scalars addObjectsFromArray:map[glyph] ?: @[]];
+        [scalars addObjectsFromArray:[inventory scalarsForGlyph:glyph]];
     return [scalars.allObjects sortedArrayUsingSelector:@selector(compare:)];
 }
 
@@ -633,26 +578,6 @@ static void GAPublishVariantBuilders(NSMapTable *builders) {
     return [_substitutionEngine glyphOutputsForFeatureTag:tag cancelled:cancelled];
 }
 
-- (NSArray<GAAllGlyphEntry *> *)allGlyphEntries {
-    @synchronized(self) {
-        if (_allGlyphEntries != nil) {
-            return _allGlyphEntries;
-        }
-        NSDictionary<NSNumber *, NSArray<NSNumber *> *> *map = [self unicodeMap];
-        CFIndex glyphCount = CTFontGetGlyphCount(_font);
-        NSMutableArray<GAAllGlyphEntry *> *entries =
-            [NSMutableArray arrayWithCapacity:(NSUInteger)MAX(0, glyphCount)];
-        for (CFIndex glyph = 0; glyph < glyphCount; glyph++) {
-            GAAllGlyphEntry *entry = [[GAAllGlyphEntry alloc] init];
-            entry.glyphID = @(glyph);
-            entry.unicodeScalars = map[@(glyph)] ?: @[];
-            [entries addObject:entry];
-        }
-        _allGlyphEntries = [entries copy];
-        return _allGlyphEntries;
-    }
-}
-
 - (NSNumber *)verticalSubstituteForGlyph:(CGGlyph)glyph {
     return [_substitutionEngine verticalGlyph:glyph];
 }
@@ -735,16 +660,9 @@ static CGFloat GAAdvanceWidthInFontUnits(GAFontBox *fontBox, const CGGlyph *glyp
     return width;
 }
 
-+ (GAGlyphPage)pageForVariant:(GAGlyphVariant *)variant
-           usesVerticalMetrics:(BOOL)usesVerticalMetrics {
-    NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
-    NSUInteger count = glyphIDs.count;
-    if (count == 0) {
-        return (GAGlyphPage){0};
-    }
-    CGGlyph singleGlyph;
-    CGGlyph *glyphs = GAGlyphsForIDs(glyphIDs, count, &singleGlyph);
-    CTFontRef font = variant.fontBox.font;
+static GAGlyphPage GAPageForGlyphs(GAFontBox *fontBox, const CGGlyph *glyphs, NSUInteger count,
+                                   GAGlyphVariant *variant, BOOL usesVerticalMetrics) {
+    CTFontRef font = fontBox.font;
     CGFloat unitsPerEm = CTFontGetUnitsPerEm(font);
     CGFloat shapeToUnits = unitsPerEm / GAFontShapingSize;
 
@@ -754,7 +672,7 @@ static CGFloat GAAdvanceWidthInFontUnits(GAFontBox *fontBox, const CGGlyph *glyp
                      CGRectGetMinY(ink) * shapeToUnits,
                      CGRectGetWidth(ink) * shapeToUnits,
                      CGRectGetHeight(ink) * shapeToUnits);
-    BOOL hasVertical = usesVerticalMetrics && variant.fontBox.hasVerticalMetrics;
+    BOOL hasVertical = usesVerticalMetrics && fontBox.hasVerticalMetrics;
     BOOL positioned = count > 1 && variant.positions.count == count;
     CGGlyph base = glyphs[positioned ? variant.sequenceMetrics.baseIndex : 0];
     CGFloat originUnits = 0;
@@ -766,10 +684,10 @@ static CGFloat GAAdvanceWidthInFontUnits(GAFontBox *fontBox, const CGGlyph *glyp
         CTFontGetVerticalTranslationsForGlyphs(font, &base, &translation, 1);
         originUnits = -translation.height * shapeToUnits;
     }
-    CGFloat width = positioned ? variant.sequenceMetrics.advance : GAAdvanceWidthInFontUnits(variant.fontBox, glyphs, count);
+    CGFloat width = positioned ? variant.sequenceMetrics.advance : GAAdvanceWidthInFontUnits(fontBox, glyphs, count);
     CGFloat height;
-    BOOL hasTypoMetrics = variant.fontBox.hasTypoMetrics;
-    CGFloat typoDescender = fabs(variant.fontBox.typoDescender);
+    BOOL hasTypoMetrics = fontBox.hasTypoMetrics;
+    CGFloat typoDescender = fabs(fontBox.typoDescender);
     CGFloat baseline;
     if (hasVertical) {
         // A horizontal sequence uses the base glyph's vertical cell only once.
@@ -780,16 +698,32 @@ static CGFloat GAAdvanceWidthInFontUnits(GAFontBox *fontBox, const CGGlyph *glyp
     } else if (hasTypoMetrics) {
         // The horizontal page ignores vmtx and prefers OS/2 typo metrics.
         // Some fonts store the descender as a positive depth.
-        height = variant.fontBox.typoAscender + typoDescender;
+        height = fontBox.typoAscender + typoDescender;
         baseline = typoDescender;
     } else {
         CGFloat descent = CTFontGetDescent(font);
         height = (CTFontGetAscent(font) + descent) * shapeToUnits;
         baseline = descent * shapeToUnits;
     }
-    if (count != 1) free(glyphs);
-
     return (GAGlyphPage){CGSizeMake(width, height), baseline, ink};
+}
+
++ (GAGlyphPage)pageForGlyph:(CGGlyph)glyph fontBox:(GAFontBox *)fontBox {
+    return GAPageForGlyphs(fontBox, &glyph, 1, nil, NO);
+}
+
++ (GAGlyphPage)pageForVariant:(GAGlyphVariant *)variant
+           usesVerticalMetrics:(BOOL)usesVerticalMetrics {
+    NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
+    NSUInteger count = glyphIDs.count;
+    if (count == 0) {
+        return (GAGlyphPage){0};
+    }
+    CGGlyph singleGlyph;
+    CGGlyph *glyphs = GAGlyphsForIDs(glyphIDs, count, &singleGlyph);
+    GAGlyphPage page = GAPageForGlyphs(variant.fontBox, glyphs, count, variant, usesVerticalMetrics);
+    if (count != 1) free(glyphs);
+    return page;
 }
 
 @end

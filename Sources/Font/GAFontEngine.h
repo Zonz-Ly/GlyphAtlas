@@ -1,4 +1,5 @@
 #import "GAGlyphModels.h"
+#import "GAGlyphInventory.h"
 #import "GAGlyphSelection.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -33,7 +34,7 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
                                cancelled:(BOOL (^ _Nullable)(void))cancelled;
 
 /// All GIDs in the font, including glyphs without Unicode mappings.
-- (NSArray<GAAllGlyphEntry *> *)allGlyphEntries;
+@property (nonatomic, readonly) GAGlyphInventory *glyphInventory;
 /// Inventory metadata and feature-output membership, without candidate discovery.
 - (nullable GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID
                                       cancelled:(BOOL (^_Nullable)(void))cancelled;
@@ -83,6 +84,9 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// Horizontal advance in font units. Positioned sequences use their final pen.
 /// Shares the page-width calculation without measuring ink or vertical metrics.
 + (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant;
+
+/// Horizontal page for a single unpositioned grid glyph.
++ (GAGlyphPage)pageForGlyph:(CGGlyph)glyph fontBox:(GAFontBox *)fontBox;
 
 /// Page, baseline and ink for a variant, in font units. With
 /// `usesVerticalMetrics` YES and vmtx/vhea present, the height is the current
