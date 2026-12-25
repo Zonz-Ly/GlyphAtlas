@@ -1,5 +1,5 @@
 #import "GAComparisonLayout.h"
-#import "GAMultiGlyphView.h"
+#import "GAGlyphTextLayout.h"
 #import "FontLayout/GASubstitutionEngine.h"
 
 // Extend only matching suffixes until each path is distinguishable.

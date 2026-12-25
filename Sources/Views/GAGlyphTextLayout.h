@@ -1,0 +1,38 @@
+#import <AppKit/AppKit.h>
+#import "GAGlyphHitMapping.h"
+
+@class GACharacterGroup, GAFontBox;
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// Both previews use the same native TextKit 2 runs, including repaired .notdef glyphs.
+FOUNDATION_EXPORT void GAConfigureGlyphTextView(NSTextView *view);
+FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
+
+/// Multi-character display construction, including explicit glyph choices.
+FOUNDATION_EXPORT CGGlyph GAGlyphForCharacter(unichar character, NSFont *font);
+FOUNDATION_EXPORT BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *text);
+FOUNDATION_EXPORT void GASeedSourceIndices(NSMutableArray<NSNumber *> * _Nullable indices, NSUInteger length);
+FOUNDATION_EXPORT void GASetFixedGlyphs(NSMutableAttributedString *display, NSMutableArray<NSNumber *> *indices,
+    NSRange range, NSArray<NSNumber *> *glyphIDs, NSString *base,
+    NSDictionary<NSAttributedStringKey, id> *attributes, BOOL vertical, GAFontBox *fontBox);
+FOUNDATION_EXPORT NSArray<GAGlyphLayoutRun *> *GALayoutGlyphRuns(NSTextView *view, NSMutableAttributedString *display,
+    NSFont *font, GAFontBox *fontBox, NSMutableArray<NSNumber *> *indices,
+    NSArray<NSValue *> *atomic, NSString *text, NSRange sourceRange);
+FOUNDATION_EXPORT void GAGetAttachmentExtents(NSTextLineFragment *line, CGFloat *top, CGFloat *bottom);
+FOUNDATION_EXPORT NSTextRange * _Nullable GATextRangeForSource(NSTextContentManager *content,
+    NSArray<NSNumber *> *indices, NSRange source);
+FOUNDATION_EXPORT NSUInteger GADisplayIndexAtPoint(NSTextView *view, NSPoint point, CGFloat firstBaselineOffset);
+
+/// Comparisons need only baselines while measuring. Visible previews also track source positions.
+typedef struct { CGFloat first, last; } GALineBaselines;
+FOUNDATION_EXPORT GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
+    NSMutableArray<NSNumber *> * _Nullable sourceIndices);
+FOUNDATION_EXPORT NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point,
+    NSArray<NSNumber *> *sourceIndices, NSString *text);
+FOUNDATION_EXPORT GAGlyphLayoutRun * _Nullable GAFontSampleGlyphAtIndex(NSTextView *view, NSString *text,
+    NSArray<NSNumber *> *sourceIndices, NSUInteger sourceIndex);
+FOUNDATION_EXPORT BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices,
+    NSUInteger sourceIndex, NSPoint *anchor);
+
+NS_ASSUME_NONNULL_END
