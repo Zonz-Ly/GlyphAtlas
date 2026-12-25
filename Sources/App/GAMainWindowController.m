@@ -566,7 +566,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         windowFrame.size = settings[@"windowSize"]
             ? NSSizeFromString(settings[@"windowSize"]) : GADefaultWindowSize;
         [window setFrame:windowFrame display:NO];
-        CGFloat sidebarWidth = settings[@"sidebarWidth"] ? [settings[@"sidebarWidth"] doubleValue] : 200;
+        CGFloat sidebarWidth = settings[@"sidebarWidth"] ? [settings[@"sidebarWidth"] doubleValue] : GAMinimumSidebarWidth;
         [self initializeSidebarWithWidth:sidebarWidth];
         if ([settings[@"sidebarHidden"] boolValue]) [self toggleSidebar];
         [self setGlyphNavigationEnabled:[settings[@"glyphNavigation"] boolValue]];
@@ -627,15 +627,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.titleFontNameField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                                      forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    // AppKit synchronizes item changes between toolbars with the same identifier.
     NSString *toolbarIdentifier = [@"GATitleToolbar." stringByAppendingString:NSUUID.UUID.UUIDString];
-    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:toolbarIdentifier];
-    toolbar.delegate = self;
-    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-    if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
-    window.toolbar = toolbar;
-    window.toolbarStyle = GAUsesMacOS26Layout()
-        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
+    window.toolbar = GAInputToolbar(toolbarIdentifier, self);
+    window.toolbarStyle = GAInputToolbarStyle(NO);
     if (@available(macOS 26.0, *)) {
         [self.sidebarViewController enableScrollEdgeEffectForSplitViewItem:sidebarItem];
     }
@@ -2688,8 +2682,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                                        fromView:self.fontTitleView];
         [self.sidebarViewController setSidebarContentTopPinned:YES];
     }
-    window.toolbarStyle = hidden || GAUsesMacOS26Layout()
-        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
+    window.toolbarStyle = GAInputToolbarStyle(hidden);
     GAUpdateSidebarInsets(self.splitViewController, hidden);
     [self.detailViewController setUsesToolbarSafeArea:hidden];
     if (!hidden) [self unpinSidebarTitle];
@@ -2836,10 +2829,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return item;
     }
     if ([itemIdentifier isEqualToString:GATextInputItem]) {
-        item.label = NSLocalizedString(@"Enter text", @"Enter text");
-        item.view = self.sidebarViewController.toolbarInputField;
-        if (@available(macOS 26.0, *)) item.bordered = YES;
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
+        GAConfigureInputItem(item, self.sidebarViewController.toolbarInputField);
         return item;
     }
     if ([itemIdentifier isEqualToString:GAVariationItem]) {

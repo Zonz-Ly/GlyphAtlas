@@ -119,11 +119,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 
 static const CGFloat GASidebarInactiveGlyphListAlpha = 0.37;
 
-static NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) {
-    NSUInteger start = MIN(selection.location, length);
-    return NSMakeRange(start, MIN(selection.length, length - start));
-}
-
 static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *text) {
     [storage beginEditing];
     [text enumerateAttributesInRange:NSMakeRange(0, text.length) options:0
@@ -145,8 +140,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
     self.inputField = self.sidebarInputField;
     self.inputEditor = [[GAGlyphInputEditor alloc] initWithTextKit2];
-    self.inputEditor.fieldEditor = YES;
-    self.inputEditor.allowsUndo = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(recordFieldEdit:)
         name:NSTextStorageWillProcessEditingNotification object:self.inputEditor.textStorage];
 }
@@ -187,9 +180,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     // pastes plain so external formatting cannot enter the field.
     BOOL wasSuppressed = self.suppressTextChangeCallback;
     self.suppressTextChangeCallback = YES;
-    editor.richText = NO;
-    editor.usesFontPanel = NO;
-    editor.typingAttributes = GAInputTextAttributes(font, color);
+    GAPrepareInputEditor(editor, font, color);
     self.suppressTextChangeCallback = wasSuppressed;
 
     NSTextStorage *storage = editor.textStorage;

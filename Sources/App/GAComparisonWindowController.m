@@ -219,7 +219,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSSize size = source ? previous.frame.size : (vertical ? NSMakeSize(1000, 750) : NSMakeSize(750, 1000));
     BOOL hidden = source ? source.sidebarHidden : ![defaults[@"showSidebar"] boolValue];
     CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
-    width = MIN(1000, MAX(200, width));
+    width = MIN(GAMaximumSidebarWidth, MAX(GAMinimumSidebarWidth, width));
     CGFloat extra = hidden ? 0 : width + 1;
     if (!source) size.width += extra;
     display = display ?: previous.screen ?: NSScreen.mainScreen;
@@ -242,8 +242,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     window.titleVisibility = NSWindowTitleHidden;
     _sidebarHidden = hidden;
     _sidebarWidth = width;
-    window.toolbarStyle = hidden || GAUsesMacOS26Layout()
-        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
+    window.toolbarStyle = GAInputToolbarStyle(hidden);
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _fontReadQueue = dispatch_queue_create("com.zonz.GlyphAtlas.comparison", DISPATCH_QUEUE_SERIAL);
     _loads = [NSMutableArray array];
@@ -276,8 +275,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _inputWidthLimit = [_toolbarInput.widthAnchor constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
     _inputWidthLimit.active = YES;
     _inputEditor = [[GAComparisonInputEditor alloc] initWithTextKit2];
-    _inputEditor.fieldEditor = YES;
-    _inputEditor.allowsUndo = YES;
     _inputEditor.inputUndoManager = window.undoManager;
     _input.attributedStringValue = GAFieldTextFromModelText([[NSAttributedString alloc] initWithString:_inputText],
         _input.font, NSColor.controlTextColor);
@@ -286,11 +283,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(undoDidChange:)
             name:name object:window.undoManager];
     window.delegate = self;
-    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:NSUUID.UUID.UUIDString];
-    toolbar.delegate = self;
-    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-    if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
-    window.toolbar = toolbar;
+    window.toolbar = GAInputToolbar(NSUUID.UUID.UUIDString, self);
     if (@available(macOS 26.0, *)) [_sidebar enableScrollEdgeEffectForSplitViewItem:sidebarItem];
     GAUpdateSidebarInsets(_split, hidden);
     [_sidebar prepareInputLayout];
@@ -416,8 +409,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     self.input.editable = YES;
     self.input.selectable = YES;
     self.input.attributedStringValue = self.inputEditor.textStorage;
-    window.toolbarStyle = hidden || GAUsesMacOS26Layout()
-        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
+    window.toolbarStyle = GAInputToolbarStyle(hidden);
     GAUpdateSidebarInsets(self.split, hidden);
     if (!hidden) [self.sidebar setSidebarContentTopPinned:NO];
     NSToolbar *toolbar = window.toolbar;
@@ -453,8 +445,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         BOOL hiddenTable = hidden && window.firstResponder == self.sidebar.tableView;
         if (window.firstResponder != window && !hiddenTable) return;
         if (editing && [window makeFirstResponder:self.input]) {
-            NSUInteger start = MIN(range.location, self.inputEditor.string.length);
-            self.inputEditor.selectedRange = NSMakeRange(start, MIN(range.length, self.inputEditor.string.length - start));
+            self.inputEditor.selectedRange = GAClampedInputSelection(range, self.inputEditor.string.length);
         } else if (leavingTable || hiddenTable) [window makeFirstResponder:self.list];
     };
     if (window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
@@ -510,10 +501,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         add.accessibilityLabel = item.label;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {
-        item.label = GAInputPlaceholder();
-        item.view = self.toolbarInput;
-        if (@available(macOS 26.0, *)) item.bordered = YES;
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
+        GAConfigureInputItem(item, self.toolbarInput);
     } else return nil;
     return item;
 }
@@ -1474,9 +1462,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)prepareInputEditor {
-    self.inputEditor.richText = NO;
-    self.inputEditor.usesFontPanel = NO;
-    self.inputEditor.typingAttributes = GAInputTextAttributes(self.input.font, NSColor.controlTextColor);
+    GAPrepareInputEditor(self.inputEditor, self.input.font, NSColor.controlTextColor);
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)notification {

@@ -67,6 +67,17 @@ NS_INLINE NSDictionary<NSAttributedStringKey, id> *GAInputTextAttributes(NSFont 
     return @{NSFontAttributeName: font, NSForegroundColorAttributeName: color};
 }
 
+NS_INLINE void GAPrepareInputEditor(NSTextView *editor, NSFont *font, NSColor *color) {
+    editor.richText = NO;
+    editor.usesFontPanel = NO;
+    editor.typingAttributes = GAInputTextAttributes(font, color);
+}
+
+NS_INLINE NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) {
+    NSUInteger start = MIN(selection.location, length);
+    return NSMakeRange(start, MIN(selection.length, length - start));
+}
+
 /// Convert between the editor and the model, keeping the sidebar style, selections and source IDs.
 FOUNDATION_EXPORT NSMutableAttributedString *
 GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font, NSColor *color);

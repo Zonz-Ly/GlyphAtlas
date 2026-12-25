@@ -353,7 +353,11 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 }
 
 - (instancetype)initWithTextKit2 {
-  if ((self = [super initWithTextKit2])) self.textContentStorage.delegate = self;
+  if ((self = [super initWithTextKit2])) {
+    self.textContentStorage.delegate = self;
+    self.fieldEditor = YES;
+    self.allowsUndo = YES;
+  }
   return self;
 }
 

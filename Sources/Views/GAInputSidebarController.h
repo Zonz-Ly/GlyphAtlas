@@ -2,6 +2,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+static const CGFloat GAMinimumSidebarWidth = 200, GAMaximumSidebarWidth = 1000;
+
+FOUNDATION_EXPORT NSToolbar *GAInputToolbar(NSString *identifier, id<NSToolbarDelegate> delegate);
+FOUNDATION_EXPORT NSWindowToolbarStyle GAInputToolbarStyle(BOOL sidebarHidden);
+FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _Nullable field);
+
 /// Shared sidebar chrome. Subclasses supply the table contents and input delegate.
 @interface GAInputSidebarController : NSViewController <NSTableViewDataSource, NSTableViewDelegate>
 @property (nonatomic, readonly) GASearchField *sidebarInputField;

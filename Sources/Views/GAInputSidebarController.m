@@ -2,11 +2,32 @@
 #import "GAAppKit.h"
 #import "GAGlyphList.h"
 
+// Each window needs its own identifier so AppKit keeps toolbar changes local.
+NSToolbar *GAInputToolbar(NSString *identifier, id<NSToolbarDelegate> delegate) {
+    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:identifier];
+    toolbar.delegate = delegate;
+    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+    if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
+    return toolbar;
+}
+
+NSWindowToolbarStyle GAInputToolbarStyle(BOOL hidden) {
+    return hidden || GAUsesMacOS26Layout()
+        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
+}
+
+void GAConfigureInputItem(NSToolbarItem *item, NSTextField *field) {
+    item.label = GAInputPlaceholder();
+    item.view = field;
+    if (@available(macOS 26.0, *)) item.bordered = YES;
+    item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
+}
+
 NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar, NSViewController *detail, BOOL hidden) {
     NSSplitViewController *split = [NSSplitViewController new];
     NSSplitViewItem *item = [NSSplitViewItem sidebarWithViewController:sidebar];
-    item.minimumThickness = 200;
-    item.maximumThickness = 1000;
+    item.minimumThickness = GAMinimumSidebarWidth;
+    item.maximumThickness = GAMaximumSidebarWidth;
     item.canCollapse = NO;
     item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
     item.collapsed = hidden;
