@@ -268,6 +268,14 @@ NSMenuItem *GAAddVerticalLayoutItem(NSMenu *menu, id target) {
 
 static NSString *const GAComparisonsKey = @"GAComparisons";
 static NSString *const GAComparisonOrderKey = @"GAComparisonOrder";
+
+// Sidebars only need counts in display order. Build them once per change.
+static NSArray<NSNumber *> *GAComparisonCounts(NSArray<NSString *> *names, NSDictionary *saved) {
+    NSMutableArray *counts = [NSMutableArray arrayWithCapacity:names.count];
+    for (NSString *name in names) [counts addObject:@([saved[name][@"fonts"] count])];
+    return counts.copy;
+}
+
 @interface GAComparisonMenu : NSMenu
 @property (nonatomic) BOOL deleting;
 @property (nonatomic, weak) GAComparisonWindowController *owner;
@@ -485,8 +493,9 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
     controller.sidebar.performAction = ^(GAComparisonListAction action, NSString *name) {
         [weakSelf performListAction:action named:name inComparison:weakController];
     };
-    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
-    [controller reloadListNames:[self orderedComparisonNames:saved] lists:saved];
+    NSDictionary *saved = self.comparisonSnapshots;
+    NSArray *names = [self orderedComparisonNames:saved];
+    [controller reloadListNames:names counts:GAComparisonCounts(names, saved)];
     controller.addFonts = ^(NSArray<NSURL *> *urls, GAComparisonInsertion *insertion) {
         if (urls.count) [weakSelf readURLs:urls saved:nil addingTo:weakController at:insertion from:nil];
         else [weakSelf showFontOpenPanelAddingTo:weakController directory:nil restoringFrame:nil];
@@ -731,7 +740,11 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
                      : NSLocalizedString(@"Save Comparison…", @"Save ordered fonts");
 }
 
-- (NSArray<NSString *> *)orderedComparisonNames:(NSDictionary *)saved {
+- (NSDictionary<NSString *, NSDictionary *> *)comparisonSnapshots {
+    return [self.preferences dictionaryForKey:GAComparisonsKey] ?: @{};
+}
+
+- (NSMutableArray<NSString *> *)orderedComparisonNames:(NSDictionary *)saved {
     NSMutableArray *names = [NSMutableArray array];
     for (NSString *name in [self.preferences arrayForKey:GAComparisonOrderKey])
         if (saved[name]) [names addObject:name];
@@ -739,7 +752,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 }
 
 - (void)storeComparisons:(NSDictionary *)lists newest:(NSString *)name {
-    NSMutableArray *order = [[self orderedComparisonNames:lists] mutableCopy];
+    NSMutableArray *order = [self orderedComparisonNames:lists];
     if (name) {
         [order removeObject:name];
         [order insertObject:name atIndex:0];
@@ -750,14 +763,17 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 - (void)storeComparisons:(NSDictionary *)lists order:(NSArray<NSString *> *)order {
     [self.preferences setObject:lists forKey:GAComparisonsKey];
     [self.preferences setObject:order forKey:GAComparisonOrderKey];
+    if (!self.comparisons.count) return;
+    NSArray *names = order.copy;
+    NSArray *counts = GAComparisonCounts(names, lists);
     for (GAComparisonWindowController *window in self.comparisons)
-        [window reloadListNames:order lists:lists];
+        [window reloadListNames:names counts:counts];
 }
 
 - (void)populateComparisonMenu:(GAComparisonMenu *)menu {
     [menu removeAllItems];
     GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
-    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
+    NSDictionary *saved = self.comparisonSnapshots;
     NSArray *names = [self orderedComparisonNames:saved];
     if (menu.deleting) {
         if (names.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Comparisons", @"Delete all lists"),
@@ -807,9 +823,8 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     return menu.owner ?: self.activeComparison;
 }
 
-- (NSSet<NSString *> *)comparisonNamesInUse {
-    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
-    NSMutableSet *names = [NSMutableSet setWithArray:saved.allKeys ?: @[]];
+- (NSSet<NSString *> *)comparisonNamesIncludingLists:(NSDictionary *)saved {
+    NSMutableSet *names = [NSMutableSet setWithArray:saved.allKeys];
     for (GAComparisonWindowController *controller in self.comparisons) [names addObject:controller.window.title];
     return names;
 }
@@ -824,8 +839,9 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     GAComparisonWindowController *source = self.activeComparison;
     if (!source.hasFonts) return;
     GAComparisonMenu *menu = [GAComparisonMenu new];
-    GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source menu:menu
-                                                                               avoidingNames:self.comparisonNamesInUse];
+    NSSet *names = [self comparisonNamesIncludingLists:self.comparisonSnapshots];
+    GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source
+                                                                                         menu:menu avoidingNames:names];
     [self showComparison:copy menu:menu];
 }
 
@@ -839,9 +855,11 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 
 - (void)saveComparison:(GAComparisonWindowController *)owner saveAs:(BOOL)saveAs {
     if (!owner.canSaveList || ![owner.sidebar commitRenamingForSave]) return;
-    GASavedComparison *list = GAComparisonSaveTarget(owner, [self.preferences dictionaryForKey:GAComparisonsKey]);
+    NSDictionary *saved = self.comparisonSnapshots;
+    GASavedComparison *list = GAComparisonSaveTarget(owner, saved);
     if (saveAs || !list) {
-        [self promptForComparisonName:owner savingAs:list != nil];
+        NSString *suggestion = list ? [owner nextTitleAvoidingNames:[self comparisonNamesIncludingLists:saved]] : nil;
+        [self promptForComparisonName:owner suggestion:suggestion];
         return;
     }
     // A partial restore never presented the missing rows for the user to remove.
@@ -850,10 +868,9 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     [self saveSnapshot:snapshot as:nil forComparison:owner replacing:version];
 }
 
-- (void)promptForComparisonName:(GAComparisonWindowController *)owner savingAs:(BOOL)savingAs {
-    NSString *suggestion = savingAs ? [owner nextTitleAvoidingNames:self.comparisonNamesInUse] : nil;
+- (void)promptForComparisonName:(GAComparisonWindowController *)owner suggestion:(NSString *)suggestion {
     NSAlert *alert = [NSAlert new];
-    alert.messageText = GAComparisonNamingTitle(savingAs);
+    alert.messageText = GAComparisonNamingTitle(suggestion != nil);
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
     field.stringValue = suggestion ?: owner.window.title;
     alert.accessoryView = field;
@@ -894,7 +911,7 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
     NSString *name = explicitName ?: owner.savedList.name;
     // Other windows can save while the sheet is open. Only replace the version
     // the user confirmed, and merge the snapshot into the latest collection.
-    NSDictionary *lists = [self.preferences dictionaryForKey:GAComparisonsKey];
+    NSDictionary *lists = self.comparisonSnapshots;
     NSDictionary *saved = lists[name];
     if (saved && !GASameComparisonContents(saved, snapshot) && !GASameComparisonContents(saved, confirmed)) {
         NSAlert *replace = [NSAlert new];
@@ -918,7 +935,7 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
         }];
         return;
     }
-    NSMutableDictionary *updated = lists.mutableCopy ?: [NSMutableDictionary dictionary];
+    NSMutableDictionary *updated = lists.mutableCopy;
     updated[name] = snapshot;
     [self storeComparisons:updated newest:name];
     [owner didSaveList:[self liveListNamed:name snapshot:snapshot]];
@@ -934,10 +951,9 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
 
 - (void)createListWithSnapshot:(NSDictionary *)snapshot inComparison:(GAComparisonWindowController *)owner {
     if (!owner) return;
-    NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy]
-        ?: [NSMutableDictionary dictionary];
+    NSMutableDictionary *lists = self.comparisonSnapshots.mutableCopy;
     NSString *name = NSLocalizedString(@"Untitled List", @"Default name for an empty comparison");
-    NSSet *names = self.comparisonNamesInUse;
+    NSSet *names = [self comparisonNamesIncludingLists:lists];
     if ([names containsObject:name]) {
         name = [GAComparisonWindowController nextTitle:name numbered:NO avoidingNames:names];
         NSMutableDictionary *numbered = snapshot.mutableCopy;
@@ -951,8 +967,8 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
 }
 
 - (void)renameList:(NSString *)old to:(NSString *)newName {
-    NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy];
-    NSMutableArray *order = [[self orderedComparisonNames:lists] mutableCopy];
+    NSMutableDictionary *lists = self.comparisonSnapshots.mutableCopy;
+    NSMutableArray *order = [self orderedComparisonNames:lists];
     NSUInteger index = [order indexOfObject:old];
     if (index == NSNotFound || !newName.length || lists[newName]) return;
     NSMutableDictionary *value = [lists[old] mutableCopy];
@@ -967,12 +983,12 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
 
 - (void)performListAction:(GAComparisonListAction)action named:(NSString *)name
              inComparison:(GAComparisonWindowController *)owner {
-    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
+    NSDictionary *saved = self.comparisonSnapshots;
     NSDictionary *snapshot = saved[name];
     if (!snapshot) return;
     if (action == GAListDuplicate) {
         NSString *copy = [GAComparisonWindowController nextTitle:name numbered:[snapshot[@"numberedTitle"] boolValue]
-                                                   avoidingNames:self.comparisonNamesInUse];
+                                                   avoidingNames:[self comparisonNamesIncludingLists:saved]];
         NSMutableDictionary *value = snapshot.mutableCopy, *lists = saved.mutableCopy;
         value[@"numberedTitle"] = @YES;
         lists[copy] = value;

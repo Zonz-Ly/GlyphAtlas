@@ -181,9 +181,7 @@
     if (movement == NSReturnTextMovement) [self.tableView.window makeFirstResponder:self.tableView];
 }
 
-- (void)reloadNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists {
-    NSMutableArray *counts = [NSMutableArray arrayWithCapacity:names.count];
-    for (NSString *name in names) [counts addObject:@([lists[name][@"fonts"] count])];
+- (void)reloadNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
     if ([self.names isEqual:names] && [self.counts isEqual:counts]) return;
     // Never apply the field editor to a different row after a cross-window update.
     [self cancelRenaming];

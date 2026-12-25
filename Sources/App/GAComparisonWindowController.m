@@ -375,8 +375,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return self.sidebarHidden || self.sidebarTransition ? self.sidebarWidth : NSWidth(self.sidebar.view.frame);
 }
 
-- (void)reloadListNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists {
-    [self.sidebar reloadNames:names lists:lists];
+- (void)reloadListNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
+    [self.sidebar reloadNames:names counts:counts];
     if (self.savedList && ![self.window.title isEqual:self.savedList.name])
         [self useSavedList:self.savedList baseline:self.baseline];
     [self syncSidebarSelection];

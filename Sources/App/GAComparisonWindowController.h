@@ -27,7 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
 - (void)toggleSidebar;
 @property (nonatomic, copy) void (^createList)(NSDictionary *snapshot);
-- (void)reloadListNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists;
+- (void)reloadListNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
 - (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
