@@ -33,7 +33,7 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 
 // Private interface between the AppKit views and their window controller.
 @interface GAComparisonWindowController () <NSUserInterfaceValidations>
-@property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
+@property (nonatomic, copy) NSArray<GAComparisonSample *> *displaySamples;
 @property (nonatomic, strong, nullable) GAComparisonSample *pinnedSample;
 @property (nonatomic, strong, nullable) GAComparisonSample *comparisonSample;
 @property (nonatomic, strong) GAComparisonList *list;

@@ -116,7 +116,9 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
     NSSearchFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
-@property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *samples;
+// Committed orders are immutable. Undo and in-flight layout can hold the
+// same array while a drag changes only its private preview.
+@property (nonatomic, copy) NSArray<GAComparisonSample *> *samples;
 @property (nonatomic, strong) NSNumber *positionBeforePin;
 @property (nonatomic, copy) NSString *sourceName;
 @property (nonatomic, copy) NSString *duplicateTitle;
@@ -706,8 +708,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     NSArray *previous = self.displaySamples;
     self.displaySamples = [self rowsForDisplay];
     // Reordering the same rows doesn't change their labels or common size.
-    BOOL reordered = previous.count == self.displaySamples.count &&
-        [[NSSet setWithArray:previous] isEqualToSet:[NSSet setWithArray:self.displaySamples]];
+    BOOL reordered = previous == self.displaySamples || (previous.count == self.displaySamples.count &&
+        [[NSSet setWithArray:previous] isEqualToSet:[NSSet setWithArray:self.displaySamples]]);
     if (!reordered || pathsChanged) [GAComparisonSample updateSourceLabels:self.displaySamples];
     [self updateColumnInset:self.scroll.contentSize.width];
     [self.list reloadData];
@@ -815,11 +817,11 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return position;
 }
 
-- (NSArray *)samplesForChoices:(NSArray<GAFontChoice *> *)choices {
+- (NSArray<GAComparisonSample *> *)samplesForChoices:(NSArray<GAFontChoice *> *)choices {
     NSMutableArray *samples = [NSMutableArray arrayWithCapacity:choices.count];
     for (GAFontChoice *choice in choices)
         [samples addObject:[[GAComparisonSample alloc] initWithChoice:choice]];
-    return samples;
+    return samples.copy;
 }
 
 // An import and its undo/redo can swap the row behind the same visible pin.
@@ -838,7 +840,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (void)loadSamples:(NSArray *)samples keepingComparison:(BOOL)keep matchingPinIn:(NSArray *)incoming {
     self.positionBeforePin = nil;
-    self.samples = samples.mutableCopy;
+    self.samples = samples;
     // Resolve old and incoming rows together at commit time, including a
     // reference carried from another list and rows retained only by undo.
     GAComparisonSample *pin = self.pinnedSample;
@@ -953,7 +955,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         case GAComparisonMoveFont: action = NSLocalizedString(@"Move Font", @"Undo moving a comparison font"); break;
         case GAComparisonSwitchList: action = NSLocalizedString(@"Switch List", @"Undo switching comparison lists"); break;
     }
-    NSArray *rows = self.samples.copy;
+    NSArray *rows = self.samples;
     NSArray *loads = self.recordedLoads;
     // AppKit has already moved the selection to the drop slot, but displaySamples
     // still has the original order until the move is committed.
@@ -1733,7 +1735,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             [self showCurrentFitRefreshingLayout:YES];
         } else {
             [self.fits removeObjectForKey:depth];
-            [self measureSamples:self.displaySamples.copy from:0 skipping:nil fit:cached depth:depth];
+            [self measureSamples:self.displaySamples from:0 skipping:nil fit:cached depth:depth];
         }
         return;
     }
@@ -1741,8 +1743,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     GAComparisonFit *fit = [[GAComparisonFit alloc] initWithArea:area vertical:self.vertical];
     self.currentFit = fit;
     for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
-    // The snapshot also keeps a reorder during a measurement from skipping a font.
-    [self measureSamples:self.displaySamples.copy from:0 skipping:first fit:fit depth:depth];
+    [self measureSamples:self.displaySamples from:0 skipping:first fit:fit depth:depth];
 }
 
 - (void)measureSamples:(NSArray<GAComparisonSample *> *)samples from:(NSUInteger)start
@@ -2188,15 +2189,18 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         [self noteBrowsing];
         [self recordListChange:GAComparisonMoveFont];
         self.positionBeforePin = nil;
+        NSArray *display = self.dragPreview.copy;
         if (self.pinnedSample) {
             // Move past the same neighbor in the saved order. The pin stays
             // between its original neighbors, even when the drag crosses it.
             GAComparisonSample *neighbor = self.displaySamples[[self oppositeIndex:slots.firstIndex]];
             NSUInteger target = [self.samples indexOfObjectIdenticalTo:neighbor];
-            [self.samples removeObjectIdenticalTo:self.draggedSample];
-            [self.samples insertObject:self.draggedSample atIndex:target];
-        } else self.samples = self.dragPreview;
-        self.displaySamples = self.dragPreview;
+            NSMutableArray *rows = self.samples.mutableCopy;
+            [rows removeObjectIdenticalTo:self.draggedSample];
+            [rows insertObject:self.draggedSample atIndex:target];
+            self.samples = rows;
+        } else self.samples = display;
+        self.displaySamples = display;
         [self updateListEdited];
     }
     [self finishReordering:YES];
