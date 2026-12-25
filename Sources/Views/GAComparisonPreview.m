@@ -4,7 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 // Extend only matching suffixes until each path is distinguishable.
-static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> *paths) {
+static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *> *paths) {
     NSMutableDictionary *labels = [NSMutableDictionary dictionary];
     for (NSString *path in paths) labels[path] = path.lastPathComponent;
     while (YES) {
@@ -41,19 +41,22 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
 
 // Resolve each source once per refresh, including collections and variable fonts.
 + (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples {
-    NSMutableDictionary<NSArray *, NSURL *> *locations = [NSMutableDictionary dictionary];
+    // A single file can have several working links. Keep each opening URL
+    // separate without using pairs of URLs as equal-length array keys.
+    NSMutableDictionary *locations = [NSMutableDictionary dictionary];
     BOOL changed = NO;
     for (GAComparisonSample *sample in samples) {
         GAFontChoice *choice = sample.choice;
         NSURL *reference = choice.fileReference;
         if (!reference) continue;
-        NSArray *key = @[choice.url, reference];
-        NSURL *source = locations[key];
+        NSMutableDictionary *paths = locations[reference];
+        if (!paths) locations[reference] = paths = [NSMutableDictionary dictionary];
+        NSURL *source = paths[choice.url];
         if (!source) {
             source = choice.currentURL;
-            locations[key] = source;
+            paths[choice.url] = source;
         }
-        if ([choice.url.path isEqual:source.path]) continue;
+        if (source == choice.url || [choice.url.path isEqual:source.path]) continue;
         sample.choice = [[GAFontChoice alloc] initWithURL:source reference:reference
                                                resource:choice.resource instance:choice.instance];
         changed = YES;
@@ -115,37 +118,38 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
         if (!groups[title]) groups[title] = [NSMutableArray array];
         [groups[title] addObject:sample];
     }
-    for (NSArray<GAComparisonSample *> *group in groups.allValues) {
+    for (NSArray<GAComparisonSample *> *group in groups.objectEnumerator) {
         if (group.count < 2) continue;
         // Count distinct faces per path, not occurrences or VF instances.
-        NSCountedSet *paths = [NSCountedSet set];
-        NSMutableDictionary *faces = [NSMutableDictionary dictionary];
+        NSMutableDictionary *files = [NSMutableDictionary dictionary];
         for (GAComparisonSample *sample in group) {
-            NSArray *key = @[sample.choice.url.path, sample.choice.reference[@"face"]];
-            if (!faces[key]) {
-                [paths addObject:sample.choice.url.path];
-                faces[key] = [NSMutableArray array];
-            }
-            [faces[key] addObject:sample];
+            NSDictionary *ref = sample.choice.reference;
+            NSString *path = ref[@"file"], *face = ref[@"face"];
+            NSMutableDictionary *faces = files[path];
+            if (!faces) files[path] = faces = [NSMutableDictionary dictionary];
+            if (!faces[face]) faces[face] = [NSMutableArray array];
+            [faces[face] addObject:sample];
         }
-        if (paths.count > 1) [self updatePathLabels:group paths:paths];
-        for (NSArray<GAComparisonSample *> *face in faces.allValues) {
-            GAFontChoice *choice = face.firstObject.choice;
-            if ([paths countForObject:choice.url.path] > 1)
-                for (GAComparisonSample *sample in face) [sample appendSourceDetail:choice.reference[@"face"]];
-            [self appendAxisLabels:face];
+        if (files.count > 1) [self updatePathLabels:group paths:files.allKeys];
+        for (NSDictionary *faces in files.objectEnumerator) {
+            for (NSString *face in faces) {
+                NSArray *rows = faces[face];
+                if (faces.count > 1)
+                    for (GAComparisonSample *sample in rows) [sample appendSourceDetail:face];
+                [self appendAxisLabels:rows];
+            }
         }
     }
 }
 
-+ (void)updatePathLabels:(NSArray<GAComparisonSample *> *)group paths:(NSSet *)paths {
++ (void)updatePathLabels:(NSArray<GAComparisonSample *> *)group paths:(NSArray<NSString *> *)paths {
     NSDictionary *labels = GAFontPathLabels(paths);
     NSMutableSet *versions = [NSMutableSet set], *versionedPaths = [NSMutableSet set];
     for (GAComparisonSample *sample in group) {
         NSString *version = sample.choice.resource.versionNumber;
         if (!version) continue;
         [versions addObject:version];
-        [versionedPaths addObject:sample.choice.url.path];
+        [versionedPaths addObject:sample.choice.reference[@"file"]];
     }
     // A short label such as "2025/…" must still identify just one file.
     NSCountedSet *prefixes = [NSCountedSet set];
@@ -156,7 +160,7 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
             if ([label characterAtIndex:i] == '/') [prefixes addObject:[label substringToIndex:i + 1]];
     }
     for (GAComparisonSample *sample in group) {
-        NSString *label = labels[sample.choice.url.path];
+        NSString *label = labels[sample.choice.reference[@"file"]];
         sample.sourceLabel = label;
         if (versions.count > 1 && versionedPaths.count > 1)
             sample.versionLabel = sample.choice.resource.versionNumber;

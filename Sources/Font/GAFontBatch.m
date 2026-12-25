@@ -142,34 +142,52 @@ static GAFontChoice *GAChoiceAtSavedAxes(GAFontChoice *base, NSDictionary *axes)
         resource:base.resource instance:[base.resource instanceAtCoordinates:coords]];
 }
 
+// NSDictionary's default hash groups all three-field references together.
+// Keep full dictionary equality, but distribute instances by file, face and
+// coordinates. Axis order is immaterial, including after a preferences round trip.
+static CFHashCode GAFontReferenceHash(const void *key) {
+    NSDictionary *ref = (__bridge NSDictionary *)key;
+    NSUInteger hash = [ref[@"file"] hash] * 31 + [ref[@"face"] hash];
+    NSDictionary *axes = ref[@"axes"];
+    for (NSString *tag in axes) hash += tag.hash * [axes[tag] hash];
+    return hash;
+}
+
 + (instancetype)restoreReferences:(NSArray<NSDictionary *> *)references progress:(NSProgress *)progress {
-    NSMutableOrderedSet *files = [NSMutableOrderedSet orderedSet];
+    NSMutableOrderedSet<NSString *> *paths = [NSMutableOrderedSet orderedSet];
     for (NSDictionary *ref in references) {
         if (progress.cancelled) return nil;
-        [files addObject:[NSURL fileURLWithPath:ref[@"file"]]];
+        [paths addObject:ref[@"file"]];
     }
     // A saved file replaced by a folder must never trigger a recursive import.
-    NSMutableArray *urls = [NSMutableArray array];
-    for (NSURL *file in files) {
+    NSMutableArray *urls = [NSMutableArray arrayWithCapacity:paths.count];
+    for (NSString *path in paths) {
         if (progress.cancelled) return nil;
+        NSURL *file = [NSURL fileURLWithPath:path isDirectory:NO];
         if (!GAIsFontFolder(file)) [urls addObject:file];
     }
     GAFontBatch *batch = [self readURLs:urls progress:progress];
     if (!batch) return nil;
-    NSMutableDictionary *byID = [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSArray *, GAFontChoice *> *byFace = [NSMutableDictionary dictionary];
+    CFDictionaryKeyCallBacks keys = kCFTypeDictionaryKeyCallBacks;
+    keys.hash = GAFontReferenceHash;
+    NSMutableDictionary<NSDictionary *, GAFontChoice *> *byID = CFBridgingRelease(
+        CFDictionaryCreateMutable(NULL, 0, &keys, &kCFTypeDictionaryValueCallBacks));
+    NSMutableDictionary<NSString *, NSMutableDictionary *> *facesByFile = [NSMutableDictionary dictionary];
     for (GAFontChoice *choice in batch.choices) {
         if (progress.cancelled) return nil;
         NSDictionary *ref = choice.reference;
         byID[ref] = choice;
-        byFace[@[ref[@"file"], ref[@"face"]]] = choice;
+        NSString *file = ref[@"file"];
+        NSMutableDictionary *faces = facesByFile[file];
+        if (!faces) facesByFile[file] = faces = [NSMutableDictionary dictionary];
+        faces[ref[@"face"]] = choice;
     }
     NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:references.count];
     for (NSDictionary *ref in references) {
         if (progress.cancelled) return nil;
         GAFontChoice *choice = byID[ref];
         if (!choice) {
-            GAFontChoice *base = byFace[@[ref[@"file"], ref[@"face"]]];
+            GAFontChoice *base = facesByFile[ref[@"file"]][ref[@"face"]];
             choice = GAChoiceAtSavedAxes(base, ref[@"axes"]);
             if (!choice) continue;
             byID[ref] = choice;
