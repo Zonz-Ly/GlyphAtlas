@@ -16,6 +16,11 @@ static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
 static const CGFloat GADefaultPreviewDepth = 72;
 
+typedef struct {
+    CGFloat position; // Fractional row in reading order.
+    CGFloat fraction; // Leading edge, center or trailing edge of the scrolling area.
+} GAComparisonAnchor;
+
 typedef NS_ENUM(NSInteger, GAComparisonChange) {
     GAComparisonAddFonts,
     GAComparisonRemoveFont,
@@ -151,7 +156,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
 @property (nonatomic, copy) void (^pendingPosition)(GAComparisonWindowController *);
 @property (nonatomic, weak) GAComparisonSample *pendingSelection;
-@property (nonatomic) CGFloat pinchBoundary;
 @property (nonatomic, strong) dispatch_queue_t fontReadQueue;
 @property (nonatomic, strong) NSMutableArray<GAComparisonLoad *> *loads;
 @property (nonatomic, weak) GAComparisonLoad *pendingSwitch;
@@ -1597,14 +1601,17 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     self.list.selectionIndexPaths = path ? [NSSet setWithObject:path] : NSSet.set;
 }
 
+- (NSRect)contentRectAtPath:(NSIndexPath *)path {
+    NSCollectionViewLayoutAttributes *item = [self.flow layoutAttributesForItemAtIndexPath:path];
+    return item ? [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical] : NSZeroRect;
+}
+
 - (GAComparisonSample *)visibleSelection {
     GAComparisonSample *sample = self.selectedRow;
     if (!sample) return nil;
     NSIndexPath *path = self.list.selectionIndexPaths.anyObject;
-    NSCollectionViewLayoutAttributes *item = [self.flow layoutAttributesForItemAtIndexPath:path];
     NSRect visible = sample == self.pinnedSample ? self.visibleContent : self.viewport;
-    return item && NSIntersectsRect(visible, [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical])
-        ? sample : nil;
+    return NSIntersectsRect(visible, [self contentRectAtPath:path]) ? sample : nil;
 }
 
 - (void)openSampleAtPath:(NSIndexPath *)path hit:(GAGlyphLayoutRun *)hit {
@@ -1656,8 +1663,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self.list layoutSubtreeIfNeeded];
     NSRect visible = self.viewport;
     if (NSIsEmptyRect(visible)) return;
-    NSRect frame = [self.flow layoutAttributesForItemAtIndexPath:path].frame;
-    NSRect content = [GAComparisonItem contentRectForFrame:frame vertical:self.vertical];
+    NSRect content = [self contentRectAtPath:path];
+    if (NSIsEmptyRect(content)) return;
     // Stop as soon as the content fits, or fills the viewport at large zoom.
     CGFloat start = self.vertical ? NSMinX(content) - NSMinX(visible) : NSMinY(content) - NSMinY(visible);
     CGFloat end = self.vertical ? NSMaxX(content) - NSMaxX(visible) : NSMaxY(content) - NSMaxY(visible);
@@ -1715,6 +1722,14 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
     CGFloat tolerance = 0.5 / step;
     NSUInteger index = MIN(rows.count - 1, MAX((CGFloat)first, floor(position + tolerance)));
+    // Skip a row only when its content has entirely passed the leading edge.
+    if (index + 1 < rows.count) {
+        NSIndexPath *path = [NSIndexPath indexPathForItem:[self oppositeIndex:index] inSection:0];
+        NSRect content = [self contentRectAtPath:path];
+        NSRect visible = self.viewport;
+        BOOL passed = self.vertical ? NSMinX(content) >= NSMaxX(visible) : NSMaxY(content) <= NSMinY(visible);
+        if (!NSIsEmptyRect(content) && passed) index++;
+    }
     BOOL clippedTail = NO;
     if (forward || (position > index + tolerance && [self readingPositionAtFraction:1] >= rows.count - tolerance)) {
         GAFontChoice *current = rows[index].choice;
@@ -1787,6 +1802,20 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // When the pin fills the window, keep the reading position at its far edge.
     CGFloat pin = self.pinnedSample ? 1 : 0;
     return start + pin + fraction * MAX(0, span - pin);
+}
+
+// Keep either edge in place across reflow. When everything fits, prefer the
+// beginning. In the middle, keep the same font and offset under the center.
+- (GAComparisonAnchor)readingAnchor {
+    CGFloat first = self.pinnedSample ? 1 : 0;
+    CGFloat last = self.displaySamples.count;
+    CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
+    CGFloat tolerance = 0.5 / MAX(1, step);
+    CGFloat start = [self readingPositionAtFraction:0];
+    if (start <= first + tolerance) return (GAComparisonAnchor){first, 0};
+    CGFloat end = [self readingPositionAtFraction:1];
+    if (end >= last - tolerance) return (GAComparisonAnchor){last, 1};
+    return (GAComparisonAnchor){(start + end) * 0.5, 0.5};
 }
 
 // A pin can change the display order. Follow the exact occurrence among duplicates.
@@ -1933,20 +1962,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if ([self.inputText isEqual:text]) return;
     self.pendingSwitch = nil;
     [self endComparison];
-    CGFloat first = self.pinnedSample ? 1 : 0;
-    CGFloat fraction = 0.5;
-    CGFloat position = [self readingPositionAtFraction:fraction];
-    // Preserve the active edge even if a short list becomes scrollable.
-    if ([self readingPositionAtFraction:0] <= first) {
-        fraction = 0;
-        position = first;
-    } else if ([self readingPositionAtFraction:1] >= self.displaySamples.count) {
-        fraction = 1;
-        position = self.displaySamples.count;
-    }
+    GAComparisonAnchor anchor = self.readingAnchor;
     self.inputText = text;
     [self fitText];
-    [self restoreReadingPosition:position atFraction:fraction];
+    [self restoreReadingPosition:anchor.position atFraction:anchor.fraction];
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
@@ -2022,64 +2041,28 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)zoomOut { [self resizeToDepth:self.depth / GAGlyphZoomStep]; }
 - (void)resetZoom { [self resizeToDepth:GADefaultPreviewDepth]; }
 
-- (void)restorePinchPosition:(CGFloat)position atOffset:(CGFloat)offset {
-    [self.list layoutSubtreeIfNeeded];
-    NSRect bounds = self.scroll.contentView.bounds;
-    if (self.vertical) bounds.origin.x = self.flow.sectionInset.left + position * self.flow.itemSize.width - offset;
-    else bounds.origin.y = position * self.flow.itemSize.height - offset;
-    GAScrollToProposedBounds(self.scroll, bounds);
-}
-
 - (void)magnify:(GAMagnificationGestureRecognizer *)pinch {
     if (pinch.state != NSGestureRecognizerStateBegan && pinch.state != NSGestureRecognizerStateChanged) return;
-    NSPoint anchor = [pinch locationInView:self.list];
-    if (pinch.state == NSGestureRecognizerStateBegan) {
-        // The pin can shrink past the pointer during the same gesture.
-        BOOL overPin = self.pinnedSample && NSPointInRect(anchor, self.visibleContent) && !NSPointInRect(anchor, self.viewport);
-        self.pinchBoundary = overPin ? [self readingPositionAtFraction:0] : NAN;
-    }
-    // Use the physical row coordinate and a fixed distance from the clip edge.
-    // The pin can change size between the provisional and final layouts.
-    CGFloat position = [self positionInList:anchor];
-    NSPoint origin = self.scroll.contentView.bounds.origin;
-    CGFloat offset = self.vertical ? anchor.x - origin.x : anchor.y - origin.y;
-    NSSize old = self.flow.itemSize;
-    if (![self applyDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8]]) return;
-    if (isfinite(self.pinchBoundary)) {
-        [self restoreReadingPosition:self.pinchBoundary atFraction:0];
-        return;
-    }
-    if (!NSEqualSizes(self.flow.itemSize, old)) [self restorePinchPosition:position atOffset:offset];
-    // Even an unchanged provisional size can be followed by a different final size.
-    if ([self awaitingFinalFit]) {
-        self.pendingPosition = ^(GAComparisonWindowController *target) {
-            [target restorePinchPosition:position atOffset:offset];
-        };
-        self.pendingSelection = nil;
-    }
-}
-
-- (void)resizeToDepth:(CGFloat)depth {
-    // Resizing the reference moves the center of the remaining viewport.
-    CGFloat position = [self readingPositionAtFraction:0.5];
-    if ([self applyDepth:depth]) [self restoreReadingPosition:position atFraction:0.5];
+    [self resizeToDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8]];
 }
 
 - (BOOL)canZoomBy:(CGFloat)factor {
     return fabs(GAComparisonDepth(self.depth * factor) - self.depth) >= 1e-9;
 }
 
-- (BOOL)applyDepth:(CGFloat)depth {
+- (void)resizeToDepth:(CGFloat)depth {
     depth = GAComparisonDepth(depth);
     CGFloat previous = self.depth;
-    if (fabs(depth - previous) < 1e-9) return NO;
+    if (fabs(depth - previous) < 1e-9) return;
     if (self.displaySamples.count) [self noteBrowsing];
+    // Each provisional and final layout preserves the scroll ratio. A pending
+    // row anchor from before the zoom must not override it when fitting ends.
+    self.pendingPosition = nil;
     self.depth = depth;
     if (round(previous) == round(depth)) {
         // The point-size cap can change before the available area rounds up.
         if (self.fits[@(round(depth))]) [self fitDepth];
     } else [self updateItemSizeForViewport:self.scroll.contentSize];
-    return self.displaySamples.count > 0;
 }
 
 - (CGFloat)maximumPointSize {
@@ -2089,9 +2072,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)toggleWritingDirection:(id)sender {
     if (self.displaySamples.count) [self noteBrowsing];
     [self endComparison];
-    CGFloat position = [self readingPositionAtFraction:0.5];
+    GAComparisonAnchor anchor = self.readingAnchor;
     id clicked = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
-    NSUInteger anchor = clicked && clicked != self.pinnedSample ? [self.displaySamples indexOfObjectIdenticalTo:clicked] : NSNotFound;
+    NSUInteger row = clicked && clicked != self.pinnedSample ? [self.displaySamples indexOfObjectIdenticalTo:clicked] : NSNotFound;
     NSUInteger selected = self.selectedSample;
     GAComparisonFit *previous = self.fits[@(round(self.depth))];
     // Restore the full-height clip while rows still run horizontally. The
@@ -2104,8 +2087,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self.list reloadData];
     if (selected < self.displaySamples.count) self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:selected]];
     // Only a context click on a scrolling row requests its midpoint.
-    if (anchor != NSNotFound && !NSIsEmptyRect(self.viewport)) position = anchor + 0.5;
-    [self restoreReadingPosition:position atFraction:0.5];
+    if (row != NSNotFound && !NSIsEmptyRect(self.viewport)) anchor = (GAComparisonAnchor){row + 0.5, 0.5};
+    [self restoreReadingPosition:anchor.position atFraction:anchor.fraction];
     [self updateToolbarAppearance];
 }
 
