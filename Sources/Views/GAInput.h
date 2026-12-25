@@ -12,8 +12,10 @@ FOUNDATION_EXPORT NSString *const GANavigationSourceIDAttributeName;
 FOUNDATION_EXPORT NSNotificationName const GAInputBlankClickNotification;
 FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 
+@class GAGlyphInputEditor;
 @protocol GASavedTextTarget <NSObject>
 @property (nonatomic, readonly) BOOL canUseSavedText;
+@property (nonatomic, readonly) GAGlyphInputEditor *inputEditor;
 @property (nonatomic, readonly) NSString *inputText;
 - (void)replaceInputText:(NSString *)text;
 @end
@@ -39,6 +41,8 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @end
 
 @interface GAGlyphInputEditor : GATextKit2View
+/// Keep an explicit replacement or append separate from surrounding typing.
+- (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append;
 - (void)setSourceID:(NSNumber *)sourceID range:(NSRange)range;
 - (void)clearSourceIDs;
 - (void)saveSourceIDsForNextEdit;

@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class GAGlyphChoicesController, GAGlyphGalleryView, GAGlyphListRow;
+@class GAGlyphChoicesController, GAGlyphGalleryView, GAGlyphListRow, GAGlyphInputEditor;
 
 /// Automatic selection can cross sources without a row, such as line breaks.
 typedef NS_ENUM(NSInteger, GAGlyphMatch) {
@@ -59,6 +59,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Selected range in the field editor, or NSNotFound when the field is not
 /// being edited.
 @property (nonatomic, readonly) NSRange inputSelectionRange;
+@property (nonatomic, strong, readonly) GAGlyphInputEditor *inputEditor;
 
 /// Whether the sidebar input's field editor is its window's first responder.
 @property (nonatomic, readonly, getter=isInputFocused) BOOL inputFocused;

@@ -198,7 +198,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSRect)viewport;
 - (BOOL)scrollForEvent:(NSEvent *)event;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
-- (nullable NSTextView *)focusInputEditor;
+- (nullable GAGlyphInputEditor *)focusInputEditor;
 - (NSUInteger)latestSwitchIndex;
 - (void)resumeFontLoads;
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
@@ -1881,27 +1881,16 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (BOOL)canUseSavedText { return YES; }
 
-- (NSTextView *)focusInputEditor {
+- (GAGlyphInputEditor *)focusInputEditor {
     if (!GAEndInputEditingOutsideWindow(self.window)) return nil;
     if (!self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
     if (!self.input.currentEditor && ![self.window makeFirstResponder:self.input]) return nil;
     [self prepareInputEditor];
-    return (NSTextView *)self.input.currentEditor;
-}
-
-- (BOOL)insertText:(NSString *)text append:(BOOL)append {
-    NSTextView *editor = [self focusInputEditor];
-    if (!editor) return NO;
-    // The editor may include marked text that hasn't reached the preview yet.
-    NSUInteger length = editor.string.length;
-    if (append) [editor breakUndoCoalescing];
-    [editor insertText:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
-    if (append) [editor breakUndoCoalescing];
-    return YES;
+    return (GAGlyphInputEditor *)self.input.currentEditor;
 }
 
 - (void)replaceInputText:(NSString *)text {
-    [self insertText:text append:NO];
+    [[self focusInputEditor] insertTextAsSeparateEdit:text append:NO];
 }
 
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board {
@@ -1940,7 +1929,11 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (BOOL)appendTextFromPasteboard:(NSPasteboard *)board {
     NSString *text = [board stringForType:NSPasteboardTypeString];
-    return text.length && [self insertText:GANormalizeInputLineBreaks(text) append:YES];
+    if (!text.length) return NO;
+    GAGlyphInputEditor *editor = [self focusInputEditor];
+    if (!editor) return NO;
+    [editor insertTextAsSeparateEdit:GANormalizeInputLineBreaks(text) append:YES];
+    return YES;
 }
 
 - (void)prepareInputEditor {

@@ -498,6 +498,14 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   [super keyDown:event];
 }
 
+- (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append {
+  // The editor can include marked text that hasn't reached the preview yet.
+  NSUInteger length = self.string.length;
+  [self breakUndoCoalescing];
+  [self insertText:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
+  [self breakUndoCoalescing];
+}
+
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
   NSString *inserted;
   if ([string isKindOfClass:[NSAttributedString class]]) {

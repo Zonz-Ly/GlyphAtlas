@@ -771,6 +771,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)canUseSavedText { return self.fontURL != nil; }
 
+- (GAGlyphInputEditor *)inputEditor {
+    return self.sidebarViewController.inputEditor;
+}
+
 - (NSString *)inputText {
     return self.sidebarViewController.text;
 }

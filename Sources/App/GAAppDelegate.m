@@ -960,11 +960,15 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
     return preview;
 }
 
+static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<NSString *> *texts) {
+    return target.canUseSavedText && !target.inputEditor.hasMarkedText && text.length && ![texts containsObject:text];
+}
+
 - (void)rebuildSavedTextMenu:(GASavedItemsMenu *)menu {
     [menu removeAllItems];
     NSArray<NSString *> *texts = [self.preferences arrayForKey:GASavedTextsKey];
     NSString *current = menu.textTarget.inputText;
-    BOOL canSave = menu.textTarget.canUseSavedText && current.length && ![texts containsObject:current];
+    BOOL canSave = GACanSaveText(menu.textTarget, current, texts);
     NSMenuItem *command;
     if (menu.deleting ? texts.count > 0 : canSave) {
         NSString *title = menu.deleting
@@ -994,12 +998,12 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
 - (void)saveCurrentText:(NSMenuItem *)sender {
     id<GASavedTextTarget> target = ((GASavedItemsMenu *)sender.menu).textTarget;
     NSString *text = target.inputText;
-    if (!target.canUseSavedText || !text.length) return;
-    NSMutableArray *texts = [[self.preferences arrayForKey:GASavedTextsKey] mutableCopy]
-        ?: [NSMutableArray array];
-    if ([texts containsObject:text]) return;
+    NSArray *saved = [self.preferences arrayForKey:GASavedTextsKey];
+    if (!GACanSaveText(target, text, saved)) return;
+    NSMutableArray *texts = saved.mutableCopy ?: [NSMutableArray array];
     [texts insertObject:text atIndex:0];
     [self.preferences setObject:texts forKey:GASavedTextsKey];
+    [target.inputEditor breakUndoCoalescing];
 }
 
 - (void)useSavedText:(NSMenuItem *)sender {

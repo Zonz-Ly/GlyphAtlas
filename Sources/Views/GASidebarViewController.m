@@ -683,8 +683,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
 - (void)replaceInputText:(NSString *)text {
     if (!self.inputFocused && ![self.inputField.window makeFirstResponder:self.inputField]) return;
     [self prepareFieldEditor];
-    NSTextView *editor = (NSTextView *)self.inputField.currentEditor;
-    [editor insertText:text replacementRange:NSMakeRange(0, editor.string.length)];
+    [self.inputEditor insertTextAsSeparateEdit:text append:NO];
 }
 
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
