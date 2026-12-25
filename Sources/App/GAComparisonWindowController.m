@@ -177,6 +177,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) dispatch_queue_t fontReadQueue;
 @property (nonatomic, strong) NSMutableArray<GAComparisonLoad *> *loads;
 @property (nonatomic, weak) GAComparisonLoad *pendingSwitch;
+@property (nonatomic, weak) GAComparisonLoad *appliedSwitch;
 @property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, copy) NSIndexSet *dragSources;
 @property (nonatomic, strong) GAComparisonSample *draggedSample;
@@ -1598,6 +1599,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         }
     }
     [self loadSamples:samples keepingComparison:NO matchingPinIn:samples];
+    [self revealFirstUnpinnedSample];
+}
+
+- (void)revealFirstUnpinnedSample {
     // Revealing the always-visible pin would leave the previous list scrolled.
     NSUInteger first = self.pinnedSample ? 1 : 0;
     if (first >= self.displaySamples.count) return;
@@ -1614,7 +1619,13 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return recorded;
 }
 
-- (void)restoreRecordedLoads:(NSArray<GAComparisonLoad *> *)loads {
+- (GAComparisonLoad *)restoreRecordedLoads:(NSArray<GAComparisonLoad *> *)loads {
+    // An edit recorded while a switch was pending can outlive that switch.
+    // Restore its rows directly. Reopening it would undo a later Save or Save As.
+    GAComparisonLoad *applied = self.appliedSwitch;
+    NSUInteger match = applied ? [loads indexOfObjectIdenticalTo:applied] : NSNotFound;
+    if (match != NSNotFound)
+        loads = [loads subarrayWithRange:NSMakeRange(match + 1, loads.count - match - 1)];
     NSArray *previous = self.recordedLoads;
     for (GAComparisonLoad *load in previous)
         if (![loads containsObject:load]) [load interrupt];
@@ -1625,6 +1636,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         if (load.failed) continue;
         [self.loads insertObject:load atIndex:index++];
     }
+    return match == NSNotFound ? nil : applied;
 }
 
 - (void)recordListChange:(GAComparisonChange)change {
@@ -1645,7 +1657,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         case GAComparisonMoveFont: action = NSLocalizedString(@"Move Font", @"Undo moving a comparison font"); break;
         case GAComparisonSwitchList: action = NSLocalizedString(@"Switch List", @"Undo switching comparison lists"); break;
     }
-    NSArray *samples = self.samples.copy;
+    NSArray *rows = self.samples.copy;
     NSArray *loads = self.recordedLoads;
     // AppKit has already moved the selection to the drop slot, but displaySamples
     // still has the original order until the move is committed.
@@ -1657,8 +1669,12 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // Unpinning again immediately after Undo should return to the same place.
     NSNumber *positionBeforePin = change == GAComparisonUnpin ? self.positionBeforePin : nil;
     BOOL switching = change == GAComparisonSwitchList;
-    GASavedComparison *list = switching ? self.savedList : nil;
-    NSArray *baseline = switching ? self.baseline : nil;
+    // Redo of a switch undone mid-read only queues it again. Its old source
+    // may have been saved under a different name before the retry.
+    BOOL restoreSource = switching && !(deferred && [loads containsObject:deferred]);
+    __weak GAComparisonLoad *appliedSwitch = restoreSource ? self.appliedSwitch : nil;
+    GASavedComparison *list = restoreSource ? self.savedList : nil;
+    NSArray *baseline = restoreSource ? self.baseline : nil;
     // Edge scrolling may have moved the list by the time a drop is accepted.
     CGFloat position = dragging ? self.dragStartPosition : [self readingPositionAtFraction:0.5];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
@@ -1669,8 +1685,12 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         [target noteBrowsing];
         target.pendingSwitch = nil;
         [target recordListChange:change deferred:deferred];
-        [target restoreRecordedLoads:loads];
-        if (switching) [target useSavedList:list baseline:baseline];
+        GAComparisonLoad *resolved = [target restoreRecordedLoads:loads];
+        if (restoreSource && !resolved) {
+            target.appliedSwitch = appliedSwitch;
+            [target useSavedList:list baseline:baseline];
+        }
+        NSArray *samples = resolved.samples ?: rows;
         // Pinning is a viewing choice. Only restore it when the edit itself
         // changed the reference, or when restoring a different list.
         GAComparisonSample *current = target.pinnedSample;
@@ -1684,8 +1704,13 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             // Redo must adopt the original occurrence even if a Shift-copy precedes it.
             [target replacePinWithSample:pin];
         }
-        BOOL matchPin = target.pinnedSample != pin && change != GAComparisonCopyFont;
+        BOOL matchPin = resolved || (target.pinnedSample != pin && change != GAComparisonCopyFont);
         [target loadSamples:samples keepingComparison:NO matchingPinIn:matchPin ? samples : nil];
+        if (resolved) {
+            // The captured selection and scroll position belonged to the previous list.
+            [target revealFirstUnpinnedSample];
+            return;
+        }
         // A later pin can shift the restored row. If it is itself pinned, keep the old position.
         CGFloat restored = pin != target.pinnedSample && anchor && anchor != target.pinnedSample
             ? [target positionForSample:anchor previousPosition:position] : position;
@@ -2591,6 +2616,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
     [self.loads removeObjectsInRange:NSMakeRange(0, index + 1)];
     if (load.change == GAComparisonSwitchList) {
+        self.appliedSwitch = load.recorded ? load : nil;
         [self openSamples:load.samples savedList:load.savedList restorePin:NO];
     } else {
         [self insertLoadedSamples:load];
