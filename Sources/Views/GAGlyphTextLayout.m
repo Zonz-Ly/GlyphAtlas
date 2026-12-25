@@ -561,18 +561,24 @@ static BOOL GARepairForeignGlyphs(NSMutableAttributedString *display, NSIndexSet
 
 #pragma mark - Layout
 
-// A fit usually changes only the font. Keep the characters in TextKit when
-// the new display is uniform. Repaired strings may have many distinct runs.
+// With the same comparison text, update attributes in place. A repaired
+// display can have several runs. Publish them as a single TextKit edit.
 static void GAInstallDisplay(NSTextStorage *storage, NSAttributedString *display, BOOL comparison) {
-    if (comparison && display.length && [storage.string isEqualToString:display.string]) {
-        NSRange range;
-        NSDictionary *attributes = [display attributesAtIndex:0 effectiveRange:&range];
-        if (range.length == display.length) {
-            [storage setAttributes:attributes range:range];
-            return;
-        }
+    NSUInteger length = display.length;
+    if (!comparison || !length || ![storage.string isEqualToString:display.string]) {
+        storage.attributedString = display;
+        return;
     }
-    storage.attributedString = display;
+    NSRange range;
+    NSDictionary *attributes = [display attributesAtIndex:0 effectiveRange:&range];
+    BOOL batch = range.length < length;
+    if (batch) [storage beginEditing];
+    while (YES) {
+        [storage setAttributes:attributes range:range];
+        if (NSMaxRange(range) == length) break;
+        attributes = [display attributesAtIndex:NSMaxRange(range) effectiveRange:&range];
+    }
+    if (batch) [storage endEditing];
 }
 
 /// Repair foreign runs in the actual TextKit layout. Only Multi needs mapped glyph hits.

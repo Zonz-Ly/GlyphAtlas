@@ -315,9 +315,11 @@ typedef struct {
     if (!_measuredRows) _measuredRows = [NSMapTable mapTableWithKeyOptions:
         NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
         valueOptions:NSPointerFunctionsWeakMemory];
-    GAComparisonSample *row = [_measuredRows objectForKey:sample.choice];
-    if (row) return row;
-    [_measuredRows setObject:sample forKey:sample.choice];
+    GAFontChoice *choice = sample.choice;
+    GAComparisonSample *row = [_measuredRows objectForKey:choice];
+    // A moved source may have replaced the original row's choice.
+    if (row.choice == choice) return row;
+    [_measuredRows setObject:sample forKey:choice];
     return sample;
 }
 
