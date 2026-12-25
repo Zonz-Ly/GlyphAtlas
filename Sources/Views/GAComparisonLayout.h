@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// One row occurrence. Its font and measurements survive reordering and undo.
 @interface GAComparisonSample : NSObject
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
++ (NSArray<GAComparisonSample *> *)samplesForChoices:(NSArray<GAFontChoice *> *)choices;
 + (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples;
 + (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples;
 @property (nonatomic, readonly) GAFontChoice *choice;

@@ -54,6 +54,13 @@ typedef struct {
     return self;
 }
 
++ (NSArray<GAComparisonSample *> *)samplesForChoices:(NSArray<GAFontChoice *> *)choices {
+    NSMutableArray *samples = [NSMutableArray arrayWithCapacity:choices.count];
+    for (GAFontChoice *choice in choices)
+        [samples addObject:[[GAComparisonSample alloc] initWithChoice:choice]];
+    return samples.copy;
+}
+
 // Resolve each source once per refresh, including collections and variable fonts.
 + (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples {
     // A single file can have several working links. Keep each opening URL
