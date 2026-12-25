@@ -305,29 +305,13 @@ typedef struct {
                    area:(NSSize)area pointSize:(CGFloat)size {
     NSFont *font = [sample fontAtSize:size];
     [self setVertical:vertical length:vertical ? area.height : area.width];
-    NSTextLayoutManager *layout = self.textLayoutManager;
     [_sourceIndices removeAllObjects];
-    GALayoutFontSample(self, text.length ? text : sample.choice.title, font, self.glyphColor, _sourceIndices);
-    // TextKit reports both writing directions in line coordinates. Include
-    // the final empty paragraph and keep every native baseline gap intact.
-    __block CGFloat first = 0, last = 0;
-    __block BOOL found = NO;
-    [layout enumerateTextLayoutFragmentsFromLocation:nil
-        options:NSTextLayoutFragmentEnumerationOptionsEnsuresLayout |
-                NSTextLayoutFragmentEnumerationOptionsEnsuresExtraLineFragment
-        usingBlock:^BOOL(NSTextLayoutFragment *fragment) {
-            NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
-            if (lines.count) {
-                if (!found) first = GALineBaseline(fragment, lines.firstObject);
-                last = GALineBaseline(fragment, lines.lastObject);
-                found = YES;
-            }
-            return YES;
-        }];
+    GALineBaselines baselines = GALayoutFontSample(self, text.length ? text : sample.choice.title,
+        font, self.glyphColor, _sourceIndices);
     NSSize metrics = [sample metricsForFont:font vertical:vertical];
-    _firstLineBaseline = first;
-    _metricStart = first - metrics.width;
-    return last + metrics.height - _metricStart;
+    _firstLineBaseline = baselines.first;
+    _metricStart = baselines.first - metrics.width;
+    return baselines.last + metrics.height - _metricStart;
 }
 
 @end
