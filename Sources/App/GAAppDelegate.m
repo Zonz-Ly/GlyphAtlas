@@ -412,7 +412,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
     void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
         GAComparisonWindowController *destination = weakTarget;
         if (reuseWindow && ![self.comparisons containsObject:destination]) return;
-        if (batch.choices.count) {
+        if (batch.choices.count || saved.empty) {
             // A folder can yield a single face and open a regular font window.
             // Record only a directly requested file, regardless of the destination.
             GAFontChoice *first = batch.choices.firstObject;
@@ -474,6 +474,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
         name:NSWindowWillCloseNotification object:controller.window];
     __weak typeof(self) weakSelf = self;
     __weak GAComparisonWindowController *weakController = controller;
+    controller.createList = ^(NSDictionary *snapshot) {
+        [weakSelf createListWithSnapshot:snapshot inComparison:weakController];
+    };
+    controller.sidebar.renameList = ^(NSString *name, NSString *newName) {
+        [weakSelf renameList:name to:newName];
+    };
     controller.sidebar.performAction = ^(GAComparisonListAction action, NSString *name) {
         [weakSelf performListAction:action named:name inComparison:weakController];
     };
@@ -844,19 +850,10 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 
 - (void)promptForComparisonName:(GAComparisonWindowController *)owner savingAs:(BOOL)savingAs {
     NSString *suggestion = savingAs ? [owner nextTitleAvoidingNames:self.comparisonNamesInUse] : nil;
-    [self requestListNameFor:owner title:GAComparisonNamingTitle(savingAs)
-                     initial:suggestion ?: owner.window.title renaming:NO completion:^(NSString *name) {
-        NSDictionary *snapshot = [owner snapshotForName:name numberedSuggestion:suggestion];
-        [self saveSnapshot:snapshot named:name forComparison:owner replacing:nil];
-    }];
-}
-
-- (void)requestListNameFor:(GAComparisonWindowController *)owner title:(NSString *)title
-                   initial:(NSString *)initial renaming:(BOOL)renaming completion:(void (^)(NSString *))completion {
     NSAlert *alert = [NSAlert new];
-    alert.messageText = title;
+    alert.messageText = GAComparisonNamingTitle(savingAs);
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
-    field.stringValue = initial;
+    field.stringValue = suggestion ?: owner.window.title;
     alert.accessoryView = field;
     NSButton *confirm = [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
     [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
@@ -864,19 +861,18 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     NSString *(^trimmedName)(void) = ^{
         return [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     };
-    BOOL (^valid)(void) = ^BOOL{
-        NSString *name = trimmedName();
-        return name.length && (!renaming || ![self.preferences dictionaryForKey:GAComparisonsKey][name]);
-    };
-    confirm.enabled = valid();
+    confirm.enabled = trimmedName().length > 0;
     id observer = [NSNotificationCenter.defaultCenter
         addObserverForName:NSControlTextDidChangeNotification object:field queue:nil
         usingBlock:^(__unused NSNotification *notification) {
-            confirm.enabled = valid();
+            confirm.enabled = trimmedName().length > 0;
         }];
     [owner presentSaveSheet:alert completion:^(NSModalResponse response) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
-        if (response == NSAlertFirstButtonReturn && valid()) completion(trimmedName());
+        NSString *name = trimmedName();
+        if (response != NSAlertFirstButtonReturn || !name.length) return;
+        NSDictionary *snapshot = [owner snapshotForName:name numberedSuggestion:suggestion];
+        [self saveSnapshot:snapshot named:name forComparison:owner replacing:nil];
     }];
 }
 
@@ -930,31 +926,44 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
     return list;
 }
 
+- (void)createListWithSnapshot:(NSDictionary *)snapshot inComparison:(GAComparisonWindowController *)owner {
+    if (!owner) return;
+    NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy]
+        ?: [NSMutableDictionary dictionary];
+    NSString *name = NSLocalizedString(@"New List", @"Create an empty comparison");
+    NSSet *names = self.comparisonNamesInUse;
+    if ([names containsObject:name]) {
+        name = [GAComparisonWindowController nextTitle:name numbered:NO avoidingNames:names];
+        NSMutableDictionary *numbered = snapshot.mutableCopy;
+        numbered[@"numberedTitle"] = @YES;
+        snapshot = numbered;
+    }
+    lists[name] = snapshot;
+    [self storeComparisons:lists newest:name];
+    [self performListAction:GAListSwitch named:name inComparison:owner];
+    [owner.sidebar beginRenaming:name];
+}
+
+- (void)renameList:(NSString *)old to:(NSString *)newName {
+    NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy];
+    NSMutableArray *order = [[self orderedComparisonNames:lists] mutableCopy];
+    NSUInteger index = [order indexOfObject:old];
+    if (index == NSNotFound || !newName.length || lists[newName]) return;
+    NSMutableDictionary *value = [lists[old] mutableCopy];
+    [value removeObjectForKey:@"numberedTitle"];
+    [lists removeObjectForKey:old];
+    lists[newName] = value;
+    order[index] = newName;
+    for (GASavedComparison *list in self.liveLists)
+        if ([list.name isEqual:old]) [list renameTo:newName];
+    [self storeComparisons:lists order:order];
+}
+
 - (void)performListAction:(GAComparisonListAction)action named:(NSString *)name
              inComparison:(GAComparisonWindowController *)owner {
     NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
     NSDictionary *snapshot = saved[name];
     if (!snapshot) return;
-    if (action == GAListRename) {
-        GASavedComparison *source = [self liveListNamed:name snapshot:snapshot];
-        [self requestListNameFor:owner title:NSLocalizedString(@"Rename…", @"Rename saved comparison")
-                         initial:name renaming:YES completion:^(NSString *newName) {
-            NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy];
-            NSString *old = source.name;
-            NSMutableArray *order = [[self orderedComparisonNames:lists] mutableCopy];
-            NSUInteger index = [order indexOfObject:old];
-            if (index == NSNotFound || lists[newName]) return;
-            NSMutableDictionary *value = [lists[old] mutableCopy];
-            [value removeObjectForKey:@"numberedTitle"];
-            [lists removeObjectForKey:old];
-            lists[newName] = value;
-            order[index] = newName;
-            for (GASavedComparison *list in self.liveLists)
-                if ([list.name isEqual:old]) [list renameTo:newName];
-            [self storeComparisons:lists order:order];
-        }];
-        return;
-    }
     if (action == GAListDuplicate) {
         NSString *copy = [GAComparisonWindowController nextTitle:name numbered:[snapshot[@"numberedTitle"] boolValue]
                                                    avoidingNames:self.comparisonNamesInUse];

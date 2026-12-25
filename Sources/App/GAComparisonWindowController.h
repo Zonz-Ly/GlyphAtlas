@@ -9,6 +9,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 /// The exact stored version this window opened or last wrote.
 @interface GASavedComparison : NSObject
 - (instancetype)initWithName:(NSString *)name snapshot:(NSDictionary *)snapshot;
+@property (nonatomic, readonly, getter=isEmpty) BOOL empty;
 - (void)renameTo:(NSString *)name;
 @property (nonatomic, copy, readonly) NSString *name;
 @property (nonatomic, copy, readonly) NSDictionary *snapshot;
@@ -26,6 +27,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 @property (nonatomic, readonly) GAComparisonSidebar *sidebar;
 @property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
 - (void)toggleSidebar;
+@property (nonatomic, copy) void (^createList)(NSDictionary *snapshot);
 - (void)reloadListNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists;
 - (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);

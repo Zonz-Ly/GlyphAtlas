@@ -53,7 +53,8 @@
 "Save Comparison" = "保存当前列表";
 "Save Comparison…" = "保存当前列表…";
 "Save Comparison As…" = "列表另存为…";
-"Rename…" = "重新命名…";
+"New List" = "新列表";
+"Rename" = "重新命名";
 "Duplicate List" = "复制列表";
 "Duplicate Window" = "复制窗口";
 "%@ (%lu)" = "%@（%lu 项）";

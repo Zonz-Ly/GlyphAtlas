@@ -52,7 +52,8 @@
 "Save Comparison" = "Enregistrer la comparaison";
 "Save Comparison…" = "Enregistrer la comparaison…";
 "Save Comparison As…" = "Enregistrer la comparaison sous…";
-"Rename…" = "Renommer…";
+"New List" = "Nouvelle liste";
+"Rename" = "Renommer";
 "Duplicate List" = "Dupliquer la liste";
 "Duplicate Window" = "Dupliquer la fenêtre";
 "%@ (%lu)" = "%@ (%lu)";

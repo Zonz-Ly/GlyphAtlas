@@ -100,6 +100,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     return self;
 }
+- (BOOL)isEmpty { return [self.snapshot[@"fonts"] count] == 0; }
 - (void)renameTo:(NSString *)name {
     _name = name.copy;
     if (_snapshot[@"numberedTitle"]) {
@@ -123,9 +124,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, copy) void (^completion)(GAFontBatch *);
 @property (nonatomic) BOOL preservePosition;
 @property (nonatomic) BOOL recorded;
+- (BOOL)failed;
 - (void)interrupt;
 @end
 @implementation GAComparisonLoad
+// Zero restored rows are successful only for a deliberately empty saved list.
+- (BOOL)failed { return self.samples && !self.samples.count && !self.savedList.empty; }
 - (void)interrupt {
     [_progress cancel];
     _progress = nil;
@@ -361,10 +365,11 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         [owner endComparison];
     if (GAEventIsContextClick(event)) {
         // Toolbar ancestors can consume a context click before it reaches the segment.
-        NSToolbarItem *first = self.toolbar.items.firstObject;
-        NSView *add = [first.itemIdentifier isEqual:GAComparisonAdd] ? first.view : nil;
+        NSView *add = nil;
+        for (NSToolbarItem *item in self.toolbar.items)
+            if ([item.itemIdentifier isEqual:GAComparisonAdd]) { add = item.view; break; }
         if (add.window == self && [add hitTest:[add.superview convertPoint:event.locationInWindow fromView:nil]]) {
-            [NSMenu popUpContextMenu:owner.listsMenu withEvent:event forView:add];
+            [NSMenu popUpContextMenu:owner.sidebarHidden ? owner.listsMenu : add.menu withEvent:event forView:add];
             return;
         }
         GAComparisonList *list = owner.list;
@@ -1083,7 +1088,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     BOOL hidden = !self.sidebarHidden;
     BOOL editing = self.input.currentEditor != nil;
     NSRange range = editing ? self.inputEditor.selectedRange : NSMakeRange(NSNotFound, 0);
-    BOOL leavingTable = hidden && window.firstResponder == self.sidebar.tableView;
+    BOOL leavingTable = hidden && (window.firstResponder == self.sidebar.tableView ||
+        (!editing && [window.firstResponder isKindOfClass:NSText.class]));
     if ((editing || leavingTable) && ![window makeFirstResponder:nil]) return;
     [self endComparison];
     NSSplitViewItem *item = self.split.splitViewItems.firstObject;
@@ -1152,7 +1158,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
     return self.sidebarHidden ? @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier]
-        : @[GAComparisonAdd, NSToolbarSidebarTrackingSeparatorItemIdentifier];
+        : @[NSToolbarFlexibleSpaceItemIdentifier, GAComparisonAdd, NSToolbarSidebarTrackingSeparatorItemIdentifier];
 }
 - (NSSet *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
     return [NSSet setWithArray:[self toolbarAllowedItemIdentifiers:toolbar]];
@@ -1166,15 +1172,31 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     willBeInsertedIntoToolbar:(BOOL)insert {
     NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
     if ([identifier isEqual:GAComparisonAdd]) {
-        item.label = NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison");
+        NSString *addFonts = NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison");
+        item.label = self.sidebarHidden ? addFonts : NSLocalizedString(@"New List", @"Create an empty comparison");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:item.label];
+        if (!self.sidebarHidden) {
+            NSButton *button = [NSButton buttonWithImage:image target:self action:@selector(newList:)];
+            button.bordered = NO;
+            button.accessibilityLabel = item.label;
+            button.toolTip = item.label;
+            NSMenu *menu = [NSMenu new];
+            [menu addItemWithTitle:addFonts action:@selector(chooseFonts:) keyEquivalent:@""].target = self;
+            button.menu = menu;
+            NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc]
+                initWithTarget:self action:@selector(showAddMenu:)];
+            press.delaysPrimaryMouseButtonEvents = YES;
+            [button addGestureRecognizer:press];
+            item.bordered = NO;
+            item.view = button;
+            return item;
+        }
         NSSegmentedControl *add = [NSSegmentedControl segmentedControlWithImages:@[image]
             trackingMode:NSSegmentSwitchTrackingMomentary target:self action:@selector(chooseFonts:)];
         [add setMenu:self.listsMenu forSegment:0];
         [add setShowsMenuIndicator:NO forSegment:0];
         add.toolTip = item.label;
         add.accessibilityLabel = item.label;
-        if (!self.sidebarHidden) item.bordered = NO;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {
         item.label = GAInputPlaceholder();
@@ -1183,6 +1205,20 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
     } else return nil;
     return item;
+}
+
+- (void)newList:(NSButton *)sender {
+    if (!GAEndInputEditingOutsideWindow(self.window) || ![self.window makeFirstResponder:self.sidebar.tableView]) return;
+    NSMutableDictionary *snapshot = [self previewSettings];
+    snapshot[@"fonts"] = @[];
+    self.createList(snapshot);
+}
+
+- (void)showAddMenu:(NSPressGestureRecognizer *)press {
+    if (press.state != NSGestureRecognizerStateBegan) return;
+    NSView *button = press.view;
+    NSPoint point = NSMakePoint(NSMinX(button.bounds), button.isFlipped ? NSMaxY(button.bounds) : NSMinY(button.bounds));
+    [button.menu popUpMenuPositioningItem:nil atLocation:point inView:button];
 }
 
 - (void)chooseFonts:(id)sender { [self addURLs:nil]; }
@@ -1574,7 +1610,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     NSUInteger index = 0;
     for (GAComparisonLoad *load in loads) {
         // A later replay may have established that this request failed entirely.
-        if (load.samples && !load.samples.count) continue;
+        if (load.failed) continue;
         [self.loads insertObject:load atIndex:index++];
     }
 }
@@ -2478,7 +2514,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // Paste After keeps every imported row, even when the clicked pin has no saved slot.
     if (list) load.change = GAComparisonSwitchList;
     else load.change = insertion.pasteAfter ? GAComparisonCopyFont : GAComparisonAddFonts;
-    load.read = read;
+    // An empty list can commit immediately through normal switch and undo handling.
+    if (list.empty) load.samples = @[];
+    else load.read = read;
     load.savedList = list;
     load.insertion = insertion;
     load.completion = completion;
@@ -2525,7 +2563,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (!load.recorded) {
         for (NSUInteger i = 0; i < index; i++) {
             GAComparisonLoad *older = self.loads[i];
-            if (older.recorded || (older.samples && !older.samples.count)) continue;
+            if (older.recorded || older.failed) continue;
             [self recordListChange:older.change deferred:older];
             older.recorded = YES;
         }
@@ -2566,7 +2604,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             return;
         }
         if (load == self.pendingSwitch) self.pendingSwitch = nil;
-        if (load.samples.count) {
+        if (!load.failed) {
             [self commitLoad:load atIndex:index];
         } else {
             [self.loads removeObjectAtIndex:index];

@@ -52,7 +52,8 @@
 "Save Comparison" = "ད་ལྟའི་ཐོ་གཞུང་ཉར།";
 "Save Comparison…" = "ད་ལྟའི་ཐོ་གཞུང་ཉར།…";
 "Save Comparison As…" = "ཐོ་གཞུང་མིང་གཞན་གྱིས་ཉར།…";
-"Rename…" = "མིང་བསྒྱུར།…";
+"New List" = "ཐོ་གཞུང་གསར་པ།";
+"Rename" = "མིང་བསྒྱུར།";
 "Duplicate List" = "ཐོ་གཞུང་འདྲ་བཤུ།";
 "Duplicate Window" = "སྒེའུ་ཁུང་འདྲ་བཤུ།";
 "%@ (%lu)" = "%@ (%lu)";

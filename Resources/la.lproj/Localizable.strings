@@ -52,7 +52,8 @@
 "Save Comparison" = "Comparationem servare";
 "Save Comparison…" = "Comparationem servare…";
 "Save Comparison As…" = "Comparationem alio nomine servare…";
-"Rename…" = "Nomen mutare…";
+"New List" = "Index novus";
+"Rename" = "Nomen mutare";
 "Duplicate List" = "Indicem duplicare";
 "Duplicate Window" = "Fenestram duplicare";
 "%@ (%lu)" = "%@ (%lu)";
