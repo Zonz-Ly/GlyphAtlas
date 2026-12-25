@@ -8,7 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Comparison previews share the native layout and fallback repair without a query model.
 FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
-FOUNDATION_EXPORT void GAEnableGlyphReadback(NSTextLayoutManager *layout);
+FOUNDATION_EXPORT void GAConfigureGlyphTextView(NSTextView *textView);
 FOUNDATION_EXPORT void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
     NSMutableArray<NSNumber *> * _Nullable sourceIndices);
 FOUNDATION_EXPORT NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point,

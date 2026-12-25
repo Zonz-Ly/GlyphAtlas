@@ -20,6 +20,18 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
     return labels;
 }
 
+@interface GAComparisonTextView ()
+- (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text vertical:(BOOL)vertical
+                   area:(NSSize)area pointSize:(CGFloat)size;
+@end
+
+// One normal fit probes three limits and the final shared size.
+enum { GAComparisonMeasureCount = 4 };
+typedef struct {
+    CGFloat size;
+    NSSize bounds;
+} GAComparisonMeasure;
+
 @interface GAComparisonSample ()
 @property (nonatomic, strong) GAFontChoice *choice;
 @property (nonatomic, copy) NSString *preciseTitle;
@@ -32,6 +44,11 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
 @implementation GAComparisonSample {
     NSFont *_font;
     NSSize _horizontalMetrics, _verticalMetrics;
+    __weak NSString *_measuredText;
+    CGFloat _measuredLength;
+    BOOL _measuredVertical;
+    GAComparisonMeasure _measurements[GAComparisonMeasureCount];
+    NSUInteger _nextMeasurement;
 }
 
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
@@ -179,6 +196,27 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
     }
 }
 
+// Adding or removing a row often leaves the exact same probes for the
+// remaining fonts. Only cache geometry, never the text view or its glyph hits.
+- (NSSize)measureText:(NSString *)text vertical:(BOOL)vertical area:(NSSize)area
+            pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view {
+    CGFloat length = vertical ? area.height : area.width;
+    if (!text.length) text = self.choice.title;
+    if (_measuredText != text || _measuredVertical != vertical || _measuredLength != length) {
+        _measuredText = text;
+        _measuredVertical = vertical;
+        _measuredLength = length;
+        _nextMeasurement = 0;
+    }
+    for (NSUInteger i = 0; i < MIN(_nextMeasurement, GAComparisonMeasureCount); i++)
+        if (_measurements[i].size == size) return _measurements[i].bounds;
+
+    CGFloat height = [view layoutSample:self text:text vertical:vertical area:area pointSize:size];
+    NSSize bounds = NSMakeSize(NSWidth(view.textLayoutManager.usageBoundsForTextContainer), height);
+    _measurements[_nextMeasurement++ % GAComparisonMeasureCount] = (GAComparisonMeasure){size, bounds};
+    return bounds;
+}
+
 - (NSFont *)fontAtSize:(CGFloat)size {
     if (!_font) {
         CTFontDescriptorRef descriptor = [self.choice copyDescriptor];
@@ -234,17 +272,7 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
 - (instancetype)initWithTextKit2 {
     if ((self = [super initWithTextKit2])) {
         _glyphColor = NSColor.textColor;
-        self.editable = NO;
-        self.selectable = NO;
-        self.drawsBackground = NO;
-        self.textContainer.lineFragmentPadding = 0;
-        self.textContainer.widthTracksTextView = NO;
-        self.textContainer.heightTracksTextView = NO;
-        self.verticallyResizable = NO;
-        self.horizontallyResizable = NO;
-        self.textContainerInset = NSZeroSize;
-        self.menu = nil;
-        GAEnableGlyphReadback(self.textLayoutManager);
+        GAConfigureGlyphTextView(self);
     }
     return self;
 }
@@ -285,8 +313,6 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
                    area:(NSSize)area pointSize:(CGFloat)size {
     NSFont *font = [sample fontAtSize:size];
     [self setVertical:vertical length:vertical ? area.height : area.width];
-    // TextKit sizes the final empty paragraph using the typing font.
-    self.typingAttributes = GAInputTextAttributes(font, self.glyphColor);
     NSTextLayoutManager *layout = self.textLayoutManager;
     [_sourceIndices removeAllObjects];
     GALayoutFontSample(self, text.length ? text : sample.choice.title, font, self.glyphColor, _sourceIndices);
@@ -339,8 +365,8 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
     CGFloat depth = _vertical ? _area.width : _area.height;
     // TextKit reports usage in line coordinates for both writing directions.
     CGFloat (^extent)(CGFloat) = ^CGFloat(CGFloat size) {
-        CGFloat height = [view layoutSample:sample text:text vertical:self->_vertical area:self->_area pointSize:size];
-        return NSWidth(view.textLayoutManager.usageBoundsForTextContainer) <= length ? height : INFINITY;
+        NSSize bounds = [sample measureText:text vertical:self->_vertical area:self->_area pointSize:size usingView:view];
+        return bounds.width <= length ? bounds.height : INFINITY;
     };
 
     // A smaller region cannot fit a larger size. Reuse the last layout when
@@ -387,8 +413,8 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
         _measuredPointSize = size;
         _usedDepth = 0;
     }
-    CGFloat extent = [view layoutSample:sample text:text vertical:_vertical area:_area pointSize:size];
-    _usedDepth = MAX(_usedDepth, ceil(extent));
+    NSSize bounds = [sample measureText:text vertical:_vertical area:_area pointSize:size usingView:view];
+    _usedDepth = MAX(_usedDepth, ceil(bounds.height));
 }
 
 - (NSArray<GAComparisonSample *> *)limitingSamples {

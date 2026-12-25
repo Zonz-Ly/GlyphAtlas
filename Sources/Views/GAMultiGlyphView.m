@@ -151,6 +151,11 @@ static BOOL GAUsesLegacyLineMarker(void) {
 static GAMultiTextView *GACreateMultiTextView(void) {
     GAMultiTextView *textView = [[GAMultiTextView alloc] initWithTextKit2];
     textView.hidden = YES;
+    GAConfigureGlyphTextView(textView);
+    return textView;
+}
+
+void GAConfigureGlyphTextView(NSTextView *textView) {
     textView.editable = NO;
     textView.selectable = NO;
     textView.drawsBackground = NO;
@@ -158,11 +163,7 @@ static GAMultiTextView *GACreateMultiTextView(void) {
     textView.textContainer.widthTracksTextView = NO;
     textView.verticallyResizable = NO;
     textView.menu = nil;
-    GAEnableGlyphReadback(textView.textLayoutManager);
-    return textView;
-}
-
-void GAEnableGlyphReadback(NSTextLayoutManager *layout) {
+    NSTextLayoutManager *layout = textView.textLayoutManager;
     if (!GAUsesLegacyLineMarker() && [layout respondsToSelector:@selector(setRequiresCTLineRef:)])
         layout.requiresCTLineRef = YES;
 }
@@ -1306,9 +1307,9 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
             attachmentBaselinePasses++;
             continue;
         }
+        if (!foreign.count) return hits;
         NSMutableIndexSet *controls = [NSMutableIndexSet indexSet];
-        NSDictionary<NSValue *, NSNumber *> *replacements = foreign.count
-            ? GAForeignGlyphsToReplace(display, foreign, font, controls) : nil;
+        NSDictionary<NSValue *, NSNumber *> *replacements = GAForeignGlyphsToReplace(display, foreign, font, controls);
         if (controls.count) {
             GASeedSourceIndices(sourceIndices, display.length);
             [controls enumerateRangesWithOptions:NSEnumerationReverse usingBlock:^(NSRange range, BOOL *stop) {
@@ -1347,8 +1348,10 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
 
 void GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
     NSMutableArray<NSNumber *> *sourceIndices) {
-    NSMutableAttributedString *display = [[NSMutableAttributedString alloc]
-        initWithString:text attributes:GAInputTextAttributes(font, color)];
+    // TextKit sizes the final empty paragraph using the typing font.
+    NSDictionary *attributes = GAInputTextAttributes(font, color);
+    view.typingAttributes = attributes;
+    NSMutableAttributedString *display = [[NSMutableAttributedString alloc] initWithString:text attributes:attributes];
     if (GAUsesLegacyLineMarker())
         [display addAttribute:@"org.glyphatlas.nativeLine" value:@YES range:NSMakeRange(0, text.length)];
     BOOL vertical = view.layoutOrientation == NSTextLayoutOrientationVertical;
