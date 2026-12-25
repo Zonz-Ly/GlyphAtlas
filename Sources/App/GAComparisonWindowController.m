@@ -24,7 +24,7 @@ typedef struct {
 typedef NS_ENUM(NSInteger, GAComparisonChange) {
     GAComparisonAddFonts,
     GAComparisonRemoveFont,
-    GAComparisonRemoveTemporaryPin,
+    GAComparisonUnpin,
     GAComparisonMoveFont,
     GAComparisonPlacePin,
     GAComparisonCopyFont,
@@ -1300,6 +1300,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             [self removeSample:sample selecting:selection];
             return;
         }
+        [self recordListChange:GAComparisonUnpin];
         CGFloat position = [self positionAfterUnpinning:[self readingPositionAtFraction:0.5]];
         self.pinnedSample = nil;
         self.positionBeforePin = nil;
@@ -1309,7 +1310,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
     // Replacing a carried reference also removes it from this window.
     if (self.pinnedSample && [self pinForSample:self.pinnedSample] == GAComparisonPinTemporary)
-        [self recordListChange:GAComparisonRemoveTemporaryPin];
+        [self recordListChange:GAComparisonUnpin];
     CGFloat position = [self readingPositionAtFraction:0.5];
     CGFloat unpinned = [self positionAfterUnpinning:position];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
@@ -1451,7 +1452,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         case GAComparisonCopyFont:
         case GAComparisonAddFonts: action = NSLocalizedString(@"Add Fonts", @"Undo adding comparison fonts"); break;
         case GAComparisonRemoveFont: action = NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only"); break;
-        case GAComparisonRemoveTemporaryPin: action = NSLocalizedString(@"Unpin", @"Unpin reference font"); break;
+        case GAComparisonUnpin: action = NSLocalizedString(@"Unpin", @"Unpin reference font"); break;
         case GAComparisonPlacePin:
         case GAComparisonMoveFont: action = NSLocalizedString(@"Move Font", @"Undo moving a comparison font"); break;
         case GAComparisonSwitchList: action = NSLocalizedString(@"Switch List", @"Undo switching comparison lists"); break;
@@ -1465,6 +1466,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     GAComparisonSample *selection = dragging && self.draggedSample != self.pinnedSample
         ? self.draggedSample : self.selectedRow;
     GAComparisonSample *pin = self.pinnedSample;
+    // Unpinning again immediately after Undo should return to the same place.
+    NSNumber *positionBeforePin = change == GAComparisonUnpin ? self.positionBeforePin : nil;
     BOOL switching = change == GAComparisonSwitchList;
     GASavedComparison *list = switching ? self.savedList : nil;
     NSArray *baseline = switching ? self.baseline : nil;
@@ -1483,7 +1486,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         // Pinning is a viewing choice. Only restore it when the edit itself
         // changed the reference, or when restoring a different list.
         GAComparisonSample *current = target.pinnedSample;
-        if (switching || change == GAComparisonRemoveTemporaryPin || change == GAComparisonPlacePin) {
+        if (switching || change == GAComparisonUnpin || change == GAComparisonPlacePin) {
             target.pinnedSample = pin;
         } else if (current && [target.samples containsObject:current] && ![samples containsObject:current]) {
             // Undoing an addition can turn an in-list reference back into a temporary one.
@@ -1501,6 +1504,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         // Restore an explicitly selected pin, never promote a later pin to a keyboard target.
         BOOL newlyPinned = selection == target.pinnedSample && selection != pin;
         [target selectSample:newlyPinned ? nil : selection restoringPosition:restored];
+        if (positionBeforePin) target.positionBeforePin = positionBeforePin;
     };
     // A drop and several completed reads may all commit in the same event.
     // Give each its own top-level group, leaving undo/redo and nested edits alone.
@@ -1644,7 +1648,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)removeSample:(GAComparisonSample *)sample selecting:(GAComparisonSample *)selection {
     if (self.dragSources) [self finishReordering:NO];
     [self recordListChange:[self pinForSample:sample] == GAComparisonPinTemporary
-        ? GAComparisonRemoveTemporaryPin : GAComparisonRemoveFont];
+        ? GAComparisonUnpin : GAComparisonRemoveFont];
     CGFloat position = NAN;
     if (sample == self.pinnedSample) {
         // The pin occupies display index zero regardless of its saved position.
