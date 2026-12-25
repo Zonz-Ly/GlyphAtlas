@@ -35,6 +35,10 @@ typedef struct {
 @property (nonatomic, copy) NSString *versionLabel;
 @end
 
+@interface GAComparisonTextView ()
+- (GAComparisonSample *)measuredRowForSample:(GAComparisonSample *)sample;
+@end
+
 @implementation GAComparisonSample {
     NSFont *_font;
     NSSize _horizontalMetrics, _verticalMetrics;
@@ -190,27 +194,6 @@ typedef struct {
     }
 }
 
-// Adding or removing a row often leaves the exact same probes for the
-// remaining fonts. Only cache geometry, never the text view or its glyph hits.
-- (NSSize)measureText:(NSString *)text vertical:(BOOL)vertical area:(NSSize)area
-            pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view {
-    CGFloat length = vertical ? area.height : area.width;
-    if (!text.length) text = self.choice.title;
-    if (_measuredText != text || _measuredVertical != vertical || _measuredLength != length) {
-        _measuredText = text;
-        _measuredVertical = vertical;
-        _measuredLength = length;
-        _nextMeasurement = 0;
-    }
-    for (NSUInteger i = 0; i < MIN(_nextMeasurement, GAComparisonMeasureCount); i++)
-        if (_measurements[i].size == size) return _measurements[i].bounds;
-
-    CGFloat height = [view layoutSample:self text:text vertical:vertical area:area pointSize:size];
-    NSSize bounds = NSMakeSize(NSWidth(view.textLayoutManager.usageBoundsForTextContainer), height);
-    _measurements[_nextMeasurement++ % GAComparisonMeasureCount] = (GAComparisonMeasure){size, bounds};
-    return bounds;
-}
-
 - (NSFont *)fontAtSize:(CGFloat)size {
     if (!_font) {
         CTFontDescriptorRef descriptor = [self.choice copyDescriptor];
@@ -253,12 +236,62 @@ typedef struct {
     }
     return NSMakeSize(metrics->width * font.pointSize, metrics->height * font.pointSize);
 }
+
+- (BOOL)hasMeasurementsForText:(NSString *)text vertical:(BOOL)vertical length:(CGFloat)length {
+    return _measuredText == text && _measuredVertical == vertical && _measuredLength == length;
+}
+
+- (BOOL)getMeasuredBounds:(NSSize *)bounds text:(NSString *)text vertical:(BOOL)vertical
+                   length:(CGFloat)length pointSize:(CGFloat)size {
+    if (![self hasMeasurementsForText:text vertical:vertical length:length]) return NO;
+    for (NSUInteger i = 0; i < MIN(_nextMeasurement, GAComparisonMeasureCount); i++) {
+        if (_measurements[i].size != size) continue;
+        *bounds = _measurements[i].bounds;
+        return YES;
+    }
+    return NO;
+}
+
+// Each row must establish its own font and normalized metrics at the original
+// first size. The same instance first measured at a different size may round differently.
+- (BOOL)canReuseMeasurementsFrom:(GAComparisonSample *)other vertical:(BOOL)vertical pointSize:(CGFloat)size {
+    NSFont *font = [self fontAtSize:size];
+    [self metricsForFont:font vertical:vertical];
+    NSSize metrics = vertical ? _verticalMetrics : _horizontalMetrics;
+    NSSize previous = vertical ? other->_verticalMetrics : other->_horizontalMetrics;
+    return NSEqualSizes(metrics, previous) && [font isEqual:[other fontAtSize:size]];
+}
+
+- (NSSize)measureText:(NSString *)text vertical:(BOOL)vertical area:(NSSize)area
+            pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view {
+    CGFloat length = vertical ? area.height : area.width;
+    if (!text.length) text = self.choice.title;
+    NSSize bounds;
+    if ([self getMeasuredBounds:&bounds text:text vertical:vertical length:length pointSize:size]) return bounds;
+    GAComparisonSample *other = [view measuredRowForSample:self];
+    BOOL reuse = other != self &&
+        [other getMeasuredBounds:&bounds text:text vertical:vertical length:length pointSize:size] &&
+        [self canReuseMeasurementsFrom:other vertical:vertical pointSize:size];
+    if (!reuse) {
+        CGFloat height = [view layoutSample:self text:text vertical:vertical area:area pointSize:size];
+        bounds = NSMakeSize(NSWidth(view.textLayoutManager.usageBoundsForTextContainer), height);
+    }
+    if (![self hasMeasurementsForText:text vertical:vertical length:length]) {
+        _measuredText = text;
+        _measuredVertical = vertical;
+        _measuredLength = length;
+        _nextMeasurement = 0;
+    }
+    _measurements[_nextMeasurement++ % GAComparisonMeasureCount] = (GAComparisonMeasure){size, bounds};
+    return bounds;
+}
 @end
 
 #pragma mark - TextKit layout
 
 @implementation GAComparisonTextView {
     NSMutableArray<NSNumber *> *_sourceIndices;
+    NSMapTable<GAFontChoice *, GAComparisonSample *> *_measuredRows;
 }
 
 - (instancetype)initWithTextKit2 {
@@ -267,6 +300,18 @@ typedef struct {
         GAConfigureGlyphTextView(self);
     }
     return self;
+}
+
+// Only exact immutable choices share measurements. The measurement view
+// never extends the lifetime of a removed row or its font.
+- (GAComparisonSample *)measuredRowForSample:(GAComparisonSample *)sample {
+    if (!_measuredRows) _measuredRows = [NSMapTable mapTableWithKeyOptions:
+        NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
+        valueOptions:NSPointerFunctionsWeakMemory];
+    GAComparisonSample *row = [_measuredRows objectForKey:sample.choice];
+    if (row) return row;
+    [_measuredRows setObject:sample forKey:sample.choice];
+    return sample;
 }
 
 - (instancetype)initForPreview {
