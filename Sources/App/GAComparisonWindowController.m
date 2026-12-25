@@ -1,9 +1,8 @@
 #import "GAComparisonWindowController.h"
 #import "GAComparisonPasteboard.h"
 #import "GAFontBookCopy.h"
-#import "GAFontDropWindow.h"
+#import "GAComparisonWindow.h"
 #import "GAAppDelegate.h"
-#import "Views/GAComparisonPreview.h"
 #import "Views/GAAppKit.h"
 #import "Views/GABoundingBoxView.h"
 #import "Views/GAGlyphInteraction.h"
@@ -11,7 +10,6 @@
 #import "Views/GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
-static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
 static const CGFloat GADefaultPreviewDepth = 72;
@@ -33,26 +31,6 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 
 static CGFloat GAComparisonDepth(CGFloat depth) {
     return GAClampTextZoom(depth, GADefaultPreviewDepth);
-}
-
-@interface GAComparisonList : NSCollectionView <NSGestureRecognizerDelegate>
-@property (nonatomic, strong) NSEvent *mouseDownEvent;
-@property (nonatomic, weak) GAComparisonSample *mouseSample;
-@property (nonatomic, weak) GAComparisonSample *touchSample;
-@property (nonatomic, weak) GAComparisonSample *repeatDeleteTarget;
-@property (nonatomic) unsigned short repeatDeleteKey;
-@property (nonatomic) BOOL touchingBlank;
-@property (nonatomic) NSPoint touchStart;
-@property (nonatomic, strong) NSMenu *pressMenu;
-@property (nonatomic) BOOL slidingInMenu;
-@property (nonatomic, weak) GAComparisonWindowController *owner;
-- (GAComparisonSample *)sampleAtPath:(NSIndexPath *)path;
-- (BOOL)containsPreviewPoint:(NSPoint)windowPoint;
-@end
-
-static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destination) {
-    NSView *source = info.draggingSource;
-    return [source isKindOfClass:GAComparisonList.class] && source.window != destination;
 }
 
 // A drop targets the following row. Paste After targets the clicked occurrence.
@@ -137,21 +115,17 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
-    NSSearchFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource, NSUserInterfaceValidations>
+    NSSearchFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *samples;
-@property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
-@property (nonatomic, strong) GAComparisonSample *pinnedSample;
 @property (nonatomic, strong) NSNumber *positionBeforePin;
 @property (nonatomic, copy) NSString *sourceName;
 @property (nonatomic, copy) NSString *duplicateTitle;
 @property (nonatomic, copy) NSArray<GAComparisonSample *> *baseline;
-@property (nonatomic, strong) GAComparisonSample *comparisonSample;
 @property (nonatomic) NSUInteger comparisonIndex;
-@property (nonatomic, strong) GAComparisonList *list;
+
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
 @property (nonatomic, strong) NSLayoutConstraint *pinnedScrollTop;
-@property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
 @property (nonatomic, strong) NSTextField *input;
 @property (nonatomic, strong) GAGlyphInputField *toolbarInput;
 @property (nonatomic, strong) NSSplitViewController *split;
@@ -161,10 +135,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
 @property (nonatomic, strong) NSLayoutConstraint *inputWidthLimit;
-@property (nonatomic, strong) NSMenu *listsMenu;
+
 @property (nonatomic, strong) GAComparisonTextView *measure;
 @property (nonatomic) BOOL sizingOpeningBatch;
-@property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) CGFloat depth;
 @property (nonatomic) NSSize maximumItemSize;
 @property (nonatomic) CGFloat pointSize;
@@ -174,639 +147,19 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
 @property (nonatomic, copy) void (^pendingPosition)(GAComparisonWindowController *);
 @property (nonatomic, weak) GAComparisonSample *pendingSelection;
+
 @property (nonatomic, strong) dispatch_queue_t fontReadQueue;
 @property (nonatomic, strong) NSMutableArray<GAComparisonLoad *> *loads;
 @property (nonatomic, weak) GAComparisonLoad *pendingSwitch;
 @property (nonatomic, weak) GAComparisonLoad *appliedSwitch;
-@property (nonatomic) NSUInteger loadDeferrals;
-@property (nonatomic, copy) NSIndexSet *dragSources;
-@property (nonatomic, strong) GAComparisonSample *draggedSample;
-@property (nonatomic) BOOL dragLeftPin;
-@property (nonatomic) NSDragOperation preparedDrop;
+
 @property (nonatomic, copy) NSIndexSet *dragSlots;
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
 @property (nonatomic) CGFloat dragStartPosition;
 @property (nonatomic) CFTimeInterval lastPinScroll;
-@property (nonatomic) NSRect insertionLine;
 @property (nonatomic, strong) GAComparisonSample *dropBefore;
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
-- (GAComparisonInsertion *)dropInsertion;
-- (nullable GAComparisonInsertion *)insertionAtRow:(NSUInteger)row pasteAfter:(BOOL)pasteAfter;
-- (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)gap;
-- (void)noteBrowsing;
-- (void)noteScrollFromOrigin:(NSPoint)origin;
-- (void)beginRowDrag:(NSIndexPath *)path;
-- (BOOL)updateDragSourceForShift;
-- (NSDragOperation)updateLocalDrag:(id<NSDraggingInfo>)info;
-- (void)restoreDragPreview;
-- (void)scrollOverPinAtLocation:(NSPoint)location;
-- (void)updateInsertionLine:(id<NSDraggingInfo>)info;
-- (void)prepareLanding:(id<NSDraggingInfo>)info;
-- (void)updateItemSizeForViewport:(NSSize)viewport;
-- (NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger *)sourceIndex;
-- (GAComparisonSample *)visibleSelection;
-- (void)selectPathForBrowsing:(nullable NSIndexPath *)path;
-- (void)openSampleAtPath:(NSIndexPath *)path hit:(GAGlyphLayoutRun *)hit;
-- (GAComparisonSample *)removeSample:(GAComparisonSample *)sample forward:(BOOL)forward;
-- (GAComparisonPin)pinForSample:(GAComparisonSample *)sample;
-- (void)pinSample:(NSMenuItem *)item;
-- (void)compareAtPoint:(NSPoint)point;
-- (void)endComparison;
-- (NSRect)visibleContent;
-- (NSRect)viewport;
-- (BOOL)scrollForEvent:(NSEvent *)event fromPreview:(BOOL)preview;
-- (NSUInteger)oppositeIndex:(NSUInteger)index;
-- (nullable GAGlyphInputEditor *)focusInputEditor;
-- (NSUInteger)latestSwitchIndex;
-- (CGFloat)currentSidebarWidth;
-- (void)syncSidebarSelection;
-- (void)resumeFontLoads;
-- (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
-- (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
-- (BOOL)appendTextFromPasteboard:(NSPasteboard *)board;
-- (void)paste:(id)sender;
-@end
-
-// Keep the reference a real collection item, so it shares the text, zoom,
-// keyboard and context-menu paths of every other sample.
-@interface GAComparisonFlow : NSCollectionViewFlowLayout
-@property (nonatomic, weak) GAComparisonWindowController *owner;
-@end
-
-@implementation GAComparisonFlow
-- (BOOL)shouldInvalidateLayoutForBoundsChange:(NSRect)bounds {
-    return self.owner.pinnedSample || [super shouldInvalidateLayoutForBoundsChange:bounds];
-}
-
-- (NSCollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path {
-    NSCollectionViewLayoutAttributes *item = [super layoutAttributesForItemAtIndexPath:path];
-    GAComparisonWindowController *owner = self.owner;
-    if (!item || !owner.pinnedSample || [owner oppositeIndex:path.item] != 0) return item;
-    item = item.copy;
-    NSRect frame = item.frame, visible = owner.visibleContent;
-    if (owner.vertical) frame.origin.x = NSMaxX(visible) - frame.size.width;
-    else frame.origin.y = NSMinY(visible);
-    item.frame = frame;
-    item.zIndex = 1;
-    return item;
-}
-
-- (NSArray *)layoutAttributesForElementsInRect:(NSRect)rect {
-    NSArray *items = [super layoutAttributesForElementsInRect:rect];
-    if (!self.owner.pinnedSample) return items;
-    NSIndexPath *path = [NSIndexPath indexPathForItem:[self.owner oppositeIndex:0] inSection:0];
-    NSCollectionViewLayoutAttributes *pin = [self layoutAttributesForItemAtIndexPath:path];
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:items.count + 1];
-    for (NSCollectionViewLayoutAttributes *item in items)
-        if (![item.indexPath isEqual:path]) [result addObject:item];
-    if (pin && NSIntersectsRect(pin.frame, rect)) [result addObject:pin];
-    return result;
-}
-@end
-
-@interface GAComparisonClipView : NSClipView
-@end
-
-@implementation GAComparisonClipView
-- (void)setFrameSize:(NSSize)size {
-    GAComparisonList *list = self.documentView;
-    if (!list || NSEqualSizes(size, self.frame.size)) { [super setFrameSize:size]; return; }
-    GAPreserveScrollPosition(self.enclosingScrollView, ^{
-        // Fit the cross axis before AppKit validates it, then reflow at the new size.
-        NSCollectionViewFlowLayout *flow = (id)list.collectionViewLayout;
-        NSSize item = flow.itemSize;
-        NSEdgeInsets insets = self.contentInsets;
-        if (list.owner.vertical) item.height = MAX(1, floor(size.height - insets.top - insets.bottom));
-        else item.width = MAX(1, floor(size.width - insets.left - insets.right));
-        if (!NSEqualSizes(item, flow.itemSize)) flow.itemSize = item;
-        [super setFrameSize:size];
-        [list.owner updateItemSizeForViewport:size];
-    });
-}
-@end
-
-@interface GAComparisonWindow : GAFontDropWindow
-@property (nonatomic) BOOL receivingCopy;
-@end
-
-@implementation GAComparisonWindow
-- (NSDragOperation)textDropOperation:(id<NSDraggingInfo>)sender {
-    // Finder also supplies names as strings. Never turn an unsupported file
-    // or a comparison row into preview text.
-    NSArray *types = sender.draggingPasteboard.types;
-    if (![types containsObject:NSPasteboardTypeString] || [types containsObject:NSPasteboardTypeFileURL] ||
-        [types containsObject:GAComparisonDragType] || !(sender.draggingSourceOperationMask & NSDragOperationCopy))
-        return NSDragOperationNone;
-    GAComparisonWindowController *owner = (id)self.windowController;
-    return [owner.list containsPreviewPoint:sender.draggingLocation] ? NSDragOperationCopy : NSDragOperationNone;
-}
-
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    if (!GAIsComparisonTransfer(sender, self) && [super draggingEntered:sender] != NSDragOperationCopy)
-        return [self textDropOperation:sender];
-    // Keep the destination stable through the drop, even without an insertion line.
-    if (!self.receivingCopy) {
-        self.receivingCopy = YES;
-        GAComparisonWindowController *owner = (id)self.windowController;
-        owner.loadDeferrals++;
-    }
-    return [self draggingUpdated:sender];
-}
-
-- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
-    if (!self.receivingCopy) return [self textDropOperation:sender];
-    if (GAIsComparisonTransfer(sender, self))
-        [[(GAComparisonList *)sender.draggingSource owner] updateDragSourceForShift];
-    GAComparisonWindowController *owner = (id)self.windowController;
-    if (owner.latestSwitchIndex == NSNotFound) {
-        [owner scrollOverPinAtLocation:sender.draggingLocation];
-        [owner updateInsertionLine:sender];
-    } else {
-        // As with Paste, the old list cannot supply a position in the new one.
-        [owner updateInsertionLine:nil];
-    }
-    return NSDragOperationCopy;
-}
-
-- (void)draggingExited:(id<NSDraggingInfo>)sender {
-    if (!self.receivingCopy) return;
-    self.receivingCopy = NO;
-    GAComparisonWindowController *owner = (id)self.windowController;
-    [owner updateInsertionLine:nil];
-    [owner resumeFontLoads];
-}
-
-- (void)draggingEnded:(id<NSDraggingInfo>)sender {
-    [self draggingExited:sender];
-}
-
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSDragOperation operation = [self draggingUpdated:sender];
-    if (!self.receivingCopy) {
-        GAComparisonWindowController *owner = (id)self.windowController;
-        return operation == NSDragOperationCopy && [owner appendTextFromPasteboard:sender.draggingPasteboard];
-    }
-    BOOL accepted;
-    if (GAIsComparisonTransfer(sender, self)) {
-        GAComparisonWindowController *owner = (id)self.windowController;
-        GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedSample.choice;
-        accepted = choice != nil;
-        if (choice) [owner insertChoices:@[choice] at:owner.dropInsertion];
-    } else {
-        accepted = [super performDragOperation:sender];
-    }
-    [self draggingExited:sender];
-    return accepted;
-}
-
-- (void)sendEvent:(NSEvent *)event {
-    GAComparisonWindowController *owner = (id)self.windowController;
-    // As in the font window, route navigation before the focused view handles it.
-    // Both the preview input and the inline name editor keep native editing keys.
-    if (event.type == NSEventTypeKeyDown && !owner.sidebarHidden && ![self.firstResponder isKindOfClass:NSText.class]) {
-        if (GAIsGlyphNavigationKey(event, NO)) {
-            [owner.sidebar navigateForward:event.keyCode == 125
-                                   toEdge:GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)];
-            return;
-        }
-        if (self.firstResponder != owner.list && [owner scrollForEvent:event fromPreview:NO]) return;
-    }
-    if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)
-        [owner endComparison];
-    if (GAEventIsContextClick(event)) {
-        // Toolbar ancestors can consume a context click before it reaches the segment.
-        NSView *add = nil;
-        for (NSToolbarItem *item in self.toolbar.items)
-            if ([item.itemIdentifier isEqual:GAComparisonAdd]) { add = item.view; break; }
-        if (add.window == self && [add hitTest:[add.superview convertPoint:event.locationInWindow fromView:nil]]) {
-            [NSMenu popUpContextMenu:owner.sidebarHidden ? owner.listsMenu : add.menu withEvent:event forView:add];
-            return;
-        }
-        GAComparisonList *list = owner.list;
-        if ([list containsPreviewPoint:event.locationInWindow]) {
-            [NSMenu popUpContextMenu:[list menuForEvent:event] withEvent:event forView:list];
-            return;
-        }
-    } else if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2) {
-        // Resolve the clicked row before collection selection or drag tracking consumes the event.
-        GAComparisonList *list = owner.list;
-        NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
-        NSUInteger sourceIndex;
-        NSIndexPath *path = [owner previewAtPoint:point sourceIndex:&sourceIndex];
-        if (path) {
-            GAGlyphLayoutRun *hit = nil;
-            if (sourceIndex != NSNotFound) {
-                GAComparisonItem *item = (id)[list itemAtIndexPath:path];
-                hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
-            }
-            [self makeFirstResponder:list];
-            [owner openSampleAtPath:path hit:hit];
-            return;
-        }
-    }
-    [super sendEvent:event];
-}
-@end
-
-// Draw separators behind the rows so they stay put during reordering.
-@interface GAComparisonSeparators : NSView
-@property (nonatomic, weak) GAComparisonWindowController *owner;
-@end
-
-@implementation GAComparisonSeparators
-- (BOOL)isFlipped { return YES; }
-- (void)drawRect:(NSRect)dirtyRect {
-    BOOL vertical = self.owner.vertical;
-    CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);
-    NSInteger first = [self.owner oppositeIndex:0];
-    [self.owner.previewColors.comparisonSeparatorColor setFill];
-    for (NSCollectionViewLayoutAttributes *item in [self.owner.flow layoutAttributesForElementsInRect:dirtyRect]) {
-        if (item.indexPath.item == first) {
-            if (self.owner.pinnedSample) continue; // The pinned row draws its own trailing edge.
-            GADrawComparisonSeparator(item.frame, vertical, YES, pixel);
-        }
-        GADrawComparisonSeparator(item.frame, vertical, NO, pixel);
-    }
-    if (!NSIsEmptyRect(self.owner.insertionLine)) {
-        [NSColor.controlAccentColor setFill];
-        NSRectFill(self.owner.insertionLine);
-    }
-}
-@end
-
-// Limit font paste to this field editor. Text and IME composition stay native.
-@interface GAComparisonInputEditor : GAGlyphInputEditor
-@end
-
-@implementation GAComparisonInputEditor
-- (GAComparisonWindowController *)fontPasteTarget {
-    return self.hasMarkedText ? nil : (GAComparisonWindowController *)self.window.windowController;
-}
-
-- (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(paste:) &&
-        [self.fontPasteTarget canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) return YES;
-    return [super validateMenuItem:item];
-}
-
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(paste:) &&
-        [self.fontPasteTarget canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) return YES;
-    return [super validateUserInterfaceItem:item];
-}
-
-- (void)paste:(id)sender {
-    if (![self.fontPasteTarget pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:nil]) [super paste:sender];
-}
-@end
-
-@implementation GAComparisonList
-- (BOOL)acceptsFirstResponder { return YES; }
-
-- (GAComparisonSample *)sampleAtPath:(NSIndexPath *)path {
-    return path ? self.owner.displaySamples[[self.owner oppositeIndex:path.item]] : nil;
-}
-
-- (BOOL)containsPreviewPoint:(NSPoint)windowPoint {
-    // The clip still covers the blank area when the document is short or empty.
-    NSClipView *clip = self.enclosingScrollView.contentView;
-    return (!self.owner.sidebarHidden || NSPointInRect(windowPoint, self.window.contentLayoutRect)) &&
-        NSPointInRect([clip convertPoint:windowPoint fromView:nil], clip.bounds);
-}
-
-- (void)installListGestures {
-    NSClickGestureRecognizer *click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
-    GAWindowDragPressRecognizer *press = [[GAWindowDragPressRecognizer alloc] initWithTarget:self action:@selector(holdMouse:)];
-    for (NSGestureRecognizer *gesture in @[click, press]) {
-        gesture.allowedTouchTypes = 0;
-        gesture.delaysPrimaryMouseButtonEvents = NO;
-        gesture.delegate = self;
-        [self addGestureRecognizer:gesture];
-    }
-    if (@available(macOS 27.0, *)) {
-        GAGlyphPressRecognizer *touch = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(holdRow:)];
-        touch.glyphView = self;
-        touch.buttonMask = 0;
-        touch.cancellableByScrollGesture = YES;
-        touch.delegate = self;
-        // As in the main preview, leave AppKit's tap emulation on the document.
-        [self.superview addGestureRecognizer:touch];
-    }
-}
-
-- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
-    if (event.type != NSEventTypeLeftMouseDown) return YES;
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if ([gesture isKindOfClass:NSClickGestureRecognizer.class]) return NSPointInRect(point, self.owner.visibleContent);
-    return [self.owner previewAtPoint:point sourceIndex:NULL] != nil;
-}
-
-- (void)clickRow:(NSClickGestureRecognizer *)click {
-    NSPoint point = [self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil];
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    [self.owner selectPathForBrowsing:path];
-}
-
-- (void)holdMouse:(NSPressGestureRecognizer *)press {
-    if (press.state != NSGestureRecognizerStateBegan) return;
-    [self dragSample:self.mouseSample atWindowPoint:self.mouseDownEvent.locationInWindow press:press];
-}
-
-- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    self.touchStart = [touch locationInView:nil];
-    if (![self containsPreviewPoint:self.touchStart]) return NO;
-    NSIndexPath *path = [self.owner previewAtPoint:[touch locationInView:self] sourceIndex:NULL];
-    self.touchSample = [self sampleAtPath:path];
-    self.touchingBlank = path == nil;
-    return YES;
-}
-
-- (void)holdRow:(NSPressGestureRecognizer *)press API_AVAILABLE(macos(27.0)) {
-    if (press.state == NSGestureRecognizerStateBegan) {
-        NSPoint point = [self convertPoint:self.touchStart fromView:nil];
-        NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-        if (self.touchingBlank != (path == nil) || self.touchSample != [self sampleAtPath:path]) return;
-        [self.owner endComparison];
-        self.slidingInMenu = NO;
-        NSMenu *menu = [self menuAtPoint:point];
-        self.pressMenu = menu;
-        // Finish delivering Began before entering the menu's tracking loop.
-        [NSRunLoop.mainRunLoop performInModes:@[NSDefaultRunLoopMode, NSEventTrackingRunLoopMode] block:^{
-            if (self.pressMenu != menu) return;
-            [menu popUpMenuPositioningItem:nil atLocation:point inView:self];
-            if (self.pressMenu == menu) self.pressMenu = nil;
-        }];
-        return;
-    }
-    NSMenu *menu = self.pressMenu;
-    if (!menu) return;
-    if (press.state == NSGestureRecognizerStateCancelled) {
-        [self dismissPressMenu];
-        return;
-    }
-    if (press.state == NSGestureRecognizerStateEnded) {
-        if (!self.slidingInMenu) return; // A stationary lift leaves the menu open.
-        NSMenuItem *item = menu.highlightedItem;
-        [self dismissPressMenu];
-        if (item.enabled) [menu performActionForItemAtIndex:[menu indexOfItem:item]];
-        return;
-    }
-    if (press.state != NSGestureRecognizerStateChanged) return;
-    NSPoint point = [press locationInView:nil];
-    NSPoint screen = [self.window convertPointToScreen:point];
-    if (!self.slidingInMenu) {
-        if (MAX(fabs(point.x - self.touchStart.x), fabs(point.y - self.touchStart.y)) < press.allowableMovement) return;
-        // Use the actual menu bounds after AppKit has adjusted for screen edges.
-        if (!NSPointInRect(screen, menu.accessibilityFrame)) {
-            [self dismissPressMenu];
-            if (self.touchSample) [self dragSample:self.touchSample atWindowPoint:self.touchStart press:press];
-            return;
-        }
-        self.slidingInMenu = YES;
-    }
-    // The original touch still belongs to the press recognizer.
-    NSMenuItem *hit = nil;
-    for (NSMenuItem *item in menu.itemArray) {
-        if (item.enabled && !item.isSeparatorItem && NSPointInRect(screen, item.accessibilityFrame)) {
-            hit = item;
-            break;
-        }
-    }
-    if (hit != menu.highlightedItem) {
-        menu.highlightedItem.accessibilitySelected = NO;
-        hit.accessibilitySelected = YES;
-    }
-}
-
-- (void)dismissPressMenu {
-    NSMenu *menu = self.pressMenu;
-    self.pressMenu = nil;
-    [menu cancelTrackingWithoutAnimation];
-}
-
-- (void)dragSample:(GAComparisonSample *)sample atWindowPoint:(NSPoint)point press:(NSPressGestureRecognizer *)press {
-    // A completed import can move or replace the row during the hold.
-    NSIndexPath *path = [self.owner previewAtPoint:[self convertPoint:point fromView:nil] sourceIndex:NULL];
-    if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return;
-    NSCollectionViewItem *row = [self itemAtIndexPath:path];
-    if (!row || !GAEndInputEditingOutsideWindow(self.window)) return;
-    [self.window makeFirstResponder:self];
-    // Space can start a comparison during the hold. Snapshot the row being dragged.
-    [self.owner endComparison];
-    if (sample == self.owner.pinnedSample) [self.owner noteBrowsing];
-    else [self.owner selectPathForBrowsing:path];
-    // A row drag offers the file, but no plain text for an input field to insert.
-    NSPasteboardItem *writer = GAComparisonFileItem(sample.choice, NO);
-    if (![writer setString:@(path.item).stringValue forType:GAComparisonDragType]) return;
-    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
-    item.draggingFrame = [row.view convertRect:row.view.bounds toView:self];
-    NSArray *components = row.draggingImageComponents;
-    item.imageComponentsProvider = ^{ return components; };
-    NSDraggingSession *session;
-    if (@available(macOS 27.0, *))
-        session = [self beginDraggingSessionWithItems:@[item] gesture:press source:self];
-    else
-        session = [self beginDraggingSessionWithItems:@[item] event:self.mouseDownEvent source:self];
-    if (session) [self.owner beginRowDrag:path];
-}
-
-- (void)mouseDown:(NSEvent *)event {
-    self.mouseDownEvent = event;
-    if (!GAEndInputEditingOutsideWindow(self.window)) return;
-    [self.window makeFirstResponder:self];
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    self.mouseSample = [self sampleAtPath:path];
-    if (self.mouseSample) return;
-    // Blank space has no long press to hand off to window dragging.
-    [self.window performWindowDragWithEvent:event];
-}
-
-// Keep AppKit's collection drag tracking for local operations. A row from
-// another window uses the same insertion boundary as a Finder drop.
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    if (GAIsComparisonTransfer(sender, self.window)) return [(GAComparisonWindow *)self.window draggingEntered:sender];
-    return [super draggingEntered:sender];
-}
-
-- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
-    if (GAIsComparisonTransfer(sender, self.window)) return [(GAComparisonWindow *)self.window draggingUpdated:sender];
-    if (sender.draggingSource == self && self.owner.dragLeftPin)
-        [self.owner scrollOverPinAtLocation:sender.draggingLocation];
-    return [super draggingUpdated:sender];
-}
-
-- (BOOL)autoscroll:(NSEvent *)event {
-    if (self.owner.dragSources && !self.owner.dragLeftPin) return NO;
-    if ([(GAComparisonWindow *)self.window receivingCopy] && self.owner.latestSwitchIndex != NSNotFound) return NO;
-    return [super autoscroll:event];
-}
-
-- (void)draggingExited:(id<NSDraggingInfo>)sender {
-    if (GAIsComparisonTransfer(sender, self.window)) {
-        [(GAComparisonWindow *)self.window draggingExited:sender];
-        return;
-    }
-    [super draggingExited:sender];
-    [self.owner restoreDragPreview];
-    [self.owner updateInsertionLine:nil];
-}
-
-- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
-    if (GAIsComparisonTransfer(sender, self.window)) return YES;
-    if (sender.draggingSource != self) return [super prepareForDragOperation:sender];
-    // Sample Shift at mouse-up, before AppKit begins its landing callbacks.
-    self.owner.preparedDrop = [self.owner updateLocalDrag:sender];
-    if (self.owner.preparedDrop == NSDragOperationNone) return NO;
-    [self.owner prepareLanding:sender];
-    if ([super prepareForDragOperation:sender]) return YES;
-    self.owner.preparedDrop = NSDragOperationNone;
-    [self.owner restoreDragPreview];
-    return NO;
-}
-
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    if (GAIsComparisonTransfer(sender, self.window)) return [(GAComparisonWindow *)self.window performDragOperation:sender];
-    return [super performDragOperation:sender];
-}
-
-- (void)draggingEnded:(id<NSDraggingInfo>)sender {
-    if (GAIsComparisonTransfer(sender, self.window)) [(GAComparisonWindow *)self.window draggingEnded:sender];
-    else if ([NSCollectionView instancesRespondToSelector:_cmd]) [super draggingEnded:sender];
-}
-
-- (void)keyDown:(NSEvent *)event {
-    if (event.keyCode == 49 && GAModifiersAre(event.modifierFlags, 0)) {
-        if (!event.isARepeat)
-            [self.owner compareAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
-        return;
-    }
-    if ([self.owner scrollForEvent:event fromPreview:YES]) return;
-    [self.owner endComparison];
-    if (GAIsGlyphDeletionKey(event)) {
-        GAComparisonSample *sample = self.owner.visibleSelection;
-        BOOL continuing = event.keyCode == self.repeatDeleteKey && sample == self.repeatDeleteTarget;
-        self.repeatDeleteKey = event.keyCode;
-        self.repeatDeleteTarget = sample && (!event.isARepeat || continuing)
-            ? [self.owner removeSample:sample forward:event.keyCode == GAForwardDeleteKeyCode] : nil;
-    } else if (GAIsGlyphActivationKey(event)) {
-        if (!event.isARepeat && self.owner.visibleSelection)
-            [self.owner openSampleAtPath:self.selectionIndexPaths.anyObject hit:nil];
-    } else {
-        [super keyDown:event];
-    }
-}
-
-- (void)keyUp:(NSEvent *)event {
-    if (event.keyCode == 49 && self.owner.comparisonSample) [self.owner endComparison];
-    else [super keyUp:event];
-}
-
-- (BOOL)resignFirstResponder {
-    self.repeatDeleteTarget = nil;
-    [self.owner endComparison];
-    return [super resignFirstResponder];
-}
-
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(delete:) || item.action == @selector(copy:) || item.action == @selector(cut:))
-        return self.owner.visibleSelection != nil;
-    if (item.action == @selector(paste:)) return [self.owner validateUserInterfaceItem:item];
-    return YES;
-}
-
-- (void)delete:(id)sender {
-    GAComparisonSample *sample = self.owner.visibleSelection;
-    if (sample) [self.owner removeSample:sample forward:YES];
-}
-- (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject forward:YES]; }
-- (void)revealSample:(NSMenuItem *)item {
-    GAFontChoice *choice = [item.representedObject choice];
-    NSError *error;
-    NSURL *source = GAResolveFontFileReference(choice.fileReference, choice.url, &error);
-    if (source) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[source]];
-    else [NSApp presentError:error];
-}
-- (void)copy:(id)sender { GACopyComparisonChoice(self.owner.visibleSelection.choice); }
-- (void)copyClickedSample:(NSMenuItem *)item {
-    GAComparisonSample *sample = item.representedObject;
-    if ([self.owner.displaySamples containsObject:sample]) GACopyComparisonChoice(sample.choice);
-}
-- (void)pasteFonts:(NSMenuItem *)item {
-    GAComparisonInsertion *gap = nil;
-    if (item.representedObject) {
-        NSUInteger row = [self.owner.displaySamples indexOfObjectIdenticalTo:item.representedObject];
-        if (row == NSNotFound) return;
-        gap = [self.owner insertionAtRow:row + 1 pasteAfter:YES];
-    }
-    [self.owner pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:gap];
-}
-- (void)cut:(id)sender {
-    GAComparisonSample *sample = self.owner.visibleSelection;
-    if (GACopyComparisonChoice(sample.choice)) [self.owner removeSample:sample forward:YES];
-}
-- (void)paste:(id)sender { [self.owner paste:sender]; }
-- (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
-
-- (void)scrollWheel:(NSEvent *)event {
-    if (NSIsEmptyRect(self.owner.viewport)) return;
-    NSPoint origin = self.enclosingScrollView.contentView.bounds.origin;
-    [super scrollWheel:event];
-    [self.owner noteScrollFromOrigin:origin];
-}
-
-- (NSMenu *)menuForEvent:(NSEvent *)event {
-    return [self menuAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
-}
-
-- (NSMenu *)menuAtPoint:(NSPoint)point {
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    GAComparisonSample *sample = [self sampleAtPath:path];
-    NSMenu *menu = [NSMenu new];
-    GAComparisonPin state = sample ? [self.owner pinForSample:sample] : GAComparisonPinNone;
-    if (path) {
-        BOOL pinned = state != GAComparisonPinNone;
-        NSString *title = pinned ? NSLocalizedString(@"Unpin", @"Unpin reference font")
-                                 : NSLocalizedString(@"Pin", @"Pin reference font");
-        NSMenuItem *pin = [menu addItemWithTitle:title action:@selector(pinSample:) keyEquivalent:@""];
-        pin.target = self.owner;
-        pin.representedObject = sample;
-        if (pinned) pin.identifier = @"UnpinComparisonFont";
-        NSMenuItem *copy = [menu addItemWithTitle:NSLocalizedString(@"Copy Font", @"Copy one comparison font")
-            action:@selector(copyClickedSample:) keyEquivalent:@""];
-        copy.target = self;
-        copy.representedObject = sample;
-    }
-    if ([self.owner canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) {
-        // A queued switch can replace the displayed rows before the paste lands.
-        GAComparisonSample *anchor = self.owner.latestSwitchIndex == NSNotFound ? sample : nil;
-        NSString *title = anchor ? NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")
-                                 : NSLocalizedString(@"Paste", @"Paste");
-        NSMenuItem *paste = [menu addItemWithTitle:title action:@selector(pasteFonts:) keyEquivalent:@""];
-        paste.target = self;
-        paste.representedObject = anchor;
-    }
-    if (path) {
-        if (state != GAComparisonPinTemporary) {
-            NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
-                action:@selector(removeClickedSample:) keyEquivalent:@""];
-            remove.target = self;
-            remove.representedObject = sample;
-            remove.identifier = @"RemoveComparisonFont";
-        }
-        NSMenuItem *reveal = [menu addItemWithTitle:NSLocalizedString(@"Show in Finder", @"Reveal font file")
-            action:@selector(revealSample:) keyEquivalent:@""];
-        reveal.target = self;
-        reveal.representedObject = sample;
-    }
-    if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
-    NSMenuItem *vertical = GAAddVerticalLayoutItem(menu, self.owner);
-    vertical.representedObject = sample;
-    vertical.state = self.owner.vertical ? NSControlStateValueOn : NSControlStateValueOff;
-    GAApplyMenuItemImages(menu);
-    return menu;
-}
 @end
 
 static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
@@ -1114,6 +467,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     }
 }
 
+#pragma mark - Toolbar
+
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
     return self.sidebarHidden ? @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier]
         : @[NSToolbarFlexibleSpaceItemIdentifier, GAComparisonAdd, NSToolbarSidebarTrackingSeparatorItemIdentifier];
@@ -1195,6 +550,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         [copy addFile:sample.choice.url reference:sample.choice.fileReference];
 }
 
+#pragma mark - List identity and persistence
+
 - (BOOL)canSaveList { return self.samples.count > 0 && self.latestSwitchIndex == NSNotFound; }
 - (BOOL)hasMissingListFonts { return self.baseline.count < [self.savedList.snapshot[@"fonts"] count]; }
 
@@ -1262,6 +619,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:GAComparisonDefaults];
 }
 
+#pragma mark - Preview colors
+
 - (void)updatePreviewBackground {
     NSColor *color = [self.previewColors colorForRole:GAPreviewColorBackground];
     self.window.backgroundColor = color;
@@ -1292,6 +651,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         [self.list itemAtIndexPath:path].view.needsDisplay = YES;
     }
 }
+
+#pragma mark - Selection and pinning
 
 // Model order is stable across orientations. Only the physical columns reverse.
 - (NSUInteger)oppositeIndex:(NSUInteger)index {
@@ -1555,6 +916,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [self restoreReadingPosition:first atFraction:0];
 }
 
+#pragma mark - Undo and redo
+
 // Only interrupted work already in the undo history travels with a snapshot.
 // Fresh requests made after it must keep their own place in the queue.
 - (NSArray<GAComparisonLoad *> *)recordedLoads {
@@ -1683,6 +1046,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         }
     }
 }
+
+#pragma mark - Insertion and deletion
 
 - (GAComparisonInsertion *)dropInsertion {
     if (!self.dropBefore) return nil;
@@ -1837,6 +1202,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     else bounds.origin.y += shift;
     GAScrollToProposedBounds(self.scroll, bounds);
 }
+
+#pragma mark - Scrolling
 
 // Exclude the part of the collection that scrolls under the toolbar.
 - (NSRect)visibleContent {
