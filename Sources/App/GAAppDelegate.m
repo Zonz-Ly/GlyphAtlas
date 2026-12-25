@@ -930,7 +930,7 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
     if (!owner) return;
     NSMutableDictionary *lists = [[self.preferences dictionaryForKey:GAComparisonsKey] mutableCopy]
         ?: [NSMutableDictionary dictionary];
-    NSString *name = NSLocalizedString(@"New List", @"Create an empty comparison");
+    NSString *name = NSLocalizedString(@"Untitled List", @"Default name for an empty comparison");
     NSSet *names = self.comparisonNamesInUse;
     if ([names containsObject:name]) {
         name = [GAComparisonWindowController nextTitle:name numbered:NO avoidingNames:names];

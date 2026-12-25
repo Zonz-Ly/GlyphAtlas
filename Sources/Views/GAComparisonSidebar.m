@@ -211,6 +211,7 @@
         cell = [GAComparisonNameCell new];
         cell.identifier = @"SavedComparison";
         NSTextField *title = [NSTextField labelWithString:@""];
+        title.focusRingType = NSFocusRingTypeNone;
         title.lineBreakMode = NSLineBreakByTruncatingTail;
         title.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
         [title setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
