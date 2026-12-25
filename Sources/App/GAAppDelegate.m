@@ -488,7 +488,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 - (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit
   comparisonColors:(GAPreviewColors *)colors onScreen:(NSScreen *)screen recordRecent:(BOOL)recordRecent {
     GAMainWindowController *controller = [[GAMainWindowController alloc] init];
-    if (colors) [controller applyComparisonColors:colors];
+    if (colors) [controller applyPreviewColorRepresentation:colors.representation];
     if (recordRecent) {
         __weak typeof(self) weakSelf = self;
         controller.onFontLoaded = ^(NSURL *loadedURL) {
@@ -786,6 +786,13 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     return menu.owner ?: self.activeComparison;
 }
 
+- (NSSet<NSString *> *)comparisonNamesInUse {
+    NSDictionary *saved = [self.preferences dictionaryForKey:GAComparisonsKey];
+    NSMutableSet *names = [NSMutableSet setWithArray:saved.allKeys ?: @[]];
+    for (GAComparisonWindowController *controller in self.comparisons) [names addObject:controller.window.title];
+    return names;
+}
+
 - (void)duplicateWindow:(NSMenuItem *)sender {
     GAMainWindowController *font = self.activeMainWindowController;
     if (font) {
@@ -795,11 +802,9 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     }
     GAComparisonWindowController *source = self.activeComparison;
     if (!source.hasFonts) return;
-    NSMutableSet *names = [NSMutableSet setWithArray:[self.preferences dictionaryForKey:GAComparisonsKey].allKeys ?: @[]];
-    for (GAComparisonWindowController *controller in self.comparisons) [names addObject:controller.window.title];
     GAComparisonMenu *menu = [GAComparisonMenu new];
     GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source menu:menu
-                                                                               avoidingNames:names];
+                                                                               avoidingNames:self.comparisonNamesInUse];
     [self showComparison:copy menu:menu];
 }
 
@@ -813,7 +818,8 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     }
     // A partial restore never presented the missing rows for the user to remove.
     NSDictionary *version = owner.hasMissingListFonts ? nil : list.snapshot;
-    [self saveSnapshot:[owner snapshotForName:list.name] named:list.name forComparison:owner replacing:version];
+    NSDictionary *snapshot = [owner snapshotForName:list.name numberedSuggestion:nil];
+    [self saveSnapshot:snapshot named:list.name forComparison:owner replacing:version];
 }
 
 - (void)saveComparison:(NSMenuItem *)sender {
@@ -827,7 +833,8 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = GAComparisonNamingTitle(savingAs);
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
-    field.stringValue = owner.window.title;
+    NSString *suggestion = savingAs ? [owner nextTitleAvoidingNames:self.comparisonNamesInUse] : nil;
+    field.stringValue = suggestion ?: owner.window.title;
     alert.accessoryView = field;
     NSButton *confirm = [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
     [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
@@ -845,7 +852,8 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         NSString *name = trimmedName();
         if (response != NSAlertFirstButtonReturn || !name.length) return;
-        [self saveSnapshot:[owner snapshotForName:name] named:name forComparison:owner replacing:nil];
+        NSDictionary *snapshot = [owner snapshotForName:name numberedSuggestion:suggestion];
+        [self saveSnapshot:snapshot named:name forComparison:owner replacing:nil];
     }];
 }
 
@@ -880,7 +888,7 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
             if (response != NSAlertFirstButtonReturn) return;
             // Refresh paths moved during confirmation, keeping the settings offered.
             NSMutableDictionary *resolved = snapshot.mutableCopy;
-            resolved[@"fonts"] = [owner snapshotForName:name][@"fonts"];
+            resolved[@"fonts"] = owner.fontReferences;
             [self saveSnapshot:resolved named:name forComparison:owner replacing:saved];
         }];
         return;

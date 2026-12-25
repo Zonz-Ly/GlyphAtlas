@@ -1088,6 +1088,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (NSArray<NSDictionary *> *)fontReferences {
+    [self refreshFileLocations];
     NSMutableArray *refs = [NSMutableArray array];
     for (GAComparisonSample *sample in self.samples) [refs addObject:sample.choice.reference];
     return refs;
@@ -1103,10 +1104,10 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return [@{@"vertical":@(self.vertical), @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
 }
 
-- (NSDictionary *)snapshotForName:(NSString *)name {
-    [self refreshFileLocations];
+- (NSDictionary *)snapshotForName:(NSString *)name numberedSuggestion:(NSString *)suggestion {
     NSMutableDictionary *snapshot = [self previewSettings];
-    if (self.hasNumberedTitle && [name isEqualToString:self.window.title]) snapshot[@"numberedTitle"] = @YES;
+    if ([name isEqualToString:suggestion] || (self.hasNumberedTitle && [name isEqualToString:self.window.title]))
+        snapshot[@"numberedTitle"] = @YES;
     snapshot[@"fonts"] = self.fontReferences;
     if (self.pinnedSample) {
         NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
