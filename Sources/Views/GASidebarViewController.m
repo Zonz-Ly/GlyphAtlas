@@ -65,7 +65,7 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
                                        NSCollectionViewDelegate, GAGlyphListActions>
 // Input fields and layout
 @property (nonatomic, strong) NSTextField *inputField;
-@property (nonatomic, strong, nullable) NSTextField *toolbarInputField;
+@property (nonatomic, strong, nullable) GAGlyphInputField *toolbarInputField;
 // List and gallery presentation
 @property (nonatomic, strong) NSScrollView *glyphGalleryView;
 @property (nonatomic) BOOL synchronizingGallerySelection;

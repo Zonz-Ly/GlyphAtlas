@@ -5,6 +5,8 @@ NS_ASSUME_NONNULL_BEGIN
 static const CGFloat GAMinimumSidebarWidth = 200, GAMaximumSidebarWidth = 1000;
 
 FOUNDATION_EXPORT NSToolbar *GAInputToolbar(NSString *identifier, id<NSToolbarDelegate> delegate);
+FOUNDATION_EXPORT NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifier identifier);
+FOUNDATION_EXPORT void GAReplaceToolbarItems(NSToolbar *toolbar, NSArray<NSToolbarItemIdentifier> *identifiers);
 FOUNDATION_EXPORT NSWindowToolbarStyle GAInputToolbarStyle(BOOL sidebarHidden);
 FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _Nullable field);
 
@@ -22,4 +24,6 @@ FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _
 FOUNDATION_EXPORT NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar,
                                                              NSViewController *detail, BOOL hidden);
 FOUNDATION_EXPORT void GAUpdateSidebarInsets(NSSplitViewController *split, BOOL hidden);
+FOUNDATION_EXPORT void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden,
+                                              dispatch_block_t completion);
 NS_ASSUME_NONNULL_END

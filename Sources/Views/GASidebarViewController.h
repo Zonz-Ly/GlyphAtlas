@@ -198,7 +198,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 @property (nonatomic, strong, readonly, nullable) GAGlyphGalleryView *galleryCollectionView;
 
 /// Created when first selected for use directly in the toolbar item.
-@property (nonatomic, strong, readonly, nullable) NSTextField *toolbarInputField;
+@property (nonatomic, strong, readonly, nullable) GAGlyphInputField *toolbarInputField;
 
 /// Selects the toolbar input, or the sidebar input when NO.
 - (void)useInputInToolbar:(BOOL)toolbar;

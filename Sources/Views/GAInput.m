@@ -95,10 +95,7 @@ BOOL GAEndInputEditingOutsideWindow(NSWindow *destination) {
 
 static NSView *GAInputHitViewForEvent(NSEvent *event) {
     NSView *content = event.window.contentView;
-    NSView *root = content.superview ?: content;
-    if (root == nil) return nil;
-    NSPoint point = [root convertPoint:event.locationInWindow fromView:nil];
-    return [root hitTest:[root convertPoint:point toView:root.superview]];
+    return GAHitTestAtWindowPoint(content.superview ?: content, event.locationInWindow);
 }
 
 static BOOL GAInputShouldEndEditingForBlankHit(NSView *hitView) {
@@ -729,8 +726,19 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 + (Class)cellClass { return GASearchFieldCell.class; }
 @end
 
-@implementation GAGlyphInputField
+@implementation GAGlyphInputField {
+  NSLayoutConstraint *_widthLimit;
+}
 + (Class)cellClass { return GAGlyphInputCell.class; }
+
+- (void)limitWidthTo:(CGFloat)width {
+  if (!_widthLimit) {
+    _widthLimit = [self.widthAnchor constraintLessThanOrEqualToConstant:width];
+    _widthLimit.active = YES;
+  } else {
+    _widthLimit.constant = width;
+  }
+}
 
 - (void)setPlaceholderString:(NSString *)placeholder {
   // AppKit restarts field editing even when the hint hasn't changed.

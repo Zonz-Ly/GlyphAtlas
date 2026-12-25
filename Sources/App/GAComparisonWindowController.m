@@ -65,7 +65,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic) BOOL sidebarTransition;
 
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
-@property (nonatomic, strong) NSLayoutConstraint *inputWidthLimit;
 
 @property (nonatomic, strong) GAComparisonTextView *measure;
 @property (nonatomic) BOOL sizingOpeningBatch;
@@ -160,21 +159,15 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         size.height = MIN(size.height, NSHeight(screen));
     }
     NSRect frame = {NSZeroPoint, size};
-    GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentRect:frame
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
-                  NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
-        backing:NSBackingStoreBuffered defer:NO];
+    GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentSize:size
+        draggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType, NSPasteboardTypeString]];
     if (!(self = [super initWithWindow:window])) return nil;
     __weak typeof(self) weakSelf = self;
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
-    [window registerForDraggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType, NSPasteboardTypeString]];
-    window.autorecalculatesKeyViewLoop = YES;
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
-    window.titleVisibility = NSWindowTitleHidden;
     _sidebarHidden = hidden;
     _sidebarWidth = width;
     window.toolbarStyle = GAInputToolbarStyle(hidden);
-    window.tabbingMode = NSWindowTabbingModeDisallowed;
     _fontReadQueue = dispatch_queue_create("com.zonz.GlyphAtlas.comparison", DISPATCH_QUEUE_SERIAL);
     _loads = [NSMutableArray array];
     _listsMenu = menu;
@@ -203,8 +196,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [window setFrame:frame display:NO];
     _toolbarInput = [GAGlyphInputField toolbarInputWithDelegate:self];
     _input = hidden ? _toolbarInput : _sidebar.sidebarInputField;
-    _inputWidthLimit = [_toolbarInput.widthAnchor constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
-    _inputWidthLimit.active = YES;
+    [_toolbarInput limitWidthTo:NSWidth(window.frame)];
     _inputEditor = [[GAComparisonInputEditor alloc] initWithTextKit2];
     _inputEditor.inputUndoManager = window.undoManager;
     _input.attributedStringValue = GAFieldTextFromModelText([[NSAttributedString alloc] initWithString:_inputText],
@@ -353,9 +345,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     GAUpdateSidebarInsets(self.split, hidden);
     if (!hidden) [self.sidebar setSidebarContentTopPinned:NO];
     NSToolbar *toolbar = window.toolbar;
-    while (toolbar.items.count) [toolbar removeItemAtIndex:toolbar.items.count - 1];
-    for (NSString *identifier in [self toolbarDefaultItemIdentifiers:toolbar])
-        [toolbar insertItemWithItemIdentifier:identifier atIndex:toolbar.items.count];
+    GAReplaceToolbarItems(toolbar, [self toolbarDefaultItemIdentifiers:toolbar]);
     window.initialFirstResponder = self.input;
 
     GAPreserveScrollPosition(self.scroll, ^{
@@ -387,14 +377,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
             self.inputEditor.selectedRange = GAClampedInputSelection(range, self.inputEditor.string.length);
         } else if (!hidden || leavingList || window.firstResponder == oldList) [self focusList];
     };
-    if (window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
-        [NSAnimationContext runAnimationGroup:^(__unused NSAnimationContext *context) {
-            item.animator.collapsed = hidden;
-        } completionHandler:finish];
-    } else {
-        item.collapsed = hidden;
-        finish();
-    }
+    GASetSidebarCollapsed(window, item, hidden, finish);
 }
 
 #pragma mark - Toolbar
@@ -1504,7 +1487,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
-    self.inputWidthLimit.constant = NSWidth(self.window.frame);
+    [self.toolbarInput limitWidthTo:NSWidth(self.window.frame)];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 - (void)zoomIn { [self resizeToDepth:self.depth * GAGlyphZoomStep]; }

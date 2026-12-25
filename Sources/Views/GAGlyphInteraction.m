@@ -208,9 +208,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     [self.view.superview addGestureRecognizer:gesture];
 }
 - (BOOL)hitAtWindowPoint:(NSPoint)point {
-    NSView *parent = self.view.superview;
-    NSView *hit = [parent hitTest:[parent.superview convertPoint:point fromView:nil]];
-    return [hit isDescendantOf:self.view];
+    return [GAHitTestAtWindowPoint(self.view.superview, point) isDescendantOf:self.view];
 }
 - (void)prepareMouseDown:(NSEvent *)event {
     if (self.preparedMouseDownEvent == event) return;

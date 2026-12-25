@@ -172,10 +172,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         [owner endComparison];
     if (GAEventIsContextClick(event)) {
         // Toolbar ancestors can consume a context click before it reaches the segment.
-        NSView *add = nil;
-        for (NSToolbarItem *item in self.toolbar.items)
-            if ([item.itemIdentifier isEqual:GAComparisonAdd]) { add = item.view; break; }
-        if (add.window == self && [add hitTest:[add.superview convertPoint:event.locationInWindow fromView:nil]]) {
+        NSUInteger index = GAIndexOfToolbarItem(self.toolbar, GAComparisonAdd);
+        NSView *add = index == NSNotFound ? nil : self.toolbar.items[index].view;
+        if (add.window == self && GAHitTestAtWindowPoint(add, event.locationInWindow)) {
             [NSMenu popUpContextMenu:owner.sidebarHidden ? owner.listsMenu : add.menu withEvent:event forView:add];
             return;
         }

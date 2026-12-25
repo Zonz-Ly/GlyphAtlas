@@ -9,6 +9,12 @@ NS_INLINE NSAlert *GAFontOpenAlert(NSURL *url) {
     return alert;
 }
 
+/// AppKit hitTest: takes a point in the superview, or in window coordinates at the root.
+NS_INLINE NSView *GAHitTestAtWindowPoint(NSView *view, NSPoint point) {
+    NSView *parent = view.superview;
+    return [view hitTest:parent ? [parent convertPoint:point fromView:nil] : point];
+}
+
 /// Views that handle primary activation and its navigation cleanup themselves.
 @protocol GAPrimaryClickOwner <NSObject>
 @end

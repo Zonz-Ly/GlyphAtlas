@@ -11,6 +11,21 @@ NSToolbar *GAInputToolbar(NSString *identifier, id<NSToolbarDelegate> delegate) 
     return toolbar;
 }
 
+NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifier identifier) {
+    NSUInteger index = 0;
+    for (NSToolbarItem *item in toolbar.items) {
+        if ([item.itemIdentifier isEqualToString:identifier]) return index;
+        index++;
+    }
+    return NSNotFound;
+}
+
+void GAReplaceToolbarItems(NSToolbar *toolbar, NSArray<NSToolbarItemIdentifier> *identifiers) {
+    while (toolbar.items.count) [toolbar removeItemAtIndex:toolbar.items.count - 1];
+    for (NSToolbarItemIdentifier identifier in identifiers)
+        [toolbar insertItemWithItemIdentifier:identifier atIndex:toolbar.items.count];
+}
+
 NSWindowToolbarStyle GAInputToolbarStyle(BOOL hidden) {
     return hidden || GAUsesMacOS26Layout()
         ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
@@ -46,6 +61,17 @@ void GAUpdateSidebarInsets(NSSplitViewController *split, BOOL hidden) {
     CGFloat offset = hidden ? 0 : -8;
     split.view.additionalSafeAreaInsets = NSEdgeInsetsMake(offset, 0, 0, 0);
     split.splitViewItems.lastObject.viewController.view.additionalSafeAreaInsets = NSEdgeInsetsMake(-offset, 0, 0, 0);
+}
+
+void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden, dispatch_block_t completion) {
+    if (window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        [NSAnimationContext runAnimationGroup:^(__unused NSAnimationContext *context) {
+            item.animator.collapsed = hidden;
+        } completionHandler:completion];
+    } else {
+        item.collapsed = hidden;
+        completion();
+    }
 }
 
 @interface GAInputSidebarController ()

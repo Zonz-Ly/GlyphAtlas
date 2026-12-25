@@ -46,10 +46,16 @@ NSArray<NSURL *> *GAFontURLsFromPasteboard(NSPasteboard *board) {
 }
 
 @implementation GAFontDropWindow
-- (instancetype)initWithContentRect:(NSRect)rect styleMask:(NSWindowStyleMask)style
-                           backing:(NSBackingStoreType)backing defer:(BOOL)flag {
-    if ((self = [super initWithContentRect:rect styleMask:style backing:backing defer:flag]))
-        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+- (instancetype)initWithContentSize:(NSSize)size draggedTypes:(NSArray<NSPasteboardType> *)types {
+    NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+        NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView;
+    if ((self = [super initWithContentRect:(NSRect){NSZeroPoint, size} styleMask:style
+                                 backing:NSBackingStoreBuffered defer:NO])) {
+        [self registerForDraggedTypes:types];
+        self.autorecalculatesKeyViewLoop = YES;
+        self.titleVisibility = NSWindowTitleHidden;
+        self.tabbingMode = NSWindowTabbingModeDisallowed;
+    }
     return self;
 }
 

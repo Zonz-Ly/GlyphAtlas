@@ -34,6 +34,7 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @end
 @interface GAGlyphInputField : NSTextField
 + (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate;
+- (void)limitWidthTo:(CGFloat)width;
 @end
 /// Both the input editor and the multi-character preview require TextKit 2.
 @interface GATextKit2View : NSTextView

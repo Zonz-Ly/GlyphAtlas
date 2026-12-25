@@ -50,13 +50,6 @@ static BOOL GAResponderIsInView(NSResponder *responder, NSView *view) {
     return view && [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view];
 }
 
-static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifier identifier) {
-    return [toolbar.items indexOfObjectPassingTest:^BOOL(NSToolbarItem *item, NSUInteger index, BOOL *stop) {
-        (void)index; (void)stop;
-        return [item.itemIdentifier isEqualToString:identifier];
-    }];
-}
-
 // Number of glass groups when Back, VF and the input are all present.
 static NSUInteger GAToolbarGroupCount(CGFloat width) {
     return width >= 324 ? 3 : width >= 316 ? 2 : 1;
@@ -173,16 +166,13 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
 }
 
 - (nullable NSView *)viewAtWindowPoint:(NSPoint)point {
-    NSView *root = self.contentView.superview;
-    NSPoint rootPoint = [root convertPoint:point fromView:nil];
-    NSView *hit = [root hitTest:[root convertPoint:rootPoint toView:root.superview]];
+    NSView *hit = GAHitTestAtWindowPoint(self.contentView.superview, point);
     NSUInteger index = GAIndexOfToolbarItem(self.toolbar, GABackItem);
     if (hit && index != NSNotFound) {
         NSView *back = self.toolbar.items[index].view;
         if (back.window == self && [back isDescendantOf:hit]) {
             // Some systems stop at a toolbar ancestor instead of its item view.
-            NSPoint backPoint = [back convertPoint:point fromView:nil];
-            NSView *backHit = [back hitTest:[back convertPoint:backPoint toView:back.superview]];
+            NSView *backHit = GAHitTestAtWindowPoint(back, point);
             if (backHit) return backHit;
         }
     }
@@ -390,7 +380,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
 @property (nonatomic, strong) NSSplitViewItem *sidebarItem;
 @property (nonatomic) CGFloat sidebarExpandedWidth;
-@property (nonatomic, strong) NSLayoutConstraint *toolbarInputWidthLimit;
 @property (nonatomic) BOOL sidebarTransitionInProgress;
 @property (nonatomic) BOOL sidebarTransitionHides;
 @property (nonatomic, strong) GASidebarViewController *sidebarViewController;
@@ -513,19 +502,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (instancetype)initWithOpeningSettings:(NSDictionary *)settings fontName:(NSString *)fontName {
-    NSRect frame = {NSZeroPoint, GADefaultWindowSize};
-    GADropWindow *window = [[GADropWindow alloc] initWithContentRect:frame
-                                                          styleMask:(NSWindowStyleMaskTitled |
-                                                                     NSWindowStyleMaskClosable |
-                                                                     NSWindowStyleMaskMiniaturizable |
-                                                                     NSWindowStyleMaskResizable |
-                                                                     NSWindowStyleMaskFullSizeContentView)
-                                                            backing:NSBackingStoreBuffered
-                                                              defer:NO];
-    window.autorecalculatesKeyViewLoop = YES;
+    GADropWindow *window = [[GADropWindow alloc] initWithContentSize:GADefaultWindowSize
+                                                     draggedTypes:@[NSPasteboardTypeFileURL]];
     window.restorable = NO;
-    window.tabbingMode = NSWindowTabbingModeDisallowed;
-    window.titleVisibility = NSWindowTitleHidden;
     window.titlebarAppearsTransparent = YES;
     window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
 
@@ -2450,7 +2429,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)windowDidResize:(NSNotification *)notification {
     [self closeGlyphPopover];
-    self.toolbarInputWidthLimit.constant = NSWidth(self.window.frame);
+    [self.sidebarViewController.toolbarInputField limitWidthTo:NSWidth(self.window.frame)];
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
@@ -2677,7 +2656,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.variationPopover.shown && !self.variationPopover.detached)
         [self.variationPopover close];
 
-    BOOL animate = window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     NSRect titleFrame = NSZeroRect;
     if (hidden) {
         [window.contentView.superview layoutSubtreeIfNeeded];
@@ -2724,14 +2702,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [currentWindow invalidateCursorRectsForView:controller.titleFontNameField];
         }
     };
-    if (animate) {
-        [NSAnimationContext runAnimationGroup:^(__unused NSAnimationContext *context) {
-            self.sidebarItem.animator.collapsed = hidden;
-        } completionHandler:finish];
-    } else {
-        self.sidebarItem.collapsed = hidden;
-        finish();
-    }
+    GASetSidebarCollapsed(window, self.sidebarItem, hidden, finish);
 }
 
 - (void)updateToolbarForHiddenSidebar:(BOOL)hidden {
@@ -2739,24 +2710,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSToolbar *toolbar = window.toolbar;
     [self.sidebarViewController useInputInToolbar:hidden];
     if (hidden) {
-        if (!self.toolbarInputWidthLimit) {
-            self.toolbarInputWidthLimit = [self.sidebarViewController.toolbarInputField.widthAnchor
-                constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
-            self.toolbarInputWidthLimit.active = YES;
-        }
-        self.toolbarInputWidthLimit.constant = NSWidth(window.frame);
+        [self.sidebarViewController.toolbarInputField limitWidthTo:NSWidth(window.frame)];
         if (self.fontDocument)
             [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
     }
     [self invalidateBackToolbarItem];
-    while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
-    if (hidden) {
-        [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
-        [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:toolbar.items.count];
-    } else {
-        [toolbar insertItemWithItemIdentifier:GAFontNameItem atIndex:0];
-        [toolbar insertItemWithItemIdentifier:NSToolbarSidebarTrackingSeparatorItemIdentifier atIndex:1];
-    }
+    GAReplaceToolbarItems(toolbar, hidden ? @[GATextInputItem, NSToolbarFlexibleSpaceItemIdentifier]
+                                         : [self toolbarDefaultItemIdentifiers:toolbar]);
     if (self.glyphNavigationEnabled)
         [self updateToolbarButton:GABackItem visible:YES];
     if (hidden) [self updateToolbarVariationItem];
