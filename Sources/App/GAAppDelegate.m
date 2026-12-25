@@ -829,24 +829,24 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
 }
 
 - (void)saveCurrentComparison:(NSMenuItem *)sender {
-    GAComparisonWindowController *owner = [self comparisonForItem:sender];
-    if (!owner.canSaveList) return;
+    [self saveComparison:[self comparisonForItem:sender] saveAs:NO];
+}
+
+- (void)saveComparison:(NSMenuItem *)sender {
+    [self saveComparison:[self comparisonForItem:sender] saveAs:YES];
+}
+
+- (void)saveComparison:(GAComparisonWindowController *)owner saveAs:(BOOL)saveAs {
+    if (!owner.canSaveList || ![owner.sidebar commitRenamingForSave]) return;
     GASavedComparison *list = GAComparisonSaveTarget(owner, [self.preferences dictionaryForKey:GAComparisonsKey]);
-    if (!list) {
-        [self promptForComparisonName:owner savingAs:NO];
+    if (saveAs || !list) {
+        [self promptForComparisonName:owner savingAs:list != nil];
         return;
     }
     // A partial restore never presented the missing rows for the user to remove.
     NSDictionary *version = owner.hasMissingListFonts ? nil : list.snapshot;
     NSDictionary *snapshot = [owner snapshotForName:list.name numberedSuggestion:nil];
     [self saveSnapshot:snapshot as:nil forComparison:owner replacing:version];
-}
-
-- (void)saveComparison:(NSMenuItem *)sender {
-    GAComparisonWindowController *owner = [self comparisonForItem:sender];
-    if (!owner.canSaveList) return;
-    BOOL hasTarget = GAComparisonSaveTarget(owner, [self.preferences dictionaryForKey:GAComparisonsKey]) != nil;
-    [self promptForComparisonName:owner savingAs:hasTarget];
 }
 
 - (void)promptForComparisonName:(GAComparisonWindowController *)owner savingAs:(BOOL)savingAs {

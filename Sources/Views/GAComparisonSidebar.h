@@ -10,6 +10,8 @@ typedef NS_ENUM(NSInteger, GAComparisonListAction) {
 @property (nonatomic, weak) id<NSSearchFieldDelegate> inputDelegate;
 @property (nonatomic, copy) void (^renameList)(NSString *name, NSString *newName);
 - (void)beginRenaming:(NSString *)name;
+- (BOOL)commitRenamingForSave;
+- (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge;
 @property (nonatomic, copy) void (^performAction)(GAComparisonListAction action, NSString *name);
 - (void)reloadNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists;
 - (void)selectName:(nullable NSString *)name editedName:(nullable NSString *)editedName;

@@ -214,7 +214,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)endComparison;
 - (NSRect)visibleContent;
 - (NSRect)viewport;
-- (BOOL)scrollForEvent:(NSEvent *)event;
+- (BOOL)scrollForEvent:(NSEvent *)event fromPreview:(BOOL)preview;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable GAGlyphInputEditor *)focusInputEditor;
 - (NSUInteger)latestSwitchIndex;
@@ -361,6 +361,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)sendEvent:(NSEvent *)event {
     GAComparisonWindowController *owner = (id)self.windowController;
+    // As in the font window, route navigation before the focused view handles it.
+    // Both the preview input and the inline name editor keep native editing keys.
+    if (event.type == NSEventTypeKeyDown && !owner.sidebarHidden && ![self.firstResponder isKindOfClass:NSText.class]) {
+        if (GAIsGlyphNavigationKey(event, NO)) {
+            [owner.sidebar navigateForward:event.keyCode == 125
+                                   toEdge:GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)];
+            return;
+        }
+        if (self.firstResponder != owner.list && [owner scrollForEvent:event fromPreview:NO]) return;
+    }
     if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)
         [owner endComparison];
     if (GAEventIsContextClick(event)) {
@@ -720,7 +730,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
             [self.owner compareAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
         return;
     }
-    if ([self.owner scrollForEvent:event]) return;
+    if ([self.owner scrollForEvent:event fromPreview:YES]) return;
     [self.owner endComparison];
     if (GAIsGlyphDeletionKey(event)) {
         GAComparisonSample *sample = self.owner.visibleSelection;
@@ -1934,17 +1944,18 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 // Navigation moves the viewport without changing the implicit keyboard target.
-- (BOOL)scrollForEvent:(NSEvent *)event {
-    // Match the main preview's cross-axis arrows. Option uses either axis,
-    // with the column order reversed for vertical text.
+- (BOOL)scrollForEvent:(NSEvent *)event fromPreview:(BOOL)preview {
+    // With the sidebar open, Up/Down belong to saved lists and Left/Right
+    // always browse files. Option continues to work along either axis.
     BOOL horizontalKey = event.keyCode == 123 || event.keyCode == 124;
     BOOL verticalKey = event.keyCode == 125 || event.keyCode == 126;
     BOOL group = (horizontalKey || verticalKey) && GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
-    if (GAModifiersAre(event.modifierFlags, 0)) group = self.vertical ? verticalKey : horizontalKey;
+    if (GAModifiersAre(event.modifierFlags, 0)) group = self.sidebarHidden && self.vertical ? verticalKey : horizontalKey;
     SEL command = group ? NULL : GAPreviewCommandForEvent(event);
     BOOL start = command == @selector(moveToBeginningOfDocument:);
     BOOL end = command == @selector(moveToEndOfDocument:);
     BOOL page = command == @selector(pageUp:) || command == @selector(pageDown:);
+    if (!preview && !group && !page) return NO;
     BOOL sideways = command == @selector(moveLeft:) || command == @selector(moveRight:);
     if (!group && !start && !end && !page && !sideways && command != @selector(moveUp:) && command != @selector(moveDown:))
         return NO;
@@ -2170,6 +2181,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         return YES;
     }
     if (command != @selector(insertNewline:) && command != @selector(cancelOperation:)) return NO;
+    if (!self.sidebarHidden) {
+        [self.window makeFirstResponder:self.sidebar.tableView];
+        return YES;
+    }
     [self.window makeFirstResponder:self.list];
     if (command != @selector(cancelOperation:)) [self selectVisibleSample];
     return YES;

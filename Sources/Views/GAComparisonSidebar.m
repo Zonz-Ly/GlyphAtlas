@@ -128,21 +128,37 @@
     if (!field.currentEditor) [self finishRenaming:NO];
 }
 
+- (NSString *)validatedName:(NSString *)text {
+    NSString *name = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!name.length) return nil;
+    if (![name isEqual:self.originalName] && [self.names containsObject:name]) {
+        NSBeep();
+        return nil;
+    }
+    return name;
+}
+
+- (BOOL)commitRenamingForSave {
+    if (!self.originalName) return YES;
+    // Validate the live draft before resigning focus. AppKit commits it through
+    // controlTextDidEndEditing: and updates the source before Save resolves it.
+    NSTextView *editor = (NSTextView *)self.nameField.currentEditor;
+    if (editor.hasMarkedText || ![self validatedName:editor.string]) return NO;
+    return [self.tableView.window makeFirstResponder:self.tableView] && !self.originalName;
+}
+
 - (void)finishRenaming:(BOOL)commit {
     NSTextField *field = self.nameField;
     NSString *old = self.originalName;
     if (!old) return;
-    NSString *name = [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *name = commit ? [self validatedName:field.stringValue] : nil;
     self.originalName = nil;
     self.nameField = nil;
     field.delegate = nil;
     field.editable = NO;
     field.selectable = NO;
     field.stringValue = [self titleForName:old];
-    if (commit && name.length && ![old isEqual:name]) {
-        if ([self.names containsObject:name]) NSBeep();
-        else self.renameList(old, name);
-    }
+    if (name && ![old isEqual:name]) self.renameList(old, name);
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
@@ -195,10 +211,20 @@
     self.tableView.allowsEmptySelection = index == NSNotFound;
     if (index == NSNotFound) [self.tableView deselectAll:nil];
     else if (self.tableView.selectedRow != (NSInteger)index) {
-        [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+        GASelectGlyphRow(self.tableView, index);
         [self.tableView scrollRowToVisible:index];
     }
     self.updating = NO;
+}
+
+- (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge {
+    NSTableView *table = self.tableView;
+    NSInteger last = (NSInteger)self.names.count - 1;
+    if (last < 0) return;
+    // The selected row already tracks the most recent request, even during a read.
+    NSInteger row = edge ? (forward ? last : 0) : MIN(last, MAX(0, table.selectedRow + (forward ? 1 : -1)));
+    if (row != table.selectedRow) GASelectGlyphRow(table, row);
+    [table scrollRowToVisible:row];
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
