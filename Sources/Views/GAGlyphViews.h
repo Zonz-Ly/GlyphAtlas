@@ -19,6 +19,8 @@ FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 
 @interface GAVariantCellView : NSTableCellView
 - (void)configureWithVariant:(GAGlyphVariant *)variant;
+/// Update an already bound row after its identity and labels have been verified.
+- (void)updateThumbnail:(GAGlyphVariant *)variant;
 + (CGFloat)rowHeightForVariant:(GAGlyphVariant *)variant;
 /// For an offscreen sizing cell only. Updates its labels without building the thumbnail or badges.
 - (NSSize)measureVariant:(GAGlyphVariant *)variant;

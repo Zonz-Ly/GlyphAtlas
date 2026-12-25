@@ -1490,13 +1490,11 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
         // Identity is unchanged; move the notification baseline with its source.
         self.lastNotifiedRange = self.selectedVariantTextRange;
     }
-    NSRange visible = [self.tableView rowsInRect:self.tableView.visibleRect];
-    if (visible.location != NSNotFound) {
-        for (NSUInteger i = visible.location; i < MIN(rows.count, NSMaxRange(visible)); i++) {
-            GAVariantCellView *cell = [self.tableView viewAtColumn:0 row:(NSInteger)i makeIfNecessary:NO];
-            [cell configureWithVariant:rows[i].variant];
-        }
-    }
+    // AppKit can keep prepared rows just outside the visible rect.
+    [self.tableView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rowView, NSInteger row) {
+        GAGlyphListRow *item = GARowAtIndex(rows, row);
+        if (item) [(GAVariantCellView *)[rowView viewAtColumn:0] updateThumbnail:item.variant];
+    }];
     for (GAGlyphGalleryItem *item in self.galleryCollectionView.visibleItems) {
         NSIndexPath *path = [self.galleryCollectionView indexPathForItem:item];
         if (path) [item configureWithVariant:[self glyphGalleryVariantAtIndex:(NSUInteger)path.item]];

@@ -408,8 +408,12 @@ static NSFont *GABadgeFont(void) {
     self.sourceLabel.hidden = variant.featureSources.count == 0;
 }
 
-- (void)configureWithVariant:(GAGlyphVariant *)variant {
+- (void)updateThumbnail:(GAGlyphVariant *)variant {
     self.glyphView.variant = variant;
+}
+
+- (void)configureWithVariant:(GAGlyphVariant *)variant {
+    [self updateThumbnail:variant];
     [self configureLabelsForVariant:variant];
     self.sourceTopConstraint.active = variant.featureSources.count > 0;
     self.sourceHeightConstraint.constant = [self.class sourceHeightForVariant:variant];
