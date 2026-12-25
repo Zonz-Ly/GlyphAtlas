@@ -2875,6 +2875,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSUInteger request;
     @synchronized (self) { request = ++self.fontLoadGeneration; }
     GAFontDocument *source = preserve ? self.fontDocument : nil;
+    BOOL prepareGrid = !source && self.viewMode == GAViewModeAllGlyphs;
     NSString *familyName = self.fontResource.usesFamilyName ? self.fontResource.name : nil;
     __weak typeof(self) weakSelf = self;
     // Serial construction coalesces queued slider events without delaying live previews.
@@ -2888,6 +2889,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
             : [[GAFontDocument alloc] initWithDescriptor:retained URL:url];
         CFRelease(retained);
         NSString *displayName = familyName ?: document.fullName;
+        // The grid needs the reverse mapping at installation, including before the first double-click.
+        if (prepareGrid) (void)document.glyphInventory;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (request != self.fontLoadGeneration) return;
             if (document == nil) {
