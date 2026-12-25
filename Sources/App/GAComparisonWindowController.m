@@ -949,7 +949,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
     _sidebar = [GAComparisonSidebar new];
     _sidebar.inputDelegate = self;
-    [_sidebar view];
+    // AppKit uses the sidebar's initial frame for the first expansion from a collapsed state.
+    [_sidebar.view setFrameSize:NSMakeSize(width, NSHeight(_sidebar.view.frame))];
     NSViewController *detail = [NSViewController new];
     detail.view = [[NSView alloc] initWithFrame:window.contentView.bounds];
     _split = GAInputSidebarSplit(_sidebar, detail, hidden);
@@ -1116,6 +1117,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     window.initialFirstResponder = self.input;
 
     GAPreserveScrollPosition(self.scroll, ^{
+        if (hidden && self.vertical) {
+            // AppKit validates column height as soon as the toolbar inset returns.
+            [window.contentView.superview layoutSubtreeIfNeeded];
+            NSRect content = [self.scroll convertRect:window.contentLayoutRect fromView:nil];
+            CGFloat height = NSHeight(NSIntersectionRect(self.scroll.contentView.frame, content));
+            self.flow.itemSize = NSMakeSize(self.flow.itemSize.width, MAX(1, floor(height)));
+        }
         self.scroll.automaticallyAdjustsContentInsets = hidden;
         if (!hidden) self.scroll.contentInsets = NSEdgeInsetsZero;
         [self setToolbarJoined:self.pinnedSample && !self.vertical];
@@ -1126,7 +1134,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     void (^finish)(void) = ^{
         if (!hidden) {
             [self.sidebar prepareInputLayout];
-            [self.split.splitView setPosition:self.sidebarWidth ofDividerAtIndex:0];
             NSInteger row = self.sidebar.tableView.selectedRow;
             if (row >= 0) [self.sidebar.tableView scrollRowToVisible:row];
         }
