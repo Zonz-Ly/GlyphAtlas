@@ -790,8 +790,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
 - (void)scrollWheel:(NSEvent *)event {
     if (NSIsEmptyRect(self.owner.viewport)) return;
     NSPoint origin = self.enclosingScrollView.contentView.bounds.origin;
-    if (!self.owner.vertical || !GAScrollHorizontallyForWheel(self.enclosingScrollView, event, YES))
-        [super scrollWheel:event];
+    [super scrollWheel:event];
     [self.owner noteScrollFromOrigin:origin];
 }
 

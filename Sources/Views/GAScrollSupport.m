@@ -1,5 +1,4 @@
 #import "GAScrollSupport.h"
-#import "GAAppKit.h"
 
 // Read AppKit's key binding without applying text commands to the current responder.
 @interface GAPreviewKeyBinding : NSResponder
@@ -26,17 +25,6 @@ SEL GAPreviewCommandForEvent(NSEvent *event) {
     if (command == @selector(scrollLineUp:)) return @selector(moveUp:);
     if (command == @selector(scrollLineDown:)) return @selector(moveDown:);
     return command;
-}
-
-BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL rightToLeft) {
-    if (event.phase != NSEventPhaseNone || event.momentumPhase != NSEventPhaseNone ||
-        !GAModifiersAre(event.modifierFlags, 0) || fabs(event.scrollingDeltaY) <= fabs(event.scrollingDeltaX))
-        return NO;
-    NSRect proposed = scrollView.contentView.bounds;
-    CGFloat unit = event.hasPreciseScrollingDeltas ? 1 : scrollView.horizontalLineScroll;
-    proposed.origin.x += event.scrollingDeltaY * (rightToLeft ? unit : -unit);
-    GAScrollToProposedBounds(scrollView, proposed);
-    return YES;
 }
 
 void GASetToolbarSeparatorStyle(NSWindow *window, NSTitlebarSeparatorStyle style) {

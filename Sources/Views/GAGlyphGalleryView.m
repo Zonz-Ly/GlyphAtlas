@@ -570,7 +570,14 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)scrollWheel:(NSEvent *)event {
     [(GAGlyphGalleryView *)self.documentView closeNamePopover];
-    if (GAScrollHorizontallyForWheel(self, event, NO)) return;
+    if (event.phase == NSEventPhaseNone && event.momentumPhase == NSEventPhaseNone &&
+        GAModifiersAre(event.modifierFlags, 0) && fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)) {
+        NSRect proposed = self.contentView.bounds;
+        CGFloat unit = event.hasPreciseScrollingDeltas ? 1 : self.horizontalLineScroll;
+        proposed.origin.x -= event.scrollingDeltaY * unit;
+        GAScrollToProposedBounds(self, proposed);
+        return;
+    }
     BOOL handled = self.onScrollWheel && self.onScrollWheel(event);
     // A zero-delta begin may already have reached NSScrollView. Finish its
     // native gesture even when the drawer consumed the vertical motion.
