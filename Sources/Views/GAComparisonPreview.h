@@ -1,33 +1,8 @@
-#import <Cocoa/Cocoa.h>
-#import "Font/GAFontBatch.h"
-#import "GAInput.h"
+#import "GAComparisonLayout.h"
 
 NS_ASSUME_NONNULL_BEGIN
-@class GAGlyphLayoutRun, GAPreviewColors;
-@interface GAComparisonSample : NSObject
-- (instancetype)initWithChoice:(GAFontChoice *)choice;
-+ (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples;
-+ (void)updateSourceLabels:(NSArray<GAComparisonSample *> *)samples;
-@property (nonatomic, readonly) GAFontChoice *choice;
-@end
 
-/// Use one TextKit 2 view for all the measurements in a window.
-@interface GAComparisonTextView : GATextKit2View
-@property (nonatomic, strong) NSColor *glyphColor;
-@end
-
-/// Shared limits for all fonts at one preview depth.
-@interface GAComparisonFit : NSObject
-- (instancetype)initWithArea:(NSSize)area vertical:(BOOL)vertical;
-- (BOOL)matchesArea:(NSSize)area vertical:(BOOL)vertical;
-- (void)includeSample:(GAComparisonSample *)sample text:(NSString *)text usingView:(GAComparisonTextView *)view;
-- (void)measureDepthOfSample:(GAComparisonSample *)sample text:(NSString *)text
-                  pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view;
-@property (nonatomic, readonly) CGFloat measuredPointSize;
-@property (nonatomic, readonly) CGFloat usedDepth;
-@property (nonatomic, readonly) CGFloat pointSize;
-@property (nonatomic, readonly) NSArray<GAComparisonSample *> *limitingSamples;
-@end
+@class GAPreviewColors;
 
 void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloat pixel);
 
