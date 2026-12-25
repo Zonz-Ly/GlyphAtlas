@@ -28,8 +28,9 @@
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    NSString *name = [self nameAtEvent:event];
+    // Ending a rename in another window can update the name at this row.
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
+    NSString *name = [self nameAtEvent:event];
     if (!name) {
         [self.window makeFirstResponder:self];
         return;
@@ -179,6 +180,8 @@
 
 // Selection follows the pending request, then the committed source on success or failure.
 - (void)selectName:(NSString *)name editedName:(NSString *)editedName {
+    // A saved window establishes its source before it receives the sidebar data.
+    if (!self.names) return;
     self.updating = YES;
     if (self.editedName != editedName && ![self.editedName isEqual:editedName]) {
         self.editedName = editedName;
@@ -189,6 +192,7 @@
         }
     }
     NSUInteger index = name ? [self.names indexOfObject:name] : NSNotFound;
+    self.tableView.allowsEmptySelection = index == NSNotFound;
     if (index == NSNotFound) [self.tableView deselectAll:nil];
     else if (self.tableView.selectedRow != (NSInteger)index) {
         [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];

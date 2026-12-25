@@ -401,13 +401,14 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
             from:(NSWindowController<GAPreviewColorTarget> *)source {
     BOOL reuseWindow = target != nil;
-    // Snapshot both values at the request, without retaining the source during the read.
+    // Keep the reader independent of windows and of renames on the main thread.
     NSScreen *screen = source.window.screen;
     NSDictionary *colors = reuseWindow ? nil : (source ?: self.activeMainWindowController).previewColors.representation;
+    NSArray *references = saved.snapshot[@"fonts"];
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
-        return saved ? [GAFontBatch restoreReferences:saved.snapshot[@"fonts"] progress:progress]
-                     : [GAFontBatch readURLs:urls progress:progress];
+        return references ? [GAFontBatch restoreReferences:references progress:progress]
+                          : [GAFontBatch readURLs:urls progress:progress];
     };
     void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
         GAComparisonWindowController *destination = weakTarget;
@@ -838,7 +839,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     // A partial restore never presented the missing rows for the user to remove.
     NSDictionary *version = owner.hasMissingListFonts ? nil : list.snapshot;
     NSDictionary *snapshot = [owner snapshotForName:list.name numberedSuggestion:nil];
-    [self saveSnapshot:snapshot named:list.name forComparison:owner replacing:version];
+    [self saveSnapshot:snapshot as:nil forComparison:owner replacing:version];
 }
 
 - (void)saveComparison:(NSMenuItem *)sender {
@@ -872,7 +873,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         NSString *name = trimmedName();
         if (response != NSAlertFirstButtonReturn || !name.length) return;
         NSDictionary *snapshot = [owner snapshotForName:name numberedSuggestion:suggestion];
-        [self saveSnapshot:snapshot named:name forComparison:owner replacing:nil];
+        [self saveSnapshot:snapshot as:name forComparison:owner replacing:nil];
     }];
 }
 
@@ -885,9 +886,11 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
     return [saved isEqual:contents];
 }
 
-- (void)saveSnapshot:(NSDictionary *)snapshot named:(NSString *)name
+- (void)saveSnapshot:(NSDictionary *)snapshot as:(NSString *)explicitName
        forComparison:(GAComparisonWindowController *)owner replacing:(NSDictionary *)confirmed {
     if (![self.comparisons containsObject:owner] || !owner.canSaveList) return;
+    // Save follows the source through a rename. Save As keeps the name typed in the sheet.
+    NSString *name = explicitName ?: owner.savedList.name;
     // Other windows can save while the sheet is open. Only replace the version
     // the user confirmed, and merge the snapshot into the latest collection.
     NSDictionary *lists = [self.preferences dictionaryForKey:GAComparisonsKey];
@@ -908,7 +911,9 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
             // Refresh paths moved during confirmation, keeping the settings offered.
             NSMutableDictionary *resolved = snapshot.mutableCopy;
             resolved[@"fonts"] = owner.fontReferences;
-            [self saveSnapshot:resolved named:name forComparison:owner replacing:saved];
+            BOOL renamed = !explicitName && ![owner.savedList.name isEqual:name];
+            if (!explicitName) resolved[@"numberedTitle"] = owner.savedList.snapshot[@"numberedTitle"];
+            [self saveSnapshot:resolved as:explicitName forComparison:owner replacing:renamed ? nil : saved];
         }];
         return;
     }

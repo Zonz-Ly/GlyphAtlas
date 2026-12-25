@@ -1138,11 +1138,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         }
         self.sidebarTransition = NO;
         [window.contentView.superview layoutSubtreeIfNeeded];
-        if (window.firstResponder != window && window.firstResponder != self.inputEditor) return;
-        if (editing && (self.input.currentEditor || [window makeFirstResponder:self.input])) {
+        // A click or keyboard command during the transition owns the new focus and selection.
+        BOOL hiddenTable = hidden && window.firstResponder == self.sidebar.tableView;
+        if (window.firstResponder != window && !hiddenTable) return;
+        if (editing && [window makeFirstResponder:self.input]) {
             NSUInteger start = MIN(range.location, self.inputEditor.string.length);
             self.inputEditor.selectedRange = NSMakeRange(start, MIN(range.length, self.inputEditor.string.length - start));
-        } else if (leavingTable) [window makeFirstResponder:self.list];
+        } else if (leavingTable || hiddenTable) [window makeFirstResponder:self.list];
     };
     if (window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
         [NSAnimationContext runAnimationGroup:^(__unused NSAnimationContext *context) {
@@ -1246,7 +1248,9 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     self.baseline = samples;
     // A family or folder is only a suggested name, never a save destination.
     NSString *title = list.name ?: self.sourceName;
-    self.toolbarInput.placeholderString = title ?: GAInputPlaceholder();
+    NSString *placeholder = title ?: GAInputPlaceholder();
+    self.toolbarInput.placeholderString = placeholder;
+    self.sidebar.sidebarInputField.placeholderString = placeholder;
     if (!title) title = self.duplicateTitle;
     if (!title && samples.count) {
         title = [NSString localizedStringWithFormat:
@@ -2176,7 +2180,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)windowDidBecomeKey:(NSNotification *)notification {
     [self refreshFileLocations];
 }
-- (void)windowDidResignKey:(NSNotification *)notification { [self endComparison]; }
+- (void)windowDidResignKey:(NSNotification *)notification {
+    self.list.repeatDeleteTarget = nil;
+    [self endComparison];
+}
 - (void)windowWillClose:(NSNotification *)notification {
     for (GAComparisonLoad *load in self.loads) [load interrupt];
     [self.loads removeAllObjects];
