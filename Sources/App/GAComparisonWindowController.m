@@ -1096,14 +1096,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     if (hidden) {
         self.sidebarWidth = self.currentSidebarWidth;
         [self.sidebar setSidebarContentTopPinned:YES];
-    } else {
-        // Reserve the minimum preview width even when starting from a narrow window.
-        CGFloat minimum = item.minimumThickness + self.split.splitView.dividerThickness + GAMinimumPreviewDimension;
-        if (NSWidth(window.frame) < minimum) {
-            NSRect frame = window.frame;
-            frame.size.width = minimum;
-            [window setFrame:[window constrainFrameRect:frame toScreen:window.screen] display:NO];
-        }
     }
     self.sidebarTransition = YES;
     _sidebarHidden = hidden;
