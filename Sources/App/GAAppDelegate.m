@@ -407,6 +407,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
         GAComparisonWindowController *destination = weakTarget;
         if (reuseWindow && ![self.comparisons containsObject:destination]) return;
         if (batch.choices.count) {
+            // A folder can yield a single face and open a regular font window.
+            // Record only a directly requested file, regardless of the destination.
+            GAFontChoice *first = batch.choices.firstObject;
+            BOOL singleFile = !saved && urls.count == 1 &&
+                [first.url.path isEqual:urls.firstObject.URLByStandardizingPath.path];
             if (!reuseWindow) {
                 // The source display may have disconnected during the read.
                 NSScreen *display = screen && ![NSScreen.screens containsObject:screen] ? NSScreen.mainScreen : screen;
@@ -415,12 +420,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
                     if (!saved && urls.count == 1)
                         settings = @{@"sourceName":GAComparisonSourceName(urls.firstObject, batch.choices)};
                     destination = [self openComparison:batch.choices settings:settings colors:colors onScreen:display];
-                } else [self openChoice:batch.choices.firstObject text:nil hit:nil comparisonColors:nil onScreen:display];
+                } else {
+                    [self openChoice:first text:nil hit:nil comparisonColors:nil onScreen:display recordRecent:singleFile];
+                }
             }
-            // A single folder must not add its first member to Open Recent.
-            GAFontChoice *first = batch.choices.firstObject;
-            if (destination && !saved && urls.count == 1 &&
-                [first.url.path isEqual:urls.firstObject.URLByStandardizingPath.path]) {
+            if (destination && singleFile) {
                 NSURL *source = first.currentURL;
                 if (GAFontURLIsFont(source)) [self noteRecentFontURL:source];
             }
@@ -470,7 +474,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
     };
     controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
         [weakSelf openChoice:choice text:text hit:hit comparisonColors:weakController.previewColors
-                   onScreen:weakController.window.screen];
+                    onScreen:weakController.window.screen recordRecent:YES];
     };
     [controller showWindow:nil];
     [controller.window makeKeyAndOrderFront:nil];
@@ -478,9 +482,15 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 }
 
 - (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit
-  comparisonColors:(GAPreviewColors *)colors onScreen:(NSScreen *)screen {
+  comparisonColors:(GAPreviewColors *)colors onScreen:(NSScreen *)screen recordRecent:(BOOL)recordRecent {
     GAMainWindowController *controller = [[GAMainWindowController alloc] init];
     if (colors) [controller applyComparisonColors:colors];
+    if (recordRecent) {
+        __weak typeof(self) weakSelf = self;
+        controller.onFontLoaded = ^(NSURL *loadedURL) {
+            [weakSelf noteRecentFontURL:loadedURL];
+        };
+    }
     NSWindow *previous = nil;
     for (GAMainWindowController *candidate in self.windowControllers.reverseObjectEnumerator) {
         if (screen && !GACanCascadeFromWindow(candidate.window, screen)) continue;
@@ -498,9 +508,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
                                                  name:NSWindowWillCloseNotification
                                                object:controller.window];
     __weak typeof(self) weakSelf = self;
-    controller.onFontLoaded = ^(NSURL *loadedURL) {
-        [weakSelf noteRecentFontURL:loadedURL];
-    };
     __weak GAMainWindowController *weakController = controller;
     controller.onFontDropRequest = ^(NSArray<NSURL *> *urls) {
         [weakSelf readURLs:urls saved:nil addingTo:nil at:nil from:weakController];

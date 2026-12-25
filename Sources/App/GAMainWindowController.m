@@ -3051,7 +3051,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             self.detailViewController.previewScrollOrigin = duplicate.previewOrigin;
     } else if (!preserve || filter || self.allGlyphFeatureTag || self.glyphFilterRequest)
         [self filterAllGlyphsByFeature:preserve ? filter : nil recordingNavigation:NO];
-    if (!preserve && !duplicate && self.onFontLoaded != nil) self.onFontLoaded(document.fontURL ?: url);
+    if (!preserve && self.onFontLoaded) self.onFontLoaded(document.fontURL ?: url);
     NSString *displayName = self.fontResource.usesFamilyName ? self.fontResource.name : document.fullName;
     self.window.title = displayName;
     self.window.subtitle = document.fontURL.lastPathComponent ?: @"";
