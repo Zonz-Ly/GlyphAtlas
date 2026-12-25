@@ -784,8 +784,11 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     }
     GAComparisonWindowController *source = self.activeComparison;
     if (!source.hasFonts) return;
+    NSMutableSet *names = [NSMutableSet setWithArray:[self.preferences dictionaryForKey:GAComparisonsKey].allKeys ?: @[]];
+    for (GAComparisonWindowController *controller in self.comparisons) [names addObject:controller.window.title];
     GAComparisonMenu *menu = [GAComparisonMenu new];
-    GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source menu:menu];
+    GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source menu:menu
+                                                                               avoidingNames:names];
     [self showComparison:copy menu:menu];
 }
 
@@ -799,7 +802,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     }
     // A partial restore never presented the missing rows for the user to remove.
     NSDictionary *version = owner.hasMissingListFonts ? nil : list.snapshot;
-    [self saveSnapshot:owner.snapshot named:list.name forComparison:owner replacing:version];
+    [self saveSnapshot:[owner snapshotForName:list.name] named:list.name forComparison:owner replacing:version];
 }
 
 - (void)saveComparison:(NSMenuItem *)sender {
@@ -831,8 +834,17 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         NSString *name = trimmedName();
         if (response != NSAlertFirstButtonReturn || !name.length) return;
-        [self saveSnapshot:owner.snapshot named:name forComparison:owner replacing:nil];
+        [self saveSnapshot:[owner snapshotForName:name] named:name forComparison:owner replacing:nil];
     }];
+}
+
+// Numbering is a naming hint, not a change to the comparison being replaced.
+static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
+    if (!other) return NO;
+    if (saved[@"numberedTitle"] == other[@"numberedTitle"]) return [saved isEqual:other];
+    NSMutableDictionary *contents = other.mutableCopy;
+    contents[@"numberedTitle"] = saved[@"numberedTitle"];
+    return [saved isEqual:contents];
 }
 
 - (void)saveSnapshot:(NSDictionary *)snapshot named:(NSString *)name
@@ -842,7 +854,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
     // the user confirmed, and merge the snapshot into the latest collection.
     NSDictionary *lists = [self.preferences dictionaryForKey:GAComparisonsKey];
     NSDictionary *saved = lists[name];
-    if (saved && ![saved isEqual:snapshot] && ![saved isEqual:confirmed]) {
+    if (saved && !GASameComparisonContents(saved, snapshot) && !GASameComparisonContents(saved, confirmed)) {
         NSAlert *replace = [NSAlert new];
         replace.messageText = name;
         NSUInteger before = [saved[@"fonts"] count], after = [snapshot[@"fonts"] count];
@@ -857,7 +869,7 @@ static NSString *GAComparisonNamingTitle(BOOL hasTarget) {
             if (response != NSAlertFirstButtonReturn) return;
             // Refresh paths moved during confirmation, keeping the settings offered.
             NSMutableDictionary *resolved = snapshot.mutableCopy;
-            resolved[@"fonts"] = owner.snapshot[@"fonts"];
+            resolved[@"fonts"] = [owner snapshotForName:name][@"fonts"];
             [self saveSnapshot:resolved named:name forComparison:owner replacing:saved];
         }];
         return;

@@ -126,6 +126,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
 @property (nonatomic, strong) NSNumber *positionBeforePin;
 @property (nonatomic, copy) NSString *sourceName;
+@property (nonatomic, copy) NSString *duplicateTitle;
 @property (nonatomic, copy) NSArray<GAComparisonSample *> *baseline;
 @property (nonatomic, strong) GAComparisonSample *comparisonSample;
 @property (nonatomic) NSUInteger comparisonIndex;
@@ -824,9 +825,32 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return [self initWithChoices:choices settings:settings menu:menu onScreen:screen duplicating:nil];
 }
 
-- (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu {
+// Only advance a number we assigned. A font or list name can itself end in digits.
+- (BOOL)hasNumberedTitle {
+    return self.savedList ? [self.savedList.snapshot[@"numberedTitle"] boolValue] : self.duplicateTitle != nil;
+}
+
+- (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names {
+    NSString *base = self.window.title;
+    NSUInteger number = 2;
+    if (self.hasNumberedTitle) {
+        NSRange suffix = [base rangeOfString:@" [0-9]+$" options:NSRegularExpressionSearch];
+        if (suffix.location != NSNotFound) {
+            number = (NSUInteger)[[base substringFromIndex:suffix.location + 1] integerValue] + 1;
+            base = [base substringToIndex:suffix.location];
+        }
+    }
+    for (;; number++) {
+        NSString *title = [NSString stringWithFormat:@"%@ %lu", base, (unsigned long)number];
+        if (![names containsObject:title]) return title;
+    }
+}
+
+- (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu
+                 avoidingNames:(NSSet<NSString *> *)names {
     NSMutableDictionary *settings = [source previewSettings];
     settings[@"colors"] = source.previewColors.representation;
+    settings[@"duplicateTitle"] = [source nextTitleAvoidingNames:names];
     return [self initWithChoices:nil settings:settings menu:menu onScreen:source.window.screen duplicating:source];
 }
 
@@ -865,6 +889,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _listsMenu = menu;
     _displaySamples = @[];
     _sourceName = [settings[@"sourceName"] copy];
+    _duplicateTitle = [settings[@"duplicateTitle"] copy];
     _depth = GAComparisonDepth([(preview[@"depth"] ?: defaults[@"depth"]) doubleValue] ?: GADefaultPreviewDepth);
     _vertical = vertical;
     [self updateToolbarAppearance];
@@ -1030,6 +1055,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     // A family or folder is only a suggested name, never a save destination.
     NSString *title = list.name ?: self.sourceName;
     self.input.placeholderString = title ?: GAInputPlaceholder();
+    if (!title) title = self.duplicateTitle;
     if (!title && samples.count) {
         title = [NSString localizedStringWithFormat:
             NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed comparison"),
@@ -1061,9 +1087,10 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return [@{@"vertical":@(self.vertical), @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
 }
 
-- (NSDictionary *)snapshot {
+- (NSDictionary *)snapshotForName:(NSString *)name {
     [self refreshFileLocations];
     NSMutableDictionary *snapshot = [self previewSettings];
+    if (self.hasNumberedTitle && [name isEqualToString:self.window.title]) snapshot[@"numberedTitle"] = @YES;
     snapshot[@"fonts"] = self.fontReferences;
     if (self.pinnedSample) {
         NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];

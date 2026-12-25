@@ -19,7 +19,8 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
                        settings:(nullable NSDictionary *)settings
                            menu:(NSMenu *)menu
                        onScreen:(nullable NSScreen *)screen;
-- (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu;
+- (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu
+                 avoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
 @property (nonatomic, readonly) BOOL vertical;
@@ -34,7 +35,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 @property (nonatomic, readonly) BOOL canSaveList;
 @property (nonatomic, readonly) BOOL listEdited;
 /// Refreshes the stored paths from live file references at save time.
-@property (nonatomic, readonly) NSDictionary *snapshot;
+- (NSDictionary *)snapshotForName:(NSString *)name;
 - (void)enqueueFontRead:(GAFontBatch * _Nullable (^)(NSProgress *progress))read
               savedList:(nullable GASavedComparison *)list at:(nullable GAComparisonInsertion *)insertion
              completion:(void (^)(GAFontBatch *batch))completion;
