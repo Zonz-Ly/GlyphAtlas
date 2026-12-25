@@ -77,12 +77,13 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 
 - (nullable GAGlyphInputEditor *)focusInputEditor;
+- (BOOL)focusList;
+- (void)delete:(nullable id)sender;
 - (NSUInteger)latestSwitchIndex;
 - (void)resumeFontLoads;
 - (BOOL)canPasteIncludingText:(BOOL)includeText;
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
 - (BOOL)appendTextFromPasteboard:(NSPasteboard *)board;
-- (void)paste:(nullable id)sender;
 @end
 
 NS_ASSUME_NONNULL_END

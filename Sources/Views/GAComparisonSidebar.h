@@ -9,6 +9,7 @@ typedef NS_ENUM(NSInteger, GAComparisonListAction) {
 @interface GAComparisonSidebar : GAInputSidebarController
 @property (nonatomic, weak) id<NSSearchFieldDelegate> inputDelegate;
 @property (nonatomic, copy) void (^renameList)(NSString *name, NSString *newName);
+@property (nonatomic, readonly, nullable) NSString *selectedName;
 - (void)beginRenaming:(NSString *)name;
 - (BOOL)commitRenamingForSave;
 - (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge;

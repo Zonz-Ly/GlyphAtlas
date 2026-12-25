@@ -317,15 +317,24 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [self.sidebar selectName:name editedName:self.listEdited ? self.savedList.name : nil];
 }
 
+- (NSView *)activeList {
+    return self.sidebarHidden ? self.list : self.sidebar.tableView;
+}
+
+- (BOOL)focusList {
+    return [self.window makeFirstResponder:self.activeList];
+}
+
 - (void)toggleSidebar {
     if (self.sidebarTransition || self.dragSources) return;
     NSWindow *window = self.window;
     BOOL hidden = !self.sidebarHidden;
     BOOL editing = self.input.currentEditor != nil;
     NSRange range = editing ? self.inputEditor.selectedRange : NSMakeRange(NSNotFound, 0);
-    BOOL leavingTable = hidden && (window.firstResponder == self.sidebar.tableView ||
-        (!editing && [window.firstResponder isKindOfClass:NSText.class]));
-    if ((editing || leavingTable) && ![window makeFirstResponder:nil]) return;
+    NSView *oldList = self.activeList;
+    BOOL leavingList = window.firstResponder == oldList ||
+        (hidden && !editing && [window.firstResponder isKindOfClass:NSText.class]);
+    if ((editing || leavingList) && ![window makeFirstResponder:nil]) return;
     [self endComparison];
     NSSplitViewItem *item = self.split.splitViewItems.firstObject;
     if (hidden) {
@@ -373,11 +382,10 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         self.sidebarTransition = NO;
         [window.contentView.superview layoutSubtreeIfNeeded];
         // A click or keyboard command during the transition owns the new focus and selection.
-        BOOL hiddenTable = hidden && window.firstResponder == self.sidebar.tableView;
-        if (window.firstResponder != window && !hiddenTable) return;
+        if (window.firstResponder != window && window.firstResponder != oldList) return;
         if (editing && [window makeFirstResponder:self.input]) {
             self.inputEditor.selectedRange = GAClampedInputSelection(range, self.inputEditor.string.length);
-        } else if (leavingTable || hiddenTable) [window makeFirstResponder:self.list];
+        } else if (!hidden || leavingList || window.firstResponder == oldList) [self focusList];
     };
     if (window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
         [NSAnimationContext runAnimationGroup:^(__unused NSAnimationContext *context) {
@@ -480,9 +488,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     self.baseline = samples;
     // A family or folder is only a suggested name, never a save destination.
     NSString *title = list.name ?: self.sourceName;
-    NSString *placeholder = title ?: GAInputPlaceholder();
-    self.toolbarInput.placeholderString = placeholder;
-    self.sidebar.sidebarInputField.placeholderString = placeholder;
+    self.toolbarInput.placeholderString = title ?: GAInputPlaceholder();
     if (!title) title = self.duplicateTitle;
     if (!title && samples.count) {
         title = [NSString localizedStringWithFormat:
@@ -702,9 +708,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)pinSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
     if (![self.displaySamples containsObject:sample]) return;
-    // A context click can leave the toolbar editor focused. Let Space work
+    // A context click can leave the input editor focused. Let Space work
     // immediately after pinning without also moving focus on unpin.
-    if (sample != self.pinnedSample && ![self.window makeFirstResponder:self.list]) return;
+    if (sample != self.pinnedSample && ![self focusList]) return;
     [self noteBrowsing];
     self.pendingSwitch = nil;
     if (sample == self.pinnedSample) {
@@ -1343,9 +1349,39 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return YES;
 }
 
-// The saved-list table also reaches this controller through the responder chain.
+// Both lists reach the same editing commands through the responder chain.
+// A preview's implicit selection is never a fallback for an empty sidebar.
+- (GAComparisonSample *)keyboardSample {
+    return self.sidebarHidden && self.window.firstResponder == self.list ? self.visibleSelection : nil;
+}
+
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(copy:) || item.action == @selector(delete:) || item.action == @selector(cut:)) {
+        if (self.sidebarHidden) return self.keyboardSample != nil;
+        if (item.action == @selector(cut:) || !self.sidebar.selectedName) return NO;
+        return item.action == @selector(delete:) || self.canCopyFonts;
+    }
     return item.action != @selector(paste:) || [self canPasteIncludingText:YES];
+}
+
+- (void)copy:(id)sender {
+    if (self.sidebarHidden) GACopyComparisonChoice(self.keyboardSample.choice);
+    else if (self.sidebar.selectedName) [self copyFontsToPasteboard];
+}
+
+- (void)cut:(id)sender {
+    GAComparisonSample *sample = self.keyboardSample;
+    if (GACopyComparisonChoice(sample.choice)) [self removeSample:sample forward:YES];
+}
+
+- (void)delete:(id)sender {
+    if (self.sidebarHidden) {
+        GAComparisonSample *sample = self.keyboardSample;
+        if (sample) [self removeSample:sample forward:YES];
+    } else {
+        NSString *name = self.sidebar.selectedName;
+        if (name) self.sidebar.performAction(GAListDelete, name);
+    }
 }
 
 - (void)paste:(id)sender {
@@ -1411,12 +1447,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         return YES;
     }
     if (command != @selector(insertNewline:) && command != @selector(cancelOperation:)) return NO;
-    if (!self.sidebarHidden) {
-        [self.window makeFirstResponder:self.sidebar.tableView];
-        return YES;
-    }
-    [self.window makeFirstResponder:self.list];
-    if (command != @selector(cancelOperation:)) [self selectVisibleSample];
+    if ([self focusList] && self.sidebarHidden && command != @selector(cancelOperation:)) [self selectVisibleSample];
     return YES;
 }
 

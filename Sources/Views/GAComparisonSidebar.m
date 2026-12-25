@@ -9,6 +9,7 @@
 @property (nonatomic, copy) NSArray<NSNumber *> *counts;
 @property (nonatomic, copy) NSString *editedName;
 @property (nonatomic) BOOL updating;
+- (NSString *)nameAtRow:(NSInteger)row;
 @end
 
 @interface GAComparisonNameCell : NSTableCellView
@@ -17,14 +18,28 @@
 @implementation GAComparisonNameCell
 @end
 
+// The named list stays active while its preview text is being edited.
+// Leave the actual selection, colors and field editor to AppKit.
+@interface GAComparisonNameRow : NSTableRowView
+@end
+@implementation GAComparisonNameRow
+- (BOOL)isEmphasized {
+    return self.window ? self.window.isKeyWindow : [super isEmphasized];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    self.emphasized = self.window.isKeyWindow;
+}
+@end
+
 @interface GAComparisonNamesTable : NSTableView
 @end
 
 @implementation GAComparisonNamesTable
 - (NSString *)nameAtEvent:(NSEvent *)event {
     NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
-    GAComparisonSidebar *sidebar = self.target;
-    return row >= 0 && row < (NSInteger)sidebar.names.count ? sidebar.names[row] : nil;
+    return [(GAComparisonSidebar *)self.target nameAtRow:row];
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -52,13 +67,21 @@
     [super pressureChangeWithEvent:event];
 }
 
+// Tab leaves the single-column table instead of moving between cells.
 - (void)keyDown:(NSEvent *)event {
+    if (event.keyCode == 48 && GAModifiersAre(event.modifierFlags, 0)) [self.window selectNextKeyView:self];
+    else if (event.keyCode == 48 && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))
+        [self.window selectPreviousKeyView:self];
+    else [super keyDown:event];
+}
+
+- (void)selectAll:(id)sender {
     GAComparisonSidebar *sidebar = self.target;
-    if (GAIsGlyphActivationKey(event) && self.selectedRow >= 0 && self.selectedRow < (NSInteger)sidebar.names.count) {
-        if (!event.isARepeat) [sidebar beginRenaming:sidebar.names[self.selectedRow]];
-        return;
-    }
-    [super keyDown:event];
+    [sidebar.sidebarInputField selectText:sender];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return item.action == @selector(selectAll:) || [super validateUserInterfaceItem:item];
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
@@ -98,9 +121,17 @@
     self.scrollView.accessibilityLabel = NSLocalizedString(@"Font Comparison", @"Saved comparison lists");
 }
 
+- (NSString *)nameAtRow:(NSInteger)row {
+    return row >= 0 && row < (NSInteger)self.names.count ? self.names[row] : nil;
+}
+
+- (NSString *)selectedName {
+    return [self nameAtRow:self.tableView.selectedRow];
+}
+
 - (void)renameClickedRow:(NSTableView *)table {
-    NSInteger row = table.clickedRow;
-    if (row >= 0 && row < (NSInteger)self.names.count) [self beginRenaming:self.names[row]];
+    NSString *name = [self nameAtRow:table.clickedRow];
+    if (name) [self beginRenaming:name];
 }
 
 - (NSString *)titleForName:(NSString *)name {
@@ -226,12 +257,21 @@
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
-    NSInteger row = self.tableView.selectedRow;
-    if (self.updating || row < 0 || row >= (NSInteger)self.names.count) return;
-    self.performAction(GAListSwitch, self.names[row]);
+    if (self.updating) return;
+    NSString *name = self.selectedName;
+    if (name) self.performAction(GAListSwitch, name);
 }
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return self.names.count; }
+
+- (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
+    NSTableRowView *view = [table makeViewWithIdentifier:@"SavedComparisonRow" owner:nil];
+    if (!view) {
+        view = [GAComparisonNameRow new];
+        view.identifier = @"SavedComparisonRow";
+    }
+    return view;
+}
 
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     GAComparisonNameCell *cell = [table makeViewWithIdentifier:@"SavedComparison" owner:nil];

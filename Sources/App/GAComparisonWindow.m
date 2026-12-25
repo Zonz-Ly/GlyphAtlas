@@ -136,17 +136,37 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return accepted;
 }
 
+- (BOOL)handleListKeyEvent:(NSEvent *)event {
+    // Keep both the preview input and inline renaming in the native field editor.
+    if ([self.firstResponder isKindOfClass:NSText.class]) return NO;
+    GAComparisonWindowController *owner = (id)self.windowController;
+    if (owner.sidebarHidden && self.firstResponder != owner.list) return NO;
+    if (event.keyCode == 49 && GAModifiersAre(event.modifierFlags, 0)) {
+        if (!event.isARepeat)
+            [owner compareAtPoint:[owner.list convertPoint:self.mouseLocationOutsideOfEventStream fromView:nil]];
+        return YES;
+    }
+    if (owner.sidebarHidden) return NO;
+    if (GAIsGlyphNavigationKey(event, NO)) {
+        [owner.sidebar navigateForward:event.keyCode == 125
+                               toEdge:GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)];
+    } else if (GAIsGlyphDeletionKey(event)) {
+        if (!event.isARepeat) [owner delete:nil];
+    } else if (GAIsGlyphActivationKey(event)) {
+        NSString *name = owner.sidebar.selectedName;
+        if (name && !event.isARepeat) [owner.sidebar beginRenaming:name];
+    } else {
+        return [owner scrollForEvent:event fromPreview:NO];
+    }
+    return YES;
+}
+
 - (void)sendEvent:(NSEvent *)event {
     GAComparisonWindowController *owner = (id)self.windowController;
-    // As in the font window, route navigation before the focused view handles it.
-    // Both the preview input and the inline name editor keep native editing keys.
-    if (event.type == NSEventTypeKeyDown && !owner.sidebarHidden && ![self.firstResponder isKindOfClass:NSText.class]) {
-        if (GAIsGlyphNavigationKey(event, NO)) {
-            [owner.sidebar navigateForward:event.keyCode == 125
-                                   toEdge:GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)];
-            return;
-        }
-        if (self.firstResponder != owner.list && [owner scrollForEvent:event fromPreview:NO]) return;
+    if (event.type == NSEventTypeKeyDown && [self handleListKeyEvent:event]) return;
+    if (event.type == NSEventTypeKeyUp && event.keyCode == 49 && owner.comparisonSample) {
+        [owner endComparison];
+        return;
     }
     if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)
         [owner endComparison];
@@ -176,7 +196,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
                 GAComparisonItem *item = (id)[list itemAtIndexPath:path];
                 hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
             }
-            [self makeFirstResponder:list];
+            [owner focusList];
             [owner openSampleAtPath:path hit:hit];
             return;
         }
@@ -242,7 +262,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 
 @implementation GAComparisonList
-- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstResponder { return self.owner.sidebarHidden; }
 
 - (GAComparisonSample *)sampleAtPath:(NSIndexPath *)path {
     return path ? self.owner.displaySamples[[self.owner oppositeIndex:path.item]] : nil;
@@ -371,7 +391,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return;
     NSCollectionViewItem *row = [self itemAtIndexPath:path];
     if (!row || !GAEndInputEditingOutsideWindow(self.window)) return;
-    [self.window makeFirstResponder:self];
+    [self.owner focusList];
     // Space can start a comparison during the hold. Snapshot the row being dragged.
     [self.owner endComparison];
     if (sample == self.owner.pinnedSample) [self.owner noteBrowsing];
@@ -394,7 +414,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)mouseDown:(NSEvent *)event {
     self.mouseDownEvent = event;
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
-    [self.window makeFirstResponder:self];
+    [self.owner focusList];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
     self.mouseSample = [self sampleAtPath:path];
@@ -457,11 +477,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)keyDown:(NSEvent *)event {
-    if (event.keyCode == 49 && GAModifiersAre(event.modifierFlags, 0)) {
-        if (!event.isARepeat)
-            [self.owner compareAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
-        return;
-    }
     if ([self.owner scrollForEvent:event fromPreview:YES]) return;
     [self.owner endComparison];
     if (GAIsGlyphDeletionKey(event)) {
@@ -478,28 +493,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
 }
 
-- (void)keyUp:(NSEvent *)event {
-    if (event.keyCode == 49 && self.owner.comparisonSample) [self.owner endComparison];
-    else [super keyUp:event];
-}
-
 - (BOOL)resignFirstResponder {
     self.repeatDeleteTarget = nil;
     [self.owner endComparison];
     return [super resignFirstResponder];
 }
 
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(delete:) || item.action == @selector(copy:) || item.action == @selector(cut:))
-        return self.owner.visibleSelection != nil;
-    if (item.action == @selector(paste:)) return [self.owner validateUserInterfaceItem:item];
-    return YES;
-}
-
-- (void)delete:(id)sender {
-    GAComparisonSample *sample = self.owner.visibleSelection;
-    if (sample) [self.owner removeSample:sample forward:YES];
-}
 - (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject forward:YES]; }
 - (void)revealSample:(NSMenuItem *)item {
     GAFontChoice *choice = [item.representedObject choice];
@@ -508,7 +507,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (source) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[source]];
     else [NSApp presentError:error];
 }
-- (void)copy:(id)sender { GACopyComparisonChoice(self.owner.visibleSelection.choice); }
 - (void)copyClickedSample:(NSMenuItem *)item {
     GAComparisonSample *sample = item.representedObject;
     if ([self.owner.displaySamples containsObject:sample]) GACopyComparisonChoice(sample.choice);
@@ -522,11 +520,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     [self.owner pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:gap];
 }
-- (void)cut:(id)sender {
-    GAComparisonSample *sample = self.owner.visibleSelection;
-    if (GACopyComparisonChoice(sample.choice)) [self.owner removeSample:sample forward:YES];
-}
-- (void)paste:(id)sender { [self.owner paste:sender]; }
 - (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
 
 - (void)scrollWheel:(NSEvent *)event {
