@@ -17,7 +17,7 @@ FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 @property (nonatomic, readonly) BOOL canUseSavedText;
 @property (nonatomic, readonly) GAGlyphInputEditor *inputEditor;
 @property (nonatomic, readonly) NSString *inputText;
-- (void)replaceInputText:(NSString *)text;
+- (void)applyInputText:(NSString *)text append:(BOOL)append;
 @end
 
 FOUNDATION_EXPORT NSString * _Nullable GANextSavedText(NSString *currentText, BOOL backwards);

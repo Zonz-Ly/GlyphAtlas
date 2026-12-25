@@ -1889,8 +1889,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return (GAGlyphInputEditor *)self.input.currentEditor;
 }
 
-- (void)replaceInputText:(NSString *)text {
-    [[self focusInputEditor] insertTextAsSeparateEdit:text append:NO];
+- (void)applyInputText:(NSString *)text append:(BOOL)append {
+    [[self focusInputEditor] insertTextAsSeparateEdit:text append:append];
 }
 
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board {
@@ -1973,7 +1973,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (textView.hasMarkedText) return NO;
     if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
         NSString *next = GANextSavedText(self.inputText, command == @selector(insertBacktab:));
-        if (next) [self replaceInputText:next];
+        if (next) [self applyInputText:next append:NO];
         return YES;
     }
     if (command == @selector(insertNewlineIgnoringFieldEditor:)) {

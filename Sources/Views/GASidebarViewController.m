@@ -680,10 +680,10 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
     return applied;
 }
 
-- (void)replaceInputText:(NSString *)text {
+- (void)applyInputText:(NSString *)text append:(BOOL)append {
     if (!self.inputFocused && ![self.inputField.window makeFirstResponder:self.inputField]) return;
     [self prepareFieldEditor];
-    [self.inputEditor insertTextAsSeparateEdit:text append:NO];
+    [self.inputEditor insertTextAsSeparateEdit:text append:append];
 }
 
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
@@ -1151,7 +1151,7 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     if (control == self.inputField && (commandSelector == @selector(insertTab:) || backwards)) {
         if (textView.hasMarkedText) return NO;
         NSString *next = GANextSavedText(self.text, backwards);
-        if (next) [self replaceInputText:next];
+        if (next) [self applyInputText:next append:NO];
         return YES;
     }
     if (commandSelector == @selector(cancelOperation:) ||

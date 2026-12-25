@@ -938,8 +938,9 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
     return item;
 }
 
-- (NSString *)previewForSavedText:(NSString *)text {
-    NSMutableString *label = [text mutableCopy];
+static void GASetSavedTextTitle(NSMenuItem *item, NSString *text) {
+    NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:text];
+    BOOL hasMarkers = NO;
     NSCharacterSet *breaks = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     for (NSUInteger end = text.length; end > 0;) {
         NSRange range = [text rangeOfCharacterFromSet:breaks options:NSBackwardsSearch
@@ -948,16 +949,22 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
         end = range.location;
         unichar character = [text characterAtIndex:end];
         unichar marker = character == '\t' ? 0x21E5 : GAInputSeparatorMarker(character);
-        if (marker) [label replaceCharactersInRange:range withString:[NSString stringWithFormat:@" %C ", marker]];
+        if (!marker) continue;
+        // Color only generated symbols. The user may also have typed the same glyph.
+        [label replaceCharactersInRange:range withString:[NSString stringWithFormat:@" %C ", marker]];
+        [label addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor
+                      range:NSMakeRange(end + 1, 1)];
+        hasMarkers = YES;
     }
-    NSString *preview = label;
     if (![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
-        preview = [preview stringByReplacingOccurrencesOfString:@" " withString:@"␠"];
-    if (preview.length > 48) {
-        NSRange range = [preview rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 48)];
-        preview = [[preview substringWithRange:range] stringByAppendingString:@"…"];
+        [label.mutableString replaceOccurrencesOfString:@" " withString:@"␠" options:0 range:NSMakeRange(0, label.length)];
+    if (label.length > 48) {
+        NSRange range = [label.string rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 48)];
+        [label deleteCharactersInRange:NSMakeRange(range.length, label.length - range.length)];
+        [label appendAttributedString:[[NSAttributedString alloc] initWithString:@"…"]];
     }
-    return preview;
+    item.title = label.string;
+    if (hasMarkers) item.attributedTitle = label;
 }
 
 static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<NSString *> *texts) {
@@ -986,7 +993,8 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Text", @"Empty saved text list"));
     }
     for (NSString *text in texts) {
-        NSMenuItem *item = [menu addSavedItemWithTitle:[self previewForSavedText:text] value:text target:self];
+        NSMenuItem *item = [menu addSavedItemWithTitle:@"" value:text target:self];
+        GASetSavedTextTitle(item, text);
         if (!menu.deleting && [current isEqualToString:text]) item.state = NSControlStateValueOn;
     }
     if (command && !canSave) {
@@ -1007,7 +1015,8 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 }
 
 - (void)useSavedText:(NSMenuItem *)sender {
-    [((GASavedItemsMenu *)sender.menu).textTarget replaceInputText:sender.representedObject];
+    BOOL append = GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift);
+    [((GASavedItemsMenu *)sender.menu).textTarget applyInputText:sender.representedObject append:append];
 }
 
 - (void)deleteSavedItem:(NSMenuItem *)sender {

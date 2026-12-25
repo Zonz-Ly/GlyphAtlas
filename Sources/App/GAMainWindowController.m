@@ -779,10 +779,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self.sidebarViewController.text;
 }
 
-- (void)replaceInputText:(NSString *)text {
+- (void)applyInputText:(NSString *)text append:(BOOL)append {
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeKeyAndOrderFront:nil];
-    [self.sidebarViewController replaceInputText:text];
+    [self.sidebarViewController applyInputText:text append:append];
 }
 
 #pragma mark - View actions
@@ -2913,7 +2913,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)loadChoice:(GAFontChoice *)choice comparisonText:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
-    if (text.length) [self replaceInputText:text];
+    if (text.length) [self applyInputText:text append:NO];
     self.openingGlyphHit = hit && [self.inputText isEqualToString:text] ? hit : nil;
     [self loadChoice:choice usingInstance:text != nil];
 }
