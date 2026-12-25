@@ -165,25 +165,12 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
         return nil;
     _fontURL = [url copy];
     _glyphLabels = source ? source->_glyphLabels : [GAGlyphLabels labelsForFont:_font];
-    NSArray<NSString *> *languages = CFBridgingRelease(CTFontCopySupportedLanguages(_font));
-    for (NSString *language in languages) {
-        if ([NSLocale characterDirectionForLanguage:language] == NSLocaleLanguageDirectionRightToLeft) {
-            _hasRightToLeftLanguages = YES;
-            break;
-        }
-    }
-    _fullName = CFBridgingRelease(CTFontCopyDisplayName(_font));
-    if (!_fullName.length)
-        _fullName = CFBridgingRelease(CTFontCopyPostScriptName(_font));
-    if (!_fullName.length)
-        _fullName = NSLocalizedString(@"Untitled Font", @"Font name fallback");
     NSDictionary *coordinates =
         CFBridgingRelease(CTFontDescriptorCopyAttribute(descriptor, kCTFontVariationAttribute));
     _substitutionEngine =
         [[GASubstitutionEngine alloc] initWithFont:_font
                                        coordinates:coordinates
                                            sharing:source ? source->_substitutionEngine : nil];
-    _typesettingLanguageTags = [_substitutionEngine languageTags];
     CGFloat typoAscender = 0;
     CGFloat typoDescender = 0;
     BOOL hasTypoMetrics = [_substitutionEngine typoMetricsAscender:&typoAscender
@@ -192,12 +179,30 @@ NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text, GARawScanResu
                                   typoAscender:typoAscender
                                  typoDescender:typoDescender
                                 hasTypoMetrics:hasTypoMetrics];
+    // Language coverage and GSUB script records belong to the face, not an axis setting.
     if (source) {
+        _hasRightToLeftLanguages = source.hasRightToLeftLanguages;
+        _typesettingLanguageTags = source.typesettingLanguageTags;
         @synchronized(source) {
             _glyphInventory = source->_glyphInventory;
         }
+    } else {
+        _typesettingLanguageTags = [[_substitutionEngine languageTags] copy];
+        NSArray<NSString *> *languages = CFBridgingRelease(CTFontCopySupportedLanguages(_font));
+        for (NSString *language in languages) {
+            if ([NSLocale characterDirectionForLanguage:language] == NSLocaleLanguageDirectionRightToLeft) {
+                _hasRightToLeftLanguages = YES;
+                break;
+            }
+        }
     }
     return self;
+}
+- (NSString *)fullName {
+    NSString *name = CFBridgingRelease(CTFontCopyDisplayName(_font));
+    if (!name.length)
+        name = CFBridgingRelease(CTFontCopyPostScriptName(_font));
+    return name.length ? name : NSLocalizedString(@"Untitled Font", @"Font name fallback");
 }
 - (void)dealloc {
     if (_font)

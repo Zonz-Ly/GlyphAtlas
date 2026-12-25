@@ -2915,6 +2915,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSUInteger request;
     @synchronized (self) { request = ++self.fontLoadGeneration; }
     GAFontDocument *source = preserve ? self.fontDocument : nil;
+    NSString *familyName = self.fontResource.usesFamilyName ? self.fontResource.name : nil;
     __weak typeof(self) weakSelf = self;
     // Serial construction coalesces queued slider events without delaying live previews.
     dispatch_async(self.fontQueue, ^{
@@ -2926,6 +2927,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         GAFontDocument *document = source != nil ? [source documentWithDescriptor:retained]
             : [[GAFontDocument alloc] initWithDescriptor:retained URL:url];
         CFRelease(retained);
+        NSString *displayName = familyName ?: document.fullName;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (request != self.fontLoadGeneration) return;
             if (document == nil) {
@@ -2933,13 +2935,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
                 return;
             }
             if (![self hasPendingGlyphDeletion]) {
-                [self installFontDocument:document url:url preservingSelection:preserve request:request];
+                [self installFontDocument:document displayName:displayName preservingSelection:preserve request:request];
                 return;
             }
             self.pendingFontInstallation = ^{
                 // Earlier deletions may have recorded new steps in the outgoing font.
                 if (!preserve) [weakSelf clearNavigationHistory];
-                [weakSelf installFontDocument:document url:url preservingSelection:preserve request:request];
+                [weakSelf installFontDocument:document displayName:displayName preservingSelection:preserve request:request];
             };
             [self drainGlyphOperations];
         });
@@ -2961,7 +2963,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return YES;
 }
 
-- (void)installFontDocument:(GAFontDocument *)document url:(NSURL *)url
+- (void)installFontDocument:(GAFontDocument *)document displayName:(NSString *)displayName
         preservingSelection:(BOOL)preserve request:(NSUInteger)request {
     GAGlyphVariant *selected = preserve ? self.lastSelectedVariant : nil;
     [self cancelLayoutNavigation];
@@ -3015,8 +3017,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             self.detailViewController.previewScrollOrigin = duplicate.previewOrigin;
     } else if (!preserve || filter || self.allGlyphFeatureTag || self.glyphFilterRequest)
         [self filterAllGlyphsByFeature:preserve ? filter : nil recordingNavigation:NO];
-    if (!preserve && self.onFontLoaded) self.onFontLoaded(document.fontURL ?: url);
-    NSString *displayName = self.fontResource.usesFamilyName ? self.fontResource.name : document.fullName;
+    if (!preserve && self.onFontLoaded) self.onFontLoaded(document.fontURL);
     self.window.title = displayName;
     self.window.subtitle = document.fontURL.lastPathComponent ?: @"";
     [self.sidebarViewController setToolbarInputPlaceholder:displayName];
