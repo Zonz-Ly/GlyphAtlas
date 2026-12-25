@@ -79,7 +79,7 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 - (nullable GAGlyphInputEditor *)focusInputEditor;
 - (NSUInteger)latestSwitchIndex;
 - (void)resumeFontLoads;
-- (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
+- (BOOL)canPasteIncludingText:(BOOL)includeText;
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
 - (BOOL)appendTextFromPasteboard:(NSPasteboard *)board;
 - (void)paste:(nullable id)sender;

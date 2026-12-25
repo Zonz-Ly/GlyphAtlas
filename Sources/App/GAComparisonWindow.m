@@ -213,16 +213,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return self.hasMarkedText ? nil : (GAComparisonWindowController *)self.window.windowController;
 }
 
+- (BOOL)canPasteFontsForAction:(SEL)action {
+    return action == @selector(paste:) && [self.fontPasteTarget canPasteIncludingText:NO];
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(paste:) &&
-        [self.fontPasteTarget canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) return YES;
-    return [super validateMenuItem:item];
+    return [self canPasteFontsForAction:item.action] || [super validateMenuItem:item];
 }
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(paste:) &&
-        [self.fontPasteTarget canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) return YES;
-    return [super validateUserInterfaceItem:item];
+    return [self canPasteFontsForAction:item.action] || [super validateUserInterfaceItem:item];
 }
 
 - (void)paste:(id)sender {
@@ -558,7 +558,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         copy.target = self;
         copy.representedObject = sample;
     }
-    if ([self.owner canPasteFontsFromPasteboard:NSPasteboard.generalPasteboard]) {
+    if ([self.owner canPasteIncludingText:NO]) {
         // A queued switch can replace the displayed rows before the paste lands.
         GAComparisonSample *anchor = self.owner.latestSwitchIndex == NSNotFound ? sample : nil;
         NSString *title = anchor ? NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")

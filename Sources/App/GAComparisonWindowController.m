@@ -1313,14 +1313,21 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     [[self focusInputEditor] insertTextAsSeparateEdit:text append:append];
 }
 
-- (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board {
+- (BOOL)canPasteIncludingText:(BOOL)includeText {
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
     if (GAChoicesOnPasteboard(board)) return YES;
-    if (!self.addFonts || ![board.types containsObject:NSPasteboardTypeFileURL]) return NO;
-    NSArray *types = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
-    return [board canReadObjectForClasses:@[NSURL.class] options:@{
-        NSPasteboardURLReadingFileURLsOnlyKey: @YES,
-        NSPasteboardURLReadingContentsConformToTypesKey: [types valueForKey:@"identifier"]
-    }];
+    NSArray *types = board.types;
+    if (![types containsObject:NSPasteboardTypeFileURL])
+        return includeText && [types containsObject:NSPasteboardTypeString];
+    if (!self.addFonts) return NO;
+    static NSDictionary *options;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSArray *sources = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
+        options = @{NSPasteboardURLReadingFileURLsOnlyKey: @YES,
+                    NSPasteboardURLReadingContentsConformToTypesKey: [sources valueForKey:@"identifier"]};
+    });
+    return [board canReadObjectForClasses:@[NSURL.class] options:options];
 }
 
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(GAComparisonInsertion *)gap {
@@ -1338,12 +1345,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 // The saved-list table also reaches this controller through the responder chain.
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(paste:)) {
-        NSPasteboard *board = NSPasteboard.generalPasteboard;
-        return [self canPasteFontsFromPasteboard:board] ||
-            (![board.types containsObject:NSPasteboardTypeFileURL] && [board.types containsObject:NSPasteboardTypeString]);
-    }
-    return YES;
+    return item.action != @selector(paste:) || [self canPasteIncludingText:YES];
 }
 
 - (void)paste:(id)sender {
