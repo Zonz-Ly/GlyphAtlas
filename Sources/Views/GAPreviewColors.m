@@ -106,8 +106,4 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
     _overrides[@(GAPreviewColorBackground)] = colors->_overrides[@(GAPreviewColorBackground)];
     [self clearGlyphTints];
 }
-- (void)followSystem {
-    [_overrides removeAllObjects];
-    [self clearGlyphTints];
-}
 @end

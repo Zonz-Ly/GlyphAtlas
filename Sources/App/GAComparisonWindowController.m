@@ -1155,11 +1155,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     }
 }
 
-- (void)followSystemColors {
-    [self.previewColors followSystem];
-    [self refreshColors];
-}
-
 // Model order is stable across orientations. Only the physical columns reverse.
 - (NSUInteger)oppositeIndex:(NSUInteger)index {
     return self.vertical && index < self.displaySamples.count ? self.displaySamples.count - 1 - index : index;
@@ -1932,6 +1927,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)updateInputText {
+    // List edits can be undone while the field editor is still composing.
+    if (self.inputEditor.hasMarkedText) return;
     NSString *text = GAModelStringFromFieldText(self.inputEditor.textStorage);
     if ([self.inputText isEqual:text]) return;
     self.pendingSwitch = nil;
@@ -1953,7 +1950,6 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
-    if (self.inputEditor.hasMarkedText) return;
     [self updateInputText];
 }
 

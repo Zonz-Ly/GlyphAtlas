@@ -2228,11 +2228,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController refreshPreviewColors];
 }
 
-- (void)followSystemColors {
-    [self.previewColors followSystem];
-    [self.detailViewController refreshPreviewColors];
-}
-
 - (void)setTextAlignment:(NSTextAlignment)alignment {
     [self closeGlyphPopover];
     _textAlignment = alignment;

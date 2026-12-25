@@ -19,9 +19,9 @@ typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
 - (BOOL)matchesColors:(GAPreviewColors *)colors;
 - (BOOL)followsSystemForRole:(GAPreviewColorRole)role;
 - (NSColor *)colorForRole:(GAPreviewColorRole)role;
-- (void)setColor:(NSColor *)color forRole:(GAPreviewColorRole)role;
+/// Passing nil restores the adaptive system color for this role.
+- (void)setColor:(nullable NSColor *)color forRole:(GAPreviewColorRole)role;
 - (void)applyComparisonColors:(GAPreviewColors *)colors;
-- (void)followSystem;
 @end
 @protocol GAPreviewColorTarget <NSObject>
 @property(nonatomic, readonly) BOOL hasFonts;
@@ -29,9 +29,7 @@ typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
 
 - (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation;
 
-- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role;
-
-- (void)followSystemColors;
+- (void)setPreviewColor:(nullable NSColor *)color forRole:(GAPreviewColorRole)role;
 
 @end
 NS_ASSUME_NONNULL_END

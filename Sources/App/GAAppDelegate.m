@@ -38,12 +38,16 @@ static const GAPreviewColorRole GAPaletteRoles[] = {
 };
 enum { GAPaletteRoleCount = sizeof(GAPaletteRoles) / sizeof(*GAPaletteRoles) };
 
-static NSString *GAPaletteRoleTitle(GAPreviewColorRole role) {
+static NSString *GAPaletteRoleTitle(GAPreviewColorRole role, BOOL ellipsis) {
+    NSString *title;
     switch (role) {
-        case GAPreviewColorGlyph: return NSLocalizedString(@"Glyph…", @"Choose preview glyph color");
-        case GAPreviewColorBoundingBox: return NSLocalizedString(@"Bounding Box…", @"Choose shadow color");
-        case GAPreviewColorBackground: return NSLocalizedString(@"Background…", @"Choose preview background color");
+        case GAPreviewColorGlyph: title = NSLocalizedString(@"Glyph…", @"Choose preview glyph color"); break;
+        case GAPreviewColorBoundingBox: title = NSLocalizedString(@"Bounding Box…", @"Choose shadow color"); break;
+        case GAPreviewColorBackground: title = NSLocalizedString(@"Background…", @"Choose preview background color"); break;
     }
+    if (ellipsis || (![title hasSuffix:@"…"] && ![title hasSuffix:@"⋯"])) return title;
+    return [[title substringToIndex:title.length - 1]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
 static void GAFillPaletteSwatch(GAPreviewColors *palette, GAPreviewColorRole role, NSRect swatch) {
@@ -137,7 +141,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 
 - (NSMenuItem *)addSavedItemWithTitle:(NSString *)title value:(id)value target:(id)target {
     SEL action = self.deleting ? @selector(deleteSavedItem:)
-        : (self.paletteMenu ? @selector(useSavedPalette:) : @selector(useSavedText:));
+        : (self.paletteMenu ? @selector(applyPalette:) : @selector(useSavedText:));
     NSMenuItem *item = GAAddMenuItem(self, title, action, @"", target);
     item.representedObject = value;
     item.enabled = self.deleting || (self.paletteMenu ? self.controller.hasFonts : self.textTarget.canUseSavedText);
@@ -210,7 +214,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"clearRecentFonts:": @"trash",
                 @"saveCurrentText:": @"square.and.arrow.down",
                 @"clearSavedItems:": @"trash",
-                @"followSystemColors:": @"circle.lefthalf.filled",
+                @"applyPalette:": @"circle.lefthalf.filled",
                 @"saveCurrentPalette:": @"square.and.arrow.down",
                 @"toggleGlyphNavigation:": @"signpost.right",
                 @"navigateBack:": @"chevron.backward",
@@ -1310,17 +1314,11 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
 
 - (NSString *)accessibilityDescriptionForPalette:(GAPreviewColors *)palette appearance:(NSAppearance *)appearance {
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:GAPaletteRoleCount];
-    NSCharacterSet *whitespace = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     NSString *labelFormat = NSLocalizedString(@"%@: %@", @"Accessible palette color role and value");
     [appearance performAsCurrentDrawingAppearance:^{
         for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
             GAPreviewColorRole role = GAPaletteRoles[i];
-            NSString *title = GAPaletteRoleTitle(role);
-            if ([title hasSuffix:@"…"] || [title hasSuffix:@"⋯"]) {
-                title = [title substringToIndex:title.length - 1];
-                while (title.length && [whitespace characterIsMember:[title characterAtIndex:title.length - 1]])
-                    title = [title substringToIndex:title.length - 1];
-            }
+            NSString *title = GAPaletteRoleTitle(role, NO);
             if ([palette followsSystemForRole:role]) {
                 [lines addObject:[NSString stringWithFormat:labelFormat, title,
                     NSLocalizedString(@"Follow System", @"Restore all preview colors")]];
@@ -1349,7 +1347,6 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
     NSArray *saved = [self.preferences arrayForKey:GASavedPalettesKey];
     GAPreviewColors *current = menu.controller.previewColors;
     BOOL hasFont = menu.controller.hasFonts;
-    BOOL comparison = [menu.controller isKindOfClass:GAComparisonWindowController.class];
     NSAppearance *appearance = menu.controller.window.effectiveAppearance ?: NSApp.effectiveAppearance;
     if (menu.deleting) {
         menu.showsStateColumn = NO;
@@ -1360,7 +1357,8 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
         command.enabled = saved.count > 0;
     } else {
         NSMenuItem *command = GAAddMenuItem(menu, NSLocalizedString(@"Follow System", @"Restore all preview colors"),
-            @selector(followSystemColors:), @"", self);
+            @selector(applyPalette:), @"", self);
+        command.representedObject = @{};
         command.enabled = hasFont;
         command.state = current.systemState;
     }
@@ -1375,18 +1373,17 @@ static BOOL GASameComparisonContents(NSDictionary *saved, NSDictionary *other) {
         item.image.accessibilityDescription = [self accessibilityDescriptionForPalette:palette appearance:appearance];
         if (@available(macOS 27.0, *)) item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
     }
-    if (menu.deleting) return;
-    if (hasFont && current.systemState != NSControlStateValueOn && !currentIsSaved) {
+    if (!menu.deleting && hasFont && current.systemState != NSControlStateValueOn && !currentIsSaved) {
         GAAddMenuItem(menu, NSLocalizedString(@"Save Current Palette", @"Save the three current preview colors"),
             @selector(saveCurrentPalette:), @"", self);
     }
     [menu addItem:NSMenuItem.separatorItem];
     for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
         GAPreviewColorRole role = GAPaletteRoles[i];
-        if (comparison && role == GAPreviewColorBoundingBox) continue;
-        NSMenuItem *item = GAAddMenuItem(menu, GAPaletteRoleTitle(role), @selector(choosePreviewColor:), @"", self);
+        NSMenuItem *item = GAAddMenuItem(menu, GAPaletteRoleTitle(role, !menu.deleting),
+            @selector(choosePreviewColor:), @"", self);
         item.tag = role;
-        item.enabled = hasFont;
+        item.enabled = hasFont && (!menu.deleting || ![current followsSystemForRole:role]);
     }
 }
 
@@ -1783,10 +1780,6 @@ static NSWindowController *GAContentController(NSWindow *window) {
     [self.activeMainWindowController adjustLineHeight:-1];
 }
 
-- (void)followSystemColors:(NSMenuItem *)sender {
-    [((GASavedItemsMenu *)sender.menu).controller followSystemColors];
-}
-
 - (void)saveCurrentPalette:(NSMenuItem *)sender {
     NSWindowController<GAPreviewColorTarget> *controller = ((GASavedItemsMenu *)sender.menu).controller;
     if (!controller.hasFonts) return;
@@ -1803,21 +1796,37 @@ static NSWindowController *GAContentController(NSWindow *window) {
     [self.preferences setObject:palettes forKey:GASavedPalettesKey];
 }
 
-- (void)useSavedPalette:(NSMenuItem *)sender {
-    [((GASavedItemsMenu *)sender.menu).controller applyPreviewColorRepresentation:sender.representedObject];
+- (void)applyPalette:(NSMenuItem *)sender {
+    GASavedItemsMenu *menu = (GASavedItemsMenu *)sender.menu;
+    [menu.controller applyPreviewColorRepresentation:sender.representedObject];
+    [self syncColorPanelFor:menu.controller opening:NO];
 }
 
 - (void)choosePreviewColor:(NSMenuItem *)sender {
-    self.colorOwner = ((GASavedItemsMenu *)sender.menu).controller;
-    self.editingColorRole = (GAPreviewColorRole)sender.tag;
+    GASavedItemsMenu *menu = (GASavedItemsMenu *)sender.menu;
+    GAPreviewColorRole role = (GAPreviewColorRole)sender.tag;
+    if (menu.deleting) {
+        [menu.controller setPreviewColor:nil forRole:role];
+        if (role == self.editingColorRole) [self syncColorPanelFor:menu.controller opening:NO];
+        return;
+    }
+    self.colorOwner = menu.controller;
+    self.editingColorRole = role;
+    [self syncColorPanelFor:menu.controller opening:YES];
+}
+
+- (void)syncColorPanelFor:(NSWindowController<GAPreviewColorTarget> *)controller opening:(BOOL)opening {
+    if (!controller || controller != self.colorOwner) return;
     NSColorPanel *panel = NSColorPanel.sharedColorPanel;
-    panel.target = nil;
+    if (!opening && !panel.visible) return;
+    // A programmatic refresh must not turn a system color into a fixed override.
+    panel.action = NULL;
     panel.showsAlpha = self.editingColorRole == GAPreviewColorBoundingBox;
-    GAPreviewColors *colors = self.colorOwner.previewColors;
+    GAPreviewColors *colors = controller.previewColors;
     NSColor *color = [colors colorForRole:self.editingColorRole];
     if (panel.showsAlpha && [colors followsSystemForRole:self.editingColorRole]) {
         // Alpha edits on the dynamic system color produce an unarchivable color.
-        [self.colorOwner.window.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [controller.window.effectiveAppearance performAsCurrentDrawingAppearance:^{
             panel.color = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
         }];
     } else {
@@ -1826,7 +1835,7 @@ static NSWindowController *GAContentController(NSWindow *window) {
     panel.target = self;
     panel.action = @selector(changePreviewColor:);
     panel.continuous = YES;
-    [panel makeKeyAndOrderFront:nil];
+    if (opening) [panel makeKeyAndOrderFront:nil];
 }
 
 - (void)changePreviewColor:(NSColorPanel *)sender {
