@@ -161,22 +161,35 @@ static NSArray<NSString *> *GAAxisComponents(GAFontInstance *instance, NSArray<N
     return values;
 }
 
+// NSArray hashes by count. Labels usually have the same axes, so hash their
+// ordered components while retaining normal array equality for both lookups.
+static CFHashCode GAAxisLabelHash(const void *key) {
+    NSUInteger hash = 0;
+    for (NSString *part in (__bridge NSArray *)key) hash = 31 * hash + part.hash;
+    return hash;
+}
+
 NSArray<NSArray<NSString *> *> *GAFontAxisLabels(NSArray<GAFontInstance *> *instances, NSArray<NSNumber *> *keys) {
     NSNumberFormatter *standard = GANewAxisValueFormatter();
     NSNumberFormatter *formatter = standard.copy;
     NSMutableArray *labels = [NSMutableArray arrayWithCapacity:instances.count];
+    CFDictionaryKeyCallBacks keysByLabel = kCFTypeDictionaryKeyCallBacks;
+    CFSetCallBacks labelsInSet = kCFTypeSetCallBacks;
+    keysByLabel.hash = labelsInSet.hash = GAAxisLabelHash;
     NSSet *pending = nil;
     while (YES) {
-        NSMutableDictionary *first = [NSMutableDictionary dictionary];
-        NSMutableSet *collisions = [NSMutableSet set];
+        NSMutableDictionary *first = CFBridgingRelease(CFDictionaryCreateMutable(
+            NULL, 0, &keysByLabel, &kCFTypeDictionaryValueCallBacks));
+        NSMutableSet *collisions = CFBridgingRelease(CFSetCreateMutable(NULL, 0, &labelsInSet));
         for (NSUInteger i = 0; i < instances.count; i++) {
             if (pending && ![pending containsObject:labels[i]]) continue;
             GAFontInstance *instance = instances[i];
             NSArray *label = GAAxisComponents(instance, keys, standard, formatter);
             labels[i] = label;
             if (!formatter) continue;
-            if (!first[label]) first[label] = instance.coordinates;
-            else if (![first[label] isEqual:instance.coordinates]) [collisions addObject:label];
+            NSDictionary *coordinates = first[label];
+            if (!coordinates) first[label] = instance.coordinates;
+            else if (![coordinates isEqual:instance.coordinates]) [collisions addObject:label];
         }
         if (!collisions.count) return labels;
         // Refine only ambiguous labels. Fall back to the exact number for very close doubles.
