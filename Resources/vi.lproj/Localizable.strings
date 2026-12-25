@@ -52,6 +52,8 @@
 "Save Comparison" = "Lưu danh sách hiện tại";
 "Save Comparison…" = "Lưu danh sách hiện tại…";
 "Save Comparison As…" = "Lưu danh sách dưới tên…";
+"Rename…" = "Đổi tên…";
+"Duplicate List" = "Nhân đôi danh sách";
 "Duplicate Window" = "Nhân đôi cửa sổ";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Số mục %lu → %lu";

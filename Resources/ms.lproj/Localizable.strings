@@ -52,6 +52,8 @@
 "Save Comparison" = "Simpan Senarai Semasa";
 "Save Comparison…" = "Simpan Senarai Semasa…";
 "Save Comparison As…" = "Simpan Senarai Sebagai…";
+"Rename…" = "Namakan Semula…";
+"Duplicate List" = "Duplikasikan Senarai";
 "Duplicate Window" = "Duplikasikan Tetingkap";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Bilangan item %lu → %lu";

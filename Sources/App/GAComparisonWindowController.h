@@ -1,6 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import "Font/GAFontBatch.h"
-#import "Views/GAInput.h"
+#import "Views/GAComparisonSidebar.h"
 #import "Views/GAPreviewColors.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -9,6 +9,7 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
 /// The exact stored version this window opened or last wrote.
 @interface GASavedComparison : NSObject
 - (instancetype)initWithName:(NSString *)name snapshot:(NSDictionary *)snapshot;
+- (void)renameTo:(NSString *)name;
 @property (nonatomic, copy, readonly) NSString *name;
 @property (nonatomic, copy, readonly) NSDictionary *snapshot;
 @end
@@ -21,6 +22,11 @@ FOUNDATION_EXPORT BOOL GACopyComparisonChoice(GAFontChoice * _Nullable choice);
                        onScreen:(nullable NSScreen *)screen;
 - (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu
                  avoidingNames:(NSSet<NSString *> *)names;
++ (NSString *)nextTitle:(NSString *)title numbered:(BOOL)numbered avoidingNames:(NSSet<NSString *> *)names;
+@property (nonatomic, readonly) GAComparisonSidebar *sidebar;
+@property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
+- (void)toggleSidebar;
+- (void)reloadListNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists;
 - (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);

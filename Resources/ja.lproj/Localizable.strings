@@ -52,6 +52,8 @@
 "Save Comparison" = "現在のリストを保存";
 "Save Comparison…" = "現在のリストを保存…";
 "Save Comparison As…" = "リストを別名で保存…";
+"Rename…" = "名前を変更…";
+"Duplicate List" = "リストを複製";
 "Duplicate Window" = "ウインドウを複製";
 "%@ (%lu)" = "%@（%lu 項目）";
 "List size %lu → %lu" = "%lu 項目 → %lu 項目";

@@ -52,6 +52,8 @@
 "Save Comparison" = "현재 목록 저장";
 "Save Comparison…" = "현재 목록 저장…";
 "Save Comparison As…" = "목록을 다른 이름으로 저장…";
+"Rename…" = "이름 변경…";
+"Duplicate List" = "목록 복제";
 "Duplicate Window" = "윈도우 복제";
 "%@ (%lu)" = "%@ (%lu개)";
 "List size %lu → %lu" = "%lu개 → %lu개";

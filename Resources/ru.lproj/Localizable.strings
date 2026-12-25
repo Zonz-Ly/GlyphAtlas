@@ -52,6 +52,8 @@
 "Save Comparison" = "Сохранить сравнение";
 "Save Comparison…" = "Сохранить сравнение…";
 "Save Comparison As…" = "Сохранить сравнение как…";
+"Rename…" = "Переименовать…";
+"Duplicate List" = "Дублировать список";
 "Duplicate Window" = "Дублировать окно";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Количество элементов %lu → %lu";

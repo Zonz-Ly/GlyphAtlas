@@ -65,22 +65,12 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
                                        NSCollectionViewDelegate, GAGlyphListActions>
 // Input fields and layout
 @property (nonatomic, strong) NSTextField *inputField;
-@property (nonatomic, strong) GASearchField *sidebarInputField;
 @property (nonatomic, strong, nullable) NSTextField *toolbarInputField;
-@property (nonatomic, strong) NSLayoutConstraint *sidebarListTopConstraint;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedSidebarListTopConstraint;
-@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *sidebarInputConstraints;
-@property (nonatomic, copy, nullable) NSArray<NSLayoutConstraint *> *pinnedSidebarInputConstraints;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedAccessoryHeightConstraint;
-@property (nonatomic) BOOL sidebarAdjustsContentInsets;
 // List and gallery presentation
-@property (nonatomic, strong) NSTableView *tableView;
-@property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSScrollView *glyphGalleryView;
 @property (nonatomic) BOOL synchronizingGallerySelection;
 @property (nonatomic) NSRange galleryRows;
 @property (nonatomic) BOOL galleryDataInvalid;
-@property (nonatomic, strong) NSViewController *inputAccessory;
 // Published rows and source tracking
 @property (nonatomic, strong) NSArray<GACharacterGroup *> *groups;
 @property (nonatomic, strong) NSArray<GAGlyphListRow *> *rows;
@@ -100,7 +90,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic) GAPendingSelectionScroll pendingSelectionScroll;
 @property (nonatomic, copy, nullable) GAGlyphIdentity *lastNotifiedIdentity;
 @property (nonatomic) NSRange lastNotifiedRange;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
 // Native input editing
 @property (nonatomic) BOOL suppressTextChangeCallback;
 @property (nonatomic) BOOL handlingNativeInputEdit;
@@ -129,7 +118,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @end
 
 static const CGFloat GASidebarInactiveGlyphListAlpha = 0.37;
-static const CGFloat GASidebarInputSpacing = 9;
 
 static NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) {
     NSUInteger start = MIN(selection.location, length);
@@ -148,201 +136,19 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 @implementation GASidebarViewController
 
-- (void)loadView {
-    // The sidebar item + NSTableView Source List style provide the material.
-    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 280, 760)];
-}
-
-- (GASearchField *)newSidebarInputField {
-    GASearchField *field = [[GASearchField alloc] initWithFrame:NSZeroRect];
-    field.translatesAutoresizingMaskIntoConstraints = NO;
-    field.placeholderString = GAInputPlaceholder();
-    NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
-    cell.searchButtonCell = nil;
-    cell.cancelButtonCell = nil;
-    [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-        forOrientation:NSLayoutConstraintOrientationHorizontal];
-    field.controlSize = NSControlSizeLarge;
-    field.font = [NSFont systemFontOfSize:0];
-    field.allowsEditingTextAttributes = YES;
-    field.delegate = self;
-    field.accessibilityLabel = field.placeholderString;
-    return field;
-}
-
 - (void)viewDidLoad {
     [super viewDidLoad];
-
-    self.sidebarInputField = [self newSidebarInputField];
+    GASidebarTableView *tableView = [[GASidebarTableView alloc] initWithFrame:NSZeroRect];
+    tableView.rowHeight = 44;
+    [self installTable:tableView inputDelegate:self];
+    tableView.doubleAction = @selector(tableDoubleClicked:);
+    self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
     self.inputField = self.sidebarInputField;
     self.inputEditor = [[GAGlyphInputEditor alloc] initWithTextKit2];
     self.inputEditor.fieldEditor = YES;
     self.inputEditor.allowsUndo = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(recordFieldEdit:)
         name:NSTextStorageWillProcessEditingNotification object:self.inputEditor.textStorage];
-
-    GASidebarTableView *tableView = [[GASidebarTableView alloc] initWithFrame:NSZeroRect];
-    self.tableView = tableView;
-    tableView.rowHeight = 44;
-    GAConfigureGlyphTable(tableView, self);
-    tableView.doubleAction = @selector(tableDoubleClicked:);
-
-    self.scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.scrollView.hasVerticalScroller = YES;
-    self.scrollView.autohidesScrollers = YES;
-    self.scrollView.documentView = self.tableView;
-    // Preserve AppKit's native Source List background setup before automatic inset adjustment.
-    self.scrollView.contentInsets = NSEdgeInsetsMake(4, 0, 14, 0);
-    CGFloat selectionBottomInset;
-    if (@available(macOS 26.0, *)) {
-        selectionBottomInset = 9;
-        self.scrollView.drawsBackground = NO;
-        self.tableView.backgroundColor = NSColor.clearColor;
-    } else {
-        selectionBottomInset = 10;
-    }
-    self.scrollView.contentView.additionalSafeAreaInsets = NSEdgeInsetsMake(0, 0, selectionBottomInset, 0);
-    self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
-
-    [self.view addSubview:self.inputField];
-    [self.view addSubview:self.scrollView];
-
-    BOOL tahoeLayout = GAUsesMacOS26Layout();
-    NSLayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
-    self.sidebarListTopConstraint =
-        [self.scrollView.topAnchor constraintEqualToAnchor:self.sidebarInputField.bottomAnchor
-                                                  constant:GASidebarInputSpacing];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.inputField.leadingAnchor constraintEqualToAnchor:
-            tahoeLayout ? safeArea.leadingAnchor : self.view.leadingAnchor
-                                                        constant:tahoeLayout ? 12 : 9],
-        [self.inputField.trailingAnchor constraintEqualToAnchor:
-            tahoeLayout ? safeArea.trailingAnchor : self.view.trailingAnchor
-                                                         constant:tahoeLayout ? -12 : -9],
-        self.sidebarListTopConstraint,
-        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.scrollView.bottomAnchor constraintEqualToAnchor:
-            tahoeLayout ? safeArea.bottomAnchor : self.view.bottomAnchor],
-    ]];
-}
-
-- (void)viewDidAppear {
-    [super viewDidAppear];
-    [self prepareInputLayout];
-}
-
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item {
-    [self view];
-    self.searchTopConstraint.active = NO;
-    self.searchTopConstraint = nil;
-    self.sidebarListTopConstraint.active = NO;
-    [self.sidebarInputField removeFromSuperview];
-
-    NSView *content = [[NSView alloc] initWithFrame:
-        NSMakeRect(0, 0, NSWidth(self.view.bounds),
-                   self.sidebarInputField.fittingSize.height + GASidebarInputSpacing)];
-    [content addSubview:self.sidebarInputField];
-    self.sidebarInputConstraints = @[
-        [self.sidebarInputField.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:12],
-        [self.sidebarInputField.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-12],
-        [self.sidebarInputField.topAnchor constraintEqualToAnchor:content.topAnchor],
-        [self.sidebarInputField.bottomAnchor constraintEqualToAnchor:content.bottomAnchor
-                                                          constant:-GASidebarInputSpacing],
-    ];
-    [NSLayoutConstraint activateConstraints:self.sidebarInputConstraints];
-
-    // Resolve at runtime so builds with an older SDK can use the public class.
-    NSSplitViewItemAccessoryViewController *accessory =
-        [NSClassFromString(@"NSSplitViewItemAccessoryViewController") new];
-    accessory.automaticallyAppliesContentInsets = NO;
-    if (@available(macOS 26.1, *)) {
-        accessory.preferredScrollEdgeEffectStyle =
-            [NSClassFromString(@"NSScrollEdgeEffectStyle") softStyle];
-    }
-    accessory.view = content;
-    self.inputAccessory = accessory;
-    self.sidebarListTopConstraint =
-        [self.scrollView.topAnchor constraintEqualToAnchor:self.view.topAnchor];
-    self.sidebarListTopConstraint.active = YES;
-    [item addTopAlignedAccessoryViewController:accessory];
-}
-
-- (void)prepareInputLayout {
-    self.searchTopConstraint.active = NO;
-    self.searchTopConstraint = nil;
-    if (self.inputAccessory) return;
-    NSLayoutGuide *guide = (NSLayoutGuide *)self.view.window.contentLayoutGuide;
-    if (!guide) return;
-
-    self.searchTopConstraint = [self.sidebarInputField.topAnchor constraintEqualToAnchor:guide.topAnchor constant:-1];
-    self.searchTopConstraint.active = YES;
-}
-
-- (void)setSidebarContentTopPinned:(BOOL)pinned {
-    if (pinned == (self.pinnedSidebarInputConstraints != nil)) return;
-    self.pinnedSidebarListTopConstraint.active = NO;
-    self.pinnedSidebarListTopConstraint = nil;
-    self.sidebarListTopConstraint.active = !pinned;
-    if (pinned) {
-        NSEdgeInsets insets = self.scrollView.contentInsets;
-        NSPoint origin = self.scrollView.contentView.bounds.origin;
-        self.sidebarAdjustsContentInsets = self.scrollView.automaticallyAdjustsContentInsets;
-        self.scrollView.automaticallyAdjustsContentInsets = NO;
-        self.scrollView.contentInsets = insets;
-        [self.scrollView tile];
-        [self.scrollView.contentView scrollToPoint:origin];
-        [self.scrollView reflectScrolledClipView:self.scrollView.contentView];
-        NSRect inputFrame = [self.view convertRect:self.sidebarInputField.bounds fromView:self.sidebarInputField];
-        self.searchTopConstraint.active = NO;
-        if (self.inputAccessory) {
-            NSView *host = self.inputAccessory.view;
-            self.pinnedAccessoryHeightConstraint =
-                [host.heightAnchor constraintEqualToConstant:NSHeight(host.frame)];
-            self.pinnedAccessoryHeightConstraint.active = YES;
-            [NSLayoutConstraint deactivateConstraints:self.sidebarInputConstraints];
-            [self.sidebarInputField removeFromSuperview];
-            [self.view addSubview:self.sidebarInputField positioned:NSWindowAbove relativeTo:self.scrollView];
-        }
-        CGFloat inputTop = GATopOffsetInView(self.view, inputFrame);
-        NSMutableArray<NSLayoutConstraint *> *constraints = [NSMutableArray arrayWithArray:@[
-            [self.sidebarInputField.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:inputTop],
-            [self.sidebarInputField.heightAnchor constraintEqualToConstant:NSHeight(inputFrame)],
-        ]];
-        if (self.inputAccessory) {
-            [constraints addObjectsFromArray:@[
-                [self.sidebarInputField.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor
-                                                                   constant:NSMinX(inputFrame)],
-                [self.sidebarInputField.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor
-                                                                    constant:NSMaxX(inputFrame) - NSWidth(self.view.bounds)],
-            ]];
-        }
-        self.pinnedSidebarInputConstraints = constraints;
-        [NSLayoutConstraint activateConstraints:constraints];
-        NSRect frame = self.scrollView.frame;
-        CGFloat top = GATopOffsetInView(self.view, frame);
-        self.pinnedSidebarListTopConstraint =
-            [self.scrollView.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:top];
-        self.pinnedSidebarListTopConstraint.active = YES;
-    } else {
-        [NSLayoutConstraint deactivateConstraints:self.pinnedSidebarInputConstraints];
-        self.pinnedSidebarInputConstraints = nil;
-        if (self.inputAccessory) {
-            [self.sidebarInputField removeFromSuperview];
-            [self.inputAccessory.view addSubview:self.sidebarInputField];
-            [NSLayoutConstraint activateConstraints:self.sidebarInputConstraints];
-            self.pinnedAccessoryHeightConstraint.active = NO;
-            self.pinnedAccessoryHeightConstraint = nil;
-        } else {
-            [self prepareInputLayout];
-        }
-        NSPoint origin = self.scrollView.contentView.bounds.origin;
-        self.scrollView.automaticallyAdjustsContentInsets = self.sidebarAdjustsContentInsets;
-        [self.scrollView tile];
-        [self.scrollView.contentView scrollToPoint:origin];
-        [self.scrollView reflectScrolledClipView:self.scrollView.contentView];
-    }
 }
 
 - (void)useInputInToolbar:(BOOL)toolbar {
@@ -360,11 +166,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)setToolbarInputPlaceholder:(NSString *)placeholder {
     self.toolbarInputField.placeholderString = placeholder;
-}
-
-- (void)viewDidLayout {
-    [super viewDidLayout];
-    [self.tableView sizeLastColumnToFit];
 }
 
 - (NSFont *)inputFont {

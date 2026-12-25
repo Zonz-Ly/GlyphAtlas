@@ -52,6 +52,8 @@
 "Save Comparison" = "บันทึกรายการปัจจุบัน";
 "Save Comparison…" = "บันทึกรายการปัจจุบัน…";
 "Save Comparison As…" = "บันทึกรายการเป็น…";
+"Rename…" = "เปลี่ยนชื่อ…";
+"Duplicate List" = "ทำสำเนารายการ";
 "Duplicate Window" = "ทำสำเนาหน้าต่าง";
 "%@ (%lu)" = "%@ (%lu รายการ)";
 "List size %lu → %lu" = "%lu รายการ → %lu รายการ";

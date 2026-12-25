@@ -1,0 +1,16 @@
+#import "GAInputSidebarController.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, GAComparisonListAction) {
+    GAListSwitch, GAListOpenWindow, GAListRename, GAListDuplicate, GAListDelete
+};
+
+@interface GAComparisonSidebar : GAInputSidebarController
+@property (nonatomic, weak) id<NSSearchFieldDelegate> inputDelegate;
+@property (nonatomic, copy) void (^performAction)(GAComparisonListAction action, NSString *name);
+- (void)reloadNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists;
+- (void)selectName:(nullable NSString *)name editedName:(nullable NSString *)editedName;
+@end
+
+NS_ASSUME_NONNULL_END

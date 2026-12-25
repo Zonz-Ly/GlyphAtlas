@@ -30,7 +30,6 @@ static NSToolbarItemIdentifier const GAFontNameItem = @"GAFontName";
 static NSToolbarItemIdentifier const GATextInputItem = @"GATextInput";
 static NSToolbarItemIdentifier const GAVariationItem = @"GAVariation";
 static NSToolbarItemIdentifier const GABackItem = @"GABack";
-static const CGFloat GAMacOS26SidebarInputTopOffset = -8;
 /// Initial motion outside either endpoint, relative to finger motion.
 static const CGFloat GAGlyphGalleryOverscrollFactor = 0.10;
 static const CGFloat GAGlyphChoicesWindowHeightFraction = 0.80;
@@ -593,25 +592,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController = [[GADetailViewController alloc] init];
     self.detailViewController.viewMode = _viewMode;
 
-    NSSplitViewController *split = [[NSSplitViewController alloc] init];
+    NSSplitViewController *split = GAInputSidebarSplit(self.sidebarViewController, self.detailViewController, NO);
     self.splitViewController = split;
-
-    NSSplitViewItem *sidebarItem =
-        [NSSplitViewItem sidebarWithViewController:self.sidebarViewController];
-    sidebarItem.minimumThickness = 200;
-    sidebarItem.maximumThickness = 1000;
-    sidebarItem.canCollapse = NO;
-    sidebarItem.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+    NSSplitViewItem *sidebarItem = split.splitViewItems.firstObject;
     self.sidebarItem = sidebarItem;
-    [split addSplitViewItem:sidebarItem];
-
-    NSSplitViewItem *detailItem =
-        [NSSplitViewItem splitViewItemWithViewController:self.detailViewController];
-    if (GAUsesMacOS26Layout()) {
-        if (@available(macOS 26.0, *)) detailItem.automaticallyAdjustsSafeAreaInsets = YES;
-    }
-    [split addSplitViewItem:detailItem];
-
     window.contentViewController = split;
 
     self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
@@ -655,7 +639,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (@available(macOS 26.0, *)) {
         [self.sidebarViewController enableScrollEdgeEffectForSplitViewItem:sidebarItem];
     }
-    [self updateSidebarAccessoryTopInsetForHiddenSidebar:NO];
+    GAUpdateSidebarInsets(self.splitViewController, NO);
 
     __weak typeof(self) weakSelf = self;
     ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
@@ -2706,7 +2690,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     }
     window.toolbarStyle = hidden || GAUsesMacOS26Layout()
         ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
-    [self updateSidebarAccessoryTopInsetForHiddenSidebar:hidden];
+    GAUpdateSidebarInsets(self.splitViewController, hidden);
     [self.detailViewController setUsesToolbarSafeArea:hidden];
     if (!hidden) [self unpinSidebarTitle];
     [self updateToolbarForHiddenSidebar:hidden];
@@ -2779,15 +2763,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self updateToolbarButton:GABackItem visible:YES];
     if (hidden) [self updateToolbarVariationItem];
     window.initialFirstResponder = hidden ? self.sidebarViewController.toolbarInputField : nil;
-}
-
-- (void)updateSidebarAccessoryTopInsetForHiddenSidebar:(BOOL)hidden {
-    if (!GAUsesMacOS26Layout()) return;
-    // Move the accessory's safe area, rather than clipping its input above
-    // the accessory. Keep the detail pane's inherited top safe area unchanged.
-    CGFloat offset = hidden ? 0 : GAMacOS26SidebarInputTopOffset;
-    self.splitViewController.view.additionalSafeAreaInsets = NSEdgeInsetsMake(offset, 0, 0, 0);
-    self.detailViewController.view.additionalSafeAreaInsets = NSEdgeInsetsMake(-offset, 0, 0, 0);
 }
 
 - (void)updateToolbarVariationItem {

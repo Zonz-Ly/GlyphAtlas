@@ -52,6 +52,8 @@
 "Save Comparison" = "保存呢张清单";
 "Save Comparison…" = "保存呢张清单…";
 "Save Comparison As…" = "清单另存为…";
+"Rename…" = "重新命名…";
+"Duplicate List" = "复制清单";
 "Duplicate Window" = "复制窗口";
 "%@ (%lu)" = "%@（%lu 项）";
 "List size %lu → %lu" = "%lu 项 → %lu 项";

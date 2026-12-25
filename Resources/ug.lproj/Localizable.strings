@@ -52,6 +52,8 @@
 "Save Comparison" = "نۆۋەتتىكى تىزىملىكنى ساقلاش";
 "Save Comparison…" = "نۆۋەتتىكى تىزىملىكنى ساقلاش…";
 "Save Comparison As…" = "تىزىمنى باشقا ئاتتا ساقلاش…";
+"Rename…" = "ئاتىنى ئۆزگەرتىش…";
+"Duplicate List" = "تىزىمنى كۆپەيتىش";
 "Duplicate Window" = "كۆزنەكنى كۆپەيتىش";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "تۈر سانى %lu ← %lu";

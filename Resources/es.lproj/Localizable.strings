@@ -52,6 +52,8 @@
 "Save Comparison" = "Guardar comparación";
 "Save Comparison…" = "Guardar comparación…";
 "Save Comparison As…" = "Guardar comparación como…";
+"Rename…" = "Renombrar…";
+"Duplicate List" = "Duplicar lista";
 "Duplicate Window" = "Duplicar ventana";
 "%@ (%lu)" = "%@ (%lu)";
 "List size %lu → %lu" = "Número de elementos %lu → %lu";

@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "GAInputSidebarController.h"
 #import "Font/GAFontEngine.h"
 #import "Font/GAGlyphInput.h"
 
@@ -18,7 +18,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollSelectedToTopIfNeeded,
 };
 
-@interface GASidebarViewController : NSViewController <NSUserInterfaceValidations>
+@interface GASidebarViewController : GAInputSidebarController <NSUserInterfaceValidations>
 
 #pragma mark - Callbacks
 
@@ -205,13 +205,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 /// Shown only while the toolbar input is empty; never becomes query text.
 - (void)setToolbarInputPlaceholder:(NSString *)placeholder;
-
-/// Prepares the input's window-relative constraints after attaching the sidebar.
-- (void)prepareInputLayout;
-
-- (void)setSidebarContentTopPinned:(BOOL)pinned;
-
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
 
 - (void)setGlyphListDimmed:(BOOL)dimmed;
 

@@ -100,6 +100,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     return self;
 }
+- (void)renameTo:(NSString *)name {
+    _name = name.copy;
+    if (_snapshot[@"numberedTitle"]) {
+        NSMutableDictionary *snapshot = _snapshot.mutableCopy;
+        [snapshot removeObjectForKey:@"numberedTitle"];
+        _snapshot = snapshot.copy;
+    }
+}
 @end
 
 // A request survives an interrupted read. Once ready, every history entry
@@ -125,7 +133,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
-    NSTextFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
+    NSSearchFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource, NSUserInterfaceValidations>
 @property (nonatomic, strong) NSMutableArray<GAComparisonSample *> *samples;
 @property (nonatomic, strong) NSArray<GAComparisonSample *> *displaySamples;
 @property (nonatomic, strong) GAComparisonSample *pinnedSample;
@@ -140,7 +148,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
 @property (nonatomic, strong) NSLayoutConstraint *pinnedScrollTop;
 @property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
-@property (nonatomic, strong) GAGlyphInputField *input;
+@property (nonatomic, strong) NSTextField *input;
+@property (nonatomic, strong) GAGlyphInputField *toolbarInput;
+@property (nonatomic, strong) NSSplitViewController *split;
+@property (nonatomic, strong) GAComparisonSidebar *sidebar;
+@property (nonatomic) CGFloat sidebarWidth;
+@property (nonatomic) BOOL sidebarTransition;
+
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
 @property (nonatomic, strong) NSLayoutConstraint *inputWidthLimit;
 @property (nonatomic, strong) NSMenu *listsMenu;
@@ -200,11 +214,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable GAGlyphInputEditor *)focusInputEditor;
 - (NSUInteger)latestSwitchIndex;
+- (CGFloat)currentSidebarWidth;
+- (void)syncSidebarSelection;
 - (void)resumeFontLoads;
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
 - (BOOL)appendTextFromPasteboard:(NSPasteboard *)board;
-- (void)pasteFromClipboard;
+- (void)paste:(id)sender;
 @end
 
 // Keep the reference a real collection item, so it shares the text, zoom,
@@ -487,7 +503,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
 - (BOOL)containsPreviewPoint:(NSPoint)windowPoint {
     // The clip still covers the blank area when the document is short or empty.
     NSClipView *clip = self.enclosingScrollView.contentView;
-    return NSPointInRect(windowPoint, self.window.contentLayoutRect) &&
+    return (!self.owner.sidebarHidden || NSPointInRect(windowPoint, self.window.contentLayoutRect)) &&
         NSPointInRect([clip convertPoint:windowPoint fromView:nil], clip.bounds);
 }
 
@@ -729,11 +745,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
     if (item.action == @selector(delete:) || item.action == @selector(copy:) || item.action == @selector(cut:))
         return self.owner.visibleSelection != nil;
-    if (item.action == @selector(paste:)) {
-        NSPasteboard *board = NSPasteboard.generalPasteboard;
-        return [self.owner canPasteFontsFromPasteboard:board] ||
-            (![board.types containsObject:NSPasteboardTypeFileURL] && [board.types containsObject:NSPasteboardTypeString]);
-    }
+    if (item.action == @selector(paste:)) return [self.owner validateUserInterfaceItem:item];
     return YES;
 }
 
@@ -767,7 +779,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
     GAComparisonSample *sample = self.owner.visibleSelection;
     if (GACopyComparisonChoice(sample.choice)) [self.owner removeSample:sample forward:YES];
 }
-- (void)paste:(id)sender { [self.owner pasteFromClipboard]; }
+- (void)paste:(id)sender { [self.owner paste:sender]; }
 - (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -851,9 +863,12 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names {
-    NSString *base = self.window.title;
+    return [self.class nextTitle:self.window.title numbered:self.hasNumberedTitle avoidingNames:names];
+}
+
++ (NSString *)nextTitle:(NSString *)base numbered:(BOOL)numbered avoidingNames:(NSSet<NSString *> *)names {
     NSUInteger number = 2;
-    if (self.hasNumberedTitle) {
+    if (numbered) {
         NSRange suffix = [base rangeOfString:@" [0-9]+$" options:NSRegularExpressionSearch];
         if (suffix.location != NSNotFound) {
             number = (NSUInteger)[[base substringFromIndex:suffix.location + 1] integerValue] + 1;
@@ -883,6 +898,11 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     // Lay out at the final line length before trimming the stacking axis.
     NSWindow *previous = source.window ?: GAFrontComparisonWindow(display);
     NSSize size = source ? previous.frame.size : (vertical ? NSMakeSize(1000, 750) : NSMakeSize(750, 1000));
+    BOOL hidden = source ? source.sidebarHidden : ![defaults[@"showSidebar"] boolValue];
+    CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
+    width = MIN(1000, MAX(200, width));
+    CGFloat extra = hidden ? 0 : width + 1;
+    if (!source) size.width += extra;
     display = display ?: previous.screen ?: NSScreen.mainScreen;
     NSRect screen = display.visibleFrame;
     if (!NSIsEmptyRect(screen)) {
@@ -902,7 +922,10 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     window.autorecalculatesKeyViewLoop = YES;
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
     window.titleVisibility = NSWindowTitleHidden;
-    window.toolbarStyle = NSWindowToolbarStyleUnified;
+    _sidebarHidden = hidden;
+    _sidebarWidth = width;
+    window.toolbarStyle = hidden || GAUsesMacOS26Layout()
+        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     _fontReadQueue = dispatch_queue_create("com.zonz.GlyphAtlas.comparison", DISPATCH_QUEUE_SERIAL);
     _loads = [NSMutableArray array];
@@ -919,8 +942,19 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _measure = [[GAComparisonTextView alloc] initWithTextKit2];
     _fits = [NSMutableDictionary dictionary];
 
-    _input = [GAGlyphInputField toolbarInputWithDelegate:self];
-    _inputWidthLimit = [_input.widthAnchor constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
+    _sidebar = [GAComparisonSidebar new];
+    _sidebar.inputDelegate = self;
+    [_sidebar view];
+    NSViewController *detail = [NSViewController new];
+    detail.view = [[NSView alloc] initWithFrame:window.contentView.bounds];
+    _split = GAInputSidebarSplit(_sidebar, detail, hidden);
+    NSSplitViewItem *sidebarItem = _split.splitViewItems.firstObject;
+    _split.splitViewItems.lastObject.minimumThickness = GAMinimumPreviewDimension;
+    window.contentViewController = _split;
+    [window setFrame:frame display:NO];
+    _toolbarInput = [GAGlyphInputField toolbarInputWithDelegate:self];
+    _input = hidden ? _toolbarInput : _sidebar.sidebarInputField;
+    _inputWidthLimit = [_toolbarInput.widthAnchor constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
     _inputWidthLimit.active = YES;
     _inputEditor = [[GAComparisonInputEditor alloc] initWithTextKit2];
     _inputEditor.fieldEditor = YES;
@@ -938,11 +972,18 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     toolbar.displayMode = NSToolbarDisplayModeIconOnly;
     if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
     window.toolbar = toolbar;
+    if (@available(macOS 26.0, *)) [_sidebar enableScrollEdgeEffectForSplitViewItem:sidebarItem];
+    GAUpdateSidebarInsets(_split, hidden);
+    [_sidebar prepareInputLayout];
+    _sidebar.sidebarInputField.editable = !hidden;
+    _sidebar.sidebarInputField.selectable = !hidden;
+    [window.contentView.superview layoutSubtreeIfNeeded];
+    if (!hidden) [_split.splitView setPosition:width ofDividerAtIndex:0];
 
     _scroll = [[GAGlyphPreviewScrollView alloc] initWithFrame:window.contentView.bounds];
     _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    _scroll.automaticallyAdjustsContentInsets = YES;
+    _scroll.automaticallyAdjustsContentInsets = hidden;
     _scroll.drawsBackground = NO;
     GAComparisonFlow *flow = [GAComparisonFlow new];
     flow.owner = self;
@@ -972,7 +1013,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         initWithTarget:self action:@selector(magnify:)];
     pinch.allowedTouchTypes = NSTouchTypeMaskDirect;
     [_scroll addGestureRecognizer:pinch];
-    NSView *content = window.contentView;
+    NSView *content = detail.view;
     [content addSubview:_scroll];
     NSLayoutConstraint *fullTop = [_scroll.topAnchor constraintEqualToAnchor:content.topAnchor];
     fullTop.priority = NSLayoutPriorityDefaultHigh;
@@ -992,10 +1033,10 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [self updateDirection];
     // A batch that reaches the cap even at minimum depth can keep yielding
     // during measurement. Smaller batches need the final fit before display.
-    CGFloat limit = vertical ? size.width : size.height;
+    CGFloat limit = vertical ? MIN(1000, size.width) : size.height;
     // Balance the toolbar with equal space below the rows at opening only.
     CGFloat toolbarHeight = NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
-    CGFloat stackInsets = vertical ? 0 : 2 * toolbarHeight;
+    CGFloat stackInsets = vertical || !hidden ? 0 : 2 * toolbarHeight;
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
     _sizingOpeningBatch = !source && minimum * choices.count + stackInsets < limit;
     if (source) [self duplicateRowsFrom:source];
@@ -1004,7 +1045,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         _sizingOpeningBatch = NO;
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
         CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, row * choices.count + stackInsets));
-        if (vertical) size.width = stack;
+        if (vertical) size.width = MIN(size.width, stack + extra);
         else size.height = stack;
         frame.size = size;
         [window setFrame:frame display:NO];
@@ -1017,13 +1058,109 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return self;
 }
 
+#pragma mark - Saved comparisons sidebar
+
+- (CGFloat)currentSidebarWidth {
+    return self.sidebarHidden || self.sidebarTransition ? self.sidebarWidth : NSWidth(self.sidebar.view.frame);
+}
+
+- (void)reloadListNames:(NSArray<NSString *> *)names lists:(NSDictionary *)lists {
+    [self.sidebar reloadNames:names lists:lists];
+    if (self.savedList && ![self.window.title isEqual:self.savedList.name])
+        [self useSavedList:self.savedList baseline:self.baseline];
+    [self syncSidebarSelection];
+}
+
+- (void)syncSidebarSelection {
+    NSUInteger pending = self.latestSwitchIndex;
+    NSString *name = pending == NSNotFound ? self.savedList.name : self.loads[pending].savedList.name;
+    [self.sidebar selectName:name editedName:self.listEdited ? self.savedList.name : nil];
+}
+
+- (void)toggleSidebar {
+    if (self.sidebarTransition || self.dragSources) return;
+    NSWindow *window = self.window;
+    BOOL hidden = !self.sidebarHidden;
+    BOOL editing = self.input.currentEditor != nil;
+    NSRange range = editing ? self.inputEditor.selectedRange : NSMakeRange(NSNotFound, 0);
+    BOOL leavingTable = hidden && window.firstResponder == self.sidebar.tableView;
+    if ((editing || leavingTable) && ![window makeFirstResponder:nil]) return;
+    [self endComparison];
+    NSSplitViewItem *item = self.split.splitViewItems.firstObject;
+    if (hidden) {
+        self.sidebarWidth = self.currentSidebarWidth;
+        [self.sidebar setSidebarContentTopPinned:YES];
+    } else {
+        // Reserve the minimum preview width even when starting from a narrow window.
+        CGFloat minimum = item.minimumThickness + self.split.splitView.dividerThickness + GAMinimumPreviewDimension;
+        if (NSWidth(window.frame) < minimum) {
+            NSRect frame = window.frame;
+            frame.size.width = minimum;
+            [window setFrame:[window constrainFrameRect:frame toScreen:window.screen] display:NO];
+        }
+    }
+    self.sidebarTransition = YES;
+    _sidebarHidden = hidden;
+    self.input.editable = NO;
+    self.input.selectable = NO;
+    self.input = hidden ? self.toolbarInput : self.sidebar.sidebarInputField;
+    self.input.editable = YES;
+    self.input.selectable = YES;
+    self.input.attributedStringValue = self.inputEditor.textStorage;
+    window.toolbarStyle = hidden || GAUsesMacOS26Layout()
+        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
+    GAUpdateSidebarInsets(self.split, hidden);
+    if (!hidden) [self.sidebar setSidebarContentTopPinned:NO];
+    NSToolbar *toolbar = window.toolbar;
+    while (toolbar.items.count) [toolbar removeItemAtIndex:toolbar.items.count - 1];
+    for (NSString *identifier in [self toolbarDefaultItemIdentifiers:toolbar])
+        [toolbar insertItemWithItemIdentifier:identifier atIndex:toolbar.items.count];
+    window.initialFirstResponder = self.input;
+
+    GAPreserveScrollPosition(self.scroll, ^{
+        self.scroll.automaticallyAdjustsContentInsets = hidden;
+        if (!hidden) self.scroll.contentInsets = NSEdgeInsetsZero;
+        [self setToolbarJoined:self.pinnedSample && !self.vertical];
+        [self.scroll tile];
+        [window.contentView.superview layoutSubtreeIfNeeded];
+    });
+    [self updateToolbarAppearance];
+    void (^finish)(void) = ^{
+        if (!hidden) {
+            [self.sidebar prepareInputLayout];
+            [self.split.splitView setPosition:self.sidebarWidth ofDividerAtIndex:0];
+            NSInteger row = self.sidebar.tableView.selectedRow;
+            if (row >= 0) [self.sidebar.tableView scrollRowToVisible:row];
+        }
+        self.sidebarTransition = NO;
+        [window.contentView.superview layoutSubtreeIfNeeded];
+        if (window.firstResponder != window && window.firstResponder != self.inputEditor) return;
+        if (editing && (self.input.currentEditor || [window makeFirstResponder:self.input])) {
+            NSUInteger start = MIN(range.location, self.inputEditor.string.length);
+            self.inputEditor.selectedRange = NSMakeRange(start, MIN(range.length, self.inputEditor.string.length - start));
+        } else if (leavingTable) [window makeFirstResponder:self.list];
+    };
+    if (window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        [NSAnimationContext runAnimationGroup:^(__unused NSAnimationContext *context) {
+            item.animator.collapsed = hidden;
+        } completionHandler:finish];
+    } else {
+        item.collapsed = hidden;
+        finish();
+    }
+}
+
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
-    return @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier];
+    return self.sidebarHidden ? @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier]
+        : @[GAComparisonAdd, NSToolbarSidebarTrackingSeparatorItemIdentifier];
 }
 - (NSSet *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
     return [NSSet setWithArray:[self toolbarAllowedItemIdentifiers:toolbar]];
 }
-- (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar { return [self toolbarDefaultItemIdentifiers:toolbar]; }
+- (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
+    return @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier,
+             NSToolbarSidebarTrackingSeparatorItemIdentifier];
+}
 
 - (NSToolbarItem *)toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier
     willBeInsertedIntoToolbar:(BOOL)insert {
@@ -1037,10 +1174,11 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         [add setShowsMenuIndicator:NO forSegment:0];
         add.toolTip = item.label;
         add.accessibilityLabel = item.label;
+        if (!self.sidebarHidden) item.bordered = NO;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {
         item.label = GAInputPlaceholder();
-        item.view = self.input;
+        item.view = self.toolbarInput;
         if (@available(macOS 26.0, *)) item.bordered = YES;
         item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
     } else return nil;
@@ -1074,7 +1212,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     self.baseline = samples;
     // A family or folder is only a suggested name, never a save destination.
     NSString *title = list.name ?: self.sourceName;
-    self.input.placeholderString = title ?: GAInputPlaceholder();
+    self.toolbarInput.placeholderString = title ?: GAInputPlaceholder();
     if (!title) title = self.duplicateTitle;
     if (!title && samples.count) {
         title = [NSString localizedStringWithFormat:
@@ -1121,7 +1259,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (void)saveOpeningSettings {
-    [NSUserDefaults.standardUserDefaults setObject:@{@"depth":@(self.depth), @"vertical":@(self.vertical)}
+    [NSUserDefaults.standardUserDefaults setObject:@{@"depth":@(self.depth), @"vertical":@(self.vertical),
+        @"showSidebar":@(!self.sidebarHidden), @"sidebarWidth":@(self.currentSidebarWidth)}
                                             forKey:GAComparisonDefaults];
 }
 
@@ -1194,6 +1333,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         if (rows[i] != original[i]) edited = !GASameComparisonChoice(rows[i].choice, original[i].choice);
     }
     _listEdited = edited;
+    [self syncSidebarSelection];
     // Empty lists still differ from their source, but cannot be saved.
     BOOL showDot = edited && rows.count;
     if (self.window.documentEdited != showDot) self.window.documentEdited = showDot;
@@ -1682,6 +1822,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 // Exclude the part of the collection that scrolls under the toolbar.
 - (NSRect)visibleContent {
+    if (!self.sidebarHidden) return self.list.visibleRect;
     return NSIntersectionRect(self.list.visibleRect, [self.list convertRect:self.window.contentLayoutRect fromView:nil]);
 }
 
@@ -1916,7 +2057,17 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return YES;
 }
 
-- (void)pasteFromClipboard {
+// The saved-list table also reaches this controller through the responder chain.
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(paste:)) {
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        return [self canPasteFontsFromPasteboard:board] ||
+            (![board.types containsObject:NSPasteboardTypeFileURL] && [board.types containsObject:NSPasteboardTypeString]);
+    }
+    return YES;
+}
+
+- (void)paste:(id)sender {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     if ([self pasteFontsFromPasteboard:board at:nil]) return;
     // The list should never append Finder's fallback file names as text.
@@ -2011,6 +2162,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 // A pinned row and the toolbar share a stationary background. Keep the
 // scrolling document below the toolbar, including during elastic scrolling.
 - (void)setToolbarJoined:(BOOL)joined {
+    joined = joined && self.sidebarHidden;
     if (self.pinnedScrollTop.active == joined) return;
     self.pinnedScrollTop.active = joined;
     [self.window.contentView.superview layoutSubtreeIfNeeded];
@@ -2018,6 +2170,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)updateToolbarAppearance {
+    if (!self.sidebarHidden) {
+        GASetToolbarSeparatorStyle(self.window, NSTitlebarSeparatorStyleNone);
+        return;
+    }
     if (self.vertical) {
         GASetToolbarSeparatorStyle(self.window, NSTitlebarSeparatorStyleLine);
         return;
@@ -2333,6 +2489,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
     self.pendingSwitch = list ? load : nil;
     [self.loads addObject:load];
+    if (list) [self syncSidebarSelection];
     [self applyReadyLoads];
 }
 
@@ -2413,6 +2570,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             [self commitLoad:load atIndex:index];
         } else {
             [self.loads removeObjectAtIndex:index];
+            if (load.savedList) [self syncSidebarSelection];
             if (load.recorded) [self.window.undoManager removeAllActionsWithTarget:load];
         }
         // Report failures and update Open Recent only on the first application.
@@ -2526,7 +2684,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     NSRect line = NSZeroRect;
     self.dropBefore = nil;
     if (info && self.displaySamples.count && !NSIsEmptyRect(self.viewport) &&
-        NSPointInRect(info.draggingLocation, self.window.contentLayoutRect)) {
+        [self.list containsPreviewPoint:info.draggingLocation]) {
         NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
         if (NSPointInRect(point, self.visibleContent)) {
             // The trailing blank area belongs to the last insertion boundary.
