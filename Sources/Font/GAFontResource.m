@@ -186,6 +186,21 @@ NSArray<NSArray<NSString *> *> *GAFontAxisLabels(NSArray<GAFontInstance *> *inst
     }
 }
 
+static NSString *GAFontVersionNumber(CTFontRef font) {
+    NSString *name = CFBridgingRelease(CTFontCopyName(font, kCTFontVersionNameKey));
+    if (!name.length) return nil;
+    // Keep "1.002" from "Version 1.002; …" without picking up build dates or tool versions.
+    static NSRegularExpression *pattern;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        pattern = [NSRegularExpression regularExpressionWithPattern:
+            @"^\\s*(?:v(?:ersion)?\\s*)?([0-9]+(?:\\.[0-9]+)*)(?=$|[\\s;])"
+            options:NSRegularExpressionCaseInsensitive error:NULL];
+    });
+    NSTextCheckingResult *match = [pattern firstMatchInString:name options:0 range:NSMakeRange(0, name.length)];
+    return match ? [name substringWithRange:[match rangeAtIndex:1]] : nil;
+}
+
 @implementation GAFontResource
 
 + (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors progress:(NSProgress *)progress {
@@ -226,6 +241,7 @@ NSArray<NSArray<NSString *> *> *GAFontAxisLabels(NSArray<GAFontInstance *> *inst
         if (!resource->_name.length)
             resource->_name = NSLocalizedString(@"Untitled Font", @"Font name fallback");
         resource->_familyName = CFBridgingRelease(CTFontCopyLocalizedName(base, kCTFontFamilyNameKey, NULL));
+        resource->_versionNumber = GAFontVersionNumber(base);
         NSString *familyName = resource.familyName;
         NSRange prefix = familyName.length ? [resource.name rangeOfString:familyName options:NSAnchoredSearch]
                                            : NSMakeRange(0, 0);

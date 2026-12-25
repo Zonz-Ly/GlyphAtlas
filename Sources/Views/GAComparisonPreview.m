@@ -26,6 +26,7 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
 @property (nonatomic, copy) NSString *compactAxes;
 @property (nonatomic, copy) NSString *sourceLabel;
 @property (nonatomic, copy) NSString *compactSourceLabel;
+@property (nonatomic, copy) NSString *versionLabel;
 @end
 
 @implementation GAComparisonSample {
@@ -109,6 +110,7 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
         sample.compactAxes = nil;
         sample.sourceLabel = nil;
         sample.compactSourceLabel = nil;
+        sample.versionLabel = nil;
         NSString *title = sample.choice.title;
         if (!groups[title]) groups[title] = [NSMutableArray array];
         [groups[title] addObject:sample];
@@ -138,6 +140,13 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
 
 + (void)updatePathLabels:(NSArray<GAComparisonSample *> *)group paths:(NSSet *)paths {
     NSDictionary *labels = GAFontPathLabels(paths);
+    NSMutableSet *versions = [NSMutableSet set], *versionedPaths = [NSMutableSet set];
+    for (GAComparisonSample *sample in group) {
+        NSString *version = sample.choice.resource.versionNumber;
+        if (!version) continue;
+        [versions addObject:version];
+        [versionedPaths addObject:sample.choice.url.path];
+    }
     // A short label such as "2025/…" must still identify just one file.
     NSCountedSet *prefixes = [NSCountedSet set];
     NSString *common = labels.allValues.firstObject;
@@ -149,6 +158,8 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
     for (GAComparisonSample *sample in group) {
         NSString *label = labels[sample.choice.url.path];
         sample.sourceLabel = label;
+        if (versions.count > 1 && versionedPaths.count > 1)
+            sample.versionLabel = sample.choice.resource.versionNumber;
         for (NSUInteger i = 0; i < label.length; i++) {
             if ([label characterAtIndex:i] != '/') continue;
             NSString *prefix = [label substringToIndex:i + 1];
@@ -268,25 +279,13 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
 
 - (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text vertical:(BOOL)vertical
                    area:(NSSize)area pointSize:(CGFloat)size {
-    return [self layoutSample:sample text:text title:sample.choice.title vertical:vertical area:area pointSize:size];
-}
-
-- (CGFloat)layoutSample:(GAComparisonSample *)sample text:(NSString *)text title:(NSString *)title
-               vertical:(BOOL)vertical area:(NSSize)area pointSize:(CGFloat)size {
     NSFont *font = [sample fontAtSize:size];
     [self setVertical:vertical length:vertical ? area.height : area.width];
     // TextKit sizes the final empty paragraph using the typing font.
     self.typingAttributes = GAInputTextAttributes(font, self.glyphColor);
     NSTextLayoutManager *layout = self.textLayoutManager;
     [_sourceIndices removeAllObjects];
-    if (text.length) {
-        GALayoutFontSample(self, text, font, self.glyphColor, _sourceIndices);
-    } else {
-        // Font names remain readable even when the localized name uses another script.
-        self.textStorage.attributedString = [[NSAttributedString alloc] initWithString:title
-            attributes:GAInputTextAttributes(font, self.glyphColor)];
-        [layout ensureLayoutForRange:layout.documentRange];
-    }
+    GALayoutFontSample(self, text.length ? text : sample.choice.title, font, self.glyphColor, _sourceIndices);
     // TextKit reports both writing directions in line coordinates. Include
     // the final empty paragraph and keep every native baseline gap intact.
     __block CGFloat first = 0, last = 0;
@@ -499,17 +498,31 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     return NSWidth(layout.usageBoundsForTextContainer) <= length;
 }
 
-- (BOOL)shortenLabel:(NSMutableAttributedString *)label range:(NSRange)range length:(CGFloat)length {
-    NSUInteger low = range.location, high = NSMaxRange(range);
+- (BOOL)shortenLabel:(NSMutableAttributedString *)label range:(NSRange)range
+              middle:(BOOL)middle length:(CGFloat)length {
+    if (!range.length) return NO;
+    // Search by whole characters so a family can retain both its name and its regional suffix.
+    NSMutableArray<NSNumber *> *edges = [NSMutableArray arrayWithObject:@(range.location)];
+    [label.string enumerateSubstringsInRange:range
+        options:NSStringEnumerationByComposedCharacterSequences | NSStringEnumerationSubstringNotRequired
+        usingBlock:^(__unused NSString *substring, NSRange cluster, __unused NSRange enclosing, __unused BOOL *stop) {
+            [edges addObject:@(NSMaxRange(cluster))];
+        }];
+    NSUInteger count = edges.count - 1;
+    NSRange (^omitted)(NSUInteger) = ^NSRange(NSUInteger keep) {
+        NSUInteger tail = middle && keep > 1 ? (keep + 1) / 2 : 0;
+        NSUInteger start = edges[keep - tail].unsignedIntegerValue;
+        return NSMakeRange(start, edges[count - tail].unsignedIntegerValue - start);
+    };
+    NSUInteger low = 0, high = count - 1;
     while (low < high) {
-        NSRange cluster = [label.string rangeOfComposedCharacterSequenceAtIndex:(low + high) / 2];
-        NSUInteger end = NSMaxRange(cluster);
+        NSUInteger keep = (low + high + 1) / 2;
         NSMutableAttributedString *candidate = label.mutableCopy;
-        [candidate replaceCharactersInRange:NSMakeRange(end, NSMaxRange(range) - end) withString:@"…"];
-        if ([self labelFits:candidate length:length]) low = end;
-        else high = cluster.location;
+        [candidate replaceCharactersInRange:omitted(keep) withString:@"…"];
+        if ([self labelFits:candidate length:length]) low = keep;
+        else high = keep - 1;
     }
-    [label replaceCharactersInRange:NSMakeRange(low, NSMaxRange(range) - low) withString:@"…"];
+    [label replaceCharactersInRange:omitted(low) withString:@"…"];
     return [self labelFits:label length:length];
 }
 
@@ -518,6 +531,8 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     GAFontChoice *choice = sample.choice;
     NSString *name = sample.preciseTitle ?: choice.title;
     NSString *source = sample.sourceLabel;
+    NSString *version = sample.versionLabel;
+    if (version) source = [NSString stringWithFormat:@"%@, %@", version, source];
     NSString *title = source ? [name stringByAppendingFormat:@" (%@)", source] : name;
     if (_label.glyphColor == colors.comparisonTitleColor && [_fullLabel isEqual:title] &&
         (_compactAxes == sample.compactAxes || [_compactAxes isEqual:sample.compactAxes]) &&
@@ -540,6 +555,12 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
                              range:NSMakeRange(name.length, title.length - name.length)];
     [_label setVertical:vertical length:0];
     BOOL fits = [self labelFits:label length:length];
+    // Drop the optional version before shortening any identifying text.
+    if (!fits && version) {
+        [label deleteCharactersInRange:NSMakeRange(name.length + 2, version.length + 2)];
+        source = sample.sourceLabel;
+        fits = [self labelFits:label length:length];
+    }
     if (!fits && _compactSource) {
         [label replaceCharactersInRange:NSMakeRange(name.length + 2, source.length)
                              withString:_compactSource];
@@ -548,8 +569,8 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     // Only the title can shrink from here. Keep the fitted suffix for recoloring.
     _sourceSuffixLength = label.length - name.length;
     // Preserve the distinguishing source, then the style or VF coordinates.
-    if (!fits && title.length > family.length) {
-        fits = [self shortenLabel:label range:NSMakeRange(0, family.length) length:length];
+    if (!fits) {
+        fits = [self shortenLabel:label range:NSMakeRange(0, family.length) middle:YES length:length];
         // If the family has shrunk to an ellipsis, preserve the differing axes first.
         if (!fits && _compactAxes.length) {
             NSRange style = NSMakeRange(1, name.length - family.length);
@@ -558,7 +579,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
         }
         if (!fits && source && name.length > family.length) {
             NSUInteger styleLength = label.length - _sourceSuffixLength - 1;
-            [self shortenLabel:label range:NSMakeRange(1, styleLength) length:length];
+            [self shortenLabel:label range:NSMakeRange(1, styleLength) middle:NO length:length];
         }
     }
     [_label setVertical:vertical length:length];
@@ -614,6 +635,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
             colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin {
+    self.representedObject = sample;
     // Reused rows can enter a held comparison before AppKit sets their frame.
     _sampleSize = size;
     // Any change to the sample, text or geometry invalidates the alternate.
@@ -705,7 +727,10 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     // Consecutive Space presses can use different rows without a layout change.
     if (_referenceSample != reference) {
         NSSize area = [GAComparisonItem previewAreaForSize:_sampleSize vertical:vertical];
-        [_reference layoutSample:reference text:text title:_preview.string vertical:vertical area:area pointSize:pointSize];
+        // The displayed string can already contain this row's .notdef attachments.
+        GAComparisonSample *row = self.representedObject;
+        [_reference layoutSample:reference text:text.length ? text : row.choice.title
+                        vertical:vertical area:area pointSize:pointSize];
         _referenceSample = reference;
     }
     NSPoint target, source;

@@ -2299,7 +2299,6 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     GAComparisonSample *sample = (self.dragPreview ?: self.displaySamples)[[self oppositeIndex:index]];
     // AppKit can retain a row at its old index after a move across the viewport.
     if (refresh || item.representedObject != sample) {
-        item.representedObject = sample;
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
                     size:self.flow.itemSize colors:self.previewColors pin:[self pinForSample:sample]];
         if (self.comparisonSample) [self showReferenceInItem:item];

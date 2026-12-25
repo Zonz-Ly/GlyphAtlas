@@ -37,6 +37,8 @@ FOUNDATION_EXPORT NSArray<NSArray<NSString *> *> *GAFontAxisLabels(
 @property (nonatomic, copy, readonly, nullable) NSString *familyName;
 /// Family prefix of the display name, or the intact name if it cannot be split.
 @property (nonatomic, copy, readonly) NSString *displayFamily;
+/// Numeric part of the font version, preserving trailing zeroes.
+@property (nonatomic, copy, readonly, nullable) NSString *versionNumber;
 /// Whether this VF uses a localized family name unique among the remaining resources.
 @property (nonatomic, readonly) BOOL usesFamilyName;
 @property (nonatomic, copy, readonly) NSArray<NSDictionary *> *axes;
