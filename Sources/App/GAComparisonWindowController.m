@@ -42,7 +42,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic) BOOL slidingInMenu;
 @property (nonatomic, weak) GAComparisonWindowController *owner;
 - (GAComparisonSample *)sampleAtPath:(NSIndexPath *)path;
-- (BOOL)containsMenuPoint:(NSPoint)windowPoint;
+- (BOOL)containsPreviewPoint:(NSPoint)windowPoint;
 @end
 
 static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destination) {
@@ -192,13 +192,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)endComparison;
 - (NSRect)visibleContent;
 - (NSRect)viewport;
-- (BOOL)scrollForCommand:(nullable SEL)command;
+- (BOOL)scrollForEvent:(NSEvent *)event;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 - (nullable NSTextView *)focusInputEditor;
 - (NSUInteger)latestSwitchIndex;
 - (void)resumeFontLoads;
 - (BOOL)canPasteFontsFromPasteboard:(NSPasteboard *)board;
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GAComparisonInsertion *)gap;
+- (BOOL)appendTextFromPasteboard:(NSPasteboard *)board;
 - (void)pasteFromClipboard;
 @end
 
@@ -265,9 +266,20 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 
 @implementation GAComparisonWindow
+- (NSDragOperation)textDropOperation:(id<NSDraggingInfo>)sender {
+    // Finder also supplies names as strings. Never turn an unsupported file
+    // or a comparison row into preview text.
+    NSArray *types = sender.draggingPasteboard.types;
+    if (![types containsObject:NSPasteboardTypeString] || [types containsObject:NSPasteboardTypeFileURL] ||
+        [types containsObject:GAComparisonDragType] || !(sender.draggingSourceOperationMask & NSDragOperationCopy))
+        return NSDragOperationNone;
+    GAComparisonWindowController *owner = (id)self.windowController;
+    return [owner.list containsPreviewPoint:sender.draggingLocation] ? NSDragOperationCopy : NSDragOperationNone;
+}
+
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
     if (!GAIsComparisonTransfer(sender, self) && [super draggingEntered:sender] != NSDragOperationCopy)
-        return NSDragOperationNone;
+        return [self textDropOperation:sender];
     // Keep the destination stable through the drop, even without an insertion line.
     if (!self.receivingCopy) {
         self.receivingCopy = YES;
@@ -278,7 +290,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
-    if (!self.receivingCopy) return NSDragOperationNone;
+    if (!self.receivingCopy) return [self textDropOperation:sender];
     if (GAIsComparisonTransfer(sender, self))
         [[(GAComparisonList *)sender.draggingSource owner] updateDragSourceForShift];
     GAComparisonWindowController *owner = (id)self.windowController;
@@ -305,7 +317,11 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    [self draggingUpdated:sender];
+    NSDragOperation operation = [self draggingUpdated:sender];
+    if (!self.receivingCopy) {
+        GAComparisonWindowController *owner = (id)self.windowController;
+        return operation == NSDragOperationCopy && [owner appendTextFromPasteboard:sender.draggingPasteboard];
+    }
     BOOL accepted;
     if (GAIsComparisonTransfer(sender, self)) {
         GAComparisonWindowController *owner = (id)self.windowController;
@@ -332,7 +348,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             return;
         }
         GAComparisonList *list = owner.list;
-        if ([list containsMenuPoint:event.locationInWindow]) {
+        if ([list containsPreviewPoint:event.locationInWindow]) {
             [NSMenu popUpContextMenu:[list menuForEvent:event] withEvent:event forView:list];
             return;
         }
@@ -464,7 +480,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
     return path ? self.owner.displaySamples[[self.owner oppositeIndex:path.item]] : nil;
 }
 
-- (BOOL)containsMenuPoint:(NSPoint)windowPoint {
+- (BOOL)containsPreviewPoint:(NSPoint)windowPoint {
     // The clip still covers the blank area when the document is short or empty.
     NSClipView *clip = self.enclosingScrollView.contentView;
     return NSPointInRect(windowPoint, self.window.contentLayoutRect) &&
@@ -512,7 +528,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     self.touchStart = [touch locationInView:nil];
-    if (![self containsMenuPoint:self.touchStart]) return NO;
+    if (![self containsPreviewPoint:self.touchStart]) return NO;
     NSIndexPath *path = [self.owner previewAtPoint:[touch locationInView:self] sourceIndex:NULL];
     self.touchSample = [self sampleAtPath:path];
     self.touchingBlank = path == nil;
@@ -679,7 +695,7 @@ static NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
             [self.owner compareAtPoint:[self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil]];
         return;
     }
-    if ([self.owner scrollForCommand:GAPreviewCommandForEvent(event)]) return;
+    if ([self.owner scrollForEvent:event]) return;
     [self.owner endComparison];
     if (GAIsGlyphDeletionKey(event)) {
         GAComparisonSample *sample = self.owner.visibleSelection;
@@ -877,7 +893,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     if (!(self = [super initWithWindow:window])) return nil;
     __weak typeof(self) weakSelf = self;
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
-    [window registerForDraggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType]];
+    [window registerForDraggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType, NSPasteboardTypeString]];
     window.releasedWhenClosed = NO;
     window.autorecalculatesKeyViewLoop = YES;
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
@@ -1160,9 +1176,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 // A path may now hold a different file. Prefer the live file identity for
 // in-memory matches, keeping the saved path format for reopening lists.
+static BOOL GASameComparisonFile(GAFontChoice *a, GAFontChoice *b) {
+    if (a.fileReference && b.fileReference) return [a.fileReference isEqual:b.fileReference];
+    return [a.url.path isEqual:b.url.path];
+}
+
 static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
-    if (!a.fileReference || !b.fileReference) return [a.reference isEqual:b.reference];
-    return [a.fileReference isEqual:b.fileReference] &&
+    return GASameComparisonFile(a, b) &&
            [a.reference[@"face"] isEqual:b.reference[@"face"]] &&
            [a.reference[@"axes"] isEqual:b.reference[@"axes"]];
 }
@@ -1688,18 +1708,63 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (!NSEqualPoints(origin, self.scroll.contentView.bounds.origin)) [self noteBrowsing];
 }
 
+// Group consecutive occurrences in display order. The pin never participates.
+- (void)scrollToSourceForward:(BOOL)forward {
+    NSArray<GAComparisonSample *> *rows = self.displaySamples;
+    NSUInteger first = self.pinnedSample ? 1 : 0;
+    if (first >= rows.count) return;
+    CGFloat position = [self readingPositionAtFraction:0];
+    if (!isfinite(position)) return;
+    // Allow for pixel rounding at a boundary restored by the previous jump.
+    CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
+    CGFloat tolerance = 0.5 / step;
+    NSUInteger index = MIN(rows.count - 1, MAX((CGFloat)first, floor(position + tolerance)));
+    GAFontChoice *current = rows[index].choice;
+    BOOL clippedTail = NO;
+    if (forward || [self readingPositionAtFraction:1] >= rows.count - tolerance) {
+        NSUInteger next = index + 1;
+        while (next < rows.count && GASameComparisonFile(rows[next].choice, current)) next++;
+        if (forward) {
+            if (next < rows.count) [self restoreReadingPosition:next atFraction:0];
+            return;
+        }
+        // A short last group couldn't reach the leading edge. Go back to the
+        // first row of the group still partly visible above it, not past it.
+        clippedTail = next < rows.count;
+    }
+    while (index > first && GASameComparisonFile(rows[index - 1].choice, current)) index--;
+    if (index > first && (!clippedTail || position <= index + tolerance)) {
+        GAFontChoice *previous = rows[--index].choice;
+        while (index > first && GASameComparisonFile(rows[index - 1].choice, previous)) index--;
+    }
+    [self restoreReadingPosition:index atFraction:0];
+}
+
 // Navigation moves the viewport without changing the implicit keyboard target.
-- (BOOL)scrollForCommand:(SEL)command {
+- (BOOL)scrollForEvent:(NSEvent *)event {
+    // Match the main preview's cross-axis arrows. Option uses either axis,
+    // with the column order reversed for vertical text.
+    BOOL horizontalKey = event.keyCode == 123 || event.keyCode == 124;
+    BOOL verticalKey = event.keyCode == 125 || event.keyCode == 126;
+    BOOL group = (horizontalKey || verticalKey) && GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
+    if (GAModifiersAre(event.modifierFlags, 0)) group = self.vertical ? verticalKey : horizontalKey;
+    SEL command = group ? NULL : GAPreviewCommandForEvent(event);
     BOOL start = command == @selector(moveToBeginningOfDocument:);
     BOOL end = command == @selector(moveToEndOfDocument:);
     BOOL page = command == @selector(pageUp:) || command == @selector(pageDown:);
     BOOL sideways = command == @selector(moveLeft:) || command == @selector(moveRight:);
-    if (!start && !end && !page && !sideways && command != @selector(moveUp:) && command != @selector(moveDown:))
+    if (!group && !start && !end && !page && !sideways && command != @selector(moveUp:) && command != @selector(moveDown:))
         return NO;
     if (!self.displaySamples.count || (sideways && !self.vertical) || NSIsEmptyRect(self.viewport)) return YES;
     [self.scroll layoutSubtreeIfNeeded];
     NSRect bounds = self.scroll.contentView.bounds;
     NSPoint origin = bounds.origin;
+    if (group) {
+        BOOL forward = verticalKey ? event.keyCode == 125 : event.keyCode == (self.vertical ? 123 : 124);
+        [self scrollToSourceForward:forward];
+        [self noteScrollFromOrigin:origin];
+        return YES;
+    }
     if (start || end) {
         NSRect limits = GAScrollPositionLimits(self.scroll);
         if (self.vertical) bounds.origin.x = start ? NSMaxX(limits) : NSMinX(limits);
@@ -1796,12 +1861,15 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     return (NSTextView *)self.input.currentEditor;
 }
 
-- (void)insertText:(NSString *)text append:(BOOL)append {
+- (BOOL)insertText:(NSString *)text append:(BOOL)append {
     NSTextView *editor = [self focusInputEditor];
-    if (!editor) return;
+    if (!editor) return NO;
     // The editor may include marked text that hasn't reached the preview yet.
     NSUInteger length = editor.string.length;
+    if (append) [editor breakUndoCoalescing];
     [editor insertText:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
+    if (append) [editor breakUndoCoalescing];
+    return YES;
 }
 
 - (void)replaceInputText:(NSString *)text {
@@ -1839,8 +1907,12 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         NSBeep();
         return;
     }
+    [self appendTextFromPasteboard:board];
+}
+
+- (BOOL)appendTextFromPasteboard:(NSPasteboard *)board {
     NSString *text = [board stringForType:NSPasteboardTypeString];
-    if (text.length) [self insertText:GANormalizeInputLineBreaks(text) append:YES];
+    return text.length && [self insertText:GANormalizeInputLineBreaks(text) append:YES];
 }
 
 - (void)prepareInputEditor {

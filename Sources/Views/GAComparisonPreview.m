@@ -60,6 +60,12 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
     return changed;
 }
 
+- (void)appendSourceDetail:(NSString *)detail {
+    self.sourceLabel = self.sourceLabel ? [self.sourceLabel stringByAppendingFormat:@", %@", detail] : detail;
+    if (self.compactSourceLabel)
+        self.compactSourceLabel = [self.compactSourceLabel stringByAppendingFormat:@", %@", detail];
+}
+
 // Same-named instances in one face need only the axes that distinguish them.
 + (void)appendAxisLabels:(NSArray<GAComparisonSample *> *)group {
     if (group.count < 2) return;
@@ -68,6 +74,7 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
     NSMutableSet *different = [NSMutableSet set];
     for (GAComparisonSample *sample in group) {
         GAFontInstance *instance = sample.choice.instance;
+        if (!instance) return;
         [instances addObject:instance];
         for (NSNumber *key in first)
             if (![first[key] isEqual:instance.coordinates[key]]) [different addObject:key];
@@ -91,9 +98,7 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
             }
             continue;
         }
-        sample.sourceLabel = sample.sourceLabel ? [sample.sourceLabel stringByAppendingFormat:@", %@", values] : values;
-        if (sample.compactSourceLabel)
-            sample.compactSourceLabel = [sample.compactSourceLabel stringByAppendingFormat:@", %@", values];
+        [sample appendSourceDetail:values];
     }
 }
 
@@ -110,17 +115,24 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSSet<NSString *> 
     }
     for (NSArray<GAComparisonSample *> *group in groups.allValues) {
         if (group.count < 2) continue;
-        NSMutableSet *paths = [NSMutableSet set];
+        // Count distinct faces per path, not occurrences or VF instances.
+        NSCountedSet *paths = [NSCountedSet set];
         NSMutableDictionary *faces = [NSMutableDictionary dictionary];
         for (GAComparisonSample *sample in group) {
-            [paths addObject:sample.choice.url.path];
-            if (!sample.choice.instance) continue;
             NSArray *key = @[sample.choice.url.path, sample.choice.reference[@"face"]];
-            if (!faces[key]) faces[key] = [NSMutableArray array];
+            if (!faces[key]) {
+                [paths addObject:sample.choice.url.path];
+                faces[key] = [NSMutableArray array];
+            }
             [faces[key] addObject:sample];
         }
         if (paths.count > 1) [self updatePathLabels:group paths:paths];
-        for (NSArray *face in faces.allValues) [self appendAxisLabels:face];
+        for (NSArray<GAComparisonSample *> *face in faces.allValues) {
+            GAFontChoice *choice = face.firstObject.choice;
+            if ([paths countForObject:choice.url.path] > 1)
+                for (GAComparisonSample *sample in face) [sample appendSourceDetail:choice.reference[@"face"]];
+            [self appendAxisLabels:face];
+        }
     }
 }
 
