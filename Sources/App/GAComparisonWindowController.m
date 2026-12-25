@@ -1715,9 +1715,9 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
     CGFloat tolerance = 0.5 / step;
     NSUInteger index = MIN(rows.count - 1, MAX((CGFloat)first, floor(position + tolerance)));
-    GAFontChoice *current = rows[index].choice;
     BOOL clippedTail = NO;
-    if (forward || [self readingPositionAtFraction:1] >= rows.count - tolerance) {
+    if (forward || (position > index + tolerance && [self readingPositionAtFraction:1] >= rows.count - tolerance)) {
+        GAFontChoice *current = rows[index].choice;
         NSUInteger next = index + 1;
         while (next < rows.count && GASameComparisonFile(rows[next].choice, current)) next++;
         if (forward) {
@@ -1728,11 +1728,10 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         // first row of the group still partly visible above it, not past it.
         clippedTail = next < rows.count;
     }
-    while (index > first && GASameComparisonFile(rows[index - 1].choice, current)) index--;
-    if (index > first && (!clippedTail || position <= index + tolerance)) {
-        GAFontChoice *previous = rows[--index].choice;
-        while (index > first && GASameComparisonFile(rows[index - 1].choice, previous)) index--;
-    }
+    // The preceding row belongs to this group unless we're already at its start.
+    if (!clippedTail && index > first) index--;
+    GAFontChoice *target = rows[index].choice;
+    while (index > first && GASameComparisonFile(rows[index - 1].choice, target)) index--;
     [self restoreReadingPosition:index atFraction:0];
 }
 
