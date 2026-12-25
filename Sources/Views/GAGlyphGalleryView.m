@@ -417,6 +417,8 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)mouseExited:(NSEvent *)event {
     [self resumeHoverIfPointerMoved];
+    // Let the pointer enter a scrollable popover. A click outside dismisses it.
+    if (_informationController.isScrollable && self.informationPopoverShown) return;
     if (!_touchInput && !_keyboardInformation) [self closeNamePopover];
 }
 
@@ -503,7 +505,9 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         _namePopover.contentViewController = _informationController;
         _namePopover.delegate = self;
     }
-    [_informationController setVariant:variant];
+    [_informationController setVariant:variant inWindow:self.window];
+    _namePopover.behavior = _informationController.isScrollable
+        ? NSPopoverBehaviorTransient : NSPopoverBehaviorApplicationDefined;
     _namePopover.contentSize = _informationController.preferredContentSize;
     return _namePopover;
 }
@@ -526,6 +530,10 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)popoverDidClose:(NSNotification *)notification {
+    if (!_namePopoverClosing && _informationController.isScrollable) {
+        _hoveredIndexPath = nil;
+        _keyboardInformation = _touchNamePopover = NO;
+    }
     _namePopoverClosing = NO;
     // Only a new pointer or touch request during closing can reopen it.
     // Recheck the live pointer only for pointer input, never queue a native show.

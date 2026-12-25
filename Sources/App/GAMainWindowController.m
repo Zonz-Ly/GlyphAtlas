@@ -32,7 +32,6 @@ static NSToolbarItemIdentifier const GAVariationItem = @"GAVariation";
 static NSToolbarItemIdentifier const GABackItem = @"GABack";
 /// Initial motion outside either endpoint, relative to finger motion.
 static const CGFloat GAGlyphGalleryOverscrollFactor = 0.10;
-static const CGFloat GAGlyphChoicesWindowHeightFraction = 0.80;
 
 static NSEventModifierFlags GAGestureModifierFlags(NSGestureRecognizer *gesture) {
     if (@available(macOS 26.0, *)) return gesture.modifierFlags;
@@ -1524,7 +1523,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                 (GAGlyphInformationController *)controller.glyphPopover.contentViewController;
             controller.glyphPopover.animates = NO;
             if (!information) information = [GAGlyphInformationController new];
-            [information setVariant:variant];
+            [information setVariant:variant inWindow:view.window];
             [controller showGlyphPopover:information rect:rect inView:view preferredEdge:NSRectEdgeMaxY];
         });
     });
@@ -1550,7 +1549,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         __block __weak GAGlyphChoicesController *presentedChoices;
         controller.glyphPopover.animates = NO;
         GAGlyphChoicesController *choices = [controller.sidebarViewController glyphChoicesForTextRange:sourceRange
-            maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
+            maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphPopoverHeightFraction
             updatingController:(GAGlyphChoicesController *)controller.glyphPopover.contentViewController
             onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
                 GAMainWindowController *owner = weakSelf;

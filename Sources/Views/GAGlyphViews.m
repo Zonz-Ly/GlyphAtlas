@@ -1,6 +1,6 @@
 #import "GAGlyphViews.h"
 #import "Font/GAFontEngine.h"
-#import "Font/GAUnicode.h"
+#import "GAUnicodeCodesView.h"
 
 static const CGFloat GAVariantNameHeight = 16.0;
 static const CGFloat GAVariantVerticalPadding = 5.0;
@@ -9,7 +9,6 @@ static const CGFloat GAGlyphSide = 34.0;
 // 10 pt visible inset from the sidebar edge.
 static const CGFloat GAVariantHorizontalInset = 4.0;
 static const CGFloat GACodeLineHeight = 13.0;
-static const CGFloat GACodeColumnLeadingInset = 8.0;
 NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     if (variant.glyphName.length) return variant.glyphName;
     NSMutableArray<NSString *> *gids = [NSMutableArray arrayWithCapacity:variant.glyphIDs.count];
@@ -81,214 +80,6 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     CGContextSetFillColorWithColor(context, color.CGColor);
     GADrawGlyphVariant(variant, context);
     CGContextRestoreGState(context);
-}
-
-@end
-
-#pragma mark - Unicode badges
-
-static const CGFloat GABadgeHeight = 16.0;
-static const CGFloat GABadgeGap = 3.0;
-static const CGFloat GABadgeHorizontalPadding = 4.0;
-
-static NSFont *GABadgeFont(void) {
-    return [NSFont monospacedDigitSystemFontOfSize:NSFont.labelFontSize weight:NSFontWeightRegular];
-}
-
-@interface GAUnicodeBadgeLabel : NSTextField
-@property (nonatomic, getter=isRowSelected) BOOL rowSelected;
-+ (instancetype)labelWithText:(NSString *)text scalar:(uint32_t)scalar;
-@end
-
-@implementation GAUnicodeBadgeLabel {
-    uint32_t _scalar;
-    BOOL _didResolveName;
-    NSTextFieldCell *_expansionCell;
-}
-
-+ (instancetype)labelWithText:(NSString *)text scalar:(uint32_t)scalar {
-    GAUnicodeBadgeLabel *label = [self labelWithString:text];
-    label->_scalar = scalar;
-    label.font = GABadgeFont();
-    label.alignment = NSTextAlignmentCenter;
-    label.lineBreakMode = NSLineBreakByClipping;
-    label.accessibilityElement = NO;
-    label.allowsExpansionToolTips = YES;
-    return label;
-}
-
-- (void)setRowSelected:(BOOL)rowSelected {
-    _rowSelected = rowSelected;
-    self.alphaValue = rowSelected ? 1.0 : 0.75;
-}
-
-- (NSRect)expansionFrameWithFrame:(NSRect)contentFrame {
-    if (!_didResolveName) {
-        _didResolveName = YES;
-        NSString *name = GAUnicodeNameForScalar(_scalar);
-        if (name.length) {
-            _expansionCell = [[NSTextFieldCell alloc] initTextCell:name];
-            _expansionCell.font = self.font;
-            _expansionCell.lineBreakMode = NSLineBreakByClipping;
-        }
-    }
-    if (!_expansionCell) return NSZeroRect;
-    NSView *badge = self.superview;
-    if (badge) contentFrame = [self convertRect:badge.bounds fromView:badge];
-    BOOL rtl = self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft;
-    _expansionCell.alignment = rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
-    CGFloat width = ceil(_expansionCell.cellSize.width) + 2 * GABadgeHorizontalPadding;
-    if (rtl) contentFrame.origin.x = NSMaxX(contentFrame) - width;
-    contentFrame.size.width = width;
-    return contentFrame;
-}
-
-- (void)drawWithExpansionFrame:(NSRect)contentFrame inView:(NSView *)view {
-    _expansionCell.textColor = self.isRowSelected ? NSColor.labelColor : NSColor.secondaryLabelColor;
-    CGFloat verticalInset = MAX(0, (NSHeight(contentFrame) - _expansionCell.cellSize.height) / 2);
-    [_expansionCell drawInteriorWithFrame:NSInsetRect(contentFrame, GABadgeHorizontalPadding, verticalInset)
-                                  inView:view];
-}
-
-@end
-
-@interface GAUnicodeBadgeView : NSView
-@property (nonatomic, strong, readonly) GAUnicodeBadgeLabel *label;
-@property (nonatomic) NSBackgroundStyle backgroundStyle;
-- (instancetype)initWithText:(NSString *)text scalar:(uint32_t)scalar;
-+ (CGFloat)widthForText:(NSString *)text;
-@end
-
-@implementation GAUnicodeBadgeView
-
-- (instancetype)initWithText:(NSString *)text scalar:(uint32_t)scalar {
-    self = [super initWithFrame:NSZeroRect];
-    if (self) {
-        _label = [GAUnicodeBadgeLabel labelWithText:text scalar:scalar];
-        _label.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:_label];
-        [NSLayoutConstraint activateConstraints:@[
-            [_label.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-            [_label.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [_label.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        ]];
-    }
-    return self;
-}
-
-+ (CGFloat)widthForText:(NSString *)text {
-    NSDictionary *attributes = @{NSFontAttributeName: GABadgeFont()};
-    return ceil([text sizeWithAttributes:attributes].width) +
-           GABadgeHorizontalPadding * 2;
-}
-
-- (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
-    _backgroundStyle = backgroundStyle;
-    _label.textColor = backgroundStyle == NSBackgroundStyleEmphasized
-        ? NSColor.alternateSelectedControlTextColor : NSColor.secondaryLabelColor;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    BOOL emphasized = self.backgroundStyle == NSBackgroundStyleEmphasized;
-    NSColor *background = emphasized
-        ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.16]
-        : [[NSColor labelColor] colorWithAlphaComponent:0.07];
-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds
-                                                        xRadius:4
-                                                        yRadius:4];
-    [background setFill];
-    [path fill];
-}
-
-@end
-
-/// A vertical column of Unicode code badges, including their leading separation.
-@interface GAUnicodeCodesView : NSView
-@property (nonatomic, getter=isRowSelected) BOOL rowSelected;
-@property (nonatomic, copy) NSArray<NSNumber *> *unicodeScalars;
-@property (nonatomic, readonly) CGFloat columnWidth;
-+ (CGFloat)heightForScalars:(NSArray<NSNumber *> * _Nonnull)scalars;
-@property (nonatomic, strong) NSMutableArray<GAUnicodeBadgeView *> *badges;
-@property (nonatomic) NSBackgroundStyle backgroundStyle;
-@end
-
-@implementation GAUnicodeCodesView
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.translatesAutoresizingMaskIntoConstraints = NO;
-        _badges = [NSMutableArray array];
-    }
-    return self;
-}
-
-- (BOOL)isFlipped {
-    return YES;
-}
-
-+ (NSString *)codeTextForScalar:(uint32_t)scalar {
-    return [NSString stringWithFormat:@"%04X", scalar];
-}
-
-- (void)setUnicodeScalars:(NSArray<NSNumber *> *)unicodeScalars {
-    if ([_unicodeScalars isEqualToArray:unicodeScalars])
-        return;
-    _unicodeScalars = [unicodeScalars copy];
-    for (GAUnicodeBadgeView *badge in self.badges) {
-        [badge removeFromSuperview];
-    }
-    [self.badges removeAllObjects];
-    _columnWidth = 0;
-
-    NSMutableArray<NSString *> *codes = [NSMutableArray array];
-    for (NSNumber *scalarNumber in unicodeScalars) {
-        uint32_t scalar = scalarNumber.unsignedIntValue;
-        NSString *text = [self.class codeTextForScalar:scalar];
-        [codes addObject:text];
-        GAUnicodeBadgeView *badge = [[GAUnicodeBadgeView alloc] initWithText:text scalar:scalar];
-        badge.backgroundStyle = self.backgroundStyle;
-        badge.label.rowSelected = self.isRowSelected;
-        badge.translatesAutoresizingMaskIntoConstraints = NO;
-        CGFloat width = [GAUnicodeBadgeView widthForText:text];
-        _columnWidth = MAX(_columnWidth, width + GACodeColumnLeadingInset);
-        GAUnicodeBadgeView *previous = self.badges.lastObject;
-        [self addSubview:badge];
-        [NSLayoutConstraint activateConstraints:@[
-            [badge.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [badge.widthAnchor constraintEqualToConstant:width],
-            [badge.heightAnchor constraintEqualToConstant:GABadgeHeight],
-            previous
-                ? [badge.topAnchor constraintEqualToAnchor:previous.bottomAnchor constant:GABadgeGap]
-                : [badge.topAnchor constraintEqualToAnchor:self.topAnchor],
-        ]];
-        [self.badges addObject:badge];
-    }
-    self.accessibilityLabel = [codes componentsJoinedByString:@", "];
-    [self setNeedsLayout:YES];
-    [self setNeedsDisplay:YES];
-}
-
-- (void)setRowSelected:(BOOL)rowSelected {
-    _rowSelected = rowSelected;
-    for (GAUnicodeBadgeView *badge in self.badges) {
-        badge.label.rowSelected = rowSelected;
-    }
-}
-
-- (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
-    _backgroundStyle = backgroundStyle;
-    for (GAUnicodeBadgeView *badge in self.badges) {
-        badge.backgroundStyle = backgroundStyle;
-    }
-}
-
-+ (CGFloat)heightForScalars:(NSArray<NSNumber *> *)scalars {
-    if (scalars.count == 0) {
-        return 0;
-    }
-    return scalars.count * GABadgeHeight + (scalars.count - 1) * GABadgeGap;
 }
 
 @end
@@ -429,15 +220,13 @@ static NSFont *GABadgeFont(void) {
     self.nameTopConstraint.constant = (rowHeight - contentHeight) * 0.5;
 
     [self applyBackgroundStyle:self.backgroundStyle];
+}
 
-    NSMutableArray<NSString *> *descriptionParts = [NSMutableArray arrayWithObject:self.nameLabel.stringValue];
-    if (variant.featureSources.count > 0) {
-        [descriptionParts addObject:self.sourceLabel.stringValue];
-    }
-    if (variant.unicodeScalars.count > 0) {
-        [descriptionParts addObject:self.codesView.accessibilityLabel];
-    }
-    self.accessibilityLabel = [descriptionParts componentsJoinedByString:@", "];
+- (NSString *)accessibilityLabel {
+    NSMutableArray *parts = [NSMutableArray arrayWithObject:self.nameLabel.stringValue];
+    if (!self.sourceLabel.hidden) [parts addObject:self.sourceLabel.stringValue];
+    if (self.codesView.unicodeScalars.count) [parts addObject:self.codesView.accessibilityLabel];
+    return [parts componentsJoinedByString:@", "];
 }
 
 - (NSSize)expandedSizeForVariant:(GAGlyphVariant *)variant codeWidth:(CGFloat)codeWidth {
@@ -453,11 +242,7 @@ static NSFont *GABadgeFont(void) {
 
 - (NSSize)measureVariant:(GAGlyphVariant *)variant {
     [self configureLabelsForVariant:variant];
-    CGFloat width = 0;
-    for (NSNumber *scalar in variant.unicodeScalars) {
-        NSString *text = [GAUnicodeCodesView codeTextForScalar:scalar.unsignedIntValue];
-        width = MAX(width, [GAUnicodeBadgeView widthForText:text] + GACodeColumnLeadingInset);
-    }
+    CGFloat width = [GAUnicodeCodesView widthForScalars:variant.unicodeScalars];
     return [self expandedSizeForVariant:variant codeWidth:width];
 }
 
@@ -500,6 +285,7 @@ static NSFont *GABadgeFont(void) {
 static const CGFloat GAInformationHorizontalInset = 10;
 static const CGFloat GAInformationVerticalInset = 4;
 const CGFloat GAGlyphPopoverMaximumWidth = 400;
+const CGFloat GAGlyphPopoverHeightFraction = 0.80;
 
 @interface GAGlyphInformationView : NSView
 @property (nonatomic, weak) GAGlyphInformationController *controller;
@@ -514,6 +300,7 @@ const CGFloat GAGlyphPopoverMaximumWidth = 400;
 @implementation GAGlyphInformationController {
     GAVariantCellView *_informationView;
     NSLayoutConstraint *_heightConstraint;
+    NSScrollView *_scroll;
 }
 - (void)loadView {
     GAGlyphInformationView *view = [[GAGlyphInformationView alloc] initWithFrame:NSZeroRect];
@@ -521,25 +308,66 @@ const CGFloat GAGlyphPopoverMaximumWidth = 400;
     self.view = view;
     _informationView = [[GAVariantCellView alloc] initWithFrame:NSZeroRect];
     _informationView.showsGlyphThumbnail = NO;
-    _informationView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:_informationView];
-    _heightConstraint = [self.view.heightAnchor constraintEqualToConstant:0];
+    _heightConstraint = [view.heightAnchor constraintEqualToConstant:0];
+    [view.widthAnchor constraintLessThanOrEqualToConstant:GAGlyphPopoverMaximumWidth].active = YES;
+    [self attachContent:_informationView];
+}
+
+- (void)attachContent:(NSView *)content {
+    NSView *view = self.view;
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [view addSubview:content];
     [NSLayoutConstraint activateConstraints:@[
-        [self.view.widthAnchor constraintLessThanOrEqualToConstant:GAGlyphPopoverMaximumWidth],
-        [_informationView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:GAInformationHorizontalInset],
-        [_informationView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-GAInformationHorizontalInset],
-        [_informationView.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:GAInformationVerticalInset],
-        [_informationView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-GAInformationVerticalInset],
+        [content.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:GAInformationHorizontalInset],
+        [content.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:-GAInformationHorizontalInset],
+        [content.topAnchor constraintEqualToAnchor:view.topAnchor constant:GAInformationVerticalInset],
+        [content.bottomAnchor constraintEqualToAnchor:view.bottomAnchor constant:-GAInformationVerticalInset],
     ]];
 }
-- (void)setVariant:(GAGlyphVariant *)variant {
+
+- (BOOL)isScrollable { return _scroll != nil; }
+
+- (void)setVariant:(GAGlyphVariant *)variant inWindow:(NSWindow *)window {
     [self view];
     [_informationView configureWithVariant:variant];
     NSSize size = _informationView.fullyExpandedSize;
-    self.preferredContentSize = NSMakeSize(MIN(GAGlyphPopoverMaximumWidth, size.width + 2 * GAInformationHorizontalInset), size.height + 2 * GAInformationVerticalInset);
-    _heightConstraint.constant = self.preferredContentSize.height;
+    CGFloat windowHeight = NSHeight(window.contentView.bounds);
+    CGFloat screenHeight = NSHeight((window.screen ?: NSScreen.mainScreen).visibleFrame);
+    if (!screenHeight) screenHeight = windowHeight;
+    CGFloat width = MIN(GAGlyphPopoverMaximumWidth, size.width + 2 * GAInformationHorizontalInset);
+    CGFloat height = size.height + 2 * GAInformationVerticalInset;
+    if (height > screenHeight) {
+        // A single GID can have more encodings than will ever fit on a screen.
+        height = MIN(screenHeight, windowHeight) * GAGlyphPopoverHeightFraction;
+        if (!_scroll) {
+            [_informationView removeFromSuperview];
+            _informationView.translatesAutoresizingMaskIntoConstraints = YES;
+            _informationView.autoresizingMask = NSViewWidthSizable;
+            _scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+            _scroll.drawsBackground = NO;
+            _scroll.hasVerticalScroller = YES;
+            [self attachContent:_scroll];
+        }
+        if (_scroll.scrollerStyle == NSScrollerStyleLegacy)
+            width = MIN(GAGlyphPopoverMaximumWidth, width +
+                [NSScroller scrollerWidthForControlSize:NSControlSizeRegular scrollerStyle:NSScrollerStyleLegacy]);
+        _scroll.frame = NSMakeRect(0, 0, width - 2 * GAInformationHorizontalInset,
+                                    height - 2 * GAInformationVerticalInset);
+        _informationView.frame = NSMakeRect(0, 0, _scroll.contentSize.width, size.height);
+        if (!_scroll.documentView) _scroll.documentView = _informationView;
+        CGFloat top = _informationView.isFlipped ? 0 : MAX(0, size.height - _scroll.contentSize.height);
+        [_scroll.contentView scrollToPoint:NSMakePoint(0, top)];
+    } else if (_scroll) {
+        _scroll.documentView = nil;
+        [_scroll removeFromSuperview];
+        _scroll = nil;
+        [self attachContent:_informationView];
+    }
+    self.preferredContentSize = NSMakeSize(width, height);
+    _heightConstraint.constant = height;
     _heightConstraint.active = YES;
 }
+
 - (void)viewDidAppear {
     [super viewDidAppear];
     if (self.onNavigationKey) [self.view.window makeFirstResponder:self.view];
