@@ -3,18 +3,9 @@
 
 #pragma mark - Query state
 
-static NSArray<GACharacterGroup *> *GAProjectScanResult(GAFontDocument *document,
-                                                        GARawScanResult *result, NSString *text,
-                                                        BOOL (^cancelled)(void)) {
-    NSArray<GACharacterGroup *> *groups = GAGroupsForScanResult(text, result);
-    return [document applyRawResult:result groups:groups cancelled:cancelled] ? groups : nil;
-}
-
 @implementation GATextQueryModel {
     GAFontDocument *_document;
-    NSString *_text;
     GAGlyphQueryIdentity *_identity;
-    GARawScanResult *_result;
 }
 - (instancetype)initWithFontDocument:(GAFontDocument *)document {
     self = [super init];
@@ -32,39 +23,37 @@ static NSArray<GACharacterGroup *> *GAProjectScanResult(GAFontDocument *document
     GAGlyphQueryIdentity *identity = GAGlyphQueryKey(text, selections);
     if ([_identity isEqual:identity])
         return YES;
-    GARawScanResult *result = [_document rawScanContent:text
-                                            selections:selections
-                                             cancelled:cancelled];
-    if (!result)
-        return NO;
-    NSArray<GACharacterGroup *> *groups = GAProjectScanResult(_document, result, text, cancelled);
+    BOOL incomplete = NO;
+    NSArray<GACharacterGroup *> *groups = [_document scanGroupsForText:text selections:selections
+                                                           incomplete:&incomplete cancelled:cancelled];
     if (!groups)
         return NO;
-    _text = [text copy];
-    _identity = result.incomplete ? nil : identity;
-    _result = result;
+    _identity = incomplete ? nil : identity;
     _groups = groups;
     return YES;
 }
 - (BOOL)updateFontDocument:(GAFontDocument *)document cancelled:(BOOL (^)(void))cancelled {
     if (cancelled && cancelled())
         return NO;
-    GARawScanResult *result = _result;
-    NSArray<GACharacterGroup *> *groups = _groups;
-    if (_result) {
-        result = [document rebindResult:_result content:_text cancelled:cancelled];
-        if (!result)
-            return NO;
-        groups = GAProjectScanResult(document, result, _text, cancelled);
-        if (!groups)
-            return NO;
+    NSMutableArray *groups = [NSMutableArray arrayWithCapacity:_groups.count];
+    for (GACharacterGroup *source in _groups) {
+        if (cancelled && cancelled()) return NO;
+        NSMutableArray *variants = [NSMutableArray arrayWithCapacity:source.variants.count];
+        for (GAGlyphVariant *old in source.variants) {
+            GAGlyphVariant *variant = [document rebindVariant:old content:old.positioningText cancelled:cancelled];
+            if (!variant) return NO;
+            [variants addObject:variant];
+        }
+        GACharacterGroup *group = [[GACharacterGroup alloc] init];
+        group.text = source.text;
+        group.textRange = source.textRange;
+        group.variants = variants;
+        [groups addObject:group];
     }
-    if (cancelled && cancelled())
-        return NO;
-    // analysisQueue owns these fields; publish only a completed projection.
+    if (cancelled && cancelled()) return NO;
+    // The previous snapshot may still be displayed. Publish only a complete replacement.
     _document = document;
-    _result = result;
-    _groups = groups;
+    _groups = [groups copy];
     return YES;
 }
 @end
@@ -437,18 +426,17 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
         }
         [sourceGroups addObject:DisplayCopy(group)];
     }
-    [sourceGroups addObjectsFromArray:selectionGroups];
-    [sourceGroups sortUsingComparator:^NSComparisonResult(GACharacterGroup *a,
-                                                          GACharacterGroup *b) {
-      if (a.textRange.location != b.textRange.location) {
-          return a.textRange.location < b.textRange.location ? NSOrderedAscending
-                                                             : NSOrderedDescending;
-      }
-      if (a.textRange.length != b.textRange.length) {
-          return a.textRange.length < b.textRange.length ? NSOrderedAscending : NSOrderedDescending;
-      }
-      return NSOrderedSame;
-    }];
+    // Filtering the disjoint source ranges preserves their order.
+    if (selectionGroups.count) {
+        [sourceGroups addObjectsFromArray:selectionGroups];
+        [sourceGroups sortUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
+            if (a.textRange.location != b.textRange.location)
+                return a.textRange.location < b.textRange.location ? NSOrderedAscending : NSOrderedDescending;
+            if (a.textRange.length != b.textRange.length)
+                return a.textRange.length < b.textRange.length ? NSOrderedAscending : NSOrderedDescending;
+            return NSOrderedSame;
+        }];
+    }
 
     return GAInsertCombinationGroups(groups, sourceGroups, ligatureVariants, text, cancelled);
 }

@@ -60,6 +60,9 @@ typedef struct {
 /// missing entries as CGPointZero.
 @property (nonatomic, copy) NSArray<NSValue *> *positions;
 @property (nonatomic) GASequenceMetrics sequenceMetrics;
+/// Original positioning context. Merged glyph selections can change the
+/// source range without changing which text positioned the first match.
+@property (nonatomic, copy, nullable) NSString *positioningText;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *featureSources;
 - (void)addFeatureSources:(NSArray<NSString *> *)sources;
 @property (nonatomic, getter=isBase) BOOL base;

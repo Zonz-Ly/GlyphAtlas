@@ -4,15 +4,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface GARawScanResult : NSObject
-/// YES if substitution discovery reached its safety limit.
-@property (nonatomic) BOOL incomplete;
-@end
-
-/// Builds source groups matching the complete scan's nominal component ranges.
-FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text,
-                                                                    GARawScanResult *result);
-
 @interface GAFontDocument : NSObject
 - (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor
                                URL:(nullable NSURL *)url;
@@ -28,8 +19,6 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// Same resource, new coordinates; shares parsed tables and immutable inventory.
 - (GAFontDocument *)documentWithDescriptor:(CTFontDescriptorRef)descriptor;
 /// Rebind existing discoveries without enumerating substitutions again.
-- (nullable GARawScanResult *)rebindResult:(GARawScanResult *)result content:(NSString *)content
-                               cancelled:(BOOL (^_Nullable)(void))cancelled;
 - (nullable GAGlyphVariant *)rebindVariant:(GAGlyphVariant *)variant content:(NSString *)content
                                cancelled:(BOOL (^ _Nullable)(void))cancelled;
 
@@ -47,17 +36,12 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 - (nullable NSIndexSet *)glyphOutputsForFeatureTag:(NSString *)tag
                                           cancelled:(BOOL (^_Nullable)(void))cancelled;
 
-/// Scans the complete input text with its explicit glyph selections.
-/// The underlying query cache is keyed by both text and those selections.
-- (nullable GARawScanResult *)rawScanContent:(NSString *)content
-                                  selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                                   cancelled:(BOOL (^_Nullable)(void))cancelled;
-
-/// Applies a full-text result to groups made by GAGroupsForScanResult in place.
-/// Candidates use targetGroupIndex; source ranges already refer to the full text.
-- (BOOL)applyRawResult:(GARawScanResult *)result
-                groups:(NSArray<GACharacterGroup *> *)groups
-             cancelled:(BOOL (^_Nullable)(void))cancelled;
+/// A cancelled scan returns nil. A limited scan returns the verified groups
+/// and marks them incomplete so the next request can retry discovery.
+- (nullable NSArray<GACharacterGroup *> *)scanGroupsForText:(NSString *)text
+                                                 selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                                                 incomplete:(BOOL *)incomplete
+                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
 
 - (nullable NSArray<GAGlyphVariant *> *)variantsForSelection:(GAGlyphSelection *)selection
                                                    cancelled:(BOOL (^_Nullable)(void))cancelled;
