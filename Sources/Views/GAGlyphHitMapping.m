@@ -65,24 +65,28 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         }
         previousEnd = end;
     }
-    NSMutableArray *atoms = [NSMutableArray array];
-    NSMutableIndexSet *missingSources = [NSMutableIndexSet indexSet];
+    NSUInteger displayLength = sourceIndices ? sourceIndices.count : sourceText.length;
+    NSMutableArray *atoms = [NSMutableArray arrayWithCapacity:hits.count];
+    NSMutableIndexSet *missingSources = nil;
     for (GAGlyphLayoutRun *display in hits) {
-        if (!display.range.length || NSMaxRange(display.range) > sourceIndices.count)
-            continue;
-        NSUInteger first = NSUIntegerMax, last = 0;
-        for (NSUInteger i = display.range.location; i < NSMaxRange(display.range); i++) {
-            NSUInteger source = sourceIndices[i].unsignedIntegerValue;
-            if (source == NSNotFound) continue;
-            first = MIN(first, source);
-            last = MAX(last, source);
+        NSRange span = display.range;
+        if (!span.length || span.location >= displayLength || span.length > displayLength - span.location) continue;
+        NSUInteger first = span.location, last = NSMaxRange(span) - 1;
+        if (sourceIndices) {
+            first = NSUIntegerMax;
+            last = 0;
+            for (NSUInteger i = span.location; i < NSMaxRange(span); i++) {
+                NSUInteger source = sourceIndices[i].unsignedIntegerValue;
+                if (source == NSNotFound) continue;
+                first = MIN(first, source);
+                last = MAX(last, source);
+            }
+            if (first == NSUIntegerMax || last >= sourceText.length) continue;
         }
-        if (first == NSUIntegerMax || last >= sourceText.length)
-            continue;
         uint32_t scalar;
-        NSRange firstScalar = GAUnicodeScalarRangeAtIndex(sourceText, first, &scalar);
-        NSRange lastScalar = GAUnicodeScalarRangeAtIndex(sourceText, last, &scalar);
-        NSRange component = NSUnionRange(firstScalar, lastScalar);
+        NSRange component = GAUnicodeScalarRangeAtIndex(sourceText, first, &scalar);
+        if (last >= NSMaxRange(component))
+            component = NSUnionRange(component, GAUnicodeScalarRangeAtIndex(sourceText, last, &scalar));
         NSRange range = [sourceText rangeOfComposedCharacterSequencesForRange:component];
         NSUInteger start = 0, end = atomicRanges.count;
         if (indexed) {
@@ -103,7 +107,10 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         // needs their display-space ranges after this source mapping.
         display.range = display.missing ? component : range;
         display.leadingRange = component;
-        if (display.missing) [missingSources addIndexesInRange:component];
+        if (display.missing) {
+            if (!missingSources) missingSources = [NSMutableIndexSet indexSet];
+            [missingSources addIndexesInRange:component];
+        }
         [atoms addObject:display];
     }
     BOOL ordered = YES;
@@ -112,7 +119,7 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         NSRange range = hit.range, component = hit.leadingRange;
         // A visible .notdef owns its exact source. Neighboring native glyphs
         // must not expand across it merely because they share a grapheme.
-        if (!hit.missing && ![missingSources intersectsIndexesInRange:component]) {
+        if (missingSources && !hit.missing && ![missingSources intersectsIndexesInRange:component]) {
             NSUInteger start = range.location, end = NSMaxRange(range);
             NSUInteger before = [missingSources indexLessThanIndex:component.location];
             NSUInteger after = [missingSources indexGreaterThanOrEqualToIndex:NSMaxRange(component)];
