@@ -15,6 +15,8 @@
 // Let AppKit decode the current archive. Never substitute a cached copy for an
 // unreadable archive. Other collection stores use the normal named lookup.
 + (NSFontCollection *)collectionNamed:(NSString *)name {
+    // Leave older Font Book archives to the system that created them.
+    if (!@available(macOS 15.0, *)) return [NSFontCollection fontCollectionWithName:name];
     if (![name containsString:@"/"]) {
         NSURL *library = [NSFileManager.defaultManager URLsForDirectory:NSLibraryDirectory inDomains:NSUserDomainMask].firstObject;
         NSURL *folder = [library URLByAppendingPathComponent:@"FontCollections" isDirectory:YES];

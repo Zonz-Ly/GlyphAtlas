@@ -407,7 +407,18 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         session = [self beginDraggingSessionWithItems:@[item] gesture:press source:self];
     else
         session = [self beginDraggingSessionWithItems:@[item] event:self.mouseDownEvent source:self];
-    if (session) [self.owner beginRowDrag:path];
+    if (!session) return;
+    [self.owner beginRowDrag:path];
+    if (!@available(macOS 15.0, *)) {
+        // Older AppKit can wait for the first mouse drag before showing the
+        // lift. Give the local drag loop one update at the original position.
+        if (!(NSEvent.pressedMouseButtons & 1)) return;
+        NSEvent *drag = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged location:point
+            modifierFlags:NSEvent.modifierFlags timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:self.window.windowNumber context:nil eventNumber:self.mouseDownEvent.eventNumber
+            clickCount:self.mouseDownEvent.clickCount pressure:self.mouseDownEvent.pressure];
+        [self.window postEvent:drag atStart:NO];
+    }
 }
 
 - (void)mouseDown:(NSEvent *)event {

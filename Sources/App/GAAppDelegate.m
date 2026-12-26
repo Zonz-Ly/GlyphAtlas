@@ -202,7 +202,6 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"FontFeatures": @"textformat",
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
-                @"newCollectionWindow:": @"macwindow.badge.plus",
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveFromCollection": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
@@ -415,9 +414,16 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 - (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
             from:(NSWindowController<GAPreviewColorTarget> *)source {
+    [self readURLs:urls savedCollection:collection addingTo:target at:insertion from:source collectionPanel:nil];
+}
+
+- (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
+        addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
+            from:(NSWindowController<GAPreviewColorTarget> *)source collectionPanel:(NSOpenPanel *)panel {
     BOOL reuseWindow = target != nil;
     // Keep the reader independent of windows and of renames on the main thread.
-    NSScreen *screen = source.window.screen;
+    BOOL fromPanelButton = panel != nil;
+    NSScreen *screen = panel.screen ?: source.window.screen;
     NSDictionary *colors = reuseWindow ? nil : (source ?: self.activeMainWindowController).previewColors.representation;
     NSArray *references = collection.snapshot[@"fonts"];
     __weak GAComparisonWindowController *weakTarget = target;
@@ -429,7 +435,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         GAComparisonWindowController *destination = weakTarget;
         if (collection.deleted) return;
         if (reuseWindow && ![self.comparisons containsObject:destination]) return;
-        if (batch.choices.count || collection.empty) {
+        BOOL emptyFolder = fromPanelButton && batch.failure == GAFontBatchEmptyFolder;
+        if (batch.choices.count || collection.empty || emptyFolder) {
             // A folder can yield a single face and open a regular font window.
             // Record only a directly requested file, regardless of the destination.
             GAFontChoice *first = batch.choices.firstObject;
@@ -438,10 +445,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
             if (!reuseWindow) {
                 // The source display may have disconnected during the read.
                 NSScreen *display = screen && ![NSScreen.screens containsObject:screen] ? NSScreen.mainScreen : screen;
-                if (batch.compare) {
-                    NSDictionary *settings = collection ? @{@"savedCollection":collection} : nil;
-                    if (!collection && urls.count == 1)
-                        settings = @{@"sourceName":GAComparisonSourceName(urls.firstObject, batch.choices)};
+                if (batch.compare || fromPanelButton) {
+                    NSMutableDictionary *settings = [NSMutableDictionary dictionary];
+                    if (collection) settings[@"savedCollection"] = collection;
+                    else if (first && urls.count == 1)
+                        settings[@"sourceName"] = GAComparisonSourceName(urls.firstObject, batch.choices);
+                    if (fromPanelButton) settings[@"fromPanelButton"] = @YES;
                     destination = [self openComparison:batch.choices settings:settings colors:colors onScreen:display];
                 } else {
                     [self openChoice:first text:nil hit:nil comparisonColors:nil onScreen:display recordRecent:singleFile];
@@ -452,7 +461,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
                 if (GAFontURLIsFont(source)) [self noteRecentFontURL:source];
             }
         }
-        if (batch.failure == GAFontBatchNoFailure) return;
+        if (batch.failure == GAFontBatchNoFailure || emptyFolder) return;
         NSAlert *alert = GAFontBatchAlert(batch, urls.count == 1 ? urls.firstObject : nil, collection, reuseWindow);
         if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
         else [alert runModal];
@@ -584,10 +593,18 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self showFontOpenPanelAddingTo:nil directory:nil restoringFrame:nil];
 }
 
-- (void)newCollectionWindow:(id)sender {
-    NSScreen *screen = NSApp.keyWindow.screen;
-    if (!self.panelDestination) [self.openPanel cancel:nil];
-    [self openComparison:@[] settings:nil colors:nil onScreen:screen];
+- (void)openCollectionWindow:(NSButton *)sender {
+    NSOpenPanel *panel = self.openPanel;
+    if (!panel || self.panelDestination) return;
+    // Capture the selection before dismissing the panel. Virtual locations
+    // such as Recents may have neither a selection nor a directory URL.
+    NSArray<NSURL *> *urls = panel.URLs;
+    if (!urls.count && panel.directoryURL.isFileURL) urls = @[panel.directoryURL];
+    NSScreen *screen = panel.screen;
+    if (urls.count)
+        [self readURLs:urls savedCollection:nil addingTo:nil at:nil from:nil collectionPanel:panel];
+    [panel cancel:nil];
+    if (!urls.count) [self openComparison:@[] settings:nil colors:nil onScreen:screen];
 }
 
 // App Exposé and the File menu can supply the selection instead of the panel.
@@ -615,12 +632,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [accessory setViews:buttons inGravity:adding ? NSStackViewGravityCenter : NSStackViewGravityLeading];
     if (!adding) {
         NSButton *create = [NSButton buttonWithTitle:NSLocalizedString(@"Open Collection Window", @"Open panel button")
-            target:self action:@selector(newCollectionWindow:)];
+            target:self action:@selector(openCollectionWindow:)];
         [accessory addView:create inGravity:NSStackViewGravityTrailing];
     }
     accessory.autoresizingMask = NSViewWidthSizable;
     accessory.spacing = 8;
-    accessory.edgeInsets = NSEdgeInsetsMake(8, 0, 8, 0);
+    accessory.edgeInsets = NSEdgeInsetsMake(8, 20, 8, 20);
     [accessory setFrameSize:accessory.fittingSize];
     return accessory;
 }
@@ -644,8 +661,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     }
     if (@available(macOS 26.0, *)) panel.animationBehavior = NSWindowAnimationBehaviorNone;
     panel.allowsMultipleSelection = YES;
-    panel.canChooseDirectories = YES;
     panel.allowedContentTypes = GAFontContentTypes();
+    panel.canChooseDirectories = YES;
     if (directory) panel.directoryURL = directory;
     self.openPanel = panel;
     __block id positionObserver = nil;
@@ -1448,8 +1465,6 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     NSMenu *fileMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"File", @"File")];
     fileItem.submenu = fileMenu;
 
-    GAAddMenuItem(fileMenu, NSLocalizedString(@"New Collection Window", @"Open a blank collection window"),
-        @selector(newCollectionWindow:), @"", self);
     NSMenuItem *open = GAAddMenuItem(fileMenu, NSLocalizedString(@"Open…", @"Open font"),
         @selector(openFont:), @"o", self);
     GAAddHiddenShortcut(open, @"n");
@@ -2199,7 +2214,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
     // Application-level commands do not require an open font window.
-    if (action == @selector(showHelp:) || action == @selector(openFont:) || action == @selector(newCollectionWindow:) ||
+    if (action == @selector(showHelp:) || action == @selector(openFont:) ||
         action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:)) return YES;
     if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
     if (action == @selector(copyToFontBook:)) return self.fontCopyWindowController != nil;

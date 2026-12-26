@@ -135,7 +135,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSWindow *previous = source.window ?: GAFrontComparisonWindow(display);
     // Open saved collections and blank windows with the sidebar. A file batch
     // may resolve to just one face, so its count cannot identify Current Font.
-    BOOL hidden = source ? source.sidebarHidden : choices.count && !collection;
+    BOOL hidden = source ? source.sidebarHidden : choices.count && !collection && ![settings[@"fromPanelButton"] boolValue];
     BOOL fitToFonts = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
     CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
     width = MIN(GAMaximumSidebarWidth, MAX(GAMinimumSidebarWidth, width));
