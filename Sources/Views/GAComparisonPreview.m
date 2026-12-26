@@ -212,22 +212,34 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     }
 }
 
-static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14;
-static const CGFloat GAPreviewSide = 16;
+static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14, GALabelGap = -14;
+static const CGFloat GAPreviewStart = GALabelHeight + GALabelGap, GAPreviewEnd = 16, GAPreviewSide = 16;
 static const CGFloat GAPinSize = 10, GAPinGap = 4;
 
+static CGFloat GALabelInset(BOOL vertical) {
+    // Optical correction for the vertical title on the right.
+    return (GALabelHeight - GALabelLineHeight) / 2 + (vertical ? 1 : 0);
+}
+
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
-    // The preview starts at the title's leading edge and fills the entire depth.
-    return vertical ? NSMakeSize(depth, length) : NSMakeSize(length, depth);
+    CGFloat across = GAPreviewStart + depth + GAPreviewEnd;
+    return vertical ? NSMakeSize(across, length) : NSMakeSize(length, across);
 }
 
 + (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical {
-    NSRect area = [self contentRectForFrame:(NSRect){NSZeroPoint, size} vertical:vertical];
-    return NSMakeSize(MAX(1, NSWidth(area)), MAX(1, NSHeight(area)));
+    NSSize padding = [self itemSizeForLength:2 * GAPreviewSide depth:0 vertical:vertical];
+    return NSMakeSize(MAX(1, size.width - padding.width), MAX(1, size.height - padding.height));
 }
 
 + (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical {
-    return NSInsetRect(frame, vertical ? 0 : GAPreviewSide, vertical ? GAPreviewSide : 0);
+    // Count both the title and the preview when checking visibility.
+    CGFloat start = MIN(GALabelInset(vertical), GAPreviewStart);
+    if (vertical) {
+        return NSMakeRect(NSMinX(frame) + GAPreviewEnd, NSMinY(frame) + GAPreviewSide,
+                          NSWidth(frame) - GAPreviewEnd - start, NSHeight(frame) - 2 * GAPreviewSide);
+    }
+    return NSMakeRect(NSMinX(frame) + GAPreviewSide, NSMinY(frame) + start,
+                      NSWidth(frame) - 2 * GAPreviewSide, NSHeight(frame) - start - GAPreviewEnd);
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
@@ -257,8 +269,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     CGFloat prefix = pinned ? GAPinSize + GAPinGap : 0;
     CGFloat length = MAX(1, (vertical ? area.height : area.width) - prefix);
     [self showLabelForSample:sample vertical:vertical length:length colors:colors];
-    CGFloat inset = (GALabelHeight - GALabelLineHeight) / 2;
-    if (vertical) inset += 1; // Optical inset of the vertical title on the right.
+    CGFloat inset = GALabelInset(vertical);
     _label.frame = vertical
         ? NSMakeRect(size.width - inset - GALabelLineHeight, GAPreviewSide + prefix, GALabelLineHeight, length)
         : NSMakeRect(GAPreviewSide + prefix, inset, length, GALabelLineHeight);
@@ -285,10 +296,10 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, (across - extent) / 2) - _preview.metricStart;
     // Leave room for the native line box even when it exceeds the metric box.
-    CGFloat span = MAX(1, across - offset);
+    CGFloat span = MAX(1, across + GAPreviewEnd - offset);
     _preview.frame = vertical
         ? NSMakeRect(0, GAPreviewSide, span, area.height)
-        : NSMakeRect(GAPreviewSide, offset, area.width, span);
+        : NSMakeRect(GAPreviewSide, GAPreviewStart + offset, area.width, span);
     _preview.needsDisplay = YES;
 }
 
