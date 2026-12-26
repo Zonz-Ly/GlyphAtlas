@@ -66,7 +66,6 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.previewColors = [[GAPreviewColors alloc] init];
-    ((GADetailContainerView *)self.view).previewColors = self.previewColors;
 
     self.boundingBoxView = [[GABoundingBoxView alloc] initWithFrame:NSZeroRect];
     self.boundingBoxView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -81,7 +80,6 @@
     self.multiScrollView.hasVerticalScroller = YES;
     self.multiScrollView.hasHorizontalScroller = YES;
     self.multiScrollView.autohidesScrollers = YES;
-    self.multiScrollView.backgroundColor = [self.previewColors colorForRole:GAPreviewColorBackground];
     self.multiScrollView.automaticallyAdjustsContentInsets = NO;
     [self.view addSubview:self.multiScrollView];
 
@@ -96,9 +94,7 @@
         scrollView.contentView.postsBoundsChangedNotifications = YES;
         scrollView.documentView.postsFrameChangedNotifications = YES;
     }
-    self.boundingBoxView.previewColors = self.previewColors;
-    self.multiView.previewColors = self.previewColors;
-    [self.allGlyphsView applyPreviewColors:self.previewColors];
+    [self refreshPreviewColors];
 
     // Tahoe extends this container beneath the sidebar. Only its background
     // fills that region; glyph geometry stays in the unobscured right pane.

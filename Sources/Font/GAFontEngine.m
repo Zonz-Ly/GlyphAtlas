@@ -239,17 +239,17 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
 }
 
 - (GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID cancelled:(BOOL (^)(void))cancelled {
-    if (cancelled && cancelled()) return nil;
+    if (cancelled()) return nil;
     GAGlyphVariant *variant = [GAGlyphVariant new];
     variant.fontBox = self.fontBox;
     variant.glyphIDs = @[glyphID];
     [self decorateVariant:variant];
     for (NSString *tag in self.glyphFeatureTags) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         NSIndexSet *outputs = [self glyphOutputsForFeatureTag:tag cancelled:cancelled];
         if ([outputs containsIndex:glyphID.unsignedIntegerValue]) [variant addFeatureSources:@[tag]];
     }
-    return cancelled && cancelled() ? nil : variant;
+    return cancelled() ? nil : variant;
 }
 
 #pragma mark - Font substitution discovery
@@ -315,7 +315,7 @@ static NSArray<GACharacterGroup *> *GASourceGroups(NSString *text, NSArray<GASub
     NSMutableArray<GACharacterGroup *> *groups = [NSMutableArray array];
     for (GASubstitutionMatch *match in matches) {
         if (!match.base) break;
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         [groups addObject:GASourceGroup(text, match.sourceRange)];
     }
     // Base matches form a sorted, disjoint prefix. Add missing composed characters.
@@ -325,10 +325,9 @@ static NSArray<GACharacterGroup *> *GASourceGroups(NSString *text, NSArray<GASub
     [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
                              options:NSStringEnumerationByComposedCharacterSequences |
                                      NSStringEnumerationSubstringNotRequired
-                          usingBlock:^(NSString *substring, NSRange range, NSRange enclosingRange, BOOL *stop) {
-        (void)substring;
-        (void)enclosingRange;
-        if (cancelled && cancelled()) {
+                          usingBlock:^(__unused NSString *substring, NSRange range,
+                                       __unused NSRange enclosingRange, BOOL *stop) {
+        if (cancelled()) {
             interrupted = YES;
             *stop = YES;
             return;
@@ -341,8 +340,7 @@ static NSArray<GACharacterGroup *> *GASourceGroups(NSString *text, NSArray<GASub
     if (interrupted) return nil;
     if (groups.count != rootCount) {
         [groups sortUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
-            return a.textRange.location < b.textRange.location ? NSOrderedAscending
-                 : a.textRange.location > b.textRange.location ? NSOrderedDescending : NSOrderedSame;
+            return GACompareSourceStarts(a.textRange, b.textRange);
         }];
     }
     return groups;
@@ -392,7 +390,7 @@ static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSR
     NSUInteger target = NSNotFound;
     BOOL ligature = NO;
     for (GASubstitutionMatch *match in matches) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         NSRange range = match.sourceRange;
         if (!range.length || NSMaxRange(range) > text.length) continue;
         if (!NSEqualRanges(range, previous)) {
@@ -449,7 +447,7 @@ static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSR
         }
     }
     for (NSUInteger i = 0; i < groups.count; i++) groups[i].variants = lists[i];
-    return cancelled && cancelled() ? nil : [groups copy];
+    return cancelled() ? nil : [groups copy];
 }
 
 - (NSArray<NSString *> *)glyphFeatureTags {
@@ -473,7 +471,7 @@ static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSR
         return nil;
     NSMutableArray *variants = [NSMutableArray array];
     for (GASubstitutionMatch *match in matches) {
-        if (cancelled && cancelled())
+        if (cancelled())
             return nil;
         GAGlyphVariant *variant = [self variantForMatch:match content:selection.sourceText
                                              ligature:NO cancelled:cancelled];

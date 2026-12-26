@@ -115,6 +115,10 @@ NS_INLINE BOOL GAModifiersAre(NSEventModifierFlags modifiers,
     return (modifiers & mask) == expected;
 }
 
+NS_INLINE NSControlStateValue GACheckmark(BOOL selected) {
+    return selected ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
 /// Mouse-down events that open a contextual menu.
 NS_INLINE BOOL GAEventIsContextClick(NSEvent *event) {
     return event.type == NSEventTypeRightMouseDown ||

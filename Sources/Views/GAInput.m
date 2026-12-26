@@ -217,8 +217,7 @@ static void GAEnumerateLineBreakMarkers(NSAttributedString *text,
   NSString *string = text.string;
   [text enumerateAttribute:GALineBreakAttributeName
                    inRange:NSMakeRange(0, text.length) options:0
-                usingBlock:^(id value, NSRange range, BOOL *stop) {
-    (void)stop;
+                usingBlock:^(id value, NSRange range, __unused BOOL *stop) {
     if (!value) return;
     unichar separator = [value unsignedShortValue];
     unichar marker = GAInputSeparatorMarker(separator);
@@ -382,8 +381,7 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   NSMutableDictionary<NSValue *, NSNumber *> *sourceIDs = [NSMutableDictionary dictionary];
   [self.textStorage enumerateAttribute:GANavigationSourceIDAttributeName
       inRange:NSMakeRange(0, self.textStorage.length) options:0
-      usingBlock:^(NSNumber *sourceID, NSRange range, BOOL *stop) {
-        (void)stop;
+      usingBlock:^(NSNumber *sourceID, NSRange range, __unused BOOL *stop) {
         if (sourceID) sourceIDs[[NSValue valueWithRange:range]] = sourceID;
       }];
   _pendingSourceIDs = sourceIDs;
@@ -770,8 +768,7 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 static void GACopyInputAttribute(NSAttributedString *source, NSMutableAttributedString *copy,
                                  NSAttributedStringKey key, Class expected) {
   [source enumerateAttribute:key inRange:NSMakeRange(0, source.length) options:0
-      usingBlock:^(id value, NSRange range, BOOL *stop) {
-        (void)stop;
+      usingBlock:^(id value, NSRange range, __unused BOOL *stop) {
         if ([value isKindOfClass:expected]) [copy addAttribute:key value:value range:range];
       }];
 }
@@ -795,8 +792,7 @@ NSMutableAttributedString *GAAnalysisTextFromFieldText(NSAttributedString *field
 NSMutableAttributedString *GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font, NSColor *color) {
   NSMutableAttributedString *model = GAInputCopy(fieldText, GAModelStringFromFieldText(fieldText),
                                                   GAInputTextAttributes(font, color), YES);
-  GAEnumerateLineBreakMarkers(fieldText, ^(NSRange range, unichar separator) {
-    (void)separator;
+  GAEnumerateLineBreakMarkers(fieldText, ^(NSRange range, __unused unichar separator) {
     [model addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor range:range];
   });
   return model;

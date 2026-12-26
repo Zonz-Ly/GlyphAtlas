@@ -14,10 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 - (BOOL)analyzeText:(NSString *)text
          selections:(NSArray<GAGlyphSelectionRun *> *)selections
-          cancelled:(BOOL (^_Nullable)(void))cancelled;
+          cancelled:(BOOL (^)(void))cancelled;
 /// Rebinds metrics without querying substitution rules again.
 - (BOOL)updateFontDocument:(GAFontDocument *)document
-                cancelled:(BOOL (^_Nullable)(void))cancelled;
+                cancelled:(BOOL (^)(void))cancelled;
 @end
 
 #pragma mark - Display groups
@@ -28,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSArray<GACharacterGroup *> * _Nullable
 GABuildDisplayGroups(NSArray<GACharacterGroup *> *groups, NSString *text,
                      NSArray<GAGlyphSelectionRun *> *selections, GAFontDocument *document,
-                     BOOL (^_Nullable cancelled)(void));
+                     BOOL (^cancelled)(void));
 
 #pragma mark - Preview projection
 
@@ -57,7 +57,7 @@ typedef NS_ENUM(NSUInteger, GAMultiGlyphOrigin) {
 - (nullable instancetype)initWithText:(NSString *)text display:(NSArray<GACharacterGroup *> *)display
                           selections:(NSArray<GAGlyphSelectionRun *> *)selections
                    displaySelections:(NSArray<GAGlyphSelectionRun *> *)displaySelections
-                           cancelled:(BOOL (^_Nullable)(void))cancelled NS_DESIGNATED_INITIALIZER;
+                           cancelled:(BOOL (^)(void))cancelled NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 

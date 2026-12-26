@@ -145,8 +145,7 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
     }
     NSColor *color = attributes[NSForegroundColorAttributeName];
     CGFloat stroke = [attributes[NSStrokeWidthAttributeName] doubleValue];
-    return [NSImage imageWithSize:bounds.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
-        (void)rect;
+    return [NSImage imageWithSize:bounds.size flipped:NO drawingHandler:^BOOL(__unused NSRect rect) {
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
         CGContextSaveGState(context);
         CGContextTranslateCTM(context, x, y);
@@ -169,8 +168,7 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 void GAGetAttachmentExtents(NSTextLineFragment *line, CGFloat *top, CGFloat *bottom) {
     *top = *bottom = 0;
     [line.attributedString enumerateAttribute:NSAttachmentAttributeName inRange:line.characterRange options:0
-        usingBlock:^(GAMissingGlyphAttachment *attachment, NSRange range, BOOL *stop) {
-            (void)range; (void)stop;
+        usingBlock:^(GAMissingGlyphAttachment *attachment, __unused NSRange range, __unused BOOL *stop) {
             if (![attachment isKindOfClass:GAMissingGlyphAttachment.class]) return;
             *top = MAX(*top, CGRectGetMaxY(attachment.bounds));
             *bottom = MAX(*bottom, -CGRectGetMinY(attachment.bounds));
@@ -541,8 +539,7 @@ static BOOL GARepairForeignGlyphs(NSMutableAttributedString *display, NSIndexSet
     }
     if (controls.count) {
         GASeedSourceIndices(sourceIndices, display.length);
-        [controls enumerateRangesWithOptions:NSEnumerationReverse usingBlock:^(NSRange range, BOOL *stop) {
-            (void)stop;
+        [controls enumerateRangesWithOptions:NSEnumerationReverse usingBlock:^(NSRange range, __unused BOOL *stop) {
             [sourceIndices removeObjectsInRange:range];
             [display deleteCharactersInRange:range];
         }];

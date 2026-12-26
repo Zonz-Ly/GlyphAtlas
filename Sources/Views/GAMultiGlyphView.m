@@ -213,8 +213,6 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 
 @interface GAMultiGlyphView () <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
-- (nullable GAGlyphLayoutRun *)glyphHitAtPoint:(NSPoint)point;
-- (BOOL)getRect:(NSRect *)rect forGlyphHit:(GAGlyphLayoutRun *)hit atPoint:(NSPoint)point;
 @property (nonatomic, strong) GAMultiTextView *textView;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSArray<NSNumber *> *displaySourceIndices;
@@ -420,8 +418,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
         [storage beginEditing];
         [storage enumerateAttribute:NSForegroundColorAttributeName
                             inRange:NSMakeRange(0, storage.length) options:0
-                         usingBlock:^(id value, NSRange range, BOOL *stop) {
-            (void)stop;
+                         usingBlock:^(id value, NSRange range, __unused BOOL *stop) {
             if (value) [storage addAttribute:NSForegroundColorAttributeName value:color range:range];
         }];
         [storage endEditing];
@@ -574,10 +571,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
             (__bridge NSString *)kCTFontOpenTypeFeatureTag:tag,
             (__bridge NSString *)kCTFontOpenTypeFeatureValue:@0}];
     }
-    CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)@{
-        (__bridge NSString *)kCTFontFeatureSettingsAttribute:settings});
-    self.sourceGlyphFont = CFBridgingRelease(CTFontCreateCopyWithAttributes((__bridge CTFontRef)font, 0, NULL, descriptor));
-    CFRelease(descriptor);
+    self.sourceGlyphFont = CFBridgingRelease(GACopyFontWithFeatureSettings((__bridge CTFontRef)font, 0, settings));
     self.sourceGlyphBaseFont = font;
     return self.sourceGlyphFont;
 }
@@ -965,8 +959,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     NSPoint origin = self.textView.textContainerOrigin;
     [layout enumerateTextSegmentsInRange:range type:NSTextLayoutManagerSegmentTypeStandard
         options:adjustment ? 0 : NSTextLayoutManagerSegmentOptionsRangeNotRequired
-        usingBlock:^BOOL(NSTextRange *segment, CGRect frame, CGFloat baseline, NSTextContainer *container) {
-            (void)baseline; (void)container;
+        usingBlock:^BOOL(NSTextRange *segment, CGRect frame, __unused CGFloat baseline, __unused NSTextContainer *container) {
             if (adjustment && !adjustment(segment, &frame))
                 return YES;
             NSRect candidate = [self convertRect:NSOffsetRect(frame, origin.x, origin.y) fromView:self.textView];
@@ -992,8 +985,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     NSMutableDictionary<NSValue *, NSMutableIndexSet *> *lines = [NSMutableDictionary dictionary];
     [layout enumerateTextSegmentsInRange:layout.documentRange type:NSTextLayoutManagerSegmentTypeStandard
         options:0
-        usingBlock:^BOOL(NSTextRange *segment, CGRect frame, CGFloat baseline, NSTextContainer *container) {
-            (void)baseline; (void)container;
+        usingBlock:^BOOL(NSTextRange *segment, CGRect frame, __unused CGFloat baseline, __unused NSTextContainer *container) {
             NSInteger first = [content offsetFromLocation:start toLocation:segment.location];
             NSInteger end = [content offsetFromLocation:start toLocation:segment.endLocation];
             if (first < 0 || end <= first || (NSUInteger)end > length) return YES;

@@ -67,6 +67,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 
 @implementation GAComparisonWindow
+- (GAComparisonWindowController *)owner { return (id)self.windowController; }
+
 - (NSDragOperation)textDropOperation:(id<NSDraggingInfo>)sender {
     // Finder also supplies names as strings. Never turn an unsupported file
     // or a comparison row into preview text.
@@ -74,8 +76,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (![types containsObject:NSPasteboardTypeString] || [types containsObject:NSPasteboardTypeFileURL] ||
         [types containsObject:GAComparisonDragType] || !(sender.draggingSourceOperationMask & NSDragOperationCopy))
         return NSDragOperationNone;
-    GAComparisonWindowController *owner = (id)self.windowController;
-    return [owner.list containsPreviewPoint:sender.draggingLocation] ? NSDragOperationCopy : NSDragOperationNone;
+    return [self.owner.list containsPreviewPoint:sender.draggingLocation] ? NSDragOperationCopy : NSDragOperationNone;
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
@@ -84,8 +85,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // Keep the destination stable through the drop, even without an insertion line.
     if (!self.receivingCopy) {
         self.receivingCopy = YES;
-        GAComparisonWindowController *owner = (id)self.windowController;
-        owner.loadDeferrals++;
+        self.owner.loadDeferrals++;
     }
     return [self draggingUpdated:sender];
 }
@@ -94,7 +94,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!self.receivingCopy) return [self textDropOperation:sender];
     if (GAIsComparisonTransfer(sender, self))
         [[(GAComparisonList *)sender.draggingSource owner] updateDragSourceForShift];
-    GAComparisonWindowController *owner = (id)self.windowController;
+    GAComparisonWindowController *owner = self.owner;
     if (owner.latestSwitchIndex == NSNotFound) {
         [owner scrollOverPinAtLocation:sender.draggingLocation];
         [owner updateInsertionLine:sender];
@@ -108,9 +108,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
     if (!self.receivingCopy) return;
     self.receivingCopy = NO;
-    GAComparisonWindowController *owner = (id)self.windowController;
-    [owner updateInsertionLine:nil];
-    [owner resumeFontLoads];
+    [self.owner updateInsertionLine:nil];
+    [self.owner resumeFontLoads];
 }
 
 - (void)draggingEnded:(id<NSDraggingInfo>)sender {
@@ -119,16 +118,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     NSDragOperation operation = [self draggingUpdated:sender];
-    if (!self.receivingCopy) {
-        GAComparisonWindowController *owner = (id)self.windowController;
-        return operation == NSDragOperationCopy && [owner appendTextFromPasteboard:sender.draggingPasteboard];
-    }
+    if (!self.receivingCopy)
+        return operation == NSDragOperationCopy && [self.owner appendTextFromPasteboard:sender.draggingPasteboard];
     BOOL accepted;
     if (GAIsComparisonTransfer(sender, self)) {
-        GAComparisonWindowController *owner = (id)self.windowController;
         GAFontChoice *choice = [(GAComparisonList *)sender.draggingSource owner].draggedSample.choice;
         accepted = choice != nil;
-        if (choice) [owner insertChoices:@[choice] at:owner.dropInsertion];
+        if (choice) [self.owner insertChoices:@[choice] at:self.owner.dropInsertion];
     } else {
         accepted = [super performDragOperation:sender];
     }
@@ -139,7 +135,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (BOOL)handleListKeyEvent:(NSEvent *)event {
     // Keep both the preview input and inline renaming in the native field editor.
     if ([self.firstResponder isKindOfClass:NSText.class]) return NO;
-    GAComparisonWindowController *owner = (id)self.windowController;
+    GAComparisonWindowController *owner = self.owner;
     if (owner.sidebarHidden && self.firstResponder != owner.list) return NO;
     if (event.keyCode == 49 && GAModifiersAre(event.modifierFlags, 0)) {
         if (!event.isARepeat)
@@ -162,7 +158,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)sendEvent:(NSEvent *)event {
-    GAComparisonWindowController *owner = (id)self.windowController;
+    GAComparisonWindowController *owner = self.owner;
     if (event.type == NSEventTypeKeyDown && [self handleListKeyEvent:event]) return;
     if (event.type == NSEventTypeKeyUp && event.keyCode == 49 && owner.comparisonSample) {
         [owner endComparison];
@@ -548,6 +544,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return [self menuAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
 }
 
+static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id target, GAComparisonSample *sample) {
+    NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:@""];
+    item.target = target;
+    item.representedObject = sample;
+    return item;
+}
+
 - (NSMenu *)menuAtPoint:(NSPoint)point {
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
     GAComparisonSample *sample = [self sampleAtPath:path];
@@ -557,42 +560,30 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         BOOL pinned = state != GAComparisonPinNone;
         NSString *title = pinned ? NSLocalizedString(@"Unpin", @"Unpin reference font")
                                  : NSLocalizedString(@"Pin", @"Pin reference font");
-        NSMenuItem *pin = [menu addItemWithTitle:title action:@selector(pinSample:) keyEquivalent:@""];
-        pin.target = self.owner;
-        pin.representedObject = sample;
+        NSMenuItem *pin = GAAddRowItem(menu, title, @selector(pinSample:), self.owner, sample);
         if (pinned) pin.identifier = @"UnpinComparisonFont";
-        NSMenuItem *copy = [menu addItemWithTitle:NSLocalizedString(@"Copy Font", @"Copy one comparison font")
-            action:@selector(copyClickedSample:) keyEquivalent:@""];
-        copy.target = self;
-        copy.representedObject = sample;
+        GAAddRowItem(menu, NSLocalizedString(@"Copy Font", @"Copy one comparison font"),
+            @selector(copyClickedSample:), self, sample);
     }
     if ([self.owner canPasteIncludingText:NO]) {
         // A queued switch can replace the displayed rows before the paste lands.
         GAComparisonSample *anchor = self.owner.latestSwitchIndex == NSNotFound ? sample : nil;
         NSString *title = anchor ? NSLocalizedString(@"Paste After", @"Paste fonts after this comparison row")
                                  : NSLocalizedString(@"Paste", @"Paste");
-        NSMenuItem *paste = [menu addItemWithTitle:title action:@selector(pasteFonts:) keyEquivalent:@""];
-        paste.target = self;
-        paste.representedObject = anchor;
+        GAAddRowItem(menu, title, @selector(pasteFonts:), self, anchor);
     }
     if (path) {
         if (state != GAComparisonPinTemporary) {
             NSString *title = NSLocalizedString(@"Remove from Collection", @"Remove a font from the collection only");
-            NSMenuItem *remove = [menu addItemWithTitle:title
-                action:@selector(removeClickedSample:) keyEquivalent:@""];
-            remove.target = self;
-            remove.representedObject = sample;
-            remove.identifier = @"RemoveFromCollection";
+            GAAddRowItem(menu, title, @selector(removeClickedSample:), self, sample).identifier = @"RemoveFromCollection";
         }
-        NSMenuItem *reveal = [menu addItemWithTitle:NSLocalizedString(@"Show in Finder", @"Reveal font file")
-            action:@selector(revealSample:) keyEquivalent:@""];
-        reveal.target = self;
-        reveal.representedObject = sample;
+        GAAddRowItem(menu, NSLocalizedString(@"Show in Finder", @"Reveal font file"),
+            @selector(revealSample:), self, sample);
     }
     if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *vertical = GAAddVerticalLayoutItem(menu, self.owner);
     vertical.representedObject = sample;
-    vertical.state = self.owner.vertical ? NSControlStateValueOn : NSControlStateValueOff;
+    vertical.state = GACheckmark(self.owner.vertical);
     GAApplyMenuItemImages(menu);
     return menu;
 }

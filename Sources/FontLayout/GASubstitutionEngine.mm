@@ -1,6 +1,7 @@
 #import "GASubstitutionEngine.h"
 #import "Font/GAGlyphSelection.h"
 #import "Font/GAICU.h"
+#import "Font/GASourceRanges.h"
 #import "GAAAT.h"
 #import "GACmap.h"
 #import "GAOpenType.h"
@@ -55,7 +56,7 @@ struct Domain {
     size_t sharedSchedule = 0;
     bool lastUseOfSchedule = false;
 };
-static std::optional<std::vector<double>> normalizedAxes(View fvar, View avar, NSDictionary *coordinates) {
+std::optional<std::vector<double>> normalizedAxes(View fvar, View avar, NSDictionary *coordinates) {
     std::map<Tag, double> values;
     for (NSNumber *axis in coordinates)
         values[axis.unsignedIntValue] = [coordinates[axis] doubleValue];
@@ -1314,7 +1315,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                                       selections:(NSArray<GAGlyphSelectionRun *> *)selections
                                       incomplete:(BOOL *)incomplete
                                        cancelled:(BOOL (^)(void))cancelled {
-    if (incomplete) *incomplete = NO;
+    *incomplete = NO;
     if (cancelled && cancelled())
         return nil;
     if (!text.length)
@@ -1334,7 +1335,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                     : std::make_shared<const ParagraphCache>(std::move(*nextParagraphs));
             }
         }
-        if (incomplete) *incomplete = didExhaust;
+        *incomplete = didExhaust;
         return matches;
     } catch (const QueryCancelled &) {
         return nil;
@@ -1384,34 +1385,31 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
         NSArray *key = @[label, @(branch)];
         if (NSIndexSet *cached = [self.program.glyphOutputCache objectForKey:key])
             return cached;
+        const size_t glyphCount = CTFontGetGlyphCount(_font);
+        NSMutableIndexSet *glyphs = [NSMutableIndexSet indexSet];
         if (!label.length) {
-            NSMutableIndexSet *unfeatured = [NSMutableIndexSet indexSetWithIndexesInRange:
-                NSMakeRange(0, CTFontGetGlyphCount(_font))];
+            [glyphs addIndexesInRange:NSMakeRange(0, glyphCount)];
             for (NSString *feature in self.glyphFeatureTags) {
                 NSIndexSet *outputs = [self glyphOutputsForFeatureTag:feature cancelled:cancelled];
                 if (!outputs) return nil;
-                [unfeatured removeIndexes:outputs];
+                [glyphs removeIndexes:outputs];
             }
-            cancellation.check();
-            NSIndexSet *result = [unfeatured copy];
-            [self.program.glyphOutputCache setObject:result forKey:key];
-            return result;
-        }
-        const char *name = label.UTF8String;
-        if (!name)
-            return [NSIndexSet indexSet];
-        std::vector<bool> outputs(std::min<size_t>(CTFontGetGlyphCount(_font), 65536));
-        if (openType) {
-            r.gsub.collectFeatureOutputs(tag(name), branch, r.gdef, outputs, &cancellation);
         } else {
-            auto entry = r.outputSelectors.find(name);
-            if (entry != r.outputSelectors.end())
-                r.aat.collectFeatureOutputs(entry->second, outputs, &cancellation);
+            const char *name = label.UTF8String;
+            if (!name)
+                return glyphs;
+            std::vector<bool> outputs(std::min<size_t>(glyphCount, 65536));
+            if (openType) {
+                r.gsub.collectFeatureOutputs(tag(name), branch, r.gdef, outputs, &cancellation);
+            } else {
+                auto entry = r.outputSelectors.find(name);
+                if (entry != r.outputSelectors.end())
+                    r.aat.collectFeatureOutputs(entry->second, outputs, &cancellation);
+            }
+            for (size_t i = 0; i < outputs.size(); ++i)
+                if (outputs[i])
+                    [glyphs addIndex:i];
         }
-        NSMutableIndexSet *glyphs = [NSMutableIndexSet indexSet];
-        for (size_t i = 0; i < outputs.size(); ++i)
-            if (outputs[i])
-                [glyphs addIndex:i];
         cancellation.check();
         NSIndexSet *result = [glyphs copy];
         [self.program.glyphOutputCache setObject:result forKey:key];
@@ -1609,8 +1607,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                 [seedRuns addObject:seed];
                 [seedRuns sortUsingComparator:^NSComparisonResult(GAGlyphSelectionRun *a,
                                                                    GAGlyphSelectionRun *b) {
-                    return a.range.location < b.range.location ? NSOrderedAscending
-                         : a.range.location > b.range.location ? NSOrderedDescending : NSOrderedSame;
+                    return GACompareSourceStarts(a.range, b.range);
                 }];
                 for (const auto &run : prepareText(query.text, r.cmap, seedRuns, int(query.direction))) {
                     if (!run.source.contains(query.span)) continue;

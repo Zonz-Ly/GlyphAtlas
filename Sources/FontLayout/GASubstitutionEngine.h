@@ -42,7 +42,7 @@ FOUNDATION_EXPORT BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary * _Nullabl
 /// Base matches precede substitutions and are ordered by source location.
 - (nullable NSArray<GASubstitutionMatch *> *)discoverText:(NSString *)text
                                                 selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                                                incomplete:(BOOL * _Nullable)incomplete
+                                                incomplete:(BOOL *)incomplete
                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
 - (nullable NSArray<GASubstitutionMatch *> *)discoverGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
                                             markComponents:(NSArray<NSNumber *> *)components

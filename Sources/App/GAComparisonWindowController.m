@@ -86,7 +86,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic) BOOL needsMemberRefresh;
 @property (nonatomic) BOOL adoptIncomingPin;
 @property (nonatomic) BOOL needsSavedPreview;
-- (void)applySavedPreview:(NSDictionary *)preview pin:(nullable GAComparisonSample *)pin;
 @property (nonatomic) NSUInteger comparisonIndex;
 
 @property (nonatomic, strong) GAPreviewColors *previewColors;

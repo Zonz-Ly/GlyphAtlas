@@ -260,7 +260,6 @@ typedef struct {
 
 - (NSRect)unobscuredVisibleRect {
     NSClipView *clip = self.enclosingScrollView.contentView;
-    if (!clip) return self.visibleRect;
     NSRect viewport = [self convertRect:clip.bounds fromView:clip];
     NSEdgeInsets insets = clip.contentInsets;
     viewport.origin.y += insets.top;
@@ -273,12 +272,7 @@ typedef struct {
 /// view keep the minimal scroll; the centre is clamped at the document ends.
 - (void)centerRow:(NSRect)row {
     NSScrollView *scrollView = self.enclosingScrollView;
-    if (scrollView == nil) {
-        [self scrollRectToVisible:NSInsetRect(row, -4, -4)];
-        return;
-    }
-    NSClipView *clipView = scrollView.contentView;
-    NSRect viewport = clipView.bounds;
+    NSRect viewport = scrollView.contentView.bounds;
     viewport.origin.y += NSMidY(row) - NSMidY([self unobscuredVisibleRect]);
     GAScrollToProposedBounds(scrollView, viewport);
 }
@@ -379,6 +373,7 @@ typedef struct {
     NSUInteger lastIndex = MIN(self.glyphCount, (lastRow + 1) * self.columns);
     NSColor *glyphColor = [self.previewColors colorForRole:GAPreviewColorGlyph];
     CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    CGContextSetFillColorWithColor(context, glyphColor.CGColor);
 
     for (NSUInteger index = firstIndex; index < lastIndex; index++) {
         GAGlyphPage page = [self pageForIndex:index];
@@ -389,18 +384,15 @@ typedef struct {
         if (!NSIntersectsRect(GAAllGlyphsInkRect(page, origin, unitScale), drawingRect)) {
             continue;
         }
-        BOOL highlighted = index == self.highlightIndex && self.highlightAlpha > 0;
-        if (highlighted) {
+        CGContextSaveGState(context);
+        if (index == self.highlightIndex && self.highlightAlpha > 0) {
             // Tint the glyph itself; the fade blends it back to the glyph colour.
             NSColor *blend = [glyphColor blendedColorWithFraction:self.highlightAlpha
                                                           ofColor:[NSColor controlAccentColor]]
                 ?: [NSColor controlAccentColor];
             CGContextSetFillColorWithColor(context, blend.CGColor);
-        } else {
-            CGContextSetFillColorWithColor(context, glyphColor.CGColor);
         }
         CGGlyph glyph = (CGGlyph)[self glyphAtIndex:index];
-        CGContextSaveGState(context);
         CGContextTranslateCTM(context, origin.x, origin.y);
         CGContextScaleCTM(context, glyphScale, -glyphScale);
         CTFontDrawGlyphs(font, &glyph, &(CGPoint){0, 0}, 1, context);

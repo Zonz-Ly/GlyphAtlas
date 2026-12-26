@@ -26,7 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) GAGlyphInventory *glyphInventory;
 /// Inventory metadata and feature-output membership, without candidate discovery.
 - (nullable GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID
-                                      cancelled:(BOOL (^_Nullable)(void))cancelled;
+                                      cancelled:(BOOL (^)(void))cancelled;
 /// Actual cmap aliases, sorted and deduplicated; does not add source-text hints.
 - (NSArray<NSNumber *> *)unicodeScalarsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs;
 /// First encoded replacement's first alias, in the normal candidate order.
@@ -34,17 +34,17 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<NSString *> *)glyphFeatureTags;
 /// An empty tag returns the glyphs outside the union of the listed feature outputs.
 - (nullable NSIndexSet *)glyphOutputsForFeatureTag:(NSString *)tag
-                                          cancelled:(BOOL (^_Nullable)(void))cancelled;
+                                          cancelled:(BOOL (^)(void))cancelled;
 
 /// A cancelled scan returns nil. A limited scan returns the verified groups
 /// and marks them incomplete so the next request can retry discovery.
 - (nullable NSArray<GACharacterGroup *> *)scanGroupsForText:(NSString *)text
                                                  selections:(NSArray<GAGlyphSelectionRun *> *)selections
                                                  incomplete:(BOOL *)incomplete
-                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
+                                                  cancelled:(BOOL (^)(void))cancelled;
 
 - (nullable NSArray<GAGlyphVariant *> *)variantsForSelection:(GAGlyphSelection *)selection
-                                                   cancelled:(BOOL (^_Nullable)(void))cancelled;
+                                                   cancelled:(BOOL (^)(void))cancelled;
 
 /// Resolves a missing native glyph against existing rows at the same source
 /// range. Returns a decorated temporary row and its existing parent.

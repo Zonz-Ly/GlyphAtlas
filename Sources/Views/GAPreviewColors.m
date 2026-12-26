@@ -58,8 +58,7 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
 }
 - (NSDictionary<NSString *, NSData *> *)representation {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
-    [_overrides enumerateKeysAndObjectsUsingBlock:^(NSNumber *role, NSColor *color, BOOL *stop) {
-        (void)stop;
+    [_overrides enumerateKeysAndObjectsUsingBlock:^(NSNumber *role, NSColor *color, __unused BOOL *stop) {
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:color
             requiringSecureCoding:YES error:NULL];
         if (data) result[role.stringValue] = data;

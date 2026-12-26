@@ -107,14 +107,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic) NSRange inputAutoSelectionRange;
 @property (nonatomic) NSRange selectionAfterMarkedDeletion;
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
-/// Rebinds the same visual row sequence, including shifted source ranges,
-/// without reloading the table or changing the selected row.
-/// The horizontal glyph list still reveals the selection by its existing rules.
-/// Returns NO if the rows or selected source need to change.
-- (BOOL)updateGroupsWithSameRows:(NSArray<GACharacterGroup *> *)groups
-                           rows:(NSArray<GAGlyphListRow *> *)rows
-                  selectedRange:(NSRange)selectedRange;
-- (void)clearTemporaryGlyph;
 @end
 
 static const CGFloat GASidebarInactiveGlyphListAlpha = 0.37;
@@ -122,8 +114,7 @@ static const CGFloat GASidebarInactiveGlyphListAlpha = 0.37;
 static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *text) {
     [storage beginEditing];
     [text enumerateAttributesInRange:NSMakeRange(0, text.length) options:0
-        usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attributes, NSRange range, BOOL *stop) {
-            (void)stop;
+        usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attributes, NSRange range, __unused BOOL *stop) {
             [storage setAttributes:attributes range:range];
         }];
     [storage endEditing];
@@ -289,8 +280,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         for (NSValue *value in ranges) {
             NSRange range = value.rangeValue;
             [text enumerateAttribute:key inRange:range options:0
-                usingBlock:^(GAGlyphSelection *selection, NSRange subrange, BOOL *stop) {
-                    (void)stop;
+                usingBlock:^(GAGlyphSelection *selection, NSRange subrange, __unused BOOL *stop) {
                     [self setGlyphSelection:selection inRange:subrange attribute:key registerUndo:registerUndo];
                 }];
         }
@@ -377,8 +367,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSUInteger lastClearedSourceID = self.lastClearedSourceID;
     NSMutableDictionary<NSNumber *, NSValue *> *positions = [NSMutableDictionary dictionary];
     [storage enumerateAttribute:GANavigationSourceIDAttributeName inRange:NSMakeRange(0, storage.length) options:0
-        usingBlock:^(NSNumber *sourceID, NSRange range, BOOL *stop) {
-            (void)stop;
+        usingBlock:^(NSNumber *sourceID, NSRange range, __unused BOOL *stop) {
             if (sourceID.unsignedIntegerValue <= lastClearedSourceID) return;
             positions[sourceID] = [NSValue valueWithRange:positions[sourceID] ? NSMakeRange(NSNotFound, 0) : range];
         }];
@@ -1211,8 +1200,7 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
 
 - (NSRect)rectForGlyphAtIndex:(NSInteger)index {
     if (self.glyphListIsHorizontal) {
-        if (self.galleryRows.location == NSNotFound || index < (NSInteger)self.galleryRows.location ||
-            (NSUInteger)index >= NSMaxRange(self.galleryRows)) return NSZeroRect;
+        if (!NSLocationInRange((NSUInteger)index, self.galleryRows)) return NSZeroRect;
         return [self.galleryCollectionView layoutAttributesForItemAtIndexPath:
             [NSIndexPath indexPathForItem:index - (NSInteger)self.galleryRows.location inSection:0]].frame;
     }
@@ -1303,8 +1291,7 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
         if (range.location != NSNotFound) [visible addIndexesInRange:range];
     }
     NSMutableArray *rows = [NSMutableArray array];
-    [visible enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
-        (void)stop;
+    [visible enumerateIndexesUsingBlock:^(NSUInteger i, __unused BOOL *stop) {
         if (i >= self.rows.count) return;
         [rows addObject:@{
             @"row" : self.rows[i],
@@ -1338,9 +1325,6 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
         if (group == nil) continue;
         NSInteger row = [self rowForScrollAnchor:oldRow.variant inGroup:group];
         if (row == NSNotFound) continue;
-        if (self.glyphListIsHorizontal &&
-            (self.galleryRows.location == NSNotFound ||
-             !NSLocationInRange((NSUInteger)row, self.galleryRows))) continue;
         NSRect rect = [self rectForGlyphAtIndex:row];
         if (NSIsEmptyRect(rect)) continue;
         CGFloat target = [self glyphListStart:rect] +
@@ -1453,6 +1437,10 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
     return nil;
 }
 
+/// Rebinds the same visual row sequence, including shifted source ranges,
+/// without reloading the table or changing the selected row.
+/// The horizontal glyph list still reveals the selection by its existing rules.
+/// Returns NO if the rows or selected source need to change.
 - (BOOL)updateGroupsWithSameRows:(NSArray<GACharacterGroup *> *)groups
                            rows:(NSArray<GAGlyphListRow *> *)rows
                   selectedRange:(NSRange)selectedRange {
@@ -1603,8 +1591,7 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
 }
 
 - (NSInteger)rowForGalleryItemAtIndex:(NSUInteger)index {
-    return self.galleryRows.location != NSNotFound && index < self.galleryRows.length
-        ? (NSInteger)(self.galleryRows.location + index) : NSNotFound;
+    return index < self.galleryRows.length ? (NSInteger)(self.galleryRows.location + index) : NSNotFound;
 }
 
 - (GAGlyphVariant *)glyphGalleryVariantAtIndex:(NSUInteger)index {

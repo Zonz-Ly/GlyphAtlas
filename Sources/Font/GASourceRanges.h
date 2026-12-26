@@ -2,6 +2,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+NS_INLINE NSComparisonResult GACompareSourceStarts(NSRange a, NSRange b) {
+    return a.location < b.location ? NSOrderedAscending : a.location > b.location ? NSOrderedDescending : NSOrderedSame;
+}
+
 /// Only disjoint, nonempty ranges can serve as a binary search index.
 NS_INLINE BOOL GAHasOrderedDisjointRanges(NSUInteger count, NSRange (NS_NOESCAPE ^rangeAt)(NSUInteger)) {
     NSUInteger end = 0;

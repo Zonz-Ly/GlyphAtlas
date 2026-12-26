@@ -27,7 +27,7 @@ static GACharacterGroup *GAQueryGroup(NSString *text, NSRange range, NSArray<GAG
 - (BOOL)analyzeText:(NSString *)text
          selections:(NSArray<GAGlyphSelectionRun *> *)selections
           cancelled:(BOOL (^)(void))cancelled {
-    if (cancelled && cancelled())
+    if (cancelled())
         return NO;
     GAGlyphQueryIdentity *identity = GAGlyphQueryKey(text, selections);
     if ([_identity isEqual:identity])
@@ -42,11 +42,11 @@ static GACharacterGroup *GAQueryGroup(NSString *text, NSRange range, NSArray<GAG
     return YES;
 }
 - (BOOL)updateFontDocument:(GAFontDocument *)document cancelled:(BOOL (^)(void))cancelled {
-    if (cancelled && cancelled())
+    if (cancelled())
         return NO;
     NSMutableArray *groups = [NSMutableArray arrayWithCapacity:_groups.count];
     for (GACharacterGroup *source in _groups) {
-        if (cancelled && cancelled()) return NO;
+        if (cancelled()) return NO;
         NSMutableArray *variants = [NSMutableArray arrayWithCapacity:source.variants.count];
         for (GAGlyphVariant *old in source.variants) {
             GAGlyphVariant *variant = [document rebindVariant:old content:old.positioningText cancelled:cancelled];
@@ -55,7 +55,7 @@ static GACharacterGroup *GAQueryGroup(NSString *text, NSRange range, NSArray<GAG
         }
         [groups addObject:GAQueryGroup(source.text, source.textRange, variants)];
     }
-    if (cancelled && cancelled()) return NO;
+    if (cancelled()) return NO;
     // The previous snapshot may still be displayed. Publish only a complete replacement.
     _document = document;
     _groups = [groups copy];
@@ -132,11 +132,11 @@ static BOOL GAAddSelectionCandidates(GACharacterGroup *selection, NSArray<GAChar
     }) : NSMakeRange(0, groups.count);
     NSMutableArray *variants = nil;
     for (NSUInteger i = indexes.location; i < NSMaxRange(indexes); i++) {
-        if (cancelled && cancelled()) return NO;
+        if (cancelled()) return NO;
         GACharacterGroup *group = groups[i];
         if (!NSIntersectionRange(group.textRange, range).length) continue;
         for (GAGlyphVariant *candidate in group.variants) {
-            if (cancelled && cancelled()) return NO;
+            if (cancelled()) return NO;
             if (!candidate.fromGlyphSeed || candidate.isLigature ||
                 !NSEqualRanges(candidate.sourceTextRange, range)) continue;
             GAGlyphVariant *existing = GAMatchingVariant(variants ?: selection.variants, candidate);
@@ -191,7 +191,7 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
         [NSMutableDictionary dictionary];
     NSMutableDictionary<NSValue *, NSNumber *> *spanLengths = [NSMutableDictionary dictionary];
     for (GAGlyphVariant *variant in ligatureVariants) {
-        if (cancelled && cancelled())
+        if (cancelled())
             return nil;
         NSRange range = variant.sourceTextRange;
         NSValue *rangeValue = [NSValue valueWithRange:range];
@@ -231,18 +231,13 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
           if (lengthA != lengthB) {
               return lengthA < lengthB ? NSOrderedAscending : NSOrderedDescending;
           }
-          NSRange rangeA = a.rangeValue;
-          NSRange rangeB = b.rangeValue;
-          if (rangeA.location != rangeB.location) {
-              return rangeA.location < rangeB.location ? NSOrderedAscending : NSOrderedDescending;
-          }
-          return NSOrderedSame;
+          return GACompareSourceStarts(a.rangeValue, b.rangeValue);
         }];
     NSMutableDictionary<NSNumber *, NSMutableArray<GACharacterGroup *> *> *ligaturesAtEnd =
         [NSMutableDictionary dictionary];
     NSMutableArray<NSNumber *> *endOrder = [NSMutableArray array];
     for (NSValue *rangeValue in rangeOrder) {
-        if (cancelled && cancelled())
+        if (cancelled())
             return nil;
         NSRange range = rangeValue.rangeValue;
         NSArray<GAGlyphVariant *> *unique = GAUniqueCombinations(byRange[rangeValue]);
@@ -266,15 +261,14 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
     // The last source group with a matching end anchors the whole bucket.
     // Unanchored combinations keep their first-appearance order at the end.
     NSMutableDictionary<NSNumber *, NSNumber *> *anchors = [NSMutableDictionary dictionary];
-    [sourceGroups enumerateObjectsUsingBlock:^(GACharacterGroup *group, NSUInteger index, BOOL *stop) {
-        (void)stop;
+    [sourceGroups enumerateObjectsUsingBlock:^(GACharacterGroup *group, NSUInteger index, __unused BOOL *stop) {
         NSNumber *end = @(NSMaxRange(group.textRange));
         if (ligaturesAtEnd[end]) anchors[end] = @(index);
     }];
     NSMutableArray<GACharacterGroup *> *display =
         [NSMutableArray arrayWithCapacity:sourceGroups.count + rangeOrder.count];
     for (NSUInteger index = 0; index < sourceGroups.count; ++index) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         GACharacterGroup *group = sourceGroups[index];
         [display addObject:group];
         NSNumber *end = @(NSMaxRange(group.textRange));
@@ -283,7 +277,7 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
             [display addObjectsFromArray:ligaturesAtEnd[end]];
     }
     for (NSNumber *end in endOrder) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         if (!anchors[end]) [display addObjectsFromArray:ligaturesAtEnd[end]];
     }
 
@@ -301,7 +295,7 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
     NSMutableArray<GAGlyphSelectionRun *> *validSelections = [NSMutableArray arrayWithCapacity:selections.count];
     NSMutableArray<GACharacterGroup *> *selectionGroups = [NSMutableArray arrayWithCapacity:selections.count];
     for (GAGlyphSelectionRun *run in selections) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         GAGlyphSelection *selection = run.selection;
         NSArray<GAGlyphVariant *> *variants = [document variantsForSelection:selection cancelled:cancelled];
         if (!variants.count) continue;
@@ -326,14 +320,14 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
     NSMutableArray<GACharacterGroup *> *sourceGroups = [NSMutableArray arrayWithCapacity:groups.count];
     NSMutableArray<GAGlyphVariant *> *ligatureVariants = [NSMutableArray array];
     for (GACharacterGroup *group in groups) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         BOOL include = ![group.text isEqualToString:@"\n"] &&
             (!validSelections.count || !GASelectionCoversRange(group.textRange, validSelections, selected));
         // Share the scan array until the first browsing-only combination.
         NSArray<GAGlyphVariant *> *variants = group.variants;
         NSMutableArray *filtered = nil;
         for (NSUInteger i = 0; i < variants.count; i++) {
-            if (cancelled && cancelled()) return nil;
+            if (cancelled()) return nil;
             GAGlyphVariant *variant = variants[i];
             if (!variant.isLigature) {
                 [filtered addObject:variant];
@@ -355,15 +349,15 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
     if (selectionGroups.count) {
         [sourceGroups addObjectsFromArray:selectionGroups];
         [sourceGroups sortUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
-            if (a.textRange.location != b.textRange.location)
-                return a.textRange.location < b.textRange.location ? NSOrderedAscending : NSOrderedDescending;
+            NSComparisonResult order = GACompareSourceStarts(a.textRange, b.textRange);
+            if (order != NSOrderedSame) return order;
             if (a.textRange.length != b.textRange.length)
                 return a.textRange.length < b.textRange.length ? NSOrderedAscending : NSOrderedDescending;
             return NSOrderedSame;
         }];
     }
 
-    if (cancelled && cancelled()) return nil;
+    if (cancelled()) return nil;
     return GAInsertCombinationGroups(groups, sourceGroups, ligatureVariants, text, cancelled);
 }
 
@@ -413,12 +407,12 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
     // Display-only choices replace whole nominal sources, leaving the sidebar untouched.
     NSMutableIndexSet *covered = displaySelections.count ? [NSMutableIndexSet indexSet] : nil;
     for (GAGlyphSelectionRun *run in displaySelections) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         [covered addIndexesInRange:run.range];
     }
     NSMutableArray<GAMultiGlyphSource *> *sources = [NSMutableArray arrayWithCapacity:display.count];
     for (GACharacterGroup *group in display) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         if (group.insertedLigature) continue;
         NSRange range = group.textRange;
         if (!range.length || range.location >= text.length || range.length > text.length - range.location ||
@@ -429,14 +423,13 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
             glyphIDs:group.variants.firstObject.glyphIDs origin:group.seeded ? GAMultiGlyphLiteral : GAMultiGlyphNative]];
     }
     for (GAGlyphSelectionRun *run in displaySelections) {
-        if (cancelled && cancelled()) return nil;
+        if (cancelled()) return nil;
         [sources addObject:[[GAMultiGlyphSource alloc] initWithText:run.selection.sourceText range:run.range
             glyphIDs:run.selection.glyphIDs origin:GAMultiGlyphExplicit]];
     }
     if (displaySelections.count) {
         [sources sortUsingComparator:^NSComparisonResult(GAMultiGlyphSource *a, GAMultiGlyphSource *b) {
-            return a.range.location < b.range.location ? NSOrderedAscending :
-                a.range.location > b.range.location ? NSOrderedDescending : NSOrderedSame;
+            return GACompareSourceStarts(a.range, b.range);
         }];
     }
     _multiSources = sources.copy;

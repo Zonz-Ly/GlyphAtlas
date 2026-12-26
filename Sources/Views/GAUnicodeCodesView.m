@@ -187,7 +187,6 @@ static uint32_t GABadgeWidthKey(uint32_t scalar) {
 }
 
 - (void)viewportChanged:(NSNotification *)notification {
-    (void)notification;
     [self updateViewport];
 }
 

@@ -2417,19 +2417,18 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)windowWillClose:(NSNotification *)notification {
     [self cancelLayoutNavigation];
-    if (notification.object == self.window) {
-        [self invalidateBackToolbarItem];
-        self.sidebarTransitionInProgress = NO;
-        [self cancelGlyphFilterRequest];
-        self.pendingFontInstallation = nil;
-        @synchronized (self) {
-            self.fontLoadGeneration += 1;
-            self.installedFontGeneration = 0;
-        }
-        [self invalidateWorkerQueries];
-        [self cancelGlyphOperations];
-        [self.variationPopover close];
+    if (notification.object != self.window) return;
+    [self invalidateBackToolbarItem];
+    self.sidebarTransitionInProgress = NO;
+    [self cancelGlyphFilterRequest];
+    self.pendingFontInstallation = nil;
+    @synchronized (self) {
+        self.fontLoadGeneration += 1;
+        self.installedFontGeneration = 0;
     }
+    [self invalidateWorkerQueries];
+    [self cancelGlyphOperations];
+    [self.variationPopover close];
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
@@ -2877,7 +2876,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self closeGlyphPopover];
     [self cancelPendingNavigation];
     self.pendingFontInstallation = nil;
-    CTFontDescriptorRef retained = (CTFontDescriptorRef)CFRetain(descriptor);
+    id retained = (__bridge id)descriptor;
     NSUInteger request;
     @synchronized (self) { request = ++self.fontLoadGeneration; }
     GAFontDocument *source = preserve ? self.fontDocument : nil;
@@ -2887,13 +2886,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
     // Serial construction coalesces queued slider events without delaying live previews.
     dispatch_async(self.fontQueue, ^{
         __strong typeof(weakSelf) self = weakSelf;
-        if (self == nil) { CFRelease(retained); return; }
+        if (self == nil) return;
         @synchronized (self) {
-            if (request != self.fontLoadGeneration) { CFRelease(retained); return; }
+            if (request != self.fontLoadGeneration) return;
         }
-        GAFontDocument *document = source != nil ? [source documentWithDescriptor:retained]
-            : [[GAFontDocument alloc] initWithDescriptor:retained URL:url];
-        CFRelease(retained);
+        CTFontDescriptorRef font = (__bridge CTFontDescriptorRef)retained;
+        GAFontDocument *document = source != nil ? [source documentWithDescriptor:font]
+            : [[GAFontDocument alloc] initWithDescriptor:font URL:url];
         NSString *displayName = familyName ?: document.fullName;
         // The grid needs the reverse mapping at installation, including before the first double-click.
         if (prepareGrid) (void)document.glyphInventory;

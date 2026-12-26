@@ -38,18 +38,11 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    if (self.variant == nil) {
-        return;
-    }
+    GAGlyphVariant *variant = self.variant;
+    if (!variant.glyphIDs.count || CGRectIsEmpty(_glyphPage.ink)) return;
     NSColor *color = _backgroundStyle == NSBackgroundStyleEmphasized
         ? [NSColor alternateSelectedControlTextColor]
         : (self.foregroundColor ?: NSColor.labelColor);
-
-    GAGlyphVariant *variant = self.variant;
-    NSUInteger count = variant.glyphIDs.count;
-    if (count == 0 || CGRectIsEmpty(_glyphPage.ink)) {
-        return;
-    }
 
     CGFloat side = self.emSize > 0 ? self.emSize
         : MAX(1.0, MIN(NSWidth(self.bounds), NSHeight(self.bounds)) - 2.0);
@@ -98,7 +91,6 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
 @property (nonatomic, strong) NSLayoutConstraint *sourceHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *codesWidthConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *codesHeightConstraint;
-- (void)applyBackgroundStyle:(NSBackgroundStyle)backgroundStyle;
 @end
 
 @implementation GAVariantCellView

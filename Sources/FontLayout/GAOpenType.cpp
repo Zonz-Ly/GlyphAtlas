@@ -86,57 +86,64 @@ static void predicates(std::vector<Predicate> &result, View table, size_t at, un
 }
 static std::vector<Pattern> readContexts(View sub, unsigned type, DecodeBudget &budget) {
     const bool chained = type == 6;
-    unsigned format = sub.u16(0);
+    const unsigned format = sub.u16(0);
     std::vector<Pattern> result;
-    if (format == 3) {
-        DecodeBudget::take(budget.rules, 1);
+    Coverage coverage;
+    std::vector<Glyph> firstGlyphs;
+    ContextClasses backClasses, inputClasses, lookClasses;
+    // Every format stores the fields of a rule in this order. Formats 1 and 2
+    // leave out the first input glyph: the rule set stands for it.
+    auto readRule = [&](View rule, size_t cursor, unsigned set) {
         Pattern p;
-        size_t cursor = 2;
-        if (chained) {
-            unsigned back = sub.u16(cursor);
+        auto number = [&] {
+            unsigned value = rule.u16(cursor);
             cursor += 2;
-            predicates(p.backtrack, sub, cursor, back, 3, budget);
-            cursor += back * 2;
-        }
-        unsigned input = sub.u16(cursor);
-        cursor += 2;
+            return value;
+        };
+        auto sequence = [&](std::vector<Predicate> &glyphs, unsigned count, ContextClasses &classes) {
+            predicates(glyphs, rule, cursor, count, format, budget, &classes);
+            cursor += count * 2;
+        };
+        if (chained)
+            sequence(p.backtrack, number(), backClasses);
+        unsigned input = number();
         if (!input)
             throw InvalidTable("empty context input");
-        unsigned actionCount;
-        if (!chained) {
-            actionCount = sub.u16(cursor);
-            cursor += 2;
+        unsigned actionCount = chained ? 0 : number();
+        if (format != 3) {
+            p.firstCoverage = coverage;
+            DecodeBudget::take(budget.elements, 1);
+            p.input.push_back(format == 1 ? Predicate::exact(firstGlyphs[set])
+                                          : Predicate::classified(inputClasses.get(), set));
+            input--;
         }
-        predicates(p.input, sub, cursor, input, 3, budget);
-        cursor += input * 2;
+        sequence(p.input, input, inputClasses);
         if (chained) {
-            unsigned look = sub.u16(cursor);
-            cursor += 2;
-            predicates(p.lookahead, sub, cursor, look, 3, budget);
-            cursor += look * 2;
-            actionCount = sub.u16(cursor);
-            cursor += 2;
+            sequence(p.lookahead, number(), lookClasses);
+            actionCount = number();
         }
-        p.actions = records(sub, cursor, actionCount, budget);
+        p.actions = records(rule, cursor, actionCount, budget);
         result.push_back(std::move(p));
+    };
+    if (format == 3) {
+        DecodeBudget::take(budget.rules, 1);
+        readRule(sub, 2, 0);
         return result;
     }
     if (format != 1 && format != 2)
         throw InvalidTable("unknown contextual lookup format");
-    Coverage coverage(sub.offset16(2));
-    auto firstGlyphs = format == 1 ? coverage.glyphs() : std::vector<Glyph>{};
-    ContextClasses backClasses, inputClasses, lookClasses;
+    coverage = Coverage(sub.offset16(2));
     size_t countAt = 4;
-    if (format == 2) {
-        if (chained) {
-            backClasses = ContextClasses(sub.offset16(4));
-            inputClasses = ContextClasses(sub.offset16(6));
-            lookClasses = ContextClasses(sub.offset16(8));
-            countAt = 10;
-        } else {
-            inputClasses = ContextClasses(sub.offset16(4));
-            countAt = 6;
-        }
+    if (format == 1) {
+        firstGlyphs = coverage.glyphs();
+    } else if (chained) {
+        backClasses = ContextClasses(sub.offset16(4));
+        inputClasses = ContextClasses(sub.offset16(6));
+        lookClasses = ContextClasses(sub.offset16(8));
+        countAt = 10;
+    } else {
+        inputClasses = ContextClasses(sub.offset16(4));
+        countAt = 6;
     }
     unsigned sets = sub.u16(countAt);
     sub.array(countAt + 2, sets, 2);
@@ -155,39 +162,7 @@ static std::vector<Pattern> readContexts(View sub, unsigned type, DecodeBudget &
             View rule = set.offset16(2 + ri * 2);
             if (!rule)
                 throw InvalidTable("null contextual rule");
-            Pattern p;
-            p.firstCoverage = coverage;
-            size_t cursor = 0;
-            if (chained) {
-                unsigned back = rule.u16(cursor);
-                cursor += 2;
-                predicates(p.backtrack, rule, cursor, back, format, budget, &backClasses);
-                cursor += back * 2;
-            }
-            unsigned input = rule.u16(cursor);
-            cursor += 2;
-            if (!input)
-                throw InvalidTable("empty context input");
-            unsigned actionCount;
-            if (!chained) {
-                actionCount = rule.u16(cursor);
-                cursor += 2;
-            }
-            DecodeBudget::take(budget.elements, 1);
-            p.input.push_back(format == 1 ? Predicate::exact(firstGlyphs[si])
-                                          : Predicate::classified(inputClasses.get(), si));
-            predicates(p.input, rule, cursor, input - 1, format, budget, &inputClasses);
-            cursor += (input - 1) * 2;
-            if (chained) {
-                unsigned look = rule.u16(cursor);
-                cursor += 2;
-                predicates(p.lookahead, rule, cursor, look, format, budget, &lookClasses);
-                cursor += look * 2;
-                actionCount = rule.u16(cursor);
-                cursor += 2;
-            }
-            p.actions = records(rule, cursor, actionCount, budget);
-            result.push_back(std::move(p));
+            readRule(rule, 0, si);
         }
     }
     return result;
