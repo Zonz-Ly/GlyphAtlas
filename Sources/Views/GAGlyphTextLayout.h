@@ -9,10 +9,14 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT void GAConfigureGlyphTextView(NSTextView *view);
 FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 
+/// Display indices are already source indices until a replacement shifts or groups them.
+NS_INLINE NSUInteger GASourceIndexAtDisplayIndex(NSArray<NSNumber *> *indices, NSUInteger display) {
+    return indices.count ? indices[display].unsignedIntegerValue : display;
+}
+
 /// Multi-character display construction, including explicit glyph choices.
 FOUNDATION_EXPORT CGGlyph GAGlyphForCharacter(unichar character, NSFont *font);
 FOUNDATION_EXPORT BOOL GAIsStandaloneVariationSelector(NSString *text, NSUInteger index);
-FOUNDATION_EXPORT void GASeedSourceIndices(NSMutableArray<NSNumber *> * _Nullable indices, NSUInteger length);
 FOUNDATION_EXPORT void GASetFixedGlyphs(NSMutableAttributedString *display, NSMutableArray<NSNumber *> *indices,
     NSRange range, NSArray<NSNumber *> *glyphIDs, NSString *base,
     NSDictionary<NSAttributedStringKey, id> *attributes, BOOL vertical, GAFontBox *fontBox);

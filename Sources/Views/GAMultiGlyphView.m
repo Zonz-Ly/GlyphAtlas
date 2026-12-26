@@ -645,7 +645,6 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 
     NSMutableAttributedString *display =
         [[NSMutableAttributedString alloc] initWithString:self.text attributes:attributes];
-    GASeedSourceIndices(sourceIndices, self.text.length);
     if (!self.vertical && !self.atomicRanges.count) return display;
 
     // Sources are ordered. Replace from the end so expansions leave earlier ranges valid.
@@ -780,7 +779,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
         ? NSTextLayoutOrientationVertical
         : NSTextLayoutOrientationHorizontal];
     self.textView.textContainer.containerSize = NSMakeSize(lineLength, 0);
-    NSMutableArray<NSNumber *> *sourceIndices = [NSMutableArray arrayWithCapacity:self.text.length];
+    NSMutableArray<NSNumber *> *sourceIndices = [NSMutableArray array];
     NSMutableAttributedString *display = [self displayAttributedStringForFont:font sourceIndices:sourceIndices];
     NSArray *result = GALayoutGlyphRuns(self.textView, display, font, self.document.fontBox,
         sourceIndices, self.atomicRanges, self.text, sourceRange);
@@ -945,9 +944,8 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     }
     NSPoint local = [self.textView convertPoint:point fromView:self];
     NSUInteger hitIndex = GADisplayIndexAtPoint(self.textView, local, self.textView.firstBaselineOffset);
-    if (hitIndex >= self.displaySourceIndices.count) return nil;
-    NSUInteger sourceIndex = self.displaySourceIndices[hitIndex].unsignedIntegerValue;
-    if (sourceIndex == NSNotFound) return nil;
+    if (hitIndex >= self.textView.string.length) return nil;
+    NSUInteger sourceIndex = GASourceIndexAtDisplayIndex(self.displaySourceIndices, hitIndex);
     return [self glyphHitInTextRange:NSMakeRange(sourceIndex, 1)];
 }
 
@@ -991,6 +989,8 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     NSTextContentManager *content = layout.textContentManager;
     id<NSTextLocation> start = content.documentRange.location;
     NSPoint origin = self.textView.textContainerOrigin;
+    NSUInteger length = self.textView.string.length;
+    NSArray<NSNumber *> *indices = self.displaySourceIndices;
     NSMutableDictionary<NSValue *, NSMutableIndexSet *> *lines = [NSMutableDictionary dictionary];
     [layout enumerateTextSegmentsInRange:layout.documentRange type:NSTextLayoutManagerSegmentTypeStandard
         options:0
@@ -998,12 +998,12 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
             (void)baseline; (void)container;
             NSInteger first = [content offsetFromLocation:start toLocation:segment.location];
             NSInteger end = [content offsetFromLocation:start toLocation:segment.endLocation];
-            if (first < 0 || end <= first || (NSUInteger)end > self.displaySourceIndices.count) return YES;
+            if (first < 0 || end <= first || (NSUInteger)end > length) return YES;
             if (adjustment && !adjustment(segment, &frame)) return YES;
             NSRect line = [self convertRect:NSOffsetRect(frame, origin.x, origin.y) fromView:self.textView];
             NSValue *distance = [NSValue valueWithPoint:GAGlyphLineDistance(line, rect)];
-            NSUInteger sourceStart = self.displaySourceIndices[(NSUInteger)first].unsignedIntegerValue;
-            NSUInteger sourceEnd = self.displaySourceIndices[(NSUInteger)end - 1].unsignedIntegerValue;
+            NSUInteger sourceStart = GASourceIndexAtDisplayIndex(indices, (NSUInteger)first);
+            NSUInteger sourceEnd = GASourceIndexAtDisplayIndex(indices, (NSUInteger)end - 1);
             NSRange source = NSMakeRange(sourceStart, sourceEnd - sourceStart + 1);
             NSMutableIndexSet *indexes = lines[distance];
             if (!indexes) lines[distance] = indexes = [NSMutableIndexSet indexSet];

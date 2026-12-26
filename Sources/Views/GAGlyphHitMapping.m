@@ -77,14 +77,15 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         }
         previousEnd = end;
     }
-    NSUInteger displayLength = sourceIndices ? sourceIndices.count : sourceText.length;
+    NSUInteger mappedLength = sourceIndices.count;
+    NSUInteger displayLength = mappedLength ?: sourceText.length;
     NSMutableArray *atoms = [NSMutableArray arrayWithCapacity:hits.count];
     NSMutableIndexSet *missingSources = nil;
     for (GAGlyphLayoutRun *display in hits) {
         NSRange span = display.range;
         if (!span.length || span.location >= displayLength || span.length > displayLength - span.location) continue;
         NSUInteger first = span.location, last = NSMaxRange(span) - 1;
-        if (sourceIndices) {
+        if (mappedLength) {
             first = NSUIntegerMax;
             last = 0;
             for (NSUInteger i = span.location; i < NSMaxRange(span); i++) {

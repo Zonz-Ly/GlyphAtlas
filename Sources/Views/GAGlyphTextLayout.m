@@ -168,8 +168,8 @@ void GAGetAttachmentExtents(NSTextLineFragment *line, CGFloat *top, CGFloat *bot
 
 #pragma mark - Source mapping
 
-// Visible previews only need a map once a repair changes the UTF-16 offsets.
-void GASeedSourceIndices(NSMutableArray<NSNumber *> *indices, NSUInteger length) {
+// A map is only materialized when display offsets no longer identify their source.
+static void GASeedSourceIndices(NSMutableArray<NSNumber *> *indices, NSUInteger length) {
     if (!indices || indices.count) return;
     for (NSUInteger i = 0; i < length; i++) [indices addObject:@(i)];
 }
@@ -178,7 +178,9 @@ void GASeedSourceIndices(NSMutableArray<NSNumber *> *indices, NSUInteger length)
 static void GAReplaceSeedDisplayRange(NSMutableAttributedString *display,
                               NSMutableArray<NSNumber *> *sourceIndices,
                               NSRange sourceRange, NSAttributedString *replacement) {
-    if (!sourceIndices || (!sourceIndices.count && sourceRange.length == replacement.length)) {
+    BOOL unchanged = sourceRange.length == replacement.length &&
+        (sourceRange.length == 1 || !sourceIndices.count);
+    if (!sourceIndices || unchanged) {
         [display replaceCharactersInRange:sourceRange withAttributedString:replacement];
         return;
     }
@@ -206,7 +208,7 @@ static NSUInteger GADisplayIndexForSource(NSArray<NSNumber *> *indices, NSUInteg
 }
 
 static NSRange GADisplayRangeForSourceRange(NSArray<NSNumber *> *indices, NSRange source) {
-    if (!indices) return source;
+    if (!indices.count) return source;
     NSUInteger first = GADisplayIndexForSource(indices, source.location);
     NSUInteger end = GADisplayIndexForSource(indices, NSMaxRange(source));
     return first == end ? NSMakeRange(NSNotFound, 0) : NSMakeRange(first, end - first);
@@ -250,17 +252,15 @@ static NSArray<NSNumber *> *GARunGlyphIDs(CTRunRef run, const CGGlyph *glyphs,
     return result;
 }
 
-/// Reads native GIDs, preserving composed characters and explicit selections.
+/// Read native GIDs in display coordinates. Only the final pass needs source mapping.
 static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
-    NSTextLayoutManager *layout, NSArray<NSNumber *> *sourceIndices,
-    NSArray<NSValue *> *atomicRanges, NSString *sourceText, NSString *fontName,
+    NSTextLayoutManager *layout, NSUInteger displayLength, NSString *fontName,
     NSMutableIndexSet *foreignCharacters, BOOL updateAttachmentBaselines,
     BOOL *attachmentsChanged, NSRange displayRange, GALineBaselines *baselines) {
     NSTextContentManager *content = layout.textContentManager;
     id<NSTextLocation> start = content.documentRange.location;
     // Comparisons need the native baselines and fallback runs, but no hit list.
-    NSUInteger displayLength = sourceIndices ? sourceIndices.count : sourceText.length;
-    NSMutableArray *result = baselines ? nil : [NSMutableArray array];
+    NSMutableArray<GAGlyphLayoutRun *> *result = baselines ? nil : [NSMutableArray array];
     id<NSTextLocation> location = displayRange.location == NSNotFound ? nil
         : [content locationFromLocation:start withOffset:displayRange.location];
     // Include the final empty paragraph and keep TextKit's native baseline gaps.
@@ -286,7 +286,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
             CTLineRef native = [line respondsToSelector:@selector(lineRef)] ? line.lineRef : NULL;
             if (!native || !line.characterRange.length)
                 continue;
-            NSMutableArray<GAGlyphLayoutRun *> *atoms = result ? [NSMutableArray array] : nil;
+            NSUInteger lineStart = result.count;
             NSMutableIndexSet *boundaries = result
                 ? [NSMutableIndexSet indexSetWithIndex:NSMaxRange(line.characterRange)] : nil;
             for (id object in (__bridge NSArray *)CTLineGetGlyphRuns(native)) {
@@ -330,26 +330,25 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                         index >= displayLength || (NSUInteger)offset >= displayLength - index)
                         continue;
                     [boundaries addIndex:index];
-                    if (sourceIndices && sourceIndices[(NSUInteger)offset + index].unsignedIntegerValue == NSNotFound)
-                        continue;
                     GAGlyphLayoutRun *hit = [GAGlyphLayoutRun new];
                     hit.range = NSMakeRange(index, 0);
                     hit.glyphIDs = GARunGlyphIDs(run, glyphs, start, i, missingAttachment);
                     hit.missing = hit.glyphIDs.count == 1 && !hit.glyphIDs.firstObject.unsignedShortValue;
-                    [atoms addObject:hit];
+                    [result addObject:hit];
                 }
             }
             // Logical boundaries define source spans; keep native glyph order.
-            for (GAGlyphLayoutRun *hit in atoms) {
+            NSUInteger lineEnd = result.count;
+            for (NSUInteger i = lineStart; i < lineEnd; i++) {
+                GAGlyphLayoutRun *hit = result[i];
                 NSUInteger index = hit.range.location;
                 hit.range = NSMakeRange((NSUInteger)offset + index,
                                        [boundaries indexGreaterThanIndex:index] - index);
-                [result addObject:hit];
             }
         }
         return YES;
     }];
-    return result ? GAMapDisplayRunsToSource(result, sourceIndices, atomicRanges, sourceText) : nil;
+    return result;
 }
 
 #pragma mark - Fixed glyphs
@@ -438,6 +437,8 @@ static NSAttributedString *GAFixedGlyph(CGGlyph glyph, NSString *original, NSFon
 void GASetFixedGlyphs(NSMutableAttributedString *display, NSMutableArray<NSNumber *> *indices,
     NSRange range, NSArray<NSNumber *> *glyphIDs, NSString *base,
     NSDictionary<NSAttributedStringKey, id> *attributes, BOOL vertical, GAFontBox *fontBox) {
+    // Multi-unit choices map every displayed component to the start, even at equal length.
+    if (range.length > 1) GASeedSourceIndices(indices, display.length);
     NSFont *font = attributes[NSFontAttributeName];
     NSMutableAttributedString *sequence = glyphIDs.count > 1 ? [NSMutableAttributedString new] : nil;
     for (NSNumber *number in glyphIDs) {
@@ -578,8 +579,7 @@ static void GAInstallDisplay(NSTextStorage *storage, NSAttributedString *display
 /// Repair foreign runs in the actual TextKit layout. Only Multi needs mapped glyph hits.
 static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textView,
     NSMutableAttributedString *display, NSFont *font, BOOL vertical, GAFontBox *fontBox,
-    NSMutableArray<NSNumber *> *sourceIndices, NSArray<NSValue *> *atomic, NSString *sourceText,
-    NSRange sourceRange, GALineBaselines *baselines) {
+    NSMutableArray<NSNumber *> *sourceIndices, NSRange sourceRange, GALineBaselines *baselines) {
     if (GAUsesLegacyLineMarker())
         [display addAttribute:@"org.glyphatlas.nativeLine" value:@YES range:NSMakeRange(0, display.length)];
     NSString *fontName = CFBridgingRelease(CTFontCopyPostScriptName((__bridge CTFontRef)font));
@@ -591,7 +591,8 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
         NSRange readRange = NSMakeRange(NSNotFound, 0);
         if (partial) {
             readRange = GADisplayRangeForSourceRange(sourceIndices, sourceRange);
-            if (readRange.location == NSNotFound) return @[];
+            readRange = NSIntersectionRange(readRange, NSMakeRange(0, display.length));
+            if (!readRange.length) return @[];
             [layout ensureLayoutForRange:GATextRangeForDisplayRange(layout.textContentManager, readRange)];
         } else if (!baselines) {
             [layout ensureLayoutForRange:layout.documentRange];
@@ -599,16 +600,17 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
         NSMutableIndexSet *foreign = [NSMutableIndexSet indexSet];
         BOOL attachmentsChanged = NO;
         // A comparison tracks repaired offsets without building the full glyph hit list.
-        NSArray *hits = GAReadDisplayGlyphRuns(layout,
-            sourceText ? sourceIndices : nil, atomic, sourceText ?: display.string, fontName, foreign,
+        NSArray *hits = GAReadDisplayGlyphRuns(layout, display.length, fontName, foreign,
             !partial && attachmentBaselinePasses < GAMaxAttachmentBaselinePasses,
             &attachmentsChanged, readRange, baselines);
         if (attachmentsChanged) {
             attachmentBaselinePasses++;
             continue;
         }
-        if (!foreign.count || !GARepairForeignGlyphs(display, foreign, font, vertical, fontBox, sourceIndices))
-            return hits;
+        if (!foreign.count) return hits;
+        // Multi maps even equal-length repairs of a surrogate pair to one source.
+        if (!baselines) GASeedSourceIndices(sourceIndices, display.length);
+        if (!GARepairForeignGlyphs(display, foreign, font, vertical, fontBox, sourceIndices)) return hits;
         attachmentBaselinePasses = 0;
     }
 }
@@ -617,8 +619,8 @@ NSArray<GAGlyphLayoutRun *> *GALayoutGlyphRuns(NSTextView *view, NSMutableAttrib
     NSFont *font, GAFontBox *fontBox, NSMutableArray<NSNumber *> *indices,
     NSArray<NSValue *> *atomic, NSString *text, NSRange sourceRange) {
     BOOL vertical = view.layoutOrientation == NSTextLayoutOrientationVertical;
-    return GALayoutAndRepairDisplay(view, display, font, vertical, fontBox,
-        indices, atomic, text, sourceRange, NULL);
+    NSArray *runs = GALayoutAndRepairDisplay(view, display, font, vertical, fontBox, indices, sourceRange, NULL);
+    return GAMapDisplayRunsToSource(runs, indices, atomic, text);
 }
 
 GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
@@ -645,8 +647,7 @@ GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text, NSFont *fon
         }
     }
     GALineBaselines baselines;
-    GALayoutAndRepairDisplay(view, display, font, vertical, nil, sourceIndices, nil, nil,
-        NSMakeRange(NSNotFound, 0), &baselines);
+    GALayoutAndRepairDisplay(view, display, font, vertical, nil, sourceIndices, NSMakeRange(NSNotFound, 0), &baselines);
     return baselines;
 }
 
@@ -731,7 +732,7 @@ NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point, NSArray<NSN
         NSUInteger display = offset + start;
         NSUInteger length = sourceIndices.count ?: view.string.length;
         if (display >= length) return NSNotFound;
-        NSUInteger index = sourceIndices.count ? sourceIndices[display].unsignedIntegerValue : display;
+        NSUInteger index = GASourceIndexAtDisplayIndex(sourceIndices, display);
         if (index >= text.length) return NSNotFound;
         index = [text rangeOfComposedCharacterSequenceAtIndex:index].location;
         unichar c = [text characterAtIndex:index];
@@ -745,11 +746,8 @@ NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point, NSArray<NSN
         if (NSMaxRange(range) > length - offset || start <= range.location || start + 1 >= NSMaxRange(range) ||
             [line locationForCharacterAtIndex:start].x == [line locationForCharacterAtIndex:start + 1].x)
             return NSNotFound;
-        NSUInteger first = offset + range.location, last = offset + NSMaxRange(range) - 1;
-        if (sourceIndices.count) {
-            first = sourceIndices[first].unsignedIntegerValue;
-            last = sourceIndices[last].unsignedIntegerValue;
-        }
+        NSUInteger first = GASourceIndexAtDisplayIndex(sourceIndices, offset + range.location);
+        NSUInteger last = GASourceIndexAtDisplayIndex(sourceIndices, offset + NSMaxRange(range) - 1);
         if (first >= index || last <= index || last >= text.length) return NSNotFound;
         NSCharacterSet *content = spaces.invertedSet;
         if ([text rangeOfCharacterFromSet:content options:NSBackwardsSearch
@@ -766,23 +764,21 @@ NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point, NSArray<NSN
 GAGlyphLayoutRun *GAFontSampleGlyphAtIndex(NSTextView *view, NSString *text,
     NSArray<NSNumber *> *sourceIndices, NSUInteger sourceIndex) {
     if (sourceIndex >= text.length) return nil;
-    NSArray *map = sourceIndices.count ? sourceIndices : nil;
-    NSRange range = GADisplayRangeForSourceRange(map, NSMakeRange(sourceIndex, 1));
+    NSRange source = NSMakeRange(sourceIndex, 1);
+    NSRange range = GADisplayRangeForSourceRange(sourceIndices, source);
     // Removing a lone joiner can leave both the display and its map empty.
     if (range.location >= view.textStorage.length) return nil;
     NSFont *font = [view.textStorage attribute:NSFontAttributeName atIndex:range.location effectiveRange:NULL];
-    NSArray *hits = GAReadDisplayGlyphRuns(view.textLayoutManager, map, @[], text,
+    NSArray *runs = GAReadDisplayGlyphRuns(view.textLayoutManager, view.textStorage.length,
         font.fontName, nil, NO, NULL, range, NULL);
-    return GAUniqueGlyphHit(hits, NSMakeRange(sourceIndex, 1));
+    return GAUniqueGlyphHit(GAMapDisplayRunsToSource(runs, sourceIndices, @[], text), source);
 }
 
 // Work in TextKit line coordinates for both orientations. Never derive the
 // anchor from the ink bounds or from a separately shaped prefix.
 BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices, NSUInteger sourceIndex,
     NSPoint *anchor) {
-    NSUInteger index = sourceIndex;
-    if (sourceIndices.count)
-        index = GADisplayRangeForSourceRange(sourceIndices, NSMakeRange(sourceIndex, 1)).location;
+    NSUInteger index = GADisplayRangeForSourceRange(sourceIndices, NSMakeRange(sourceIndex, 1)).location;
     if (index >= view.string.length) return NO;
     NSTextLayoutManager *layout = view.textLayoutManager;
     NSTextContentManager *content = layout.textContentManager;
