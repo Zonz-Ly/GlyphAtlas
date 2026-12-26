@@ -2,17 +2,9 @@
 #import "Font/GAFontBatch.h"
 #import "Views/GAComparisonSidebar.h"
 #import "GAWindowContent.h"
+#import "GASavedComparison.h"
 
 NS_ASSUME_NONNULL_BEGIN
-
-/// The exact stored version this window opened or last wrote.
-@interface GASavedComparison : NSObject
-- (instancetype)initWithName:(NSString *)name snapshot:(NSDictionary *)snapshot;
-@property (nonatomic, readonly, getter=isEmpty) BOOL empty;
-- (void)renameTo:(NSString *)name numbered:(BOOL)numbered;
-@property (nonatomic, copy, readonly) NSString *name;
-@property (nonatomic, copy, readonly) NSDictionary *snapshot;
-@end
 
 @class GAFontBookCopy, GAComparisonInsertion, GAGlyphLayoutRun;
 @interface GAComparisonWindowController : NSWindowController <GAWindowContent>
@@ -27,19 +19,21 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) void (^createList)(NSDictionary *snapshot);
 - (void)chooseFonts:(nullable id)sender;
 - (void)reloadListNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
-- (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
 @property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, readonly, nullable) GASavedComparison *savedList;
-@property (nonatomic, readonly) BOOL hasMissingListFonts;
-- (void)didSaveList:(GASavedComparison *)list;
+- (void)detachSavedList;
+- (void)refreshListMembersAdopting:(BOOL)adopt;
+- (void)receiveSavedPreview;
+- (dispatch_block_t)restoreViewForChange:(GAComparisonChange)change originatingHere:(BOOL)local;
+- (GASavedComparison *)nameTemporaryList:(NSString *)name snapshot:(NSDictionary *)snapshot;
 @property (nonatomic, readonly) BOOL canCopyFonts;
 - (void)copyFontsToPasteboard;
 - (void)addFilesToCopy:(GAFontBookCopy *)copy;
 @property (nonatomic, readonly) BOOL canSaveList;
-@property (nonatomic, readonly) BOOL listEdited;
-- (NSMutableDictionary *)snapshotForName:(NSString *)name numberedSuggestion:(nullable NSString *)suggestion;
+- (NSMutableDictionary *)snapshotForName:(NSString *)name;
+- (void)savePreview;
 @property (nonatomic, readonly) BOOL busyWithList;
 @property (nonatomic) NSUInteger importSequence;
 - (void)openImportedList:(GASavedComparison *)list choices:(NSArray<GAFontChoice *> *)choices;

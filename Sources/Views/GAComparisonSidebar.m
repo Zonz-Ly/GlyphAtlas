@@ -10,7 +10,6 @@
 @property (nonatomic) NSUInteger draftCount;
 @property (nonatomic, copy) NSArray<NSString *> *names;
 @property (nonatomic, copy) NSArray<NSNumber *> *counts;
-@property (nonatomic, copy) NSString *editedName;
 @property (nonatomic) BOOL updating;
 - (NSString *)nameAtRow:(NSInteger)row;
 @end
@@ -145,10 +144,6 @@
     if (name) [self beginRenaming:name];
 }
 
-- (NSString *)titleForName:(NSString *)name {
-    return [name isEqual:self.editedName] ? [@"• " stringByAppendingString:name] : name;
-}
-
 - (BOOL)namingNewList { return self.saveName != nil; }
 - (NSString *)renamingName { return self.namingNewList ? nil : self.originalName; }
 
@@ -186,8 +181,6 @@
     NSTableCellView *cell = [table viewAtColumn:0 row:index makeIfNecessary:YES];
     NSTextField *field = cell.textField;
     self.nameField = field;
-    // Keep the unsaved marker and count out of the native field editor.
-    field.stringValue = self.originalName;
     field.delegate = self;
     field.editable = YES;
     [field selectText:nil];
@@ -227,7 +220,7 @@
         completion(name);
         return;
     }
-    field.stringValue = [self titleForName:old];
+    field.stringValue = old;
     if (self.deferredReload) {
         dispatch_block_t reload = self.deferredReload;
         self.deferredReload = nil;
@@ -268,7 +261,7 @@
             self.deferredReload = ^{
                 NSString *selected = weakSelf.selectedName;
                 [weakSelf reloadNames:names counts:counts];
-                [weakSelf selectName:selected editedName:weakSelf.editedName];
+                [weakSelf selectName:selected];
             };
             return;
         }
@@ -289,20 +282,10 @@
 }
 
 // Selection follows the pending request, then the committed source on success or failure.
-- (void)selectName:(NSString *)name editedName:(NSString *)editedName {
+- (void)selectName:(NSString *)name {
     // A saved window establishes its source before it receives the sidebar data.
     if (!self.names) return;
     self.updating = YES;
-    if (self.editedName != editedName && ![self.editedName isEqual:editedName]) {
-        self.editedName = editedName;
-        NSRange visible = [self.tableView rowsInRect:self.tableView.visibleRect];
-        for (NSUInteger i = visible.location; i < NSMaxRange(visible); i++) {
-            NSString *rowName = [self nameAtRow:i];
-            if (!rowName) continue;
-            NSTableCellView *cell = [self.tableView viewAtColumn:0 row:i makeIfNecessary:NO];
-            if (cell.textField != self.nameField) cell.textField.stringValue = [self titleForName:rowName];
-        }
-    }
     NSUInteger index = self.namingNewList ? 0 : name ? [self.names indexOfObject:name] : NSNotFound;
     self.tableView.allowsEmptySelection = index == NSNotFound;
     if (index == NSNotFound) [self.tableView deselectAll:nil];
@@ -369,7 +352,7 @@
         ]];
     }
     NSString *name = [self nameAtRow:row];
-    cell.textField.stringValue = name ? [self titleForName:name] : self.originalName;
+    cell.textField.stringValue = name ?: self.originalName;
     NSNumber *count = name ? self.counts[row - self.namingNewList] : @(self.draftCount);
     cell.countField.stringValue = count.stringValue;
     return cell;

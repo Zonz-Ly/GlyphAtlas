@@ -19,7 +19,7 @@ typedef NS_ENUM(NSInteger, GAComparisonListAction) {
 - (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge;
 @property (nonatomic, copy) void (^performAction)(GAComparisonListAction action, NSString *name);
 - (void)reloadNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
-- (void)selectName:(nullable NSString *)name editedName:(nullable NSString *)editedName;
+- (void)selectName:(nullable NSString *)name;
 @end
 
 NS_ASSUME_NONNULL_END

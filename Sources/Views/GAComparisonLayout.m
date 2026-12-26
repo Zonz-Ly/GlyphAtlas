@@ -26,8 +26,31 @@ typedef struct {
     NSSize bounds;
 } GAComparisonMeasure;
 
-@interface GAComparisonSample ()
+@interface GAComparisonMember ()
 @property (nonatomic, strong) GAFontChoice *choice;
+@end
+
+@implementation GAComparisonMember {
+    NSDictionary *_missingReference;
+}
+- (instancetype)initWithChoice:(GAFontChoice *)choice {
+    if ((self = [super init])) _choice = choice;
+    return self;
+}
+- (instancetype)initWithMissingReference:(NSDictionary *)reference {
+    if ((self = [super init])) _missingReference = reference;
+    return self;
+}
+- (void)resolveWithChoice:(GAFontChoice *)choice {
+    if ([_missingReference isEqual:choice.reference]) {
+        _choice = choice;
+        _missingReference = nil;
+    }
+}
+- (NSDictionary *)reference { return self.choice.reference ?: _missingReference; }
+@end
+
+@interface GAComparisonSample ()
 @property (nonatomic, copy) NSString *preciseTitle;
 @property (nonatomic, copy) NSString *compactAxes;
 @property (nonatomic, copy) NSString *sourceLabel;
@@ -50,9 +73,15 @@ typedef struct {
 }
 
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
-    if ((self = [super init])) _choice = choice;
+    return [self initWithMember:[[GAComparisonMember alloc] initWithChoice:choice]];
+}
+
+- (instancetype)initWithMember:(GAComparisonMember *)member {
+    if ((self = [super init])) _member = member;
     return self;
 }
+
+- (GAFontChoice *)choice { return self.member.choice; }
 
 + (NSArray<GAComparisonSample *> *)samplesForChoices:(NSArray<GAFontChoice *> *)choices {
     NSMutableArray *samples = [NSMutableArray arrayWithCapacity:choices.count];
@@ -79,7 +108,7 @@ typedef struct {
             paths[choice.url] = source;
         }
         if (source == choice.url || [choice.url.path isEqual:source.path]) continue;
-        sample.choice = [[GAFontChoice alloc] initWithURL:source reference:reference
+        sample.member.choice = [[GAFontChoice alloc] initWithURL:source reference:reference
                                                resource:choice.resource instance:choice.instance];
         changed = YES;
     }
