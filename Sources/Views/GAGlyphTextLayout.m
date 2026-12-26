@@ -2,6 +2,7 @@
 #import "GAInput.h"
 #import "Font/GAGlyphModels.h"
 #import "Font/GAUnicode.h"
+#import "Font/GASourceRanges.h"
 #import <CoreText/CoreText.h>
 
 @interface NSTextLayoutManager (GAGlyphReadback)
@@ -34,6 +35,16 @@ void GAConfigureGlyphTextView(NSTextView *textView) {
 
 CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
     return NSMinY(fragment.layoutFragmentFrame) + NSMinY(line.typographicBounds) + line.glyphOrigin.y;
+}
+
+NSTextLineFragment *GALineAtOffset(NSTextLayoutFragment *fragment, NSInteger offset) {
+    if (offset < 0) return nil;
+    NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
+    NSUInteger i = GAFirstSourceEndingAfter(lines.count, (NSUInteger)offset, ^NSRange(NSUInteger index) {
+        return lines[index].characterRange;
+    });
+    if (i == lines.count || !NSLocationInRange((NSUInteger)offset, lines[i].characterRange)) return nil;
+    return lines[i];
 }
 
 #pragma mark - Missing glyph attachments
@@ -786,13 +797,11 @@ BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices, NS
     NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:location];
     if (!fragment) return NO;
     NSInteger relative = [content offsetFromLocation:fragment.rangeInElement.location toLocation:location];
-    for (NSTextLineFragment *line in fragment.textLineFragments) {
-        if (relative < 0 || !NSLocationInRange((NSUInteger)relative, line.characterRange)) continue;
-        NSInteger start = GAGlyphStartInLine(line, relative);
-        CGFloat advance = [line locationForCharacterAtIndex:start].x;
-        *anchor = NSMakePoint(NSMinX(fragment.layoutFragmentFrame) + NSMinX(line.typographicBounds) + advance,
-                              GALineBaseline(fragment, line));
-        return YES;
-    }
-    return NO;
+    NSTextLineFragment *line = GALineAtOffset(fragment, relative);
+    if (!line) return NO;
+    NSInteger start = GAGlyphStartInLine(line, relative);
+    CGFloat advance = [line locationForCharacterAtIndex:start].x;
+    *anchor = NSMakePoint(NSMinX(fragment.layoutFragmentFrame) + NSMinX(line.typographicBounds) + advance,
+                          GALineBaseline(fragment, line));
+    return YES;
 }

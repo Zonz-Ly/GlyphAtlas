@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT void GAConfigureGlyphTextView(NSTextView *view);
 FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 
+/// Look up a line with a fragment-relative UTF-16 offset, excluding a trailing empty line.
+FOUNDATION_EXPORT NSTextLineFragment * _Nullable GALineAtOffset(NSTextLayoutFragment *fragment, NSInteger offset);
+
 /// Display indices are already source indices until a replacement shifts or groups them.
 NS_INLINE NSUInteger GASourceIndexAtDisplayIndex(NSArray<NSNumber *> *indices, NSUInteger display) {
     return indices.count ? indices[display].unsignedIntegerValue : display;

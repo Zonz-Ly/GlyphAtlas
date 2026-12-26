@@ -179,24 +179,22 @@ static GALineAdjustment GANaturalLineAdjustment(GAMultiTextView *textView) {
         if (!fragment) return NO;
         NSInteger relative = [layout.textContentManager offsetFromLocation:fragment.rangeInElement.location
                                                                toLocation:segment.location];
-        for (NSTextLineFragment *line in fragment.textLineFragments) {
-            if (relative < 0 || !NSLocationInRange((NSUInteger)relative, line.characterRange)) continue;
-            GANaturalLineBox box;
-            NSValue *cached = [lineBoxes objectForKey:line];
-            if (cached) {
-                [cached getValue:&box size:sizeof(box)];
-            } else {
-                NSTextLineFragment *natural = GAMeasureNaturalLine(reference, line, NULL);
-                if (!natural) return NO;
-                box = (GANaturalLineBox){line.glyphOrigin.y - natural.glyphOrigin.y, NSHeight(natural.typographicBounds)};
-                [lineBoxes setObject:[NSValue value:&box withObjCType:@encode(GANaturalLineBox)] forKey:line];
-            }
-            // Keep this segment's advance and baseline, using the native line height.
-            frame->origin.y += box.baselineOffset;
-            frame->size.height = box.height;
-            return YES;
+        NSTextLineFragment *line = GALineAtOffset(fragment, relative);
+        if (!line) return NO;
+        GANaturalLineBox box;
+        NSValue *cached = [lineBoxes objectForKey:line];
+        if (cached) {
+            [cached getValue:&box size:sizeof(box)];
+        } else {
+            NSTextLineFragment *natural = GAMeasureNaturalLine(reference, line, NULL);
+            if (!natural) return NO;
+            box = (GANaturalLineBox){line.glyphOrigin.y - natural.glyphOrigin.y, NSHeight(natural.typographicBounds)};
+            [lineBoxes setObject:[NSValue value:&box withObjCType:@encode(GANaturalLineBox)] forKey:line];
         }
-        return NO;
+        // Keep this segment's advance and baseline, using the native line height.
+        frame->origin.y += box.baselineOffset;
+        frame->size.height = box.height;
+        return YES;
     };
 }
 
