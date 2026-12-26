@@ -141,7 +141,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSSize size;
     if (source) size = previous.frame.size;
     else if (defaults[@"windowSize"]) size = NSSizeFromString(defaults[@"windowSize"]);
-    else size = NSMakeSize(750, fitToFonts ? 750 : 500);
+    else size = vertical ? NSMakeSize(600, 750) : NSMakeSize(750, 500);
     // Keep the saved dimension along the text and fit only the stacking axis.
     if (fitToFonts) {
         if (vertical) size.width = 1000 + (hidden ? 0 : width + 1);
