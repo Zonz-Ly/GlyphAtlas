@@ -1,8 +1,8 @@
-#import "GASavedComparison.h"
+#import "GAFontCollection.h"
 #import "GAComparisonWindowController.h"
 #import "Views/GAComparisonLayout.h"
 
-NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArray *after, BOOL (^same)(id, id)) {
+NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArray *after, BOOL (^same)(id, id)) {
     if (index >= before.count) return NSNotFound;
     id font = before[index];
     NSUInteger earlier = 0;
@@ -15,8 +15,8 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     return NSNotFound;
 }
 
-@implementation GASavedComparison {
-    NSArray<GAComparisonMember *> *_importedMembers;
+@implementation GAFontCollection {
+    NSArray<GAFontCollectionMember *> *_importedMembers;
     NSUInteger _previewRevision;
     BOOL _hasMissing;
 }
@@ -45,9 +45,9 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     return self;
 }
 
-// Naming a temporary list keeps its existing undo and redo on the same stack.
+// Naming a temporary collection keeps its existing undo and redo on the same stack.
 // In particular, a later edit in another window invalidates any pre-save redo.
-- (void)nameTemporaryList:(NSString *)name snapshot:(NSDictionary *)snapshot {
+- (void)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot {
     _name = name.copy;
     _snapshot = snapshot.copy;
     _previewRevision++;
@@ -77,7 +77,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     _deleted = YES;
     _persist = nil;
     [self.history removeAllActions];
-    for (GAComparisonWindowController *window in self.windows.allObjects) [window detachSavedList];
+    for (GAComparisonWindowController *window in self.windows.allObjects) [window detachSavedCollection];
 }
 
 // restoreReferences returns successful occurrences in order. Identical references
@@ -89,7 +89,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
         BOOL recovered = NO;
         _hasMissing = NO;
         NSUInteger index = 0;
-        for (GAComparisonMember *member in _members) {
+        for (GAFontCollectionMember *member in _members) {
             if (index < samples.count && [member.reference isEqual:samples[index].choice.reference]) {
                 if (!member.choice) {
                     [member resolveWithChoice:samples[index].choice];
@@ -100,16 +100,16 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
             if (!member.choice) _hasMissing = YES;
         }
         if (recovered) for (GAComparisonWindowController *window in self.windows)
-            [window refreshListMembersAdopting:NO];
+            [window refreshCollectionMembersAdopting:NO];
     }
     if (_members) return;
     NSArray *fonts = _snapshot[@"fonts"];
     NSMutableArray *members = [NSMutableArray arrayWithCapacity:fonts.count];
     NSUInteger next = 0;
     for (NSDictionary *ref in fonts) {
-        GAComparisonMember *member = next < samples.count ? samples[next].member : nil;
+        GAFontCollectionMember *member = next < samples.count ? samples[next].member : nil;
         if (member && (samples.count == fonts.count || [ref isEqual:member.reference])) next++;
-        else member = [[GAComparisonMember alloc] initWithMissingReference:ref];
+        else member = [[GAFontCollectionMember alloc] initWithMissingReference:ref];
         [members addObject:member];
     }
     _members = members.copy;
@@ -130,7 +130,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     NSMapTable *local = rows.count ? NSMapTable.strongToStrongObjectsMapTable : nil;
     for (GAComparisonSample *row in rows) [local setObject:row forKey:row.member];
     NSMutableArray *result = [NSMutableArray arrayWithCapacity:_members.count];
-    for (GAComparisonMember *member in _members) {
+    for (GAFontCollectionMember *member in _members) {
         if (!member.choice) continue;
         GAComparisonSample *row = [local objectForKey:member];
         [result addObject:row ?: [[GAComparisonSample alloc] initWithMember:member]];
@@ -147,7 +147,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     _importSource = snapshot[@"fontBookSource"];
     _members = nil;
     [self loadIfNeeded:[GAComparisonSample samplesForChoices:choices]];
-    for (GAComparisonWindowController *window in self.windows) [window refreshListMembersAdopting:NO];
+    for (GAComparisonWindowController *window in self.windows) [window refreshCollectionMembersAdopting:NO];
 }
 
 - (void)publish:(NSMutableDictionary *)value {
@@ -156,9 +156,9 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     value[@"pinnedIndex"] = pin == NSNotFound ? nil : @(pin);
     NSMutableArray *fonts = [NSMutableArray arrayWithCapacity:_members.count];
     // The original occurrences track file moves too. Resolving a path is
-    // not a list edit, and an equivalent replacement can still match by value.
+    // not a collection edit, and an equivalent replacement can still match by value.
     BOOL original = _importSource && _members.count == _importedMembers.count;
-    for (GAComparisonMember *member in _members) {
+    for (GAFontCollectionMember *member in _members) {
         if (original && ![member.reference isEqual:_importedMembers[fonts.count].reference]) original = NO;
         [fonts addObject:member.reference];
     }
@@ -168,7 +168,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     if (self.persist) self.persist(self);
 }
 
-- (void)savePreview:(NSDictionary *)preview pin:(GAComparisonMember *)pin from:(GAComparisonWindowController *)owner {
+- (void)savePreview:(NSDictionary *)preview pin:(GAFontCollectionMember *)pin from:(GAComparisonWindowController *)owner {
     NSMutableDictionary *value = _snapshot.mutableCopy;
     [value addEntriesFromDictionary:preview];
     _previewRevision++;
@@ -183,7 +183,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
 // own pin, selection and reading position, with no strong reference to a window.
 - (void)recordChange:(GAComparisonChange)change action:(NSString *)action inSession:(NSObject *)session {
     NSArray *before = _members;
-    GAComparisonMember *pin = _savedPin;
+    GAFontCollectionMember *pin = _savedPin;
     NSUInteger revision = _previewRevision;
     NSMapTable *views = NSMapTable.weakToStrongObjectsMapTable;
     for (GAComparisonWindowController *window in self.windows) {
@@ -191,24 +191,24 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
         [views setObject:[window restoreViewForChange:change originatingHere:visit == session] forKey:visit];
     }
     __weak NSObject *origin = session;
-    [self.history recordAction:action target:self handler:^(GASavedComparison *list) {
-        [list recordChange:change action:action inSession:origin];
-        list->_members = before;
-        BOOL samePreview = list->_previewRevision == revision;
-        if (samePreview) list->_savedPin = pin;
-        for (GAComparisonWindowController *window in list.windows) {
+    [self.history recordAction:action target:self handler:^(GAFontCollection *collection) {
+        [collection recordChange:change action:action inSession:origin];
+        collection->_members = before;
+        BOOL samePreview = collection->_previewRevision == revision;
+        if (samePreview) collection->_savedPin = pin;
+        for (GAComparisonWindowController *window in collection.windows) {
             // A subsequent Save supersedes the old view as well as the stored pin.
             dispatch_block_t restore = samePreview ? [views objectForKey:window.viewSession] : nil;
             if (restore) restore();
-            else [window refreshListMembersAdopting:NO];
+            else [window refreshCollectionMembersAdopting:NO];
         }
         // Loading the restored rows resolves files moved while they were absent.
-        [list publish:list.snapshot.mutableCopy];
+        [collection publish:collection.snapshot.mutableCopy];
     }];
 }
 
 - (void)commitRows:(NSArray<GAComparisonSample *> *)samples from:(GAComparisonWindowController *)owner adopting:(BOOL)adopt {
-    NSMutableArray<GAComparisonMember *> *next = [NSMutableArray arrayWithCapacity:samples.count];
+    NSMutableArray<GAFontCollectionMember *> *next = [NSMutableArray arrayWithCapacity:samples.count];
     for (GAComparisonSample *sample in samples) [next addObject:sample.member];
     // Missing fonts remain immediately before their next surviving neighbour.
     // Undo restores the exact full order, even when all visible rows were removed.
@@ -216,7 +216,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
         NSSet *survivors = [NSSet setWithArray:next];
         NSMapTable *gaps = NSMapTable.strongToStrongObjectsMapTable;
         NSMutableArray *missing = [NSMutableArray array];
-        for (GAComparisonMember *member in _members) {
+        for (GAFontCollectionMember *member in _members) {
             if (!member.choice) [missing addObject:member];
             else if (missing.count && [survivors containsObject:member]) {
                 [gaps setObject:missing forKey:member];
@@ -224,7 +224,7 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
             }
         }
         NSMutableArray *full = [NSMutableArray array];
-        for (GAComparisonMember *member in next) {
+        for (GAFontCollectionMember *member in next) {
             NSArray *gap = [gaps objectForKey:member];
             if (gap) [full addObjectsFromArray:gap];
             [full addObject:member];
@@ -236,6 +236,6 @@ NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArr
     _members = next.copy;
     [self publish:_snapshot.mutableCopy];
     for (GAComparisonWindowController *window in self.windows)
-        if (window != owner) [window refreshListMembersAdopting:adopt];
+        if (window != owner) [window refreshCollectionMembersAdopting:adopt];
 }
 @end

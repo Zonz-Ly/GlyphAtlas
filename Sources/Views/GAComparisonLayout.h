@@ -7,7 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Stable identity for one occurrence, including an unavailable saved font.
 /// Windows share members, never their presentation labels or layout caches.
-@interface GAComparisonMember : NSObject
+@interface GAFontCollectionMember : NSObject
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
 - (instancetype)initWithMissingReference:(NSDictionary *)reference;
 - (void)resolveWithChoice:(GAFontChoice *)choice;
@@ -17,8 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// One row occurrence. Its font and measurements survive reordering and undo.
 @interface GAComparisonSample : NSObject
-- (instancetype)initWithMember:(GAComparisonMember *)member;
-@property (nonatomic, readonly) GAComparisonMember *member;
+- (instancetype)initWithMember:(GAFontCollectionMember *)member;
+@property (nonatomic, readonly) GAFontCollectionMember *member;
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
 + (NSArray<GAComparisonSample *> *)samplesForChoices:(NSArray<GAFontChoice *> *)choices;
 + (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples;

@@ -8,7 +8,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 
 typedef NS_ENUM(NSInteger, GAComparisonPin) {
     GAComparisonPinNone,
-    GAComparisonPinInList,
+    GAComparisonPinInCollection,
     GAComparisonPinTemporary,
 };
 

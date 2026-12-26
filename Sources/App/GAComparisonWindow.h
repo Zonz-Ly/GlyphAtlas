@@ -38,7 +38,7 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 @property (nonatomic, strong, nullable) GAComparisonSample *comparisonSample;
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
-@property (nonatomic, strong) NSMenu *listsMenu;
+@property (nonatomic, strong) NSMenu *collectionsMenu;
 @property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, copy, nullable) NSIndexSet *dragSources;

@@ -99,7 +99,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         [owner scrollOverPinAtLocation:sender.draggingLocation];
         [owner updateInsertionLine:sender];
     } else {
-        // As with Paste, the old list cannot supply a position in the new one.
+        // As with Paste, the old collection cannot supply a position in the new one.
         [owner updateInsertionLine:nil];
     }
     return NSDragOperationCopy;
@@ -175,7 +175,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         NSUInteger index = GAIndexOfToolbarItem(self.toolbar, GAComparisonAdd);
         NSView *add = index == NSNotFound ? nil : self.toolbar.items[index].view;
         if (add.window == self && GAHitTestAtWindowPoint(add, event.locationInWindow)) {
-            [NSMenu popUpContextMenu:owner.listsMenu withEvent:event forView:add];
+            [NSMenu popUpContextMenu:owner.collectionsMenu withEvent:event forView:add];
             return;
         }
         GAComparisonList *list = owner.list;
@@ -561,11 +561,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     if (path) {
         if (state != GAComparisonPinTemporary) {
-            NSMenuItem *remove = [menu addItemWithTitle:NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only")
+            NSString *title = NSLocalizedString(@"Remove from Collection", @"Remove a font from the collection only");
+            NSMenuItem *remove = [menu addItemWithTitle:title
                 action:@selector(removeClickedSample:) keyEquivalent:@""];
             remove.target = self;
             remove.representedObject = sample;
-            remove.identifier = @"RemoveComparisonFont";
+            remove.identifier = @"RemoveFromCollection";
         }
         NSMenuItem *reveal = [menu addItemWithTitle:NSLocalizedString(@"Show in Finder", @"Reveal font file")
             action:@selector(revealSample:) keyEquivalent:@""];

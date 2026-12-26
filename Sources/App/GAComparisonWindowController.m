@@ -33,7 +33,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, copy) NSString *sourceName;
 @property (nonatomic, copy) NSString *duplicateTitle;
 @property (nonatomic, strong) GAComparisonHistory *history;
-@property (nonatomic, strong) GASavedComparison *content;
+@property (nonatomic, strong) GAFontCollection *collection;
 @property (nonatomic) BOOL needsMemberRefresh;
 @property (nonatomic) BOOL adoptIncomingPin;
 @property (nonatomic) BOOL needsSavedPreview;
@@ -92,9 +92,9 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return [self initWithChoices:choices settings:settings menu:menu onScreen:screen duplicating:nil];
 }
 
-// Only advance a number we assigned. A font or list name can itself end in digits.
+// Only advance a number we assigned. A font or collection name can itself end in digits.
 - (BOOL)hasNumberedTitle {
-    return self.savedList ? [self.savedList.snapshot[@"numberedTitle"] boolValue] : self.duplicateTitle != nil;
+    return self.savedCollection ? [self.savedCollection.snapshot[@"numberedTitle"] boolValue] : self.duplicateTitle != nil;
 }
 
 - (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names {
@@ -127,8 +127,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
                            menu:(NSMenu *)menu onScreen:(NSScreen *)display duplicating:(GAComparisonWindowController *)source {
     NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
-    GASavedComparison *saved = settings[@"savedList"];
-    NSDictionary *preview = saved.snapshot ?: settings;
+    GAFontCollection *collection = settings[@"savedCollection"];
+    NSDictionary *preview = collection.snapshot ?: settings;
     BOOL vertical = [(preview[@"vertical"] ?: defaults[@"vertical"]) boolValue];
     // Lay out at the final line length before trimming the stacking axis.
     NSWindow *previous = source.window ?: GAFrontComparisonWindow(display);
@@ -155,7 +155,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _sidebarWidth = width;
     window.toolbarStyle = GAInputToolbarStyle(hidden);
     _loads = [NSMutableArray array];
-    _listsMenu = menu;
+    _collectionsMenu = menu;
     _displaySamples = @[];
     _sourceName = [settings[@"sourceName"] copy];
     _duplicateTitle = [settings[@"duplicateTitle"] copy];
@@ -242,7 +242,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         [_scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
         [_scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
     ]];
-    // Resolve the native toolbar inset before laying out a restored vertical list.
+    // Resolve the native toolbar inset before laying out a restored vertical preview.
     [window.contentView.superview layoutSubtreeIfNeeded];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(clipBoundsDidChange:)
         name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
@@ -258,7 +258,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
     _sizingOpeningBatch = !source && minimum * choices.count + stackInsets < limit;
     if (source) [self duplicateRowsFrom:source];
-    else [self openSamples:[GAComparisonSample samplesForChoices:choices] savedList:saved restorePin:YES];
+    else [self openSamples:[GAComparisonSample samplesForChoices:choices] savedCollection:collection restorePin:YES];
     if (_sizingOpeningBatch) {
         _sizingOpeningBatch = NO;
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
@@ -276,24 +276,24 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return self;
 }
 
-#pragma mark - Saved comparisons sidebar
+#pragma mark - Collections sidebar
 
 - (CGFloat)currentSidebarWidth {
     return self.sidebarHidden || self.sidebarTransition ? self.sidebarWidth : NSWidth(self.sidebar.view.frame);
 }
 
-- (void)reloadListNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
+- (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
     [self.sidebar reloadNames:names counts:counts];
     [self discardDeletedLoads];
-    if (self.savedList && ![self.window.title isEqual:self.savedList.name])
-        [self useSavedList:self.savedList rows:self.samples];
+    if (self.savedCollection && ![self.window.title isEqual:self.savedCollection.name])
+        [self useSavedCollection:self.savedCollection rows:self.samples];
     [self syncSidebarSelection];
 }
 
 - (void)syncSidebarSelection {
     NSUInteger pending = self.latestSwitchIndex;
-    GASavedComparison *list = pending == NSNotFound ? self.savedList : self.loads[pending].savedList;
-    [self.sidebar selectName:list.deleted ? nil : list.name];
+    GAFontCollection *collection = pending == NSNotFound ? self.savedCollection : self.loads[pending].savedCollection;
+    [self.sidebar selectName:collection.deleted ? nil : collection.name];
 }
 
 - (NSView *)activeList {
@@ -392,14 +392,14 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
     if ([identifier isEqual:GAComparisonAdd]) {
         NSString *addFonts = NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison");
-        item.label = self.sidebarHidden ? addFonts : NSLocalizedString(@"New List", @"Create an empty comparison");
+        item.label = self.sidebarHidden ? addFonts : NSLocalizedString(@"New Collection", @"Create an empty collection");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:item.label];
         if (!self.sidebarHidden) {
-            NSButton *button = [NSButton buttonWithImage:image target:self action:@selector(newList:)];
+            NSButton *button = [NSButton buttonWithImage:image target:self action:@selector(newCollection:)];
             button.bordered = NO;
             button.accessibilityLabel = item.label;
             button.toolTip = item.label;
-            button.menu = self.listsMenu;
+            button.menu = self.collectionsMenu;
             NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc]
                 initWithTarget:self action:@selector(showAddMenu:)];
             press.delaysPrimaryMouseButtonEvents = YES;
@@ -407,7 +407,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
             item.view = button;
             return item;
         }
-        NSSegmentedControl *add = GAToolbarMenuButton(image, self.listsMenu, self, @selector(chooseFonts:), self.sidebarHidden);
+        NSSegmentedControl *add = GAToolbarMenuButton(image, self.collectionsMenu, self, @selector(chooseFonts:), self.sidebarHidden);
         add.toolTip = item.label;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {
@@ -416,9 +416,9 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return item;
 }
 
-- (void)newList:(NSButton *)sender {
+- (void)newCollection:(NSButton *)sender {
     if (!GAEndInputEditingOutsideWindow(self.window) || ![self.window makeFirstResponder:self.sidebar.tableView]) return;
-    self.createList(@{@"fonts":@[]});
+    self.createCollection(@{@"fonts":@[]});
 }
 
 - (void)showAddMenu:(NSPressGestureRecognizer *)press {
@@ -446,61 +446,61 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         [copy addFile:sample.choice.url reference:sample.choice.fileReference];
 }
 
-#pragma mark - List identity and persistence
+#pragma mark - Collection identity and persistence
 
 - (NSUndoManager *)windowWillReturnUndoManager:(NSWindow *)window { return self.history; }
 
-- (BOOL)canSaveList {
-    return (self.savedList || self.samples.count) && self.latestSwitchIndex == NSNotFound &&
+- (BOOL)canSaveCollection {
+    return (self.savedCollection || self.samples.count) && self.latestSwitchIndex == NSNotFound &&
         !self.pendingNaming && !self.dragSources && !self.needsMemberRefresh && !self.inputEditor.hasMarkedText;
 }
 
-- (BOOL)busyWithList {
+- (BOOL)busyWithCollection {
     return self.hasPendingLoads || self.loadDeferrals || self.sidebarTransition || self.sidebar.renamingName;
 }
 
-- (GASavedComparison *)savedList { return self.content.name ? self.content : nil; }
+- (GAFontCollection *)savedCollection { return self.collection.name ? self.collection : nil; }
 
-- (void)useSavedList:(GASavedComparison *)list rows:(NSArray<GAComparisonSample *> *)samples {
-    if (!list || list.deleted) list = [[GASavedComparison alloc] initWithSamples:samples];
-    if (self.content != list) {
-        [self.content.windows removeObject:self];
-        // View-only unpins and scroll anchors belong to one visit to a list.
+- (void)useSavedCollection:(GAFontCollection *)collection rows:(NSArray<GAComparisonSample *> *)samples {
+    if (!collection || collection.deleted) collection = [[GAFontCollection alloc] initWithSamples:samples];
+    if (self.collection != collection) {
+        [self.collection.windows removeObject:self];
+        // View-only unpins and scroll anchors belong to one visit to a collection.
         if (_viewSession) [self.history removeAllActionsWithTarget:_viewSession];
         self.viewSession = [NSObject new];
         self.importSequence++;
-        self.content = list;
-        [list.windows addObject:self];
-        self.history.sharedHistory = list.history;
+        self.collection = collection;
+        [collection.windows addObject:self];
+        self.history.sharedHistory = collection.history;
         self.needsSavedPreview = self.needsMemberRefresh = self.adoptIncomingPin = NO;
     }
     // A family or folder is only a suggested name, never a save destination.
-    NSString *title = list.name ?: self.sourceName;
+    NSString *title = collection.name ?: self.sourceName;
     self.toolbarInput.placeholderString = title ?: GAInputPlaceholder();
     if (!title) title = self.duplicateTitle;
     if (!title && samples.count) {
         title = [NSString localizedStringWithFormat:
-            NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed comparison"),
+            NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed collection"),
             samples.firstObject.choice.title, (unsigned long)samples.count];
     }
     self.window.title = title ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
 }
 
-- (GASavedComparison *)nameTemporaryList:(NSString *)name snapshot:(NSDictionary *)snapshot {
+- (GAFontCollection *)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot {
     [self.inputEditor breakUndoCoalescing];
-    // Once the list has its own sidebar entry, redoing the departure would
-    // just navigate between two saved lists. Keep its membership redo intact.
-    [self.history removeAllActionsWithTarget:self.content];
-    [self.content nameTemporaryList:name snapshot:snapshot];
-    [self useSavedList:self.content rows:self.samples];
+    // Once the collection has its own sidebar entry, redoing the departure would
+    // just navigate between two saved collections. Keep its membership redo intact.
+    [self.history removeAllActionsWithTarget:self.collection];
+    [self.collection nameTemporaryCollection:name snapshot:snapshot];
+    [self useSavedCollection:self.collection rows:self.samples];
     [self syncSidebarSelection];
-    return self.content;
+    return self.collection;
 }
 
-- (void)detachSavedList {
-    // A later list bearing the same name is unrelated to this window.
+- (void)detachSavedCollection {
+    // A later collection bearing the same name is unrelated to this window.
     NSString *title = self.window.title;
-    [self useSavedList:nil rows:self.samples];
+    [self useSavedCollection:nil rows:self.samples];
     self.toolbarInput.placeholderString = GAInputPlaceholder();
     self.window.title = title;
     [self syncSidebarSelection];
@@ -509,8 +509,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (void)savePreview {
     [self.inputEditor breakUndoCoalescing];
     [self refreshFileLocations];
-    GAComparisonMember *pin = [self.samples containsObject:self.pinnedSample] ? self.pinnedSample.member : nil;
-    [self.savedList savePreview:self.previewSettings pin:pin from:self];
+    GAFontCollectionMember *pin = [self.samples containsObject:self.pinnedSample] ? self.pinnedSample.member : nil;
+    [self.savedCollection savePreview:self.previewSettings pin:pin from:self];
 }
 
 - (void)receiveSavedPreview {
@@ -518,8 +518,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         self.needsSavedPreview = YES;
         return;
     }
-    GAComparisonSample *pin = [self sampleForMember:self.savedList.savedPin inRows:self.samples];
-    [self applySavedPreview:self.savedList.snapshot pin:pin];
+    GAComparisonSample *pin = [self sampleForMember:self.savedCollection.savedPin inRows:self.samples];
+    [self applySavedPreview:self.savedCollection.snapshot pin:pin];
 }
 
 - (NSArray<NSDictionary *> *)fontReferences {
@@ -537,7 +537,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 // The resolved URL is shared, but each window formats its own source labels.
 - (BOOL)refreshFileLocationsInRows:(NSArray *)rows {
     if (![GAComparisonSample refreshFileLocations:rows]) return NO;
-    for (GAComparisonWindowController *window in self.content.windows)
+    for (GAComparisonWindowController *window in self.collection.windows)
         if (window != self) [window refreshSourceLabels];
     return YES;
 }
@@ -622,7 +622,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 // A path may now hold a different file. Prefer the live file identity for
-// in-memory matches, keeping the saved path format for reopening lists.
+// in-memory matches, keeping the saved path format for reopening collections.
 static BOOL GASameComparisonFile(GAFontChoice *a, GAFontChoice *b) {
     if (a.fileReference && b.fileReference) return [a.fileReference isEqual:b.fileReference];
     return [a.url.path isEqual:b.url.path];
@@ -634,7 +634,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
            [a.reference[@"axes"] isEqual:b.reference[@"axes"]];
 }
 
-// Only an exact row belongs to the list. A carried pin can coexist with
+// Only an exact row belongs to the collection. A carried pin can coexist with
 // an explicit Shift-copy of the same face and instance.
 - (NSArray *)rowsForDisplay {
     if (!self.pinnedSample) return self.samples;
@@ -648,8 +648,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 
 - (GAComparisonPin)pinForSample:(GAComparisonSample *)sample {
     if (sample != self.pinnedSample) return GAComparisonPinNone;
-    // Only a reference carried over from another list adds a display row.
-    return self.displaySamples.count > self.samples.count ? GAComparisonPinTemporary : GAComparisonPinInList;
+    // Only a reference carried over from another collection adds a display row.
+    return self.displaySamples.count > self.samples.count ? GAComparisonPinTemporary : GAComparisonPinInCollection;
 }
 
 - (void)reloadDisplayKeepingComparison:(BOOL)keep pathsChanged:(BOOL)pathsChanged {
@@ -734,7 +734,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
             [self removeSample:sample selecting:selection];
             return;
         }
-        [self recordListChange:GAComparisonUnpin];
+        [self recordCollectionChange:GAComparisonUnpin];
         CGFloat position = [self positionAfterUnpinning:[self readingPositionAtFraction:0.5]];
         self.pinnedSample = nil;
         self.positionBeforePin = nil;
@@ -744,7 +744,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     }
     // Replacing a carried reference also removes it from this window.
     if (self.pinnedSample && [self pinForSample:self.pinnedSample] == GAComparisonPinTemporary)
-        [self recordListChange:GAComparisonUnpin];
+        [self recordCollectionChange:GAComparisonUnpin];
     CGFloat position = [self readingPositionAtFraction:0.5];
     CGFloat unpinned = [self positionAfterUnpinning:position];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
@@ -782,7 +782,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     self.positionBeforePin = nil;
     self.samples = samples;
     // Resolve old and incoming rows together at commit time, including a
-    // reference carried from another list and rows retained only by undo.
+    // reference carried from another collection and rows retained only by undo.
     GAComparisonSample *pin = self.pinnedSample;
     BOOL carried = pin && ![samples containsObject:pin];
     BOOL moved = [self refreshFileLocationsInRows:carried
@@ -790,8 +790,8 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // A regular import can adopt a temporary reference. Reordering, copying
     // and restoring a snapshot preserve the distinction between identical rows.
     if (carried && incoming.count) {
-        // Returning to a list can put a carried pin back on its original
-        // occurrence, even if another copy precedes it in the list.
+        // Returning to a collection can put a carried pin back on its original
+        // occurrence, even if another copy precedes it in the collection.
         GAComparisonSample *match = nil;
         for (GAComparisonSample *row in incoming) {
             if (row.member == pin.member) {
@@ -817,27 +817,27 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // A carried reference stays outside the saved order, even when it is the only row.
     if (source.pinnedSample && !self.pinnedSample)
         self.pinnedSample = [[GAComparisonSample alloc] initWithChoice:source.pinnedSample.choice];
-    [self useSavedList:nil rows:rows];
+    [self useSavedCollection:nil rows:rows];
     [self loadSamples:rows keepingComparison:NO matchingPinIn:nil];
     [self restoreReadingPosition:[source readingPositionAtFraction:0] atFraction:0];
 }
 
-- (GAComparisonSample *)sampleForMember:(GAComparisonMember *)member inRows:(NSArray<GAComparisonSample *> *)rows {
+- (GAComparisonSample *)sampleForMember:(GAFontCollectionMember *)member inRows:(NSArray<GAComparisonSample *> *)rows {
     if (member) for (GAComparisonSample *sample in rows)
         if (sample.member == member) return sample;
     return nil;
 }
 
-- (void)openSamples:(NSArray *)samples savedList:(GASavedComparison *)list restorePin:(BOOL)restore {
-    [list loadIfNeeded:samples];
-    [self useSavedList:list rows:samples];
-    samples = [self.content rowsReusing:samples];
-    if (restore) self.pinnedSample = [self sampleForMember:list.savedPin inRows:samples];
+- (void)openSamples:(NSArray *)samples savedCollection:(GAFontCollection *)collection restorePin:(BOOL)restore {
+    [collection loadIfNeeded:samples];
+    [self useSavedCollection:collection rows:samples];
+    samples = [self.collection rowsReusing:samples];
+    if (restore) self.pinnedSample = [self sampleForMember:collection.savedPin inRows:samples];
     [self loadSamples:samples keepingComparison:NO matchingPinIn:samples];
     [self revealFirstUnpinnedSample];
 }
 
-- (void)refreshListMembersAdopting:(BOOL)adopt {
+- (void)refreshCollectionMembersAdopting:(BOOL)adopt {
     if (self.loadDeferrals) {
         self.adoptIncomingPin |= adopt;
         self.needsMemberRefresh = YES;
@@ -847,7 +847,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     CGFloat position = [self readingPositionAtFraction:0.5];
     GAComparisonSample *anchor = [self sampleAtReadingPosition:position];
     GAComparisonSample *selection = self.selectedRow;
-    NSArray *rows = [self.content rowsReusing:self.samples];
+    NSArray *rows = [self.collection rowsReusing:self.samples];
     if ([rows isEqual:self.samples]) return;
     GAComparisonSample *pin = self.pinnedSample;
     if (pin && ![rows containsObject:pin]) {
@@ -855,7 +855,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         // A normal addition can adopt a temporary pin, while an explicit
         // copy keeps both occurrences. Never transfer to a surviving sibling.
         if (oldIndex != NSNotFound) {
-            NSUInteger index = GAComparisonReplacementIndex(self.samples, oldIndex, rows,
+            NSUInteger index = GACollectionReplacementIndex(self.samples, oldIndex, rows,
                 ^BOOL(GAComparisonSample *a, GAComparisonSample *b) { return GASameComparisonChoice(a.choice, b.choice); });
             GAComparisonSample *replacement = index == NSNotFound ? nil : rows[index];
             [self replacePinWithSample:[self.samples containsObject:replacement] ? nil : replacement];
@@ -902,7 +902,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
                    (!current || (![window.samples containsObject:current] && GASameComparisonChoice(pin.choice, current.choice)))) {
             [window replacePinWithSample:pin];
         }
-        [window loadSamples:[window.content rowsReusing:rows] keepingComparison:NO matchingPinIn:nil];
+        [window loadSamples:[window.collection rowsReusing:rows] keepingComparison:NO matchingPinIn:nil];
         CGFloat restored = anchor && window.pinnedSample != pin
             ? [window positionForSample:anchor previousPosition:position] : position;
         [window selectSample:selection restoringPosition:restored];
@@ -910,7 +910,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 }
 
 - (void)revealFirstUnpinnedSample {
-    // Revealing the always-visible pin would leave the previous list scrolled.
+    // Revealing the always-visible pin would leave the previous preview scrolled.
     NSUInteger first = self.pinnedSample ? 1 : 0;
     if (first >= self.displaySamples.count) return;
     self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
@@ -923,24 +923,24 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     switch (change) {
         case GAComparisonCopyFont:
         case GAComparisonAddFonts: return NSLocalizedString(@"Add Fonts", @"Undo adding comparison fonts");
-        case GAComparisonRemoveFont: return NSLocalizedString(@"Remove from List", @"Remove a font from the comparison only");
+        case GAComparisonRemoveFont: return NSLocalizedString(@"Remove from Collection", @"Remove a font from the collection only");
         case GAComparisonUnpin: return NSLocalizedString(@"Unpin", @"Unpin reference font");
         case GAComparisonPlacePin:
         case GAComparisonMoveFont: return NSLocalizedString(@"Move Font", @"Undo moving a comparison font");
-        case GAComparisonSwitchList: return NSLocalizedString(@"Switch List", @"Return to an unsaved comparison");
+        case GAComparisonSwitchCollection: return NSLocalizedString(@"Switch Collection", @"Return to an unsaved comparison");
     }
 }
 
-- (void)recordListChange:(GAComparisonChange)change {
+- (void)recordCollectionChange:(GAComparisonChange)change {
     if (change == GAComparisonUnpin) [self recordViewChange:change target:self.viewSession];
-    else [self.content recordChange:change action:GAComparisonActionName(change) inSession:self.viewSession];
+    else [self.collection recordChange:change action:GAComparisonActionName(change) inSession:self.viewSession];
 }
 
-// Navigation is not a list edit. Keep one way back to a temporary comparison
+// Navigation is not a collection edit. Keep one way back to a temporary comparison
 // that has no sidebar entry. Its inverse captures the then-current destination.
 - (void)recordViewChange:(GAComparisonChange)change target:(id)undoTarget {
-    BOOL switching = change == GAComparisonSwitchList;
-    GASavedComparison *list = switching ? self.content : nil;
+    BOOL switching = change == GAComparisonSwitchCollection;
+    GAFontCollection *collection = switching ? self.collection : nil;
     NSArray *rows = self.samples;
     GAComparisonSample *selection = self.selectedRow;
     GAComparisonSample *pin = self.pinnedSample;
@@ -954,9 +954,9 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         [target recordViewChange:change target:sender];
         if (switching) {
             [target leaveLoadsBeforeIndex:target.loads.count];
-            [target useSavedList:list rows:rows];
+            [target useSavedCollection:collection rows:rows];
         }
-        NSArray *samples = [target.content rowsReusing:rows];
+        NSArray *samples = [target.collection rowsReusing:rows];
         GAComparisonSample *restored = [target sampleForMember:pin.member inRows:samples];
         target.pinnedSample = restored ?: ([rows containsObject:pin] ? nil : pin);
         [target loadSamples:samples keepingComparison:NO matchingPinIn:nil];
@@ -978,17 +978,17 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)insertLoadedSamples:(GAComparisonLoad *)load {
-    GASavedComparison *list = load.destination ?: self.content;
+    GAFontCollection *collection = load.destination ?: self.collection;
     BOOL adopt = load.change == GAComparisonAddFonts;
-    NSArray *rows = load.destination ? [list rowsReusing:nil] : self.samples;
-    GAComparisonMember *pin = load.destination ? load.destinationPin : self.pinnedSample.member;
+    NSArray *rows = load.destination ? [collection rowsReusing:nil] : self.samples;
+    GAFontCollectionMember *pin = load.destination ? load.destinationPin : self.pinnedSample.member;
     NSArray *samples = [load insertingInto:rows pinned:pin pending:self.loads];
-    [list recordChange:load.change action:GAComparisonActionName(load.change) inSession:load.destination ? nil : self.viewSession];
+    [collection recordChange:load.change action:GAComparisonActionName(load.change) inSession:load.destination ? nil : self.viewSession];
     if (load.destination) {
-        // The user may already be back on this list. Refresh it like any
+        // The user may already be back on this collection. Refresh it like any
         // other viewer, without revealing rows from a previous visit.
         [GAComparisonSample refreshFileLocations:samples];
-        [list commitRows:samples from:nil adopting:adopt];
+        [collection commitRows:samples from:nil adopting:adopt];
         return;
     }
     NSArray<GAComparisonSample *> *added = load.samples;
@@ -1002,7 +1002,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     GAComparisonSample *anchor = preserve ? [self sampleAtReadingPosition:position] : nil;
     // Explicit copies keep their own slot even beside an identical temporary pin.
     [self loadSamples:samples keepingComparison:comparing matchingPinIn:adopt ? added : nil];
-    [list commitRows:self.samples from:self adopting:adopt];
+    [collection commitRows:self.samples from:self adopting:adopt];
     if (selectedPin) previous = self.pinnedSample;
     if (preserve) {
         if (anchor) position = [self positionForSample:anchor previousPosition:position];
@@ -1073,7 +1073,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 - (void)removeSample:(GAComparisonSample *)sample selecting:(GAComparisonSample *)selection {
     if (self.dragSources) [self finishReordering:NO];
-    [self recordListChange:[self pinForSample:sample] == GAComparisonPinTemporary
+    [self recordCollectionChange:[self pinForSample:sample] == GAComparisonPinTemporary
         ? GAComparisonUnpin : GAComparisonRemoveFont];
     CGFloat position = NAN;
     if (sample == self.pinnedSample) {
@@ -1084,7 +1084,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSMutableArray *samples = self.samples.mutableCopy;
     [samples removeObjectIdenticalTo:sample];
     [self loadSamples:samples keepingComparison:NO matchingPinIn:nil];
-    [self.content commitRows:self.samples from:self adopting:NO];
+    [self.collection commitRows:self.samples from:self adopting:NO];
     [self selectSample:selection restoringPosition:position];
 }
 
@@ -1109,7 +1109,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 #pragma mark - Scrolling
 
-// Exclude the part of the collection that scrolls under the toolbar.
+// Exclude the part of the preview that scrolls under the toolbar.
 - (NSRect)visibleContent {
     if (!self.sidebarHidden) return self.list.visibleRect;
     return NSIntersectionRect(self.list.visibleRect, [self.list convertRect:self.window.contentLayoutRect fromView:nil]);
@@ -1186,7 +1186,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 // Navigation moves the viewport without changing the implicit keyboard target.
 - (BOOL)scrollForEvent:(NSEvent *)event fromPreview:(BOOL)preview {
-    // With the sidebar open, Up/Down belong to saved lists and Left/Right
+    // With the sidebar open, Up/Down belong to saved collections and Left/Right
     // always browse files. Option continues to work along either axis.
     BOOL horizontalKey = event.keyCode == 123 || event.keyCode == 124;
     BOOL verticalKey = event.keyCode == 125 || event.keyCode == 126;
@@ -1290,7 +1290,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSRect rect = self.viewport;
     if (!self.displaySamples.count || NSIsEmptyRect(rect)) return NSNotFound;
     NSPoint center = NSMakePoint(NSMidX(rect), NSMidY(rect));
-    // A short list can put the center in blank space below or to the left.
+    // A short preview can put the center in blank space below or to the left.
     CGFloat position = [self positionInList:center];
     return [self oppositeIndex:MIN(self.displaySamples.count - 1, (NSUInteger)MAX(0, position))];
 }
@@ -1354,7 +1354,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     return YES;
 }
 
-// Both lists reach the same editing commands through the responder chain.
+// Both views reach the same editing commands through the responder chain.
 // A preview's implicit selection is never a fallback for an empty sidebar.
 - (GAComparisonSample *)keyboardSample {
     return self.sidebarHidden && self.window.firstResponder == self.list ? self.visibleSelection : nil;
@@ -1385,14 +1385,14 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         if (sample) [self removeSample:sample forward:YES];
     } else {
         NSString *name = self.sidebar.selectedName;
-        if (name) self.sidebar.performAction(GAListDelete, name);
+        if (name) self.sidebar.performAction(GACollectionDelete, name);
     }
 }
 
 - (void)paste:(id)sender {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     if ([self pasteFontsFromPasteboard:board at:nil]) return;
-    // The list should never append Finder's fallback file names as text.
+    // The preview should never append Finder's fallback file names as text.
     if ([board.types containsObject:NSPasteboardTypeFileURL]) {
         NSBeep();
         return;
@@ -1424,7 +1424,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)updateInputText {
-    // List edits can be undone while the field editor is still composing.
+    // Collection edits can be undone while the field editor is still composing.
     if (self.inputEditor.hasMarkedText) return;
     NSString *text = GAModelStringFromFieldText(self.inputEditor.textStorage);
     if ([self.inputText isEqual:text]) return;
@@ -1465,7 +1465,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self endComparison];
 }
 - (void)windowWillClose:(NSNotification *)notification {
-    [self.content.windows removeObject:self];
+    [self.collection.windows removeObject:self];
     for (GAComparisonLoad *load in self.loads) [load cancel];
     [self.loads removeAllObjects];
     [self endComparison];
@@ -1501,7 +1501,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         return;
     }
     NSClipView *clip = self.scroll.contentView;
-    // The comparison list is flipped. Use the same constrained top edge as
+    // The preview list is flipped. Use the same constrained top edge as
     // the glyph table, so elastic scrolling cannot trigger the separator.
     BOOL overlap = clip && !self.pinnedSample &&
         NSMinY([clip constrainBoundsRect:clip.bounds]) - NSMinY(GAScrollPositionLimits(self.scroll)) > 0.5;
@@ -1717,7 +1717,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 // Only depth changes while zooming. Reuse completed measurements, or start
-// with the fonts that constrained the last size before checking the whole list.
+// with the fonts that constrained the last size before checking the remaining rows.
 - (void)fitDepth {
     self.pendingPosition = nil;
     self.pendingSelection = nil;
@@ -1853,40 +1853,40 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 #pragma mark - Background reads
 
 - (void)enqueueFontRead:(GAFontBatch *(^)(NSProgress *))read
-              savedList:(GASavedComparison *)list at:(GAComparisonInsertion *)insertion
+        savedCollection:(GAFontCollection *)collection at:(GAComparisonInsertion *)insertion
              completion:(void (^)(GAFontBatch *))completion {
-    [self enqueueLoad:[[GAComparisonLoad alloc] initWithRead:read savedList:list at:insertion completion:completion]];
+    [self enqueueLoad:[[GAComparisonLoad alloc] initWithRead:read savedCollection:collection at:insertion completion:completion]];
 }
 
 - (void)insertChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap {
-    [self enqueueLoad:[[GAComparisonLoad alloc] initWithChoices:choices savedList:nil at:gap]];
+    [self enqueueLoad:[[GAComparisonLoad alloc] initWithChoices:choices savedCollection:nil at:gap]];
 }
 
-- (void)openImportedList:(GASavedComparison *)list choices:(NSArray<GAFontChoice *> *)choices {
-    [self enqueueLoad:[[GAComparisonLoad alloc] initWithChoices:choices savedList:list at:nil]];
+- (void)openImportedCollection:(GAFontCollection *)collection choices:(NSArray<GAFontChoice *> *)choices {
+    [self enqueueLoad:[[GAComparisonLoad alloc] initWithChoices:choices savedCollection:collection at:nil]];
 }
 
 - (void)enqueueLoad:(GAComparisonLoad *)load {
     // A switch with no additions behind it has no work to leave behind.
     GAComparisonLoad *last = self.loads.lastObject;
-    if (load.savedList && last.savedList && !last.destination) {
+    if (load.savedCollection && last.savedCollection && !last.destination) {
         [last cancel];
         [self.loads removeLastObject];
     }
     [self.loads addObject:load];
-    if (load.savedList) [self syncSidebarSelection];
+    if (load.savedCollection) [self syncSidebarSelection];
     [self applyReadyLoads];
 }
 
 // A failed or deleted switch takes its own additions with it. Never fall
-// through to the current list or to a newly created list of the same name.
+// through to the current collection or to a newly created collection of the same name.
 - (void)discardLoadsAtIndex:(NSUInteger)index {
-    GASavedComparison *destination = self.loads[index].destination;
+    GAFontCollection *destination = self.loads[index].destination;
     NSUInteger end = index;
     do {
         [self.loads[end] cancel];
         end++;
-    } while (end < self.loads.count && !self.loads[end].savedList && self.loads[end].destination == destination);
+    } while (end < self.loads.count && !self.loads[end].savedCollection && self.loads[end].destination == destination);
     [self.loads removeObjectsInRange:NSMakeRange(index, end - index)];
 }
 
@@ -1894,7 +1894,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSUInteger before = self.loads.count;
     for (NSUInteger i = 0; i < self.loads.count;) {
         GAComparisonLoad *load = self.loads[i];
-        if (load.savedList.deleted || load.destination.deleted) [self discardLoadsAtIndex:i];
+        if (load.savedCollection.deleted || load.destination.deleted) [self discardLoadsAtIndex:i];
         else i++;
     }
     // Finish broadcasting the deletion to all sidebars before another write.
@@ -1906,27 +1906,27 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     for (NSUInteger i = self.loads.count; i > 0; i--) {
         GAComparisonLoad *load = self.loads[i - 1];
         if (load.destination) break;
-        if (load.savedList) return i - 1;
+        if (load.savedCollection) return i - 1;
     }
     return NSNotFound;
 }
 
 - (BOOL)hasPendingLoads {
     for (GAComparisonLoad *load in self.loads)
-        if (!load.destination || load.destination == self.content) return YES;
+        if (!load.destination || load.destination == self.collection) return YES;
     return NO;
 }
 
 // Bind unfinished additions only when navigation succeeds. Until then a failed
 // switch can leave the original queue intact. A -> B, add, -> C still targets B.
 - (void)leaveLoadsBeforeIndex:(NSUInteger)index {
-    GASavedComparison *destination = self.content;
-    GAComparisonMember *pin = self.pinnedSample.member;
+    GAFontCollection *destination = self.collection;
+    GAFontCollectionMember *pin = self.pinnedSample.member;
     for (NSUInteger i = 0; i < index; i++) {
         GAComparisonLoad *load = self.loads[i];
         if (load.destination) continue;
-        if (load.savedList) {
-            destination = load.savedList;
+        if (load.savedCollection) {
+            destination = load.savedCollection;
             pin = nil;
         }
         load.destination = destination;
@@ -1951,50 +1951,51 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
             [self syncSidebarSelection];
         } else {
             [self.loads removeObjectAtIndex:index];
-            if (!self.savedList && self.samples.count) [self recordViewChange:GAComparisonSwitchList target:self.content];
+            if (!self.savedCollection && self.samples.count)
+                [self recordViewChange:GAComparisonSwitchCollection target:self.collection];
             [self leaveLoadsBeforeIndex:index];
-            [self openSamples:load.samples savedList:load.savedList restorePin:NO];
+            [self openSamples:load.samples savedCollection:load.savedCollection restorePin:NO];
         }
         [load finishReportingErrors:YES];
     }
 
-    // Serialize requests for each destination, without blocking work in other lists.
+    // Serialize requests for each destination, without blocking work in other collections.
     NSMutableSet *waiting = [NSMutableSet set];
     for (NSUInteger i = 0; i < self.loads.count;) {
         GAComparisonLoad *load = self.loads[i];
-        // A previous list can finish even while the next switch is unresolved.
+        // A previous collection can finish even while the next switch is unresolved.
         if (index != NSNotFound && !load.destination) break;
-        GASavedComparison *list = load.destination ?: self.content;
-        if ([waiting containsObject:list]) {
+        GAFontCollection *collection = load.destination ?: self.collection;
+        if ([waiting containsObject:collection]) {
             i++;
             continue;
         }
         if (!load.samples || self.loadDeferrals) {
             [load startWithCompletion:ready];
-            [waiting addObject:list];
+            [waiting addObject:collection];
             i++;
             continue;
         }
-        if (load.savedList && load.failed) {
+        if (load.savedCollection && load.failed) {
             [self discardLoadsAtIndex:i];
             continue;
         }
         [self.loads removeObjectAtIndex:i];
-        if (load.savedList) {
-            // This intermediate list was never shown. Only the requests
+        if (load.savedCollection) {
+            // This intermediate collection was never shown. Only the requests
             // addressed to it need its base order, never its preview settings.
-            [list loadIfNeeded:load.samples];
+            [collection loadIfNeeded:load.samples];
             continue;
         }
         if (!load.failed) [self insertLoadedSamples:load];
-        [load finishReportingErrors:list == self.content];
+        [load finishReportingErrors:collection == self.collection];
     }
 }
 
 - (void)resumeFontLoads {
     self.loadDeferrals--;
     if (!self.loadDeferrals) {
-        if (self.needsMemberRefresh) [self refreshListMembersAdopting:self.adoptIncomingPin];
+        if (self.needsMemberRefresh) [self refreshCollectionMembersAdopting:self.adoptIncomingPin];
         if (self.needsSavedPreview) [self receiveSavedPreview];
         self.needsMemberRefresh = self.needsSavedPreview = self.adoptIncomingPin = NO;
     }
@@ -2038,7 +2039,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     BOOL copy = (NSEvent.modifierFlags & NSEventModifierFlagShift) != 0;
     if (!self.dragSources || self.preparedDrop) return copy;
     if (copy && self.dragSlots) {
-        // Shift can be pressed after the collection has already made room.
+        // Shift can be pressed after the preview has already made room.
         [self restoreDragPreview];
         self.dragSlots = nil;
         [self updateVisibleItemsRefreshingText:NO];
@@ -2121,7 +2122,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
             NSUInteger index = self.vertical ? self.displaySamples.count - slot : slot;
             if (index < self.displaySamples.count) self.dropBefore = self.displaySamples[index];
             NSSize size = self.flow.itemSize;
-            // Draw the first and last boundary inside the list as well.
+            // Draw the first and last boundary inside the preview as well.
             CGFloat edge = slot == 0 ? 0 : slot == self.displaySamples.count ? 2 : 1;
             line = self.vertical
                 ? NSMakeRect(self.flow.sectionInset.left + slot * size.width - edge, 0, 2, size.height)
@@ -2233,7 +2234,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     BOOL moved = ![slots isEqualToIndexSet:self.dragSources];
     if (moved) {
         [self noteBrowsing];
-        [self recordListChange:GAComparisonMoveFont];
+        [self recordCollectionChange:GAComparisonMoveFont];
         self.positionBeforePin = nil;
         NSArray *display = self.dragPreview.copy;
         if (self.pinnedSample) {
@@ -2247,7 +2248,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
             self.samples = rows;
         } else self.samples = display;
         self.displaySamples = display;
-        [self.content commitRows:self.samples from:self adopting:NO];
+        [self.collection commitRows:self.samples from:self adopting:NO];
     }
     [self finishReordering:YES];
     if (![view.selectionIndexes isEqualToIndexSet:slots]) view.selectionIndexes = slots;
@@ -2270,12 +2271,12 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self noteBrowsing];
     // Putting a pinned occurrence back in its original slot only unpins it here.
     if (!copy && [samples isEqual:self.samples]) [self recordViewChange:GAComparisonPlacePin target:self.viewSession];
-    else [self recordListChange:copy ? GAComparisonCopyFont : GAComparisonPlacePin];
+    else [self recordCollectionChange:copy ? GAComparisonCopyFont : GAComparisonPlacePin];
     [self updateInsertionLine:nil];
     [self finishReordering:YES];
     if (!copy) self.pinnedSample = nil;
     [self loadSamples:samples keepingComparison:NO matchingPinIn:nil];
-    [self.content commitRows:self.samples from:self adopting:NO];
+    [self.collection commitRows:self.samples from:self adopting:NO];
     [self selectSample:row restoringPosition:NAN];
     return YES;
 }

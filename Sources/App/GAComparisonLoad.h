@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
-@class GAComparisonMember, GAComparisonSample, GAFontBatch, GAFontChoice, GASavedComparison;
+@class GAFontCollectionMember, GAComparisonSample, GAFontBatch, GAFontChoice, GAFontCollection;
 
 typedef NS_ENUM(NSInteger, GAComparisonChange) {
     GAComparisonAddFonts,
@@ -10,7 +10,7 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
     GAComparisonMoveFont,
     GAComparisonPlacePin,
     GAComparisonCopyFont,
-    GAComparisonSwitchList,
+    GAComparisonSwitchCollection,
 };
 
 /// A drop targets the following row. Paste After targets the clicked occurrence.
@@ -22,22 +22,22 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 
 /// A read is applied once. Undo records its resulting membership, never the request.
 @interface GAComparisonLoad : NSObject
-- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices savedList:(nullable GASavedComparison *)list
+- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices savedCollection:(nullable GAFontCollection *)collection
                              at:(nullable GAComparisonInsertion *)gap;
 - (instancetype)initWithRead:(GAFontBatch * _Nullable (^)(NSProgress *))read
-                   savedList:(nullable GASavedComparison *)list at:(nullable GAComparisonInsertion *)gap
+             savedCollection:(nullable GAFontCollection *)collection at:(nullable GAComparisonInsertion *)gap
                   completion:(void (^)(GAFontBatch *))completion;
 @property (nonatomic, readonly) GAComparisonChange change;
-@property (nonatomic, readonly, nullable) GASavedComparison *savedList;
+@property (nonatomic, readonly, nullable) GAFontCollection *savedCollection;
 @property (nonatomic, readonly, nullable) GAComparisonInsertion *insertion;
 @property (nonatomic, readonly, nullable) NSArray<GAComparisonSample *> *samples;
 @property (nonatomic) BOOL preservePosition;
-/// A successful switch leaves outstanding work attached to its original list.
-@property (nonatomic, strong, nullable) GASavedComparison *destination;
-@property (nonatomic, strong, nullable) GAComparisonMember *destinationPin;
+/// A successful switch leaves outstanding work attached to its original collection.
+@property (nonatomic, strong, nullable) GAFontCollection *destination;
+@property (nonatomic, strong, nullable) GAFontCollectionMember *destinationPin;
 @property (nonatomic, readonly) BOOL failed;
 - (NSArray<GAComparisonSample *> *)insertingInto:(NSArray<GAComparisonSample *> *)samples
-                                         pinned:(nullable GAComparisonMember *)pin
+                                         pinned:(nullable GAFontCollectionMember *)pin
                                         pending:(NSArray<GAComparisonLoad *> *)pending;
 - (void)startWithCompletion:(dispatch_block_t)ready;
 - (void)cancel;

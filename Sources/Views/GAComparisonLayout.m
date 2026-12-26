@@ -26,11 +26,11 @@ typedef struct {
     NSSize bounds;
 } GAComparisonMeasure;
 
-@interface GAComparisonMember ()
+@interface GAFontCollectionMember ()
 @property (nonatomic, strong) GAFontChoice *choice;
 @end
 
-@implementation GAComparisonMember {
+@implementation GAFontCollectionMember {
     NSDictionary *_missingReference;
 }
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
@@ -73,10 +73,10 @@ typedef struct {
 }
 
 - (instancetype)initWithChoice:(GAFontChoice *)choice {
-    return [self initWithMember:[[GAComparisonMember alloc] initWithChoice:choice]];
+    return [self initWithMember:[[GAFontCollectionMember alloc] initWithChoice:choice]];
 }
 
-- (instancetype)initWithMember:(GAComparisonMember *)member {
+- (instancetype)initWithMember:(GAFontCollectionMember *)member {
     if ((self = [super init])) _member = member;
     return self;
 }

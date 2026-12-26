@@ -1,11 +1,11 @@
 #import "GAComparisonLoad.h"
-#import "GASavedComparison.h"
+#import "GAFontCollection.h"
 #import "Views/GAComparisonLayout.h"
 
 @implementation GAComparisonInsertion {
-    GAComparisonMember *_following;
-    GAComparisonMember *_preceding;
-    NSMutableOrderedSet<GAComparisonMember *> *_earlierRows;
+    GAFontCollectionMember *_following;
+    GAFontCollectionMember *_preceding;
+    NSMutableOrderedSet<GAFontCollectionMember *> *_earlierRows;
     BOOL _pasteAfter;
 }
 
@@ -32,7 +32,7 @@
     for (GAComparisonSample *row in rows) [_earlierRows addObject:row.member];
 }
 
-- (NSUInteger)indexInMembers:(NSArray<GAComparisonMember *> *)samples pinned:(GAComparisonMember *)pin {
+- (NSUInteger)indexInMembers:(NSArray<GAFontCollectionMember *> *)samples pinned:(GAFontCollectionMember *)pin {
     if (_pasteAfter && _preceding) {
         NSUInteger index;
         if (_preceding == pin) {
@@ -51,7 +51,7 @@
     NSUInteger next = _following ? [samples indexOfObjectIdenticalTo:_following] : NSNotFound;
     if (next != NSNotFound) return next;
     // The following row and the tail of an earlier batch may both have been removed.
-    for (GAComparisonMember *row in _earlierRows.reverseObjectEnumerator) {
+    for (GAFontCollectionMember *row in _earlierRows.reverseObjectEnumerator) {
         NSUInteger prior = [samples indexOfObjectIdenticalTo:row];
         if (prior != NSNotFound) return prior + 1;
     }
@@ -67,37 +67,37 @@
     GAFontBatch *_batch;
 }
 
-- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices savedList:(GASavedComparison *)list
+- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices savedCollection:(GAFontCollection *)collection
                              at:(GAComparisonInsertion *)gap {
     if ((self = [super init])) {
-        _change = list ? GAComparisonSwitchList : GAComparisonCopyFont;
-        _savedList = list;
+        _change = collection ? GAComparisonSwitchCollection : GAComparisonCopyFont;
+        _savedCollection = collection;
         _insertion = gap;
         _samples = [GAComparisonSample samplesForChoices:choices];
-        _failed = !choices.count && !list.empty;
+        _failed = !choices.count && !collection.empty;
     }
     return self;
 }
 
 - (instancetype)initWithRead:(GAFontBatch *(^)(NSProgress *))read
-                   savedList:(GASavedComparison *)list at:(GAComparisonInsertion *)gap
+             savedCollection:(GAFontCollection *)collection at:(GAComparisonInsertion *)gap
                   completion:(void (^)(GAFontBatch *))completion {
     if ((self = [super init])) {
         // Paste After keeps every imported row, even when the pin has no saved slot.
-        _change = list ? GAComparisonSwitchList : gap.pasteAfter ? GAComparisonCopyFont : GAComparisonAddFonts;
-        _savedList = list;
+        _change = collection ? GAComparisonSwitchCollection : gap.pasteAfter ? GAComparisonCopyFont : GAComparisonAddFonts;
+        _savedCollection = collection;
         _insertion = gap;
-        // An empty list needs no disk access.
-        if (list.empty) _samples = @[];
+        // An empty collection needs no disk access.
+        if (collection.empty) _samples = @[];
         else _read = read;
         _completion = completion;
     }
     return self;
 }
 
-// An append and Paste After can share a slot. Anchor to list occurrences so a
+// An append and Paste After can share a slot. Anchor to collection occurrences so a
 // different viewer can refresh or undo without invalidating the original gap.
-- (NSArray *)insertingInto:(NSArray<GAComparisonSample *> *)samples pinned:(GAComparisonMember *)pin
+- (NSArray *)insertingInto:(NSArray<GAComparisonSample *> *)samples pinned:(GAFontCollectionMember *)pin
                    pending:(NSArray<GAComparisonLoad *> *)pending {
     NSArray *members = _insertion ? [samples valueForKey:@"member"] : nil;
     NSUInteger index = _insertion ? [_insertion indexInMembers:members pinned:pin] : samples.count;
@@ -125,7 +125,7 @@
             self->_progress = nil;
             self->_batch = batch;
             self->_samples = [GAComparisonSample samplesForChoices:batch.choices];
-            self->_failed = !batch.choices.count && !self.savedList.empty;
+            self->_failed = !batch.choices.count && !self.savedCollection.empty;
             self->_read = nil;
             ready();
         });
@@ -139,7 +139,7 @@
 
 - (void)finishReportingErrors:(BOOL)report {
     // Successful file additions still participate in Open Recent, even
-    // when a later list is visible. Never show that list an unrelated alert.
+    // when a later collection is visible. Never show that collection an unrelated alert.
     if (_completion && _batch && (report || _batch.failure == GAFontBatchNoFailure)) _completion(_batch);
     _completion = nil;
     _batch = nil;

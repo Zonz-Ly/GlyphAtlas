@@ -14,17 +14,17 @@
 - (NSString *)nameAtRow:(NSInteger)row;
 @end
 
-@interface GAComparisonNameCell : NSTableCellView
+@interface GACollectionNameCell : NSTableCellView
 @property (nonatomic, strong) NSTextField *countField;
 @end
-@implementation GAComparisonNameCell
+@implementation GACollectionNameCell
 @end
 
-// The named list stays active while its preview text is being edited.
+// The named collection stays active while its preview text is being edited.
 // Leave the actual selection, colors and field editor to AppKit.
-@interface GAComparisonNameRow : NSTableRowView
+@interface GACollectionNameRow : NSTableRowView
 @end
-@implementation GAComparisonNameRow
+@implementation GACollectionNameRow
 - (BOOL)isEmphasized {
     return self.window ? self.window.isKeyWindow : [super isEmphasized];
 }
@@ -35,10 +35,10 @@
 }
 @end
 
-@interface GAComparisonNamesTable : NSTableView
+@interface GACollectionNamesTable : NSTableView
 @end
 
-@implementation GAComparisonNamesTable
+@implementation GACollectionNamesTable
 - (NSString *)nameAtEvent:(NSEvent *)event {
     NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
     return [(GAComparisonSidebar *)self.target nameAtRow:row];
@@ -57,11 +57,11 @@
     }
     GAComparisonSidebar *sidebar = self.target;
     BOOL separate = GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
-    BOOL editing = sidebar.namingNewList || sidebar.deferredReload;
+    BOOL editing = sidebar.namingNewCollection || sidebar.deferredReload;
     if (separate || shifted || editing) {
         // Ending a draft can shift every saved row. Open the name hit before resigning.
         if (editing && ![self.window makeFirstResponder:self]) return;
-        sidebar.performAction(separate ? GAListOpenWindow : GAListSwitch, name);
+        sidebar.performAction(separate ? GACollectionOpenWindow : GACollectionSwitch, name);
         return;
     }
     [super mouseDown:event];
@@ -97,12 +97,12 @@
     NSString *name = [self nameAtEvent:event];
     if (!name) return nil;
     NSMenu *menu = [NSMenu new];
-    const GAComparisonListAction actions[] = {GAListRename, GAListDuplicate, GAListDelete};
-    NSArray *titles = @[NSLocalizedString(@"Rename", @"Rename saved comparison in the row"),
-                        NSLocalizedString(@"Duplicate List", @"Duplicate saved comparison"),
-                        NSLocalizedString(@"Delete", @"Delete saved comparison")];
+    const GACollectionAction actions[] = {GACollectionRename, GACollectionDuplicate, GACollectionDelete};
+    NSArray *titles = @[NSLocalizedString(@"Rename Collection", @"Rename the collection in its row"),
+                        NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection"),
+                        NSLocalizedString(@"Delete Collection", @"Delete this collection")];
     for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
-        if (actions[i] == GAListDelete) [menu addItem:NSMenuItem.separatorItem];
+        if (actions[i] == GACollectionDelete) [menu addItem:NSMenuItem.separatorItem];
         NSMenuItem *item = [menu addItemWithTitle:titles[i] action:@selector(actOnName:) keyEquivalent:@""];
         item.target = self;
         item.representedObject = name;
@@ -113,7 +113,7 @@
 
 - (void)actOnName:(NSMenuItem *)item {
     GAComparisonSidebar *sidebar = self.target;
-    if (item.tag == GAListRename) [sidebar beginRenaming:item.representedObject];
+    if (item.tag == GACollectionRename) [sidebar beginRenaming:item.representedObject];
     else sidebar.performAction(item.tag, item.representedObject);
 }
 @end
@@ -121,17 +121,17 @@
 @implementation GAComparisonSidebar
 - (void)viewDidLoad {
     [super viewDidLoad];
-    GAComparisonNamesTable *table = [GAComparisonNamesTable new];
+    GACollectionNamesTable *table = [GACollectionNamesTable new];
     [self installTable:table inputDelegate:self.inputDelegate];
     table.doubleAction = @selector(renameClickedRow:);
     table.pressureConfiguration = [[NSPressureConfiguration alloc]
         initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
     table.rowHeight = 28;
-    self.scrollView.accessibilityLabel = NSLocalizedString(@"Font Comparison", @"Saved comparison lists");
+    self.scrollView.accessibilityLabel = NSLocalizedString(@"Collections", @"Saved font collections");
 }
 
 - (NSString *)nameAtRow:(NSInteger)row {
-    row -= self.namingNewList;
+    row -= self.namingNewCollection;
     return row >= 0 && row < (NSInteger)self.names.count ? self.names[row] : nil;
 }
 
@@ -144,17 +144,17 @@
     if (name) [self beginRenaming:name];
 }
 
-- (BOOL)namingNewList { return self.saveName != nil; }
-- (NSString *)renamingName { return self.namingNewList ? nil : self.originalName; }
+- (BOOL)namingNewCollection { return self.saveName != nil; }
+- (NSString *)renamingName { return self.namingNewCollection ? nil : self.originalName; }
 
 - (void)beginSavingWithName:(NSString *)name count:(NSUInteger)count
                 completion:(void (^)(NSString *))completion {
     NSTableView *table = self.tableView;
-    if (self.namingNewList || ![table.window makeFirstResponder:table]) {
+    if (self.namingNewCollection || ![table.window makeFirstResponder:table]) {
         completion(nil);
         return;
     }
-    // Keep the draft out of the persisted names. Its suggestion may match a real list.
+    // Keep the draft out of the persisted names. Its suggestion may match a real collection.
     self.originalName = name;
     self.draftCount = count;
     self.saveName = completion;
@@ -197,7 +197,7 @@
     // Validate the live draft before resigning focus. AppKit commits it through
     // controlTextDidEndEditing: and updates the source before Save resolves it.
     NSTextView *editor = (NSTextView *)self.nameField.currentEditor;
-    if (editor.hasMarkedText || (!self.namingNewList && ![self validatedName:editor.string])) return NO;
+    if (editor.hasMarkedText || (!self.namingNewCollection && ![self validatedName:editor.string])) return NO;
     return [self.tableView.window makeFirstResponder:self.tableView] && !self.originalName;
 }
 
@@ -211,7 +211,7 @@
     field.delegate = nil;
     field.editable = NO;
     field.selectable = NO;
-    if (self.namingNewList) {
+    if (self.namingNewCollection) {
         void (^completion)(NSString *) = self.saveName;
         self.saveName = nil;
         self.updating = YES;
@@ -226,7 +226,7 @@
         self.deferredReload = nil;
         reload();
     }
-    if (name && ![old isEqual:name]) self.renameList(old, name);
+    if (name && ![old isEqual:name]) self.renameCollection(old, name);
 }
 
 - (void)cancelRenaming {
@@ -271,8 +271,8 @@
     self.names = names;
     self.counts = counts;
     self.updating = YES;
-    if (self.namingNewList) {
-        // The draft stays in row zero even as other windows add or remove lists.
+    if (self.namingNewCollection) {
+        // The draft stays in row zero even as other windows add or remove collections.
         if (previous != names.count) [self.tableView noteNumberOfRowsChanged];
         NSRange rows = NSMakeRange(1, MIN(previous, names.count));
         if (rows.length) [self.tableView reloadDataForRowIndexes:[NSIndexSet indexSetWithIndexesInRange:rows]
@@ -286,7 +286,7 @@
     // A saved window establishes its source before it receives the sidebar data.
     if (!self.names) return;
     self.updating = YES;
-    NSUInteger index = self.namingNewList ? 0 : name ? [self.names indexOfObject:name] : NSNotFound;
+    NSUInteger index = self.namingNewCollection ? 0 : name ? [self.names indexOfObject:name] : NSNotFound;
     self.tableView.allowsEmptySelection = index == NSNotFound;
     if (index == NSNotFound) [self.tableView deselectAll:nil];
     else if (self.tableView.selectedRow != (NSInteger)index) {
@@ -297,7 +297,7 @@
 }
 
 - (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge {
-    if (self.namingNewList) return;
+    if (self.namingNewCollection) return;
     NSTableView *table = self.tableView;
     NSInteger last = (NSInteger)self.names.count - 1;
     if (last < 0) return;
@@ -308,27 +308,27 @@
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
-    if (self.updating || self.namingNewList) return;
+    if (self.updating || self.namingNewCollection) return;
     NSString *name = self.selectedName;
-    if (name) self.performAction(GAListSwitch, name);
+    if (name) self.performAction(GACollectionSwitch, name);
 }
 
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return self.names.count + self.namingNewList; }
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return self.names.count + self.namingNewCollection; }
 
 - (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
-    NSTableRowView *view = [table makeViewWithIdentifier:@"SavedComparisonRow" owner:nil];
+    NSTableRowView *view = [table makeViewWithIdentifier:@"FontCollectionRow" owner:nil];
     if (!view) {
-        view = [GAComparisonNameRow new];
-        view.identifier = @"SavedComparisonRow";
+        view = [GACollectionNameRow new];
+        view.identifier = @"FontCollectionRow";
     }
     return view;
 }
 
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    GAComparisonNameCell *cell = [table makeViewWithIdentifier:@"SavedComparison" owner:nil];
+    GACollectionNameCell *cell = [table makeViewWithIdentifier:@"FontCollection" owner:nil];
     if (!cell) {
-        cell = [GAComparisonNameCell new];
-        cell.identifier = @"SavedComparison";
+        cell = [GACollectionNameCell new];
+        cell.identifier = @"FontCollection";
         NSTextField *title = [NSTextField labelWithString:@""];
         title.focusRingType = NSFocusRingTypeNone;
         title.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -353,7 +353,7 @@
     }
     NSString *name = [self nameAtRow:row];
     cell.textField.stringValue = name ?: self.originalName;
-    NSNumber *count = name ? self.counts[row - self.namingNewList] : @(self.draftCount);
+    NSNumber *count = name ? self.counts[row - self.namingNewCollection] : @(self.draftCount);
     cell.countField.stringValue = count.stringValue;
     return cell;
 }

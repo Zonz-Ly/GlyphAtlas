@@ -277,7 +277,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
             [row addSubview:_pin];
         }
         if (_pinState != pin) {
-            NSString *symbol = pin == GAComparisonPinInList ? @"pin.fill" : @"pin";
+            NSString *symbol = pin == GAComparisonPinInCollection ? @"pin.fill" : @"pin";
             _pin.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
             _pinState = pin;
         }
