@@ -136,17 +136,12 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     // Open saved collections and blank windows with the sidebar. A file batch
     // may resolve to just one face, so its count cannot identify Current Font.
     BOOL hidden = source ? source.sidebarHidden : choices.count && !collection && ![settings[@"fromPanelButton"] boolValue];
-    BOOL fitToFonts = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
+    BOOL batch = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
     CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
     width = MIN(GAMaximumSidebarWidth, MAX(GAMinimumSidebarWidth, width));
-    NSSize size;
+    NSSize size = defaults[@"windowSize"] ? NSSizeFromString(defaults[@"windowSize"]) : GADefaultCollectionWindowSize;
     if (source) size = previous.frame.size;
-    else if (fitToFonts) {
-        // Only a vertical stack measures its width from the preview columns.
-        size = vertical ? NSMakeSize(1000 + (hidden ? 0 : width + 1), 750) : NSMakeSize(750, 1000);
-    } else {
-        size = defaults[@"windowSize"] ? NSSizeFromString(defaults[@"windowSize"]) : GADefaultCollectionWindowSize;
-    }
+    else if (batch) size.height = vertical ? 750 : 1000;
     if (!hidden) size.width = MAX(size.width, GAMinimumSidebarWidth + 1 + GAMinimumPreviewDimension);
     display = display ?: previous.screen ?: NSScreen.mainScreen;
     NSRect screen = display.visibleFrame;
@@ -260,24 +255,20 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didLiveScroll:)
         name:NSScrollViewDidLiveScrollNotification object:_scroll];
     [self updateDirection];
-    // A batch that reaches the cap even at minimum depth can keep yielding
-    // during measurement. Smaller batches need the final fit before display.
-    CGFloat extra = hidden ? 0 : width + 1;
-    CGFloat limit = vertical ? size.width - extra : size.height;
-    // Balance the toolbar with equal space below the rows at opening only.
-    CGFloat toolbarHeight = NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
-    CGFloat stackInsets = vertical || !hidden ? 0 : 2 * toolbarHeight;
-    CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
-    _sizingOpeningBatch = fitToFonts && minimum * choices.count + stackInsets < limit;
+    CGFloat stackInsets = 0;
+    if (batch && !vertical) {
+        // Balance the toolbar with equal space below the rows at opening only.
+        if (hidden) stackInsets = 2 * (NSHeight(window.frame) - NSHeight(window.contentLayoutRect));
+        // Batches that reach the height cap even at minimum depth can yield during measurement.
+        CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
+        _sizingOpeningBatch = minimum * choices.count + stackInsets < size.height;
+    }
     if (source) [self duplicateRowsFrom:source];
     else [self openSamples:[GAComparisonSample samplesForChoices:choices] savedCollection:collection restorePin:YES];
     if (_sizingOpeningBatch) {
         _sizingOpeningBatch = NO;
-        CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
-        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, row * choices.count + stackInsets));
-        if (vertical) size.width = MIN(size.width, stack + extra);
-        else size.height = stack;
-        frame.size = size;
+        CGFloat height = _flow.itemSize.height * choices.count + stackInsets;
+        frame.size.height = MIN(size.height, MAX(GAMinimumPreviewDimension, height));
         [window setFrame:frame display:NO];
         [window.contentView.superview layoutSubtreeIfNeeded];
     }
