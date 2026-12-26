@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// reach the history of its current list, shared by every window on that list.
 @interface GAComparisonHistory : NSUndoManager
 @property (nonatomic, strong, nullable) GAComparisonHistory *sharedHistory;
+- (void)recordAction:(NSString *)name target:(id)target handler:(void (^)(id))handler;
 @end
 
 NS_ASSUME_NONNULL_END

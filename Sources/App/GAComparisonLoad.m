@@ -1,11 +1,11 @@
 #import "GAComparisonLoad.h"
-#import "GAComparisonWindowController.h"
+#import "GASavedComparison.h"
 #import "Views/GAComparisonLayout.h"
 
 @implementation GAComparisonInsertion {
-    GAComparisonSample *_following;
-    GAComparisonSample *_preceding;
-    NSMutableOrderedSet<GAComparisonSample *> *_earlierRows;
+    GAComparisonMember *_following;
+    GAComparisonMember *_preceding;
+    NSMutableOrderedSet<GAComparisonMember *> *_earlierRows;
     BOOL _pasteAfter;
 }
 
@@ -13,9 +13,9 @@
                     pinned:(GAComparisonSample *)pin pasteAfter:(BOOL)pasteAfter {
     if (row > rows.count) return nil;
     if ((self = [super init])) {
-        if (row < rows.count) _following = rows[row];
+        if (row < rows.count) _following = rows[row].member;
         // Only Paste After targets the pin. A drop before the first row follows that row.
-        if (row && (pasteAfter || row > 1 || !pin)) _preceding = rows[row - 1];
+        if (row && (pasteAfter || row > 1 || !pin)) _preceding = rows[row - 1].member;
         _pasteAfter = pasteAfter;
     }
     return self;
@@ -24,15 +24,15 @@
 - (BOOL)pasteAfter { return _pasteAfter; }
 
 - (void)replacePin:(GAComparisonSample *)pin withSample:(GAComparisonSample *)row {
-    if (_pasteAfter && _preceding == pin) _preceding = row;
+    if (_pasteAfter && _preceding == pin.member) _preceding = row.member;
 }
 
 - (void)noteEarlierRows:(NSArray<GAComparisonSample *> *)rows {
     if (!_earlierRows) _earlierRows = [NSMutableOrderedSet orderedSet];
-    [_earlierRows addObjectsFromArray:rows];
+    for (GAComparisonSample *row in rows) [_earlierRows addObject:row.member];
 }
 
-- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples pinned:(GAComparisonSample *)pin {
+- (NSUInteger)indexInMembers:(NSArray<GAComparisonMember *> *)samples pinned:(GAComparisonMember *)pin {
     if (_pasteAfter && _preceding) {
         NSUInteger index;
         if (_preceding == pin) {
@@ -51,7 +51,7 @@
     NSUInteger next = _following ? [samples indexOfObjectIdenticalTo:_following] : NSNotFound;
     if (next != NSNotFound) return next;
     // The following row and the tail of an earlier batch may both have been removed.
-    for (GAComparisonSample *row in _earlierRows.reverseObjectEnumerator) {
+    for (GAComparisonMember *row in _earlierRows.reverseObjectEnumerator) {
         NSUInteger prior = [samples indexOfObjectIdenticalTo:row];
         if (prior != NSNotFound) return prior + 1;
     }
@@ -74,6 +74,7 @@
         _savedList = list;
         _insertion = gap;
         _samples = [GAComparisonSample samplesForChoices:choices];
+        _failed = !choices.count && !list.empty;
     }
     return self;
 }
@@ -86,7 +87,7 @@
         _change = list ? GAComparisonSwitchList : gap.pasteAfter ? GAComparisonCopyFont : GAComparisonAddFonts;
         _savedList = list;
         _insertion = gap;
-        // An empty list can enter normal switch and undo handling immediately.
+        // An empty list needs no disk access.
         if (list.empty) _samples = @[];
         else _read = read;
         _completion = completion;
@@ -94,40 +95,52 @@
     return self;
 }
 
-// Zero restored rows are successful only for a deliberately empty saved list.
-- (BOOL)failed { return _samples && !_samples.count && !_savedList.empty; }
+// An append and Paste After can share a slot. Anchor to list occurrences so a
+// different viewer can refresh or undo without invalidating the original gap.
+- (NSArray *)insertingInto:(NSArray<GAComparisonSample *> *)samples pinned:(GAComparisonMember *)pin
+                   pending:(NSArray<GAComparisonLoad *> *)pending {
+    NSArray *members = _insertion ? [samples valueForKey:@"member"] : nil;
+    NSUInteger index = _insertion ? [_insertion indexInMembers:members pinned:pin] : samples.count;
+    for (GAComparisonLoad *load in pending) {
+        if (!load.insertion || load.destination != _destination) continue;
+        if (!members) members = [samples valueForKey:@"member"];
+        if ([load.insertion indexInMembers:members pinned:pin] == index)
+            [load.insertion noteEarlierRows:_samples];
+    }
+    NSMutableArray *rows = samples.mutableCopy;
+    [rows insertObjects:_samples atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(index, _samples.count)]];
+    return rows;
+}
 
-- (void)startOnQueue:(dispatch_queue_t)queue ready:(dispatch_block_t)ready {
+- (void)startWithCompletion:(dispatch_block_t)ready {
     if (_samples || _progress) return;
     NSProgress *attempt = [NSProgress discreteProgressWithTotalUnitCount:-1];
     _progress = attempt;
-    dispatch_async(queue, ^{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         if (attempt.cancelled) return;
-        // A completed batch may still be waiting for its main-thread callback
-        // when interrupted. The serial reader can reuse it on the next attempt.
-        if (!self->_batch) {
-            GAFontBatch *batch = self->_read(attempt);
-            if (attempt.cancelled) return;
-            self->_batch = batch;
-        }
+        GAFontBatch *batch = self->_read(attempt);
+        if (attempt.cancelled) return;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self->_progress != attempt) return;
             self->_progress = nil;
-            self->_samples = [GAComparisonSample samplesForChoices:self->_batch.choices];
+            self->_batch = batch;
+            self->_samples = [GAComparisonSample samplesForChoices:batch.choices];
+            self->_failed = !batch.choices.count && !self.savedList.empty;
             self->_read = nil;
             ready();
         });
     });
 }
 
-- (void)interrupt {
+- (void)cancel {
     [_progress cancel];
     _progress = nil;
 }
 
-// Report failures and update Open Recent only on the first application.
-- (void)finish {
-    if (_completion && _batch) _completion(_batch);
+- (void)finishReportingErrors:(BOOL)report {
+    // Successful file additions still participate in Open Recent, even
+    // when a later list is visible. Never show that list an unrelated alert.
+    if (_completion && _batch && (report || _batch.failure == GAFontBatchNoFailure)) _completion(_batch);
     _completion = nil;
     _batch = nil;
 }

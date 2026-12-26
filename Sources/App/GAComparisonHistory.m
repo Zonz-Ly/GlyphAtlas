@@ -40,6 +40,20 @@
     _current = nil;
 }
 
+// Multiple reads can finish in one event. Keep each edit independent while
+// letting Foundation group inverse operations and native text edits itself.
+- (void)recordAction:(NSString *)name target:(id)target handler:(void (^)(id))handler {
+    if (!self.undoRegistrationEnabled) return;
+    BOOL group = !self.groupingLevel && !self.isUndoing && !self.isRedoing;
+    BOOL automatic = group && self.groupsByEvent;
+    if (automatic) self.groupsByEvent = NO;
+    if (group) [self beginUndoGrouping];
+    [self registerUndoWithTarget:target handler:handler];
+    [self setActionName:name];
+    if (group) [self endUndoGrouping];
+    if (automatic) self.groupsByEvent = YES;
+}
+
 - (void)recordTarget:(id)target {
     if (!self.undoRegistrationEnabled) return;
     _emptyNestedGroup = NO;

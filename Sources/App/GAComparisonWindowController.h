@@ -23,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
 @property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, readonly, nullable) GASavedComparison *savedList;
+@property (nonatomic, readonly) NSObject *viewSession;
 - (void)detachSavedList;
 - (void)refreshListMembersAdopting:(BOOL)adopt;
 - (void)receiveSavedPreview;

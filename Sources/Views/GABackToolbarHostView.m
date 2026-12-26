@@ -1,4 +1,5 @@
 #import "GABackToolbarHostView.h"
+#import "GAAppKit.h"
 
 @implementation GABackToolbarHostView
 
@@ -7,13 +8,7 @@
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         _history = history;
-        _control = [NSSegmentedControl segmentedControlWithImages:@[image]
-            trackingMode:NSSegmentSwitchTrackingMomentary target:target action:action];
-        if (!@available(macOS 26.0, *))
-            _control.segmentStyle = NSSegmentStyleSeparated;
-        _control.accessibilityLabel = image.accessibilityDescription;
-        [_control setMenu:history forSegment:0];
-        [_control setShowsMenuIndicator:NO forSegment:0];
+        _control = GAToolbarMenuButton(image, history, target, action);
         _control.menu = history;
         _control.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_control];

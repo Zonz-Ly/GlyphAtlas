@@ -2,8 +2,21 @@
 #import "GAComparisonWindowController.h"
 #import "Views/GAComparisonLayout.h"
 
+NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArray *after, BOOL (^same)(id, id)) {
+    if (index >= before.count) return NSNotFound;
+    id font = before[index];
+    NSUInteger earlier = 0;
+    for (NSUInteger i = 0; i < index; i++) if (same(before[i], font)) earlier++;
+    for (NSUInteger i = 0; i < after.count; i++) {
+        if (!same(after[i], font)) continue;
+        if (!earlier) return i;
+        earlier--;
+    }
+    return NSNotFound;
+}
+
 @implementation GASavedComparison {
-    NSArray *_importedFonts;
+    NSArray<GAComparisonMember *> *_importedMembers;
     NSUInteger _previewRevision;
     BOOL _hasMissing;
 }
@@ -28,7 +41,6 @@
         _name = name.copy;
         _snapshot = snapshot.copy;
         _importSource = snapshot[@"fontBookSource"];
-        if (_importSource) _importedFonts = snapshot[@"fonts"];
     }
     return self;
 }
@@ -47,7 +59,7 @@
 
 - (void)forgetImport {
     _importSource = nil;
-    _importedFonts = nil;
+    _importedMembers = nil;
     NSMutableDictionary *value = _snapshot.mutableCopy;
     [value removeObjectForKey:@"fontBookSource"];
     _snapshot = value.copy;
@@ -63,6 +75,7 @@
 
 - (void)detach {
     _deleted = YES;
+    _persist = nil;
     [self.history removeAllActions];
     for (GAComparisonWindowController *window in self.windows.allObjects) [window detachSavedList];
 }
@@ -100,9 +113,29 @@
         [members addObject:member];
     }
     _members = members.copy;
+    if (_importSource) _importedMembers = _members;
     _hasMissing = next < fonts.count;
     NSNumber *index = _snapshot[@"pinnedIndex"];
     _savedPin = index && index.unsignedIntegerValue < members.count ? members[index.unsignedIntegerValue] : nil;
+}
+
+// A view owns the rendered rows. Only the occurrence and order are shared.
+- (NSArray *)rowsReusing:(NSArray<GAComparisonSample *> *)rows {
+    if (!_members.count) return @[];
+    if (_members.count == rows.count) {
+        NSUInteger i = 0;
+        while (i < rows.count && rows[i].member == _members[i]) i++;
+        if (i == rows.count) return rows;
+    }
+    NSMapTable *local = rows.count ? NSMapTable.strongToStrongObjectsMapTable : nil;
+    for (GAComparisonSample *row in rows) [local setObject:row forKey:row.member];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:_members.count];
+    for (GAComparisonMember *member in _members) {
+        if (!member.choice) continue;
+        GAComparisonSample *row = [local objectForKey:member];
+        [result addObject:row ?: [[GAComparisonSample alloc] initWithMember:member]];
+    }
+    return result.copy;
 }
 
 - (void)updateImport:(NSDictionary *)snapshot choices:(NSArray<GAFontChoice *> *)choices {
@@ -112,7 +145,6 @@
     [self.history removeAllActions];
     _snapshot = snapshot.copy;
     _importSource = snapshot[@"fontBookSource"];
-    _importedFonts = snapshot[@"fonts"];
     _members = nil;
     [self loadIfNeeded:[GAComparisonSample samplesForChoices:choices]];
     for (GAComparisonWindowController *window in self.windows) [window refreshListMembersAdopting:NO];
@@ -123,9 +155,15 @@
     NSUInteger pin = _savedPin ? [_members indexOfObjectIdenticalTo:_savedPin] : NSNotFound;
     value[@"pinnedIndex"] = pin == NSNotFound ? nil : @(pin);
     NSMutableArray *fonts = [NSMutableArray arrayWithCapacity:_members.count];
-    for (GAComparisonMember *member in _members) [fonts addObject:member.reference];
+    // The original occurrences track file moves too. Resolving a path is
+    // not a list edit, and an equivalent replacement can still match by value.
+    BOOL original = _importSource && _members.count == _importedMembers.count;
+    for (GAComparisonMember *member in _members) {
+        if (original && ![member.reference isEqual:_importedMembers[fonts.count].reference]) original = NO;
+        [fonts addObject:member.reference];
+    }
     value[@"fonts"] = fonts.copy;
-    if (_importSource) value[@"fontBookSource"] = [_importedFonts isEqual:fonts] ? _importSource : nil;
+    value[@"fontBookSource"] = original ? _importSource : nil;
     _snapshot = value.copy;
     if (self.persist) self.persist(self);
 }
@@ -143,30 +181,30 @@
 
 // Only membership belongs to the shared undo stack. Each viewer captures its
 // own pin, selection and reading position, with no strong reference to a window.
-- (void)recordChange:(GAComparisonChange)change action:(NSString *)action inWindow:(GAComparisonWindowController *)owner {
+- (void)recordChange:(GAComparisonChange)change action:(NSString *)action inSession:(NSObject *)session {
     NSArray *before = _members;
     GAComparisonMember *pin = _savedPin;
     NSUInteger revision = _previewRevision;
     NSMapTable *views = NSMapTable.weakToStrongObjectsMapTable;
-    for (GAComparisonWindowController *window in self.windows)
-        [views setObject:[window restoreViewForChange:change originatingHere:window == owner] forKey:window];
-    __weak GAComparisonWindowController *origin = owner;
-    GAComparisonHistory *history = self.history;
-    BOOL group = !history.isUndoing && !history.isRedoing;
-    if (group) [history beginUndoGrouping];
-    [history registerUndoWithTarget:self handler:^(GASavedComparison *list) {
-        [list recordChange:change action:action inWindow:origin];
+    for (GAComparisonWindowController *window in self.windows) {
+        NSObject *visit = window.viewSession;
+        [views setObject:[window restoreViewForChange:change originatingHere:visit == session] forKey:visit];
+    }
+    __weak NSObject *origin = session;
+    [self.history recordAction:action target:self handler:^(GASavedComparison *list) {
+        [list recordChange:change action:action inSession:origin];
         list->_members = before;
-        if (list->_previewRevision == revision) list->_savedPin = pin;
-        [list publish:list.snapshot.mutableCopy];
+        BOOL samePreview = list->_previewRevision == revision;
+        if (samePreview) list->_savedPin = pin;
         for (GAComparisonWindowController *window in list.windows) {
-            dispatch_block_t restore = [views objectForKey:window];
+            // A subsequent Save supersedes the old view as well as the stored pin.
+            dispatch_block_t restore = samePreview ? [views objectForKey:window.viewSession] : nil;
             if (restore) restore();
             else [window refreshListMembersAdopting:NO];
         }
+        // Loading the restored rows resolves files moved while they were absent.
+        [list publish:list.snapshot.mutableCopy];
     }];
-    [history setActionName:action];
-    if (group) [history endUndoGrouping];
 }
 
 - (void)commitRows:(NSArray<GAComparisonSample *> *)samples from:(GAComparisonWindowController *)owner adopting:(BOOL)adopt {

@@ -289,6 +289,7 @@ static NSArray<NSNumber *> *GAComparisonCounts(NSArray<NSString *> *names, NSDic
 @interface GAAppDelegate () <NSMenuDelegate>
 @property (nonatomic, strong) NSMutableSet<GAComparisonWindowController *> *comparisons;
 @property (nonatomic, strong) NSHashTable<GASavedComparison *> *liveLists;
+@property (nonatomic, strong) NSMutableSet<GASavedComparison *> *editedLists;
 @property (nonatomic, strong) NSMapTable<NSWindow *, GAFontBookCopy *> *fontCopies;
 @property (nonatomic, weak) GAComparisonWindowController *panelDestination;
 @property (nonatomic, strong) dispatch_queue_t fontOpenQueue;
@@ -425,6 +426,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
     };
     void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
         GAComparisonWindowController *destination = weakTarget;
+        if (saved.deleted) return;
         if (reuseWindow && ![self.comparisons containsObject:destination]) return;
         if (batch.choices.count || saved.empty) {
             // A folder can yield a single face and open a regular font window.
@@ -561,6 +563,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
         }
         [NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowWillCloseNotification object:window];
         [self.comparisons removeObject:(id)window.windowController];
+        if (!self.comparisons.count) self.editedLists = nil;
         return;
     }
     for (GAMainWindowController *controller in [self.windowControllers copy]) {
@@ -755,8 +758,10 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GASavedCompa
 }
 
 - (void)storeComparisons:(NSDictionary *)lists order:(NSArray<NSString *> *)order {
-    for (GASavedComparison *list in self.liveLists.allObjects)
+    for (GASavedComparison *list in self.liveLists.allObjects) {
         if (!list.deleted && !lists[list.name]) [list detach];
+        if (!list.history.canUndo && !list.history.canRedo) [self.editedLists removeObject:list];
+    }
     [self.preferences setObject:lists forKey:GAComparisonsKey];
     [self.preferences setObject:order forKey:GAComparisonOrderKey];
     if (!self.comparisons.count) return;
@@ -895,7 +900,7 @@ static NSString *GAAvailableListName(NSString *name, NSMutableDictionary *value,
     }];
 }
 
-// All users of a list share its identity, including reads and local switch history.
+// All users of a list share its identity, including outstanding reads.
 // Deleting a list retires it even when its name is immediately reused.
 - (GASavedComparison *)liveListNamed:(NSString *)name snapshot:(NSDictionary *)snapshot {
     for (GASavedComparison *list in self.liveLists)
@@ -905,10 +910,20 @@ static NSString *GAAvailableListName(NSString *name, NSMutableDictionary *value,
     return list;
 }
 
+// A -> B -> A must retain A's edits even if nobody else is viewing A. Keep
+// only undoable lists alive, and only for this comparison-window session.
+- (void)keepHistoryForList:(GASavedComparison *)list {
+    if (!list.history.canUndo && !list.history.canRedo) return;
+    if (!self.editedLists) self.editedLists = [NSMutableSet set];
+    [self.editedLists addObject:list];
+}
+
 - (void)registerList:(GASavedComparison *)list {
+    [self keepHistoryForList:list];
     __weak typeof(self) weakSelf = self;
     list.persist = ^(GASavedComparison *changed) {
         GAAppDelegate *app = weakSelf;
+        [app keepHistoryForList:changed];
         NSMutableDictionary *lists = app.comparisonSnapshots.mutableCopy;
         NSDictionary *previous = lists[changed.name];
         if (!previous || [previous isEqual:changed.snapshot]) return;
@@ -1015,6 +1030,9 @@ static NSString *GAAvailableListName(NSString *name, NSMutableDictionary *value,
         NSString *source = list[@"fontBookSource"];
         if (source) [previewSources addObject:source];
     }
+    // An undo during the read can make a previously edited import eligible again.
+    for (GASavedComparison *list in self.liveLists)
+        if (!list.deleted && list.importSource) [previewSources addObject:list.importSource];
     if (!self.importQueue)
         self.importQueue = dispatch_queue_create("com.zonz.GlyphAtlas.import", DISPATCH_QUEUE_SERIAL);
     dispatch_async(self.importQueue, ^{
@@ -1084,9 +1102,8 @@ static NSString *GAAvailableListName(NSString *name, NSMutableDictionary *value,
             value = [lists[name] mutableCopy];
             NSNumber *pin = value[@"pinnedIndex"];
             if (pin) {
-                NSArray *old = value[@"fonts"];
-                NSUInteger index = pin.unsignedIntegerValue;
-                NSUInteger next = index < old.count ? [fonts indexOfObject:old[index]] : NSNotFound;
+                NSUInteger next = GAComparisonReplacementIndex(value[@"fonts"], pin.unsignedIntegerValue, fonts,
+                    ^BOOL(id a, id b) { return [a isEqual:b]; });
                 value[@"pinnedIndex"] = next == NSNotFound ? nil : @(next);
             }
         } else {

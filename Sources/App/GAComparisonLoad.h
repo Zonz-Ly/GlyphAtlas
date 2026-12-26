@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
-@class GAComparisonSample, GAFontBatch, GAFontChoice, GASavedComparison;
+@class GAComparisonMember, GAComparisonSample, GAFontBatch, GAFontChoice, GASavedComparison;
 
 typedef NS_ENUM(NSInteger, GAComparisonChange) {
     GAComparisonAddFonts,
@@ -17,13 +17,10 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 @interface GAComparisonInsertion : NSObject
 - (nullable instancetype)initAtRow:(NSUInteger)row inDisplay:(NSArray<GAComparisonSample *> *)rows
                              pinned:(nullable GAComparisonSample *)pin pasteAfter:(BOOL)pasteAfter;
-- (NSUInteger)indexInSamples:(NSArray<GAComparisonSample *> *)samples pinned:(nullable GAComparisonSample *)pin;
 - (void)replacePin:(GAComparisonSample *)pin withSample:(GAComparisonSample *)row;
-- (void)noteEarlierRows:(NSArray<GAComparisonSample *> *)rows;
 @end
 
-/// A request survives an interrupted read. Once ready, every history entry
-/// shares the same rows, including repeated occurrences of one font.
+/// A read is applied once. Undo records its resulting membership, never the request.
 @interface GAComparisonLoad : NSObject
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices savedList:(nullable GASavedComparison *)list
                              at:(nullable GAComparisonInsertion *)gap;
@@ -35,10 +32,15 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 @property (nonatomic, readonly, nullable) GAComparisonInsertion *insertion;
 @property (nonatomic, readonly, nullable) NSArray<GAComparisonSample *> *samples;
 @property (nonatomic) BOOL preservePosition;
-@property (nonatomic) BOOL recorded;
-- (BOOL)failed;
-- (void)startOnQueue:(dispatch_queue_t)queue ready:(dispatch_block_t)ready;
-- (void)interrupt;
-- (void)finish;
+/// A successful switch leaves outstanding work attached to its original list.
+@property (nonatomic, strong, nullable) GASavedComparison *destination;
+@property (nonatomic, strong, nullable) GAComparisonMember *destinationPin;
+@property (nonatomic, readonly) BOOL failed;
+- (NSArray<GAComparisonSample *> *)insertingInto:(NSArray<GAComparisonSample *> *)samples
+                                         pinned:(nullable GAComparisonMember *)pin
+                                        pending:(NSArray<GAComparisonLoad *> *)pending;
+- (void)startWithCompletion:(dispatch_block_t)ready;
+- (void)cancel;
+- (void)finishReportingErrors:(BOOL)report;
 @end
 NS_ASSUME_NONNULL_END

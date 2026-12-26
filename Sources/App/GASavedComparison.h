@@ -5,8 +5,12 @@
 NS_ASSUME_NONNULL_BEGIN
 @class GAComparisonWindowController, GAComparisonMember;
 
+/// Find the same occurrence after a replacement, including repeated fonts.
+FOUNDATION_EXPORT NSUInteger GAComparisonReplacementIndex(NSArray *before, NSUInteger index, NSArray *after,
+                                                        BOOL (^same)(id, id));
+
 /// One live identity per saved list, shared by windows, in-flight reads and history.
-/// Closing the last user releases the cached fonts. Deleting retires this identity.
+/// Deleting a list retires its identity even if the name is immediately reused.
 @interface GASavedComparison : NSObject
 - (instancetype)initWithSamples:(NSArray<GAComparisonSample *> *)samples;
 - (void)nameTemporaryList:(NSString *)name snapshot:(NSDictionary *)snapshot;
@@ -23,8 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)renameTo:(NSString *)name numbered:(BOOL)numbered;
 - (void)detach;
 - (void)loadIfNeeded:(NSArray<GAComparisonSample *> *)samples;
-- (void)recordChange:(GAComparisonChange)change action:(NSString *)action inWindow:(nullable GAComparisonWindowController *)owner;
-- (void)commitRows:(NSArray<GAComparisonSample *> *)samples from:(GAComparisonWindowController *)owner adopting:(BOOL)adopt;
+- (NSArray<GAComparisonSample *> *)rowsReusing:(nullable NSArray<GAComparisonSample *> *)rows;
+- (void)recordChange:(GAComparisonChange)change action:(NSString *)action inSession:(nullable NSObject *)session;
+- (void)commitRows:(NSArray<GAComparisonSample *> *)samples from:(nullable GAComparisonWindowController *)owner adopting:(BOOL)adopt;
 - (void)savePreview:(NSDictionary *)preview pin:(nullable GAComparisonMember *)pin
                from:(GAComparisonWindowController *)owner;
 - (void)updateImport:(NSDictionary *)snapshot choices:(NSArray<GAFontChoice *> *)choices;

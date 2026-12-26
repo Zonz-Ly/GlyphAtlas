@@ -2,6 +2,17 @@
 
 static const CGFloat GAMinimumPreviewDimension = 300;
 
+/// One native segment with a press-and-hold menu. Let AppKit size it for the toolbar.
+NS_INLINE NSSegmentedControl *GAToolbarMenuButton(NSImage *image, NSMenu *menu, id target, SEL action) {
+    NSSegmentedControl *button = [NSSegmentedControl segmentedControlWithImages:@[image]
+        trackingMode:NSSegmentSwitchTrackingMomentary target:target action:action];
+    if (!@available(macOS 26.0, *)) button.segmentStyle = NSSegmentStyleSeparated;
+    button.accessibilityLabel = image.accessibilityDescription;
+    [button setMenu:menu forSegment:0];
+    [button setShowsMenuIndicator:NO forSegment:0];
+    return button;
+}
+
 NS_INLINE NSAlert *GAFontOpenAlert(NSURL *url) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = NSLocalizedString(@"Cannot Open Font", @"Open a single font");
