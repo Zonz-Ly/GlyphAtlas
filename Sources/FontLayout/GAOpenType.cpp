@@ -217,12 +217,12 @@ static std::optional<std::vector<size_t>> matchSequence(const Pattern &pattern, 
     return input;
 }
 std::optional<std::vector<size_t>> match(const Pattern &pattern, const Buffer &buffer, size_t start,
-                                         const GDEF &gdef, LookupFlags flags, Span *scope, Budget *budget) {
-    return matchSequence(pattern, buffer, start, gdef, flags, scope, budget);
+                                         const GDEF &gdef, LookupFlags flags, Budget &budget) {
+    return matchSequence(pattern, buffer, start, gdef, flags, nullptr, &budget);
 }
 std::optional<std::vector<size_t>> match(const Pattern &pattern, const SubstitutionBuffer &buffer,
-                                         size_t start, const GDEF &gdef, LookupFlags flags, Span *scope, Budget *budget) {
-    return matchSequence(pattern, buffer, start, gdef, flags, scope, budget);
+                                         size_t start, const GDEF &gdef, LookupFlags flags, Span *scope) {
+    return matchSequence(pattern, buffer, start, gdef, flags, scope, nullptr);
 }
 
 static std::vector<Feature> readFeatures(View list, DecodeBudget &budget) {
@@ -337,14 +337,14 @@ const Coverage &PositioningTables::coverage() const {
     return targets_;
 }
 static Subtable readSubtable(View data, unsigned type, bool positioning, DecodeBudget &budget,
-                            unsigned depth = 0) {
+                            bool extended = false) {
     DecodeBudget::take(budget.rules, 1);
-    if (depth > 0 && (type == (positioning ? 9 : 7)))
-        throw InvalidTable("nested extension lookup");
     if (type == (positioning ? 9 : 7)) {
+        if (extended)
+            throw InvalidTable("nested extension lookup");
         if (data.u16(0) != 1)
             throw InvalidTable("unknown extension format");
-        return readSubtable(data.offset32(4), data.u16(2), positioning, budget, depth + 1);
+        return readSubtable(data.offset32(4), data.u16(2), positioning, budget, true);
     }
     Subtable s;
     s.type = type;
@@ -406,7 +406,7 @@ static Subtable readSubtable(View data, unsigned type, bool positioning, DecodeB
                 Pattern p;
                 p.input.push_back(Predicate::exact(glyphs[i]));
                 predicates(p.input, lig, 4, lig.u16(2) - 1, 1, budget);
-                p.replacement = {lig.u16(0)};
+                p.replacement = lig.u16(0);
                 s.patterns.push_back(std::move(p));
             }
         }
@@ -605,11 +605,7 @@ static bool defaultFeature(Tag value, bool positioning) {
         tag('m', 'e', 'd', 'i'), tag('f', 'i', 'n', 'a')};
     return names.count(value);
 }
-std::vector<LookupStep> OpenType::plan(const Settings &settings, size_t branch) const {
-    return buildPlan(settings, branch);
-}
-std::vector<LookupStep> OpenType::buildPlan(const Settings &settings, size_t branch,
-                                         bool *ownsKerning) const {
+std::vector<LookupStep> OpenType::plan(const Settings &settings, size_t branch, bool *ownsKerning) const {
     if (ownsKerning) *ownsKerning = false;
     std::vector<LookupStep> result;
     auto script = selectScript(scripts_, settings.script);
@@ -644,8 +640,6 @@ std::vector<LookupStep> OpenType::buildPlan(const Settings &settings, size_t bra
         if (!value)
             continue;
         for (unsigned li : f.lookups) {
-            if (li >= lookups_.size())
-                throw InvalidTable("feature lookup index outside list");
             if (ownsKerning && f.name == tag('k', 'e', 'r', 'n'))
                 *ownsKerning = true;
             auto item = enabled.find(li);
@@ -734,7 +728,7 @@ size_t OpenType::variationBranch(const std::vector<double> &normalized) const {
     return 0;
 }
 View substitutionSequence(const Subtable &s, unsigned coverageIndex) {
-    View d = s.data;
+    const View &d = s.data;
     if (d.u16(0) != 1)
         throw InvalidTable("unknown sequence format");
     if (coverageIndex >= d.u16(4))
@@ -748,7 +742,7 @@ std::vector<Glyph> substitutionOutputs(const Subtable &s, Glyph glyph) {
     int index = s.coverage.index(glyph);
     if (index < 0)
         return {};
-    View d = s.data;
+    const View &d = s.data;
     if (s.type == 1) {
         unsigned format = d.u16(0);
         if (format == 1)
@@ -769,7 +763,7 @@ std::vector<Glyph> substitutionOutputs(const Subtable &s, Glyph glyph) {
     return {};
 }
 Glyph reverseSubstitutionOutput(const Subtable &sub, unsigned coverageIndex) {
-    View data = sub.data;
+    const View &data = sub.data;
     size_t at = 6 + data.u16(4) * 2;
     at += 2 + data.u16(at) * 2;
     if (coverageIndex >= data.u16(at))

@@ -33,11 +33,9 @@ class Catalogue {
     // multiple substitutions. Preserve each new slot's original owner.
     void updateSlots(std::vector<unsigned> &slots, unsigned at, unsigned lookup,
                      const Pattern &pattern) {
-        if (lookup >= lookups_.size() || at >= slots.size())
+        if (lookup >= lookups_.size())
             return;
-        unsigned owner = slots[at];
-        if (owner >= pattern.input.size())
-            return;
+        const unsigned owner = slots[at];
         const auto &predicate = pattern.input[owner];
         Glyph glyph;
         if (predicate.kind == Predicate::Kind::Exact)
@@ -143,8 +141,6 @@ class Catalogue {
 std::vector<RelatedSubstitution> OpenType::relatedSubstitutions(Glyph seed,
                                                                 const GDEF &gdef,
                                                                 const Cancellation *cancellation) const {
-    if (positioning_)
-        throw InvalidTable("positioning program used as substitution catalogue");
     Catalogue catalogue(lookups_, gdef, seed, cancellation);
     std::vector<RelatedSubstitution> result;
     std::set<std::tuple<Tag, unsigned, std::vector<Glyph>>> seen;
@@ -159,8 +155,6 @@ std::vector<RelatedSubstitution> OpenType::relatedSubstitutions(Glyph seed,
             for (unsigned index : feature.lookups) {
                 for (const auto &output : catalogue.lookup(index))
                     add(output.glyphs, feature.name, output.value);
-                if (index >= lookups_.size())
-                    continue;
                 const auto &lookup = lookups_[index];
                 // Reverse the alternate index only at a feature root. This is
                 // sibling discovery, not an inverse contextual substitution.
@@ -188,7 +182,7 @@ using Mask = std::vector<uint64_t>;
 using Filter = const Mask *;
 struct FilterPairHash {
     size_t operator()(const std::pair<Filter, Filter> &key) const {
-        return (std::hash<Filter>{}(key.first) << 1) ^ std::hash<Filter>{}(key.second);
+        return ((uintptr_t(key.first) * 0x9e3779b97f4a7c15ULL) ^ uintptr_t(key.second)) * 0xff51afd7ed558ccdULL >> 20;
     }
 };
 bool contains(const Mask &set, Glyph glyph) {
@@ -220,7 +214,7 @@ class FeatureOutputs {
     Budget budget_;
     size_t nextSlotState_ = 1;
     // Canonical sets make repeated intersections reusable across rule invocations.
-    std::map<std::tuple<Predicate::Kind, size_t, unsigned>, Filter> predicates_;
+    std::unordered_map<uint64_t, Filter> predicates_;
     std::map<std::pair<unsigned, unsigned>, Filter> flags_;
     std::set<Mask> masks_;
     std::unordered_map<std::pair<Filter, Filter>, Filter, FilterPairHash> intersections_;
@@ -257,9 +251,12 @@ class FeatureOutputs {
         return result;
     }
 
+    // A predicate is known by its kind, the place of its table and its 16-bit value.
+    static uint64_t key(Predicate::Kind kind, size_t table, unsigned value) {
+        return (uint64_t(table) << 18) | (uint64_t(value) << 2) | unsigned(kind);
+    }
     Filter covered(const Coverage &coverage) {
-        auto key = std::make_tuple(Predicate::Kind::Coverage, coverage.tableOffset(), 0u);
-        auto [entry, inserted] = predicates_.try_emplace(key);
+        auto [entry, inserted] = predicates_.try_emplace(key(Predicate::Kind::Coverage, coverage.tableOffset(), 0));
         if (inserted) {
             Mask mask(words());
             for (Glyph glyph : coverage.glyphs()) {
@@ -272,8 +269,8 @@ class FeatureOutputs {
     }
     Filter matching(const Predicate &predicate) {
         if (predicate.kind == Predicate::Kind::Coverage) return covered(predicate.coverage);
-        auto key = std::make_tuple(predicate.kind, predicate.classes.tableOffset(), predicate.value);
-        auto [entry, inserted] = predicates_.try_emplace(key);
+        auto [entry, inserted] =
+            predicates_.try_emplace(key(predicate.kind, predicate.classes.tableOffset(), predicate.value));
         if (inserted) {
             Mask mask(words());
             if (predicate.kind == Predicate::Kind::Exact) {
@@ -470,6 +467,7 @@ class FeatureOutputs {
                 budget_.step();
                 if (!contextFits(pattern)) continue;
                 std::vector<Slot> slots;
+                slots.reserve(pattern.input.size());
                 for (size_t i = 0; i < pattern.input.size(); ++i) {
                     Filter mask = intersect(matching(pattern.input[i]), included(lookup));
                     const auto *prior = inherited(std::ptrdiff_t(i));
@@ -482,7 +480,7 @@ class FeatureOutputs {
                 }
                 if (slots.empty() || slots.size() != pattern.input.size()) continue;
                 if (sub.type == 4) {
-                    emit(effects, slots.size(), pattern.replacement);
+                    emit(effects, slots.size(), {pattern.replacement});
                     continue;
                 }
                 for (size_t i = 0; i < pattern.actions.size(); ++i) {

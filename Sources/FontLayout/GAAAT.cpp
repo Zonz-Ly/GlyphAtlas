@@ -5,7 +5,7 @@
 #include <array>
 
 namespace ga::layout {
-static uint64_t unsignedValue(View data, size_t at, unsigned size) {
+static uint64_t unsignedValue(const View &data, size_t at, unsigned size) {
     if (size != 1 && size != 2 && size != 4 && size != 8)
         throw InvalidTable("unsupported Apple lookup value size");
     data.require(at, size);
@@ -14,7 +14,7 @@ static uint64_t unsignedValue(View data, size_t at, unsigned size) {
         result = (result << 8) | data.u8(at + i);
     return result;
 }
-std::optional<uint64_t> aatLookup(View table, Glyph glyph) {
+std::optional<uint64_t> aatLookup(const View &table, Glyph glyph) {
     if (!table || glyph == 0xffff)
         return {};
     unsigned format = table.u16(0);
@@ -106,23 +106,19 @@ template <typename GlyphData> void reverseGlyphData(GlyphData &data) {
     reverseEach(data.glyphs, data.markComponents, data.markLigatures, data.ligatureStructures);
 }
 void removeDeletedGlyphs(Change &change) {
+    auto each = [&](auto operation) {
+        operation(change.glyphs);
+        if (!change.markComponents.empty()) operation(change.markComponents);
+        if (!change.markLigatures.empty()) operation(change.markLigatures);
+        if (!change.ligatureStructures.empty()) operation(change.ligatureStructures);
+    };
     size_t kept = 0;
     for (size_t i = 0; i < change.glyphs.size(); ++i) {
         if (change.glyphs[i] == 0xffff) continue;
-        auto keep = [&](auto &values) {
-            if (!values.empty()) values[kept] = values[i];
-        };
-        keep(change.glyphs);
-        keep(change.markComponents);
-        keep(change.markLigatures);
-        keep(change.ligatureStructures);
+        each([&](auto &values) { values[kept] = values[i]; });
         ++kept;
     }
-    auto trim = [&](auto &values) { if (!values.empty()) values.resize(kept); };
-    trim(change.glyphs);
-    trim(change.markComponents);
-    trim(change.markLigatures);
-    trim(change.ligatureStructures);
+    each([&](auto &values) { values.resize(kept); });
     // Match clusters()' sparse representation when no known mark or base
     // structure remains, rather than publishing a second, padded identity.
     if (std::none_of(change.markComponents.begin(), change.markComponents.end(),
@@ -139,7 +135,7 @@ void addOutput(std::vector<bool> &outputs, uint64_t glyph) {
         outputs[size_t(glyph)] = true;
 }
 
-void collectLookupOutputs(View lookup, std::vector<bool> &outputs, Budget &budget) {
+void collectLookupOutputs(const View &lookup, std::vector<bool> &outputs, Budget &budget) {
     if (!lookup) return;
     auto collectRange = [&](size_t first, size_t end) {
         end = std::min(end, outputs.size());
@@ -208,6 +204,8 @@ class AATMachine {
         data_.require(stateOffset_, 0);
         data_.require(entryOffset_, 0);
     }
+    unsigned type() const { return type_; }
+    bool extended() const { return extended_; }
     unsigned word(unsigned field) const {
         return extended_ ? data_.u32(field * 4) : data_.u16(field * 2);
     }
@@ -538,6 +536,18 @@ struct LigatureFootprint {
     }
 };
 
+// The first slot of the source cluster each slot belongs to; the end of text is its own.
+class ClusterStarts {
+    std::vector<size_t> starts_;
+
+  public:
+    explicit ClusterStarts(const Buffer &buffer) : starts_(buffer.size()) {
+        for (size_t i = 0; i < buffer.size(); i++)
+            starts_[i] = i && buffer[i - 1].source.intersects(buffer[i].source) ? starts_[i - 1] : i;
+    }
+    size_t of(size_t slot) const { return slot < starts_.size() ? starts_[slot] : starts_.size(); }
+};
+
 // Discovery restarts the machine at every glyph. What a run does from a given point on is fixed
 // by the cursor, the state, the marks and whatever this run has rewritten from the marked slot's
 // source cluster onward; an earlier run that passed through the same configuration has already
@@ -567,7 +577,7 @@ struct ContextMemo {
     using Rewritten = std::vector<std::pair<size_t, Glyph>>;
     std::unordered_map<Key, size_t, Hash> seen;      // configuration -> run that first reached it
     std::map<Rewritten, unsigned> identities;        // rewritten glyphs -> small identity (0 is none)
-    std::vector<size_t> clusterStart;                // first slot of each slot's source cluster
+    ClusterStarts clusterStarts;
     Rewritten rewritten;
     struct ArrayHash {
         size_t operator()(const std::array<size_t, 4> &k) const {
@@ -601,10 +611,7 @@ struct ContextMemo {
         auto entry = map.find(key);
         return entry != map.end() && entry->second < run;
     }
-    explicit ContextMemo(const Buffer &buffer) : clusterStart(buffer.size()) {
-        for (size_t i = 0; i < buffer.size(); i++)
-            clusterStart[i] = i && buffer[i - 1].source.intersects(buffer[i].source) ? clusterStart[i - 1] : i;
-    }
+    explicit ContextMemo(const Buffer &buffer) : clusterStarts(buffer) {}
     void begin(size_t index) {
         run = index;
         rewritten.clear();
@@ -652,8 +659,7 @@ struct ContextMemo {
     // True when an earlier run already continued from this configuration.
     bool reached(size_t cursor, unsigned state, bool marked, size_t mark) {
         if (!rewritten.empty()) {
-            size_t anchor = marked ? std::min(mark, cursor) : cursor;
-            size_t from = anchor < clusterStart.size() ? clusterStart[anchor] : clusterStart.size();
+            size_t from = clusterStarts.of(marked ? std::min(mark, cursor) : cursor);
             auto keep = std::lower_bound(rewritten.begin(), rewritten.end(), from,
                                          [](const auto &entry, size_t p) { return entry.first < p; });
             if (keep != rewritten.begin()) {
@@ -709,13 +715,10 @@ struct LigatureMemo {
     std::vector<Node> nodes{{0, 0}};                 // every stack that occurred, as a tree
     std::unordered_map<size_t, std::vector<Target>> targets;
     std::vector<Point> points;                       // this run
-    std::vector<size_t> clusterStart;
+    ClusterStarts clusterStarts;
     uint32_t node = 0;
     size_t height = 0, rewritten = 0;                // rewritten: one past the last slot this run changed
-    explicit LigatureMemo(const Buffer &buffer) : clusterStart(buffer.size()) {
-        for (size_t i = 0; i < buffer.size(); i++)
-            clusterStart[i] = i && buffer[i - 1].source.intersects(buffer[i].source) ? clusterStart[i - 1] : i;
-    }
+    explicit LigatureMemo(const Buffer &buffer) : clusterStarts(buffer) {}
     void begin() {
         points.clear();
         node = 0;
@@ -774,13 +777,25 @@ struct LigatureMemo {
                 anchor = std::min(anchor, nodes[entry].position);
                 entry = nodes[entry].parent;
             }
-            size_t clean = anchor < clusterStart.size() ? clusterStart[anchor] : clusterStart.size();
+            size_t clean = clusterStarts.of(anchor);
             if (point.rewritten > clean) continue;
             auto &list = targets[point.cursor];
             if (list.size() < perCursor)
                 list.push_back({point.node, point.height, depth, clean, whole, point.state});
         }
     }
+};
+// What the runs of one discovery share: how they record a step, and what earlier runs settled.
+struct Discovery {
+    const std::string &label;
+    // With ordered sources a step's change is confined to the source clusters of the slots it
+    // rewrites, so comparing those clusters records what comparing the whole buffer would.
+    bool windowed;
+    LigatureFootprint footprint{};
+    std::optional<LigatureSkips> skips{};
+    std::optional<ContextMemo> memo{};
+    std::optional<LigatureMemo> ligatures{};
+    std::vector<bool> visitedRoots{}; // kept with ligatures
 };
 class Runner {
     Buffer &buffer_;
@@ -842,7 +857,7 @@ class Runner {
             marked_ = true;
         }
     }
-    void ligate(const AATMachine &machine, const Entry &entry, size_t cursor, bool extended) {
+    void ligate(const AATMachine &machine, const Entry &entry, size_t cursor) {
         if ((entry.flags & 0x8000) && cursor < buffer_.size()) {
             if (ligatures_) ligatures_->read(stack_.size());
             if (stack_.empty() || stack_.back() != cursor) {
@@ -850,10 +865,9 @@ class Runner {
                 if (ligatures_) ligatures_->push(cursor);
             }
         }
-        bool action = extended ? (entry.flags & 0x2000) : (entry.flags & 0x3fff);
-        if (!action)
+        if (!machine.actionable(entry))
             return;
-        size_t actionAt = extended ? entry.first : (entry.flags & 0x3fff);
+        size_t actionAt = machine.extended() ? entry.first : (entry.flags & 0x3fff);
         unsigned accumulated = 0;
         std::vector<size_t> pending;
         bool finished = false;
@@ -868,7 +882,7 @@ class Runner {
             if (pos >= buffer_.size())
                 continue;
             uint32_t value = machine.ligatureAction(actionAt);
-            actionAt += extended ? 1 : 4;
+            actionAt += machine.extended() ? 1 : 4;
             int32_t offset = int32_t(value & 0x3fffffff);
             if (offset & 0x20000000)
                 offset |= int32_t(0xc0000000);
@@ -987,16 +1001,6 @@ class Runner {
         return cursor;
     }
 
-  public:
-    Runner(Buffer &buffer, Trace *trace, Budget &budget)
-        : buffer_(buffer), trace_(trace), budget_(budget) {
-        for (auto &item : buffer_) {
-            if (!item.identity)
-                item.identity = nextIdentity_++;
-            else
-                nextIdentity_ = std::max(nextIdentity_, item.identity + 1);
-        }
-    }
     // Types 0 and 1 rewrite known slots and never change the buffer's length.
     void captureStep(const Entry &entry, size_t cursor, unsigned type, LigatureWindow &window) {
         size_t low = SIZE_MAX, high = 0;
@@ -1023,26 +1027,24 @@ class Runner {
         if (footprint_)
             footprint_->include(low, high);
     }
-    void action(const AATMachine &machine, const Entry &entry, size_t &cursor, unsigned type,
-                bool extended) {
-        if (type == 0) {
+    void action(const AATMachine &machine, const Entry &entry, size_t &cursor) {
+        if (machine.type() == 0) {
             if (entry.flags & 0x8000)
                 first_ = cursor;
             if (entry.flags & 0x2000)
                 last_ = std::min(cursor + 1, buffer_.size());
             if (entry.flags & 15)
                 rearrange(entry.flags & 15);
-        } else if (type == 1)
+        } else if (machine.type() == 1)
             contextual(machine, entry, cursor);
-        else if (type == 2)
-            ligate(machine, entry, cursor, extended);
-        else if (type == 5)
+        else if (machine.type() == 2)
+            ligate(machine, entry, cursor);
+        else
             cursor = insertion(machine, entry, cursor);
     }
     // A prefix end is a transition of this parsed automaton, not a separate
     // text query. Snapshot only when EOT has an action; never cut an atomic seed.
-    void terminal(const AATMachine &machine, unsigned state, size_t cursor, unsigned type,
-                  bool extended, const std::string &label) {
+    void terminal(const AATMachine &machine, unsigned state, size_t cursor, const std::string &label) {
         if (!cursor || cursor >= buffer_.size())
             return;
         const auto &a = buffer_[cursor - 1].source, &b = buffer_[cursor].source;
@@ -1063,66 +1065,82 @@ class Runner {
         trial.marked_ = marked_;
         trial.stack_ = stack_;
         trial.nextIdentity_ = nextIdentity_;
-        trial.action(machine, ending, cursor, type, extended);
+        trial.action(machine, ending, cursor);
         trace_->changed(before, prefix, label);
     }
-    void runMachine(const AATMachine &machine, unsigned type, bool extended, size_t start = 0,
-                    const std::string *label = nullptr, bool windowed = false,
-                    LigatureSkips *skips = nullptr, std::vector<bool> *visitedRoots = nullptr,
-                    LigatureFootprint *footprint = nullptr, ContextMemo *memo = nullptr,
-                    LigatureMemo *ligatures = nullptr) {
-        ligatures_ = ligatures;
-        if (ligatures)
-            ligatures->begin();
+
+  public:
+    Runner(Buffer &buffer, Trace *trace, Budget &budget)
+        : buffer_(buffer), trace_(trace), budget_(budget) {
+        for (auto &item : buffer_) {
+            if (!item.identity)
+                item.identity = nextIdentity_++;
+            else
+                nextIdentity_ = std::max(nextIdentity_, item.identity + 1);
+        }
+    }
+    void replace(const View &lookup) {
+        for (auto &item : buffer_) {
+            budget_.poll();
+            if (auto value = aatLookup(lookup, item.glyph))
+                item.glyph = Glyph(*value);
+        }
+    }
+    void run(const AATMachine &machine, size_t start = 0, Discovery *discovery = nullptr) {
+        const unsigned type = machine.type();
+        const bool windowed = discovery && discovery->windowed;
+        footprint_ = discovery ? &discovery->footprint : nullptr;
+        memo_ = discovery && discovery->memo ? &*discovery->memo : nullptr;
+        ligatures_ = discovery && discovery->ligatures ? &*discovery->ligatures : nullptr;
+        if (memo_)
+            memo_->begin(start + 1);
+        if (ligatures_)
+            ligatures_->begin();
         const LigatureMemo::Target *met = nullptr;
-        memo_ = memo;
-        if (memo)
-            memo->begin(start + 1);
         unsigned state = 0;
         size_t cursor = start;
         mark_ = first_ = last_ = start;
-        footprint_ = footprint;
         marked_ = false;
         stack_.clear();
         while (cursor <= buffer_.size()) {
             budget_.step();
-            if (memo && (type == 1   ? memo->reached(cursor, state, marked_, mark_)
-                         : type == 0 ? memo->reachedRearrangement(buffer_, cursor, state, first_, last_)
-                                     : memo->reachedInsertion(cursor, state, marked_, mark_)))
+            if (memo_ && (type == 1   ? memo_->reached(cursor, state, marked_, mark_)
+                          : type == 0 ? memo_->reachedRearrangement(buffer_, cursor, state, first_, last_)
+                                      : memo_->reachedInsertion(cursor, state, marked_, mark_)))
                 break;
-            if (ligatures && (met = ligatures->reached(cursor, state)))
+            if (ligatures_ && (met = ligatures_->reached(cursor, state)))
                 break;
             bool end = cursor == buffer_.size();
-            if (ligatures && visitedRoots && !end && state == 0)
-                ligatures->read(stack_.size());
-            if (visitedRoots && !end && state == 0 && stack_.empty()) {
+            if (ligatures_ && !end && state == 0) {
+                ligatures_->read(stack_.size());
                 // With an empty stack, no action can read the old prefix.
                 // Source clusters must also be disjoint across the boundary.
-                if (!cursor || !buffer_[cursor - 1].source.intersects(buffer_[cursor].source)) {
-                    if ((*visitedRoots)[cursor]) break;
-                    (*visitedRoots)[cursor] = true;
+                if (stack_.empty() &&
+                    (!cursor || !buffer_[cursor - 1].source.intersects(buffer_[cursor].source))) {
+                    if (discovery->visitedRoots[cursor]) break;
+                    discovery->visitedRoots[cursor] = true;
                 }
             }
-            if (label && !end)
-                terminal(machine, state, cursor, type, extended, *label);
-            unsigned cls = end ? 0 : machine.glyphClass(buffer_[cursor].glyph);
-            Entry entry = machine.entry(state, cls);
-            if (!end && skips && entry.state == state && !entry.flags) {
-                cursor = skips->next(state, cursor + 1, budget_);
+            if (discovery && !end)
+                terminal(machine, state, cursor, discovery->label);
+            Entry entry = machine.entry(state, end ? 0 : machine.glyphClass(buffer_[cursor].glyph));
+            if (discovery && discovery->skips && !end && entry.state == state && !entry.flags) {
+                cursor = discovery->skips->next(state, cursor + 1, budget_);
                 continue;
             }
-            Buffer before = label && !windowed && machine.actionable(entry) ? buffer_ : Buffer{};
+            const bool recorded = discovery && machine.actionable(entry);
+            Buffer before = recorded && !windowed ? buffer_ : Buffer{};
             LigatureWindow window;
             window_ = windowed ? &window : nullptr;
-            if (windowed && label && type != 2 && machine.actionable(entry))
+            if (recorded && windowed && type != 2)
                 captureStep(entry, cursor, type, window);
-            action(machine, entry, cursor, type, extended);
+            action(machine, entry, cursor);
             window_ = nullptr;
             if (!before.empty())
-                trace_->changed(before, buffer_, *label);
+                trace_->changed(before, buffer_, discovery->label);
             if (!window.before.empty()) {
                 Buffer after(buffer_.begin() + window.first, buffer_.begin() + window.last);
-                trace_->changed(window.before, after, *label);
+                trace_->changed(window.before, after, discovery->label);
             }
             state = entry.state;
             if (end)
@@ -1130,92 +1148,51 @@ class Runner {
             if (!(entry.flags & 0x4000))
                 cursor++;
         }
-        if (ligatures)
-            ligatures->finish(met);
-    }
-    void run(View data, unsigned type, bool extended, const AATMachine *compiled = nullptr) {
-        if (type == 4) {
-            for (auto &item : buffer_) {
-                if (budget_.cancellation)
-                    budget_.poll();
-                if (auto value = aatLookup(data, item.glyph))
-                    item.glyph = Glyph(*value);
-            }
-        } else if (compiled)
-            runMachine(*compiled, type, extended);
-        else {
-            AATMachine machine(data, extended, type);
-            runMachine(machine, type, extended);
-        }
+        if (ligatures_)
+            ligatures_->finish(met);
     }
     // Match the automaton from productive input origins. Other glyphs remain
     // in the buffer so a partial seed's surviving GIDs stay in its output.
-    void discover(View data, unsigned type, bool extended, const std::string &label,
-                  const AATMachine *compiled) {
-        if (type == 4)
-            return;
-        std::optional<AATMachine> local;
-        if (!compiled) {
-            local.emplace(data, extended, type);
-            if (buffer_.size() >= 64)
-                local->cacheTransitions();
-            compiled = &*local;
+    void discover(const AATMachine &machine, const std::string &label) {
+        const unsigned type = machine.type();
+        Discovery discovery{label, type <= 2 && orderedSources(buffer_)};
+        if (type == 2)
+            discovery.skips.emplace(machine, buffer_, budget_);
+        if (type == 5 || (type <= 1 && discovery.windowed))
+            discovery.memo.emplace(buffer_);
+        if (type == 2 && discovery.windowed) {
+            discovery.ligatures.emplace(buffer_);
+            discovery.visitedRoots.resize(buffer_.size());
         }
-        const AATMachine &machine = *compiled;
-        // With ordered sources a step's change is confined to the source clusters of the slots it
-        // rewrites, so comparing those clusters records what comparing the whole buffer would.
-        bool windowed = type <= 2 && !trace_->provenance && orderedSources(buffer_);
-        std::optional<LigatureSkips> skips;
-        if (type == 2) skips.emplace(machine, buffer_, budget_);
-        std::vector<bool> visitedRoots(type == 2 && windowed ? buffer_.size() : 0);
-        Buffer ligatureCandidate;
-        std::optional<Runner> ligatureRunner;
-        std::optional<ContextMemo> memo;
-        if ((type <= 1 && windowed) || (type == 5 && !trace_->provenance))
-            memo.emplace(buffer_);
-        std::optional<LigatureMemo> ligatures;
-        if (type == 2 && windowed)
-            ligatures.emplace(buffer_);
-        // Insertion runs share one candidate; it is copied afresh only after a run that inserted.
-        Buffer insertionCandidate;
-        std::optional<Runner> insertionRunner;
-        uint64_t insertionIdentity = 0;
-        if (type == 5 && memo) {
-            insertionCandidate = buffer_;
-            insertionRunner.emplace(insertionCandidate, trace_, budget_);
-            insertionIdentity = insertionRunner->nextIdentity_;
-        }
-        if (type == 2 || windowed) {
-            ligatureCandidate = buffer_;
-            ligatureRunner.emplace(ligatureCandidate, trace_, budget_);
-        }
+        // The runs share one candidate; after each, only what it may have rewritten is put back.
+        Buffer candidate = buffer_;
+        Runner runner(candidate, trace_, budget_);
+        const uint64_t firstIdentity = runner.nextIdentity_;
         for (size_t start = 0; start < buffer_.size(); start++) {
             budget_.step();
             Entry root = machine.entry(0, machine.glyphClass(buffer_[start].glyph));
             if ((!root.state && !machine.actionable(root) && !root.flags) ||
-                (!visitedRoots.empty() && visitedRoots[start]))
+                (discovery.ligatures && discovery.visitedRoots[start]))
                 continue;
-            if (ligatureRunner) {
-                LigatureFootprint footprint;
-                ligatureRunner->runMachine(machine, type, extended, start, &label, windowed,
-                                           skips ? &*skips : nullptr,
-                                           visitedRoots.empty() ? nullptr : &visitedRoots, &footprint,
-                                           memo ? &*memo : nullptr, ligatures ? &*ligatures : nullptr);
-                footprint.restore(buffer_, ligatureCandidate);
-            } else if (insertionRunner) {
-                insertionRunner->nextIdentity_ = insertionIdentity;
-                insertionRunner->runMachine(machine, type, extended, start, &label, false, nullptr,
-                                            nullptr, nullptr, &*memo);
-                if (memo->inserted)
-                    insertionCandidate = buffer_;
-            } else {
-                Buffer candidate = buffer_;
-                Runner(candidate, trace_, budget_).runMachine(machine, type, extended, start, &label);
-            }
+            runner.nextIdentity_ = firstIdentity;
+            discovery.footprint = {};
+            runner.run(machine, start, &discovery);
+            if (type == 2 || discovery.windowed)
+                discovery.footprint.restore(buffer_, candidate);
+            else if (!discovery.memo || discovery.memo->inserted)
+                candidate = buffer_;
         }
     }
 };
 } // namespace
+std::shared_ptr<const AATMachine> AAT::machine(const Subtable &subtable, bool repeated) const {
+    if (subtable.program)
+        return subtable.program;
+    auto reader = std::make_shared<AATMachine>(subtable.data, extended_, subtable.type);
+    if (repeated)
+        reader->cacheTransitions();
+    return reader;
+}
 void AAT::compileMachines(size_t glyphs) {
     // Bound both eager work and retained data for unusually large tables.
     size_t glyphReads = 2 * 1024 * 1024;
@@ -1247,7 +1224,7 @@ bool AAT::hasVerticalSubstitutions() const {
             if (feature.selector.type == 4)
                 return true;
         for (const auto &sub : chain.subtables)
-            if (!(sub.coverage & 0x20000000) && (sub.coverage & 0x80000000))
+            if (!sub.runs(false))
                 return true;
     }
     return false;
@@ -1266,18 +1243,11 @@ std::vector<const AAT::Subtable *> AAT::schedule(
                 if (feature.selector == override)
                     flags = feature.apply(flags);
         for (const auto &sub : chain.subtables) {
-            if (!(sub.flags & flags))
+            if (!(sub.flags & flags) || !sub.runs(vertical))
                 continue;
-            if (verticalSubstitutionsOnly) {
-                bool directional = !(sub.coverage & 0x20000000) && (sub.coverage & 0x80000000);
-                bool selected =
-                    (sub.flags & flags & ~chain.defaults) && selector && selector->type == 4;
-                if (!directional && !selected)
-                    continue;
-            }
-            if (!(sub.coverage & 0x20000000) && bool(sub.coverage & 0x80000000) != vertical)
-                continue;
-            result.push_back(&sub);
+            const bool selected = (sub.flags & flags & ~chain.defaults) && selector && selector->type == 4;
+            if (!verticalSubstitutionsOnly || selected || !sub.runs(false))
+                result.push_back(&sub);
         }
     }
     return result;
@@ -1324,10 +1294,8 @@ void AAT::collectFeatureOutputs(AATSelector selector, std::vector<bool> &outputs
             checkCancellation(cancellation);
             if (sub.type == 4)
                 collectLookupOutputs(sub.data, outputs, budget);
-            else if (sub.program)
-                sub.program->collectOutputs(outputs, budget);
             else
-                AATMachine(sub.data, extended_, sub.type).collectOutputs(outputs, budget);
+                machine(sub)->collectOutputs(outputs, budget);
         }
     }
 }
@@ -1394,16 +1362,17 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
         auto located = [&](const InvalidTable &error) {
             return InvalidTable(name() + " type " + std::to_string(sub.type) + ": " + error.what());
         };
+        std::shared_ptr<const AATMachine> program; // none for a plain lookup
         try {
+            if (sub.type != 4)
+                program = machine(sub, inventory && buffer.size() >= 64);
             if (inventory && !trace->incomplete) {
                 // Match this parsed rule against the supplied input and
                 // preceding candidate outputs. A default ffi must not hide
                 // the stylistic mappings of f, ff, or fi in later tables.
                 size_t prior = trace->changes.size();
                 auto append = [&](Change change) {
-                    change.vertical |= (!(sub.coverage & 0x20000000) &&
-                                        (sub.coverage & 0x80000000)) ||
-                                       (selector && selector->type == 4);
+                    change.vertical |= !sub.runs(false) || (selector && selector->type == 4);
                     if (recorded.emplace(stateKey(change), change.feature,
                                          change.inputKey(), change.vertical).second)
                         trace->changes.push_back(std::move(change));
@@ -1412,8 +1381,7 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
                     auto output = cluster.glyphs;
                     bool deleted = false;
                     for (auto &glyph : output) {
-                        if (cancellation)
-                            discoveryBudget.poll();
+                        discoveryBudget.poll();
                         if (auto value = aatLookup(sub.data, glyph))
                             glyph = Glyph(*value);
                         deleted |= glyph == 0xffff;
@@ -1441,10 +1409,8 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
                         }
                     };
                     try {
-                        Runner(candidate, &found, discoveryBudget)
-                            .discover(sub.data, sub.type, extended_, label, sub.program.get());
-                        Runner(candidate, nullptr, discoveryBudget)
-                            .run(sub.data, sub.type, extended_, sub.program.get());
+                        Runner(candidate, &found, discoveryBudget).discover(*program, label);
+                        Runner(candidate, nullptr, discoveryBudget).run(*program);
                         found.changed(input, candidate, label);
                     } catch (const DiscoveryLimit &) {
                         publish();
@@ -1460,22 +1426,22 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
                             reverseGlyphData(cluster);
                         mapped(cluster);
                     }
-                } else
+                } else {
                     explore(buffer);
-                Buffer input = original;
-                if (reverse)
-                    std::reverse(input.begin(), input.end());
-                bool same = std::equal(input.begin(), input.end(), buffer.begin(), buffer.end(),
-                    [](const Item &a, const Item &b) {
-                        return sameGlyphAndSource(a, b) && a.component == b.component &&
-                               a.ligatureIdentity == b.ligatureIdentity && a.components == b.components;
-                    });
-                if (!same && sub.type != 4)
-                    explore(std::move(input));
+                    Buffer input = original;
+                    if (reverse)
+                        std::reverse(input.begin(), input.end());
+                    bool same = std::equal(input.begin(), input.end(), buffer.begin(), buffer.end(),
+                        [](const Item &a, const Item &b) {
+                            return sameGlyphAndSource(a, b) && a.component == b.component &&
+                                   a.ligatureIdentity == b.ligatureIdentity && a.components == b.components;
+                        });
+                    if (!same)
+                        explore(std::move(input));
+                }
                 std::set<StateKey> visited;
                 for (size_t i = 0; i < prior; i++) {
-                    if (cancellation)
-                        discoveryBudget.poll();
+                    discoveryBudget.poll();
                     const Change previous = trace->changes[i];
                     if (previous.glyphs.empty() ||
                         !visited.insert(stateKey(previous)).second)
@@ -1513,7 +1479,11 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
         }
         try {
             Budget executionBudget(buffer.size(), cancellation, inventory);
-            Runner(buffer, trace, executionBudget).run(sub.data, sub.type, extended_, sub.program.get());
+            Runner runner(buffer, trace, executionBudget);
+            if (program)
+                runner.run(*program);
+            else
+                runner.replace(sub.data);
         } catch (const DiscoveryLimit &) {
             trace->incomplete = true;
             if (reverse) std::reverse(buffer.begin(), buffer.end());

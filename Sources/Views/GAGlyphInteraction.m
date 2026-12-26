@@ -57,7 +57,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
             // immediate native window-drag pan used by the single-glyph view.
             NSPanGestureRecognizer *drag = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragWindow:)];
             drag.buttonMask = 0;
-            drag.allowedTouchTypes = NSTouchTypeMaskDirect;
             drag.maximumNumberOfTouches = 0;
             drag.delegate = self;
             [self addGestureRecognizer:drag];

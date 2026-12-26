@@ -91,8 +91,6 @@
                               name:NSViewBoundsDidChangeNotification object:scrollView.contentView];
         [notifications addObserver:self selector:@selector(scrollGeometryDidChange:)
                               name:NSViewFrameDidChangeNotification object:scrollView.documentView];
-        scrollView.contentView.postsBoundsChangedNotifications = YES;
-        scrollView.documentView.postsFrameChangedNotifications = YES;
     }
     [self refreshPreviewColors];
 

@@ -1564,7 +1564,6 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
         _glyphGalleryView.autohidesScrollers = YES;
         _glyphGalleryView.automaticallyAdjustsContentInsets = NO;
         _glyphGalleryView.documentView = collection;
-        _glyphGalleryView.contentView.postsBoundsChangedNotifications = YES;
         _glyphGalleryView.accessibilityLabel = self.scrollView.accessibilityLabel;
         [collection reloadData];
         [self synchronizeGallerySelection];

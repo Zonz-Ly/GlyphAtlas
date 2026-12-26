@@ -239,7 +239,7 @@ struct Resource {
         return result;
     }
     void substitute(Buffer &items, const Domain &domain, const Settings &settings,
-                    Trace *trace = nullptr, const Cancellation *cancellation = nullptr) const {
+                    Trace *trace, const Cancellation *cancellation) const {
         if (domain.apple)
             aat.substitute(items, domain.selector, settings.rtl, settings.vertical, trace,
                            false, {}, cancellation);

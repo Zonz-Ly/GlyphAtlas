@@ -178,7 +178,7 @@ struct Metrics {
     std::function<double(const View &)> deviceDelta;
 };
 inline void setNominalPositions(Buffer &buffer, const Metrics &metrics, bool vertical,
-                                const Cancellation *cancellation = nullptr) {
+                                const Cancellation *cancellation) {
     Budget polling(buffer.size(), cancellation);
     for (auto &item : buffer) {
         polling.poll();

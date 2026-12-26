@@ -582,7 +582,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     window.contentViewController = split;
 
     self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
-    self.detailViewController.glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
         name:NSViewFrameDidChangeNotification object:self.detailViewController.glyphGalleryView.contentView];
 
@@ -2417,7 +2416,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)windowWillClose:(NSNotification *)notification {
     [self cancelLayoutNavigation];
-    if (notification.object != self.window) return;
     [self invalidateBackToolbarItem];
     self.sidebarTransitionInProgress = NO;
     [self cancelGlyphFilterRequest];
@@ -2450,7 +2448,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
-    if (notification.object != self.window) return;
     [self.sidebarViewController setGlyphListDimmed:NO];
     if (self.didFocusInitialField) {
         return;
@@ -2463,7 +2460,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
-    if (notification.object != self.window) return;
     self.repeatingDeletion = nil;
     if (!self.glyphPopover.shown) [self closeGlyphPopover];
     [self.sidebarViewController setGlyphListDimmed:YES];

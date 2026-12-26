@@ -31,10 +31,13 @@ LigatureStructures canonicalLigatureStructures(const std::vector<int> &component
 }
 std::vector<Cluster> clusters(const Buffer &buffer) {
     std::vector<Span> spans;
+    spans.reserve(buffer.size());
     for (const auto &item : buffer)
         spans.push_back(item.source);
-    std::sort(spans.begin(), spans.end());
+    if (!std::is_sorted(spans.begin(), spans.end())) // Most text is in order already.
+        std::sort(spans.begin(), spans.end());
     std::vector<Cluster> result;
+    result.reserve(spans.size());
     for (Span span : spans) {
         if (!result.empty() && span.start < result.back().source.end)
             result.back().source = unite(result.back().source, span);
@@ -143,20 +146,17 @@ void Trace::changed(const Buffer &before, const Buffer &after, const std::string
     bool window = !oldWindow.empty() || !newWindow.empty();
     auto old = clusters(window ? oldWindow : before), next = clusters(window ? newWindow : after);
     size_t firstChange = changes.size();
-    auto append = [&](Span source, const std::vector<Glyph> &glyphs,
-                      const std::vector<int> &components = std::vector<int>{},
-                      const std::vector<uint64_t> &ligatures = std::vector<uint64_t>{},
-                      const LigatureStructures &structures = {}) {
-        Change change{source, glyphs, feature, {}};
-        change.markComponents = components;
-        change.markLigatures = ligatures;
-        change.ligatureStructures = structures;
+    auto append = [&](const Cluster &output) {
+        Change change{output.source, output.glyphs, feature, {}};
+        change.markComponents = output.markComponents;
+        change.markLigatures = output.markLigatures;
+        change.ligatureStructures = output.ligatureStructures;
         for (const auto &mark : associationChanges)
-            if (!mark.source.intersects(source))
+            if (!mark.source.intersects(output.source))
                 change.surroundingMarks.push_back(mark);
-        auto first = std::lower_bound(old.begin(), old.end(), source.start,
+        auto first = std::lower_bound(old.begin(), old.end(), output.source.start,
             [](const Cluster &input, uint32_t start) { return input.source.end <= start; });
-        for (auto input = first; input != old.end() && input->source.start < source.end; ++input)
+        for (auto input = first; input != old.end() && input->source.start < output.source.end; ++input)
             change.inputs.push_back(*input);
         changes.push_back(std::move(change));
     };
@@ -166,8 +166,7 @@ void Trace::changed(const Buffer &before, const Buffer &after, const std::string
             old.begin(), old.end(), cluster.source,
             [](const Cluster &item, Span source) { return item.source < source; });
         if (found == old.end() || !(found->source == cluster.source) || found->glyphs != cluster.glyphs)
-            append(cluster.source, cluster.glyphs, cluster.markComponents, cluster.markLigatures,
-                   cluster.ligatureStructures);
+            append(cluster);
     }
     // Prefix maxima allow each old interval to be tested independently, even
     // when source scopes overlap or nest after a rearrangement or insertion.
@@ -183,7 +182,7 @@ void Trace::changed(const Buffer &before, const Buffer &after, const std::string
             [](const Cluster &item, uint32_t end) { return item.source.start < end; });
         size_t count = size_t(limit - next.begin());
         if (!count || ends[count - 1] <= cluster.source.start)
-            append(cluster.source, {});
+            append({cluster.source, {}});
     }
     if (provenance && changes.size() != firstChange)
         steps.push_back({before, after, feature});
@@ -208,6 +207,8 @@ GDEF::GDEF(View table) {
         variations = table.offset32(14);
 }
 bool GDEF::included(Glyph glyph, unsigned flags, unsigned markSet) const {
+    if (!(flags & 0xff1e))
+        return true; // The lookup ignores nothing.
     unsigned cls = glyphClasses.get(glyph);
     if ((cls == 1 && (flags & 2)) || (cls == 2 && (flags & 4)) || (cls == 3 && (flags & 8)))
         return false;

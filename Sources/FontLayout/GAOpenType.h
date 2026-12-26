@@ -24,7 +24,7 @@ struct Pattern {
     Coverage firstCoverage;
     std::vector<Predicate> backtrack, input, lookahead;
     std::vector<LookupRecord> actions;
-    std::vector<Glyph> replacement;
+    Glyph replacement = 0;
 };
 // Secondary positioning tables are validated at their original first-use point.
 // The shared result (including a table error) is immutable after publication.
@@ -109,8 +109,6 @@ class OpenType {
     std::vector<Coverage> singlePositioningCoverages_;
     std::vector<std::vector<Feature>> branches_;
     std::vector<Script> scripts_;
-    std::vector<LookupStep> buildPlan(const Settings &settings, size_t branch,
-                                      bool *ownsKerning = nullptr) const;
 
   public:
     explicit OpenType(View table = {}, bool positioning = false);
@@ -125,9 +123,10 @@ class OpenType {
     std::vector<Tag> languages(Tag script) const;
     /// All named language systems, deduplicated across scripts.
     std::vector<Tag> languageTags() const;
-    std::vector<LookupStep> plan(const Settings &settings, size_t branch = 0) const;
+    /// `ownsKerning` receives whether the plan runs a lookup of the kern feature.
+    std::vector<LookupStep> plan(const Settings &settings, size_t branch, bool *ownsKerning = nullptr) const;
     bool alternatePlan(std::vector<LookupStep> &steps, Tag feature) const;
-    /// Whether a rule of the lookup can start at the glyph; true for a lookup outside the list.
+    /// Whether a rule of the lookup can start at the glyph.
     bool startsRule(unsigned lookup, Glyph glyph) const;
     /// Whether a lookup of alternates makes `to` of `from` at a place in the list where each of
     /// `others` it covers, and it covers one, has nothing: taking that alternate leaves them as they are.
@@ -135,21 +134,20 @@ class OpenType {
     /// Whether a single or alternate substitution makes `to` of `from`.
     bool makes(Glyph from, Glyph to) const;
     std::vector<RelatedSubstitution> relatedSubstitutions(Glyph seed, const GDEF &gdef,
-                                                         const Cancellation *cancellation = nullptr) const;
+                                                         const Cancellation *cancellation) const;
     void collectFeatureOutputs(Tag feature, size_t branch, const GDEF &gdef,
                                std::vector<bool> &outputs, const Cancellation *cancellation) const;
     void substitute(Buffer &buffer, const GDEF &gdef, const Settings &settings, size_t branch,
-                    Trace *trace = nullptr, const Cancellation *cancellation = nullptr) const;
+                    Trace *trace, const Cancellation *cancellation) const;
     void substituteLookups(Buffer &buffer, const GDEF &gdef, const std::vector<LookupStep> &steps,
                            Trace *trace = nullptr, const Cancellation *cancellation = nullptr) const;
     bool mayPositionSingleGlyph(Glyph glyph) const {
         return std::any_of(singlePositioningCoverages_.begin(), singlePositioningCoverages_.end(),
                            [glyph](const Coverage &coverage) { return coverage.contains(glyph); });
     }
-    /// Returns whether the successfully executed plan owns the kern feature.
-    bool position(Buffer &buffer, const GDEF &gdef, const Settings &settings,
-                  const Metrics &metrics, size_t branch = 0, const Kerning *fallback = nullptr,
-                  const Cancellation *cancellation = nullptr) const;
+    /// `fallback` applies first when the plan runs no lookup of the kern feature.
+    void position(Buffer &buffer, const GDEF &gdef, const Settings &settings, const Metrics &metrics,
+                  size_t branch, const Kerning *fallback, const Cancellation *cancellation) const;
 };
 // Legacy pair/class kerning supplements positioning only when GPOS does not
 // own the kern feature; kerx is read before kern. Table offsets include the
@@ -166,24 +164,23 @@ class Kerning {
     /// no variation tuples).
     bool readsWholeKerx() const;
     void position(Buffer &buffer, const Settings &settings, const GDEF &gdef, const Metrics &metrics,
-                  const Cancellation *cancellation = nullptr) const;
+                  const Cancellation *cancellation) const;
 };
 
 // CoreText leaves a GDEF mark no advance of its own: after GPOS in every script
 // but the Indic ones and Khmer, and without GPOS only in the scripts its own
 // fallback covers. A GPOS change to the mark's own advance is discarded with it.
 void zeroMarkAdvances(Buffer &buffer, const GDEF &gdef, Tag script, bool gpos,
-                      const Cancellation *cancellation = nullptr);
+                      const Cancellation *cancellation);
 
 class SubstitutionBuffer;
 
 // Shared context matching for substitution and positioning lookup formats.
 std::optional<std::vector<size_t>> match(const Pattern &pattern, const Buffer &buffer, size_t start,
-                                         const GDEF &gdef, LookupFlags flags,
-                                         Span *scope = nullptr, Budget *budget = nullptr);
+                                         const GDEF &gdef, LookupFlags flags, Budget &budget);
+// `scope`, when given, receives the source range the rule read.
 std::optional<std::vector<size_t>> match(const Pattern &pattern, const SubstitutionBuffer &buffer,
-                                         size_t start, const GDEF &gdef, LookupFlags flags,
-                                         Span *scope = nullptr, Budget *budget = nullptr);
+                                         size_t start, const GDEF &gdef, LookupFlags flags, Span *scope);
 std::vector<Glyph> substitutionOutputs(const Subtable &subtable, Glyph glyph);
 // Type 2/3 sequence payload; validates the complete array before returning it.
 View substitutionSequence(const Subtable &subtable, unsigned coverageIndex);
