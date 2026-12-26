@@ -33,8 +33,8 @@
 "Font Name" = "Nombre del tipo de letra";
 "Font File" = "Archivo de tipo de letra";
 "Untitled Font" = "Tipo de letra sin título";
-"Lists" = "Listas";
-"Font Book" = "Catálogo Tipográfico";
+"Import from Font Book" = "Importar desde el Catálogo Tipográfico";
+"Import All" = "Importar todo";
 "Font Comparison" = "Comparar tipos de letra";
 "Current Font" = "Tipo de letra actual";
 "Pin" = "Fijar";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Duplicar lista";
 "Duplicate Window" = "Duplicar ventana";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Número de elementos %lu → %lu";
 "No Saved Comparisons" = "No hay comparaciones guardadas";
 "Cannot Open Font" = "No se puede abrir el tipo de letra";
 "Cannot Open Some Fonts" = "No se pueden abrir algunos tipos de letra";
 "Cannot Open Any Fonts" = "No se puede abrir ningún tipo de letra";
 "Cannot Open List" = "No se puede abrir la lista";
+"Cannot Import Some Collections" = "No se pueden importar algunas colecciones";
+"Cannot Import Collections" = "No se pueden importar las colecciones";
 "Loaded %lu of %lu items." = "Se han cargado %lu de %lu elementos.";
 "The current list was kept." = "Se ha conservado la lista actual.";
 "No Supported Fonts in Folder" = "No hay tipos de letra compatibles en la carpeta";

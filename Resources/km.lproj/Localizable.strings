@@ -33,8 +33,8 @@
 "Font Name" = "ឈ្មោះពុម្ពអក្សរ";
 "Font File" = "ឯកសារពុម្ពអក្សរ";
 "Untitled Font" = "ពុម្ពអក្សរគ្មានឈ្មោះ";
-"Lists" = "បញ្ជី";
-"Font Book" = "សៀវភៅពុម្ពអក្សរ";
+"Import from Font Book" = "នាំចូលពីសៀវភៅពុម្ពអក្សរ";
+"Import All" = "នាំចូលទាំងអស់";
 "Font Comparison" = "ប្រៀបធៀបពុម្ពអក្សរ";
 "Current Font" = "ពុម្ពអក្សរបច្ចុប្បន្ន";
 "Pin" = "ខ្ទាស់";
@@ -60,12 +60,13 @@
 "Duplicate List" = "ស្ទួនបញ្ជី";
 "Duplicate Window" = "ស្ទួនបង្អួច";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "ចំនួនធាតុ %lu → %lu";
 "No Saved Comparisons" = "គ្មានបញ្ជីដែលបានរក្សាទុក";
 "Cannot Open Font" = "មិនអាចបើកពុម្ពអក្សរបានទេ";
 "Cannot Open Some Fonts" = "មិនអាចបើកពុម្ពអក្សរមួយចំនួនបានទេ";
 "Cannot Open Any Fonts" = "មិនអាចបើកពុម្ពអក្សរណាមួយបានទេ";
 "Cannot Open List" = "មិនអាចបើកបញ្ជីបានទេ";
+"Cannot Import Some Collections" = "មិនអាចនាំចូលបណ្ដុំពុម្ពអក្សរមួយចំនួនបានទេ";
+"Cannot Import Collections" = "មិនអាចនាំចូលបណ្ដុំពុម្ពអក្សរបានទេ";
 "Loaded %lu of %lu items." = "បានផ្ទុក %lu ក្នុងចំណោម %lu ធាតុ។";
 "The current list was kept." = "បានរក្សាបញ្ជីបច្ចុប្បន្ន។";
 "No Supported Fonts in Folder" = "គ្មានពុម្ពអក្សរដែលបានគាំទ្រនៅក្នុងថតនេះទេ";

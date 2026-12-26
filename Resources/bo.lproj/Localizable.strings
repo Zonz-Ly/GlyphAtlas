@@ -33,8 +33,8 @@
 "Font Name" = "ཡིག་གཟུགས་ཀྱི་མིང";
 "Font File" = "ཡིག་གཟུགས་ཡིག་ཆ";
 "Untitled Font" = "མིང་མེད་པའི་ཡིག་གཟུགས";
-"Lists" = "ཐོ་གཞུང་།";
-"Font Book" = "ཡིག་གཟུགས་དེབ།";
+"Import from Font Book" = "ཡིག་གཟུགས་དེབ་ནས་ནང་འདྲེན།";
+"Import All" = "ཚང་མ་ནང་འདྲེན།";
 "Font Comparison" = "ཡིག་གཟུགས་བསྡུར་བ།";
 "Current Font" = "ད་ལྟའི་ཡིག་གཟུགས།";
 "Pin" = "གཏན་འཇགས།";
@@ -60,12 +60,13 @@
 "Duplicate List" = "ཐོ་གཞུང་འདྲ་བཤུ།";
 "Duplicate Window" = "སྒེའུ་ཁུང་འདྲ་བཤུ།";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "ཐོ་གཞུང་གི་གྲངས་ཀ %lu → %lu";
 "No Saved Comparisons" = "ཉར་བའི་ཐོ་གཞུང་མེད།";
 "Cannot Open Font" = "ཡིག་གཟུགས་ཁ་ཕྱེ་མ་ཐུབ";
 "Cannot Open Some Fonts" = "ཡིག་གཟུགས་ཁ་ཤས་ཁ་ཕྱེ་མ་ཐུབ།";
 "Cannot Open Any Fonts" = "ཡིག་གཟུགས་གཅིག་ཀྱང་ཁ་ཕྱེ་མ་ཐུབ།";
 "Cannot Open List" = "ཐོ་གཞུང་ཁ་ཕྱེ་མ་ཐུབ།";
+"Cannot Import Some Collections" = "ཡིག་གཟུགས་ཚོགས་ཁ་ཤས་ནང་འདྲེན་བྱེད་མ་ཐུབ།";
+"Cannot Import Collections" = "ཡིག་གཟུགས་ཚོགས་ནང་འདྲེན་བྱེད་མ་ཐུབ།";
 "Loaded %lu of %lu items." = "བསྡོམས་ %2$lu ལས་ %1$lu ནང་འཇུག་བྱས།";
 "The current list was kept." = "ད་ལྟའི་ཐོ་གཞུང་ཉར་ཡོད།";
 "No Supported Fonts in Folder" = "ཡིག་སྣོད་ནང་རྒྱབ་སྐྱོར་བྱེད་པའི་ཡིག་གཟུགས་མེད།";

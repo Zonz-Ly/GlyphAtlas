@@ -33,8 +33,8 @@
 "Font Name" = "Nomo de tiparo";
 "Font File" = "Tipardosiero";
 "Untitled Font" = "Sennoma tiparo";
-"Lists" = "Listoj";
-"Font Book" = "Tipara Libro";
+"Import from Font Book" = "Importi el Tipara Libro";
+"Import All" = "Importi ĉion";
 "Font Comparison" = "Kompari tiparojn";
 "Current Font" = "Nuna tiparo";
 "Pin" = "Fiksi";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Duobligi la liston";
 "Duplicate Window" = "Duobligi la fenestron";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Nombro de eroj %lu → %lu";
 "No Saved Comparisons" = "Neniuj konservitaj komparoj";
 "Cannot Open Font" = "Ne eblas malfermi la tiparon";
 "Cannot Open Some Fonts" = "Ne eblas malfermi kelkajn tiparojn";
 "Cannot Open Any Fonts" = "Ne eblas malfermi iun ajn tiparon";
 "Cannot Open List" = "Ne eblas malfermi la liston";
+"Cannot Import Some Collections" = "Ne eblas importi kelkajn kolektojn";
+"Cannot Import Collections" = "Ne eblas importi la kolektojn";
 "Loaded %lu of %lu items." = "Ŝargitaj eroj: %lu el %lu.";
 "The current list was kept." = "La nuna listo restis senŝanĝa.";
 "No Supported Fonts in Folder" = "Neniu subtenata tiparo en la dosierujo";

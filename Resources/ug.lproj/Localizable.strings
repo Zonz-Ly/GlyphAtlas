@@ -33,8 +33,8 @@
 "Font Name" = "خەت نۇسخىسىنىڭ نامى";
 "Font File" = "خەت نۇسخىسى ھۆججىتى";
 "Untitled Font" = "نامسىز خەت نۇسخىسى";
-"Lists" = "تىزىملار";
-"Font Book" = "خەت نۇسخىلىرى كىتابى";
+"Import from Font Book" = "خەت نۇسخىلىرى كىتابىدىن ئەكىرىش";
+"Import All" = "ھەممىنى ئەكىرىش";
 "Font Comparison" = "خەت نۇسخىلىرىنى سېلىشتۇرۇش";
 "Current Font" = "نۆۋەتتىكى خەت نۇسخىسى";
 "Pin" = "مۇقىملا";
@@ -60,12 +60,13 @@
 "Duplicate List" = "تىزىمنى كۆپەيتىش";
 "Duplicate Window" = "كۆزنەكنى كۆپەيتىش";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "تۈر سانى %lu ← %lu";
 "No Saved Comparisons" = "ساقلانغان تىزىملىك يوق";
 "Cannot Open Font" = "خەت نۇسخىسىنى ئاچقىلى بولمىدى";
 "Cannot Open Some Fonts" = "بەزى خەت نۇسخىلىرىنى ئاچقىلى بولمىدى";
 "Cannot Open Any Fonts" = "ھېچقانداق خەت نۇسخىسىنى ئاچقىلى بولمىدى";
 "Cannot Open List" = "تىزىمنى ئاچقىلى بولمىدى";
+"Cannot Import Some Collections" = "بەزى توپلاملارنى ئەكىرگىلى بولمىدى";
+"Cannot Import Collections" = "توپلاملارنى ئەكىرگىلى بولمىدى";
 "Loaded %lu of %lu items." = "%2$lu تۈردىن %1$lu تۈر يۈكلەندى.";
 "The current list was kept." = "نۆۋەتتىكى تىزىم ساقلاپ قېلىندى.";
 "No Supported Fonts in Folder" = "قىسقۇچتا قوللايدىغان خەت نۇسخىسى يوق";

@@ -67,9 +67,11 @@
     GAFontBatch *_batch;
 }
 
-- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices at:(GAComparisonInsertion *)gap {
+- (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices savedList:(GASavedComparison *)list
+                             at:(GAComparisonInsertion *)gap {
     if ((self = [super init])) {
-        _change = GAComparisonCopyFont;
+        _change = list ? GAComparisonSwitchList : GAComparisonCopyFont;
+        _savedList = list;
         _insertion = gap;
         _samples = [GAComparisonSample samplesForChoices:choices];
     }

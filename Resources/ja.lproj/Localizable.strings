@@ -33,8 +33,8 @@
 "Font Name" = "フォント名";
 "Font File" = "フォントファイル";
 "Untitled Font" = "名称未設定のフォント";
-"Lists" = "リスト";
-"Font Book" = "Font Book";
+"Import from Font Book" = "Font Bookから読み込む";
+"Import All" = "すべてを読み込む";
 "Font Comparison" = "フォントを比較";
 "Current Font" = "現在のフォント";
 "Pin" = "ピンで固定";
@@ -60,12 +60,13 @@
 "Duplicate List" = "リストを複製";
 "Duplicate Window" = "ウインドウを複製";
 "%@ (%lu)" = "%@（%lu 項目）";
-"List size %lu → %lu" = "%lu 項目 → %lu 項目";
 "No Saved Comparisons" = "保存済みのリストはありません";
 "Cannot Open Font" = "フォントを開けません";
 "Cannot Open Some Fonts" = "一部のフォントを開けません";
 "Cannot Open Any Fonts" = "どのフォントも開けません";
 "Cannot Open List" = "リストを開けません";
+"Cannot Import Some Collections" = "一部のコレクションを読み込めません";
+"Cannot Import Collections" = "コレクションを読み込めません";
 "Loaded %lu of %lu items." = "%2$lu項目中%1$lu項目を読み込みました。";
 "The current list was kept." = "現在のリストを保持しました。";
 "No Supported Fonts in Folder" = "フォルダに対応しているフォントがありません";

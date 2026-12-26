@@ -33,8 +33,8 @@
 "Font Name" = "Tên phông chữ";
 "Font File" = "Tệp phông chữ";
 "Untitled Font" = "Phông chữ chưa có tên";
-"Lists" = "Danh sách";
-"Font Book" = "Sổ quản lý Phông chữ";
+"Import from Font Book" = "Nhập từ Sổ quản lý Phông chữ";
+"Import All" = "Nhập tất cả";
 "Font Comparison" = "So sánh phông chữ";
 "Current Font" = "Phông chữ hiện tại";
 "Pin" = "Ghim";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Nhân đôi danh sách";
 "Duplicate Window" = "Nhân đôi cửa sổ";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Số mục %lu → %lu";
 "No Saved Comparisons" = "Không có danh sách đã lưu";
 "Cannot Open Font" = "Không thể mở phông chữ";
 "Cannot Open Some Fonts" = "Không thể mở một số phông chữ";
 "Cannot Open Any Fonts" = "Không thể mở bất kỳ phông chữ nào";
 "Cannot Open List" = "Không thể mở danh sách";
+"Cannot Import Some Collections" = "Không thể nhập một số bộ sưu tập";
+"Cannot Import Collections" = "Không thể nhập các bộ sưu tập";
 "Loaded %lu of %lu items." = "Đã tải %lu trong số %lu mục.";
 "The current list was kept." = "Đã giữ nguyên danh sách hiện tại.";
 "No Supported Fonts in Folder" = "Không có phông chữ được hỗ trợ trong thư mục";

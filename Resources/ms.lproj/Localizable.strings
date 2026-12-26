@@ -33,8 +33,8 @@
 "Font Name" = "Nama Fon";
 "Font File" = "Fail Fon";
 "Untitled Font" = "Fon Tidak Bertajuk";
-"Lists" = "Senarai";
-"Font Book" = "Buku Fon";
+"Import from Font Book" = "Import daripada Buku Fon";
+"Import All" = "Import Semua";
 "Font Comparison" = "Bandingkan Fon";
 "Current Font" = "Fon Semasa";
 "Pin" = "Pin";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Duplikasikan Senarai";
 "Duplicate Window" = "Duplikasikan Tetingkap";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Bilangan item %lu → %lu";
 "No Saved Comparisons" = "Tiada Senarai Disimpan";
 "Cannot Open Font" = "Tidak Dapat Membuka Fon";
 "Cannot Open Some Fonts" = "Sesetengah Fon Tidak Dapat Dibuka";
 "Cannot Open Any Fonts" = "Tiada Fon Dapat Dibuka";
 "Cannot Open List" = "Senarai Tidak Dapat Dibuka";
+"Cannot Import Some Collections" = "Sesetengah Koleksi Tidak Dapat Diimport";
+"Cannot Import Collections" = "Koleksi Tidak Dapat Diimport";
 "Loaded %lu of %lu items." = "%lu daripada %lu item dimuatkan.";
 "The current list was kept." = "Senarai semasa dikekalkan.";
 "No Supported Fonts in Folder" = "Tiada Fon yang Disokong dalam Folder";

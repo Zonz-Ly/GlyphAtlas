@@ -33,8 +33,8 @@
 "Font Name" = "फ़ॉन्ट का नाम";
 "Font File" = "फ़ॉन्ट फ़ाइल";
 "Untitled Font" = "बिना शीर्षक का फ़ॉन्ट";
-"Lists" = "सूचियाँ";
-"Font Book" = "फ़ॉन्ट बुक";
+"Import from Font Book" = "फ़ॉन्ट बुक से इंपोर्ट करें";
+"Import All" = "सभी इंपोर्ट करें";
 "Font Comparison" = "फ़ॉन्ट की तुलना करें";
 "Current Font" = "वर्तमान फ़ॉन्ट";
 "Pin" = "पिन करें";
@@ -60,12 +60,13 @@
 "Duplicate List" = "सूची की प्रतिलिपि बनाएँ";
 "Duplicate Window" = "विंडो की प्रतिलिपि बनाएँ";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "आइटम की संख्या %lu → %lu";
 "No Saved Comparisons" = "कोई सहेजी गई सूची नहीं है";
 "Cannot Open Font" = "फ़ॉन्ट नहीं खोला जा सका";
 "Cannot Open Some Fonts" = "कुछ फ़ॉन्ट नहीं खोले जा सके";
 "Cannot Open Any Fonts" = "कोई भी फ़ॉन्ट नहीं खोला जा सका";
 "Cannot Open List" = "सूची नहीं खोली जा सकी";
+"Cannot Import Some Collections" = "कुछ संग्रह इंपोर्ट नहीं किए जा सके";
+"Cannot Import Collections" = "संग्रह इंपोर्ट नहीं किए जा सके";
 "Loaded %lu of %lu items." = "%2$lu में से %1$lu आइटम लोड हुए।";
 "The current list was kept." = "वर्तमान सूची रखी गई है।";
 "No Supported Fonts in Folder" = "फ़ोल्डर में कोई समर्थित फ़ॉन्ट नहीं है";

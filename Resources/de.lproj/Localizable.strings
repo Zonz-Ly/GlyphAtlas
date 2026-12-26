@@ -33,8 +33,8 @@
 "Font Name" = "Schriftname";
 "Font File" = "Schriftdatei";
 "Untitled Font" = "Unbenannte Schrift";
-"Lists" = "Listen";
-"Font Book" = "Schriftsammlung";
+"Import from Font Book" = "Aus der Schriftsammlung importieren";
+"Import All" = "Alle importieren";
 "Font Comparison" = "Schriften vergleichen";
 "Current Font" = "Aktuelle Schrift";
 "Pin" = "Anheften";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Liste duplizieren";
 "Duplicate Window" = "Fenster duplizieren";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Anzahl der Einträge %lu → %lu";
 "No Saved Comparisons" = "Keine gesicherten Vergleiche";
 "Cannot Open Font" = "Schrift kann nicht geöffnet werden";
 "Cannot Open Some Fonts" = "Einige Schriften können nicht geöffnet werden";
 "Cannot Open Any Fonts" = "Keine Schrift kann geöffnet werden";
 "Cannot Open List" = "Liste kann nicht geöffnet werden";
+"Cannot Import Some Collections" = "Einige Sammlungen können nicht importiert werden";
+"Cannot Import Collections" = "Sammlungen können nicht importiert werden";
 "Loaded %lu of %lu items." = "%lu von %lu Einträgen geladen.";
 "The current list was kept." = "Die aktuelle Liste wurde beibehalten.";
 "No Supported Fonts in Folder" = "Keine unterstützten Schriften im Ordner";

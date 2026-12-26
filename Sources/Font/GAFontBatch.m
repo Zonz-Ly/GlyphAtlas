@@ -1,4 +1,5 @@
 #import "GAFontBatch.h"
+#import <AppKit/NSFontCollection.h>
 #import <AppKit/NSFontDescriptor.h>
 
 BOOL GAIsFontFolder(NSURL *url) {
@@ -130,11 +131,20 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
     return batch;
 }
 
-+ (instancetype)restoreCollectionDescriptors:(NSArray<NSFontDescriptor *> *)descriptors progress:(NSProgress *)progress {
++ (instancetype)readCollection:(NSFontCollection *)collection progress:(NSProgress *)progress {
+    if (progress.cancelled) return nil;
+    NSDictionary *options = @{NSFontCollectionDisallowAutoActivationOption:@YES};
+    NSArray *descriptors = [collection matchingDescriptorsWithOptions:options];
+    NSArray *queries = collection.queryDescriptors;
+    if (queries.count && !descriptors.count) return nil;
+    NSMutableSet *names = [NSMutableSet set];
     NSMutableArray *references = [NSMutableArray arrayWithCapacity:descriptors.count];
     for (NSFontDescriptor *descriptor in descriptors) @autoreleasepool {
         if (progress.cancelled) return nil;
         NSURL *url = [descriptor objectForKey:(__bridge NSString *)kCTFontURLAttribute];
+        NSString *face = [descriptor objectForKey:NSFontNameAttribute];
+        if (!url.isFileURL || !face.length) continue;
+        [names addObject:face];
         NSURL *file = url.URLByStandardizingPath;
         if ([descriptor objectForKey:NSFontVariationAttribute]) {
             // Font Book can return an instance name and only the non-default axes.
@@ -145,10 +155,26 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
                                                            instance:resource.instances.lastObject];
             [references addObject:choice.reference];
         } else {
-            [references addObject:GAFontReference(file, [descriptor objectForKey:NSFontNameAttribute], nil)];
+            [references addObject:GAFontReference(file, face, nil)];
         }
     }
-    return [self restoreReferences:references progress:progress];
+    // One query can expand to an entire family. Ask AppKit about unmatched
+    // face or family requests rather than comparing query and result counts.
+    BOOL incomplete = references.count != descriptors.count;
+    for (NSFontDescriptor *query in queries) {
+        if (progress.cancelled) return nil;
+        NSString *name = [query objectForKey:NSFontNameAttribute];
+        if (name.length ? [names containsObject:name] : ![query objectForKey:NSFontFamilyAttribute]) continue;
+        NSFontCollection *single = [NSFontCollection fontCollectionWithDescriptors:@[query]];
+        if (![single matchingDescriptorsWithOptions:options].count) {
+            incomplete = YES;
+            break;
+        }
+    }
+    GAFontBatch *batch = [self restoreReferences:references progress:progress];
+    if (!batch || (descriptors.count && !batch.choices.count)) return nil;
+    if (incomplete) batch->_failure = GAFontBatchLoadFailure;
+    return batch;
 }
 
 // A font update can add or remove a name at the saved position. Restore

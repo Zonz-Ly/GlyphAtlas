@@ -33,8 +33,8 @@
 "Font Name" = "Nome da Fonte";
 "Font File" = "Arquivo de Fonte";
 "Untitled Font" = "Fonte sem Título";
-"Lists" = "Listas";
-"Font Book" = "Catálogo de Fontes";
+"Import from Font Book" = "Importar do Catálogo de Fontes";
+"Import All" = "Importar Tudo";
 "Font Comparison" = "Comparar Fontes";
 "Current Font" = "Fonte Atual";
 "Pin" = "Fixar";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Duplicar Lista";
 "Duplicate Window" = "Duplicar Janela";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Número de itens %lu → %lu";
 "No Saved Comparisons" = "Nenhuma Comparação Salva";
 "Cannot Open Font" = "Não Foi Possível Abrir a Fonte";
 "Cannot Open Some Fonts" = "Não Foi Possível Abrir Algumas Fontes";
 "Cannot Open Any Fonts" = "Não Foi Possível Abrir Nenhuma Fonte";
 "Cannot Open List" = "Não Foi Possível Abrir a Lista";
+"Cannot Import Some Collections" = "Não Foi Possível Importar Algumas Coleções";
+"Cannot Import Collections" = "Não Foi Possível Importar as Coleções";
 "Loaded %lu of %lu items." = "%lu de %lu itens carregados.";
 "The current list was kept." = "A lista atual foi mantida.";
 "No Supported Fonts in Folder" = "Nenhuma Fonte Compatível na Pasta";

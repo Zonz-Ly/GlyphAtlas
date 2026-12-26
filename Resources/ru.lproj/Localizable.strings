@@ -33,8 +33,8 @@
 "Font Name" = "Название шрифта";
 "Font File" = "Файл шрифта";
 "Untitled Font" = "Шрифт без названия";
-"Lists" = "Списки";
-"Font Book" = "Шрифты";
+"Import from Font Book" = "Импортировать из приложения «Шрифты»";
+"Import All" = "Импортировать все";
 "Font Comparison" = "Сравнить шрифты";
 "Current Font" = "Текущий шрифт";
 "Pin" = "Закрепить";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Дублировать список";
 "Duplicate Window" = "Дублировать окно";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Количество элементов %lu → %lu";
 "No Saved Comparisons" = "Нет сохранённых сравнений";
 "Cannot Open Font" = "Не удается открыть шрифт";
 "Cannot Open Some Fonts" = "Не удается открыть некоторые шрифты";
 "Cannot Open Any Fonts" = "Не удается открыть ни один шрифт";
 "Cannot Open List" = "Не удается открыть список";
+"Cannot Import Some Collections" = "Не удается импортировать некоторые коллекции";
+"Cannot Import Collections" = "Не удается импортировать коллекции";
 "Loaded %lu of %lu items." = "Загружено %lu из %lu.";
 "The current list was kept." = "Текущий список сохранен без изменений.";
 "No Supported Fonts in Folder" = "В папке нет поддерживаемых шрифтов";

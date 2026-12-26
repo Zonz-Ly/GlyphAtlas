@@ -33,8 +33,8 @@
 "Font Name" = "서체 이름";
 "Font File" = "서체 파일";
 "Untitled Font" = "이름 없는 서체";
-"Lists" = "목록";
-"Font Book" = "서체 관리자";
+"Import from Font Book" = "서체 관리자에서 가져오기";
+"Import All" = "모두 가져오기";
 "Font Comparison" = "서체 비교";
 "Current Font" = "현재 서체";
 "Pin" = "고정";
@@ -60,12 +60,13 @@
 "Duplicate List" = "목록 복제";
 "Duplicate Window" = "윈도우 복제";
 "%@ (%lu)" = "%@ (%lu개)";
-"List size %lu → %lu" = "%lu개 → %lu개";
 "No Saved Comparisons" = "저장된 목록 없음";
 "Cannot Open Font" = "서체를 열 수 없음";
 "Cannot Open Some Fonts" = "일부 서체를 열 수 없음";
 "Cannot Open Any Fonts" = "서체를 하나도 열 수 없음";
 "Cannot Open List" = "목록을 열 수 없음";
+"Cannot Import Some Collections" = "일부 모음을 가져올 수 없음";
+"Cannot Import Collections" = "모음을 가져올 수 없음";
 "Loaded %lu of %lu items." = "총 %2$lu개 중 %1$lu개를 불러왔습니다.";
 "The current list was kept." = "현재 목록을 유지했습니다.";
 "No Supported Fonts in Folder" = "폴더에 지원되는 서체가 없음";

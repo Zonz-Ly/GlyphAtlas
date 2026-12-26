@@ -34,8 +34,8 @@
 "Font Name" = "ngutlh tu'qom pong";
 "Font File" = "ngutlh tu'qom De'";
 "Untitled Font" = "pong Hutlhbogh ngutlh tu'qom";
-"Lists" = "tetlhmey";
-"Font Book" = "ngutlh tu'qom paq";
+"Import from Font Book" = "ngutlh tu'qom paqvo' qem";
+"Import All" = "Hoch qem";
 "Font Comparison" = "ngutlh tu'qommey tapatlhmoH";
 "Current Font" = "DaH ngutlh tu'qom";
 "Pin" = "yIratlhmoH";
@@ -61,12 +61,13 @@
 "Duplicate List" = "tetlh latlh chenmoH";
 "Duplicate Window" = "jIHHom latlh chenmoH";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "tetlh Dochmey mI’ %lu → %lu";
 "No Saved Comparisons" = "tetlh polbe'lu'";
 "Cannot Open Font" = "ngutlh tu'qom poSmoHlaHbe'";
 "Cannot Open Some Fonts" = "ngutlh tu'qom puS poSmoHlaHbe'";
 "Cannot Open Any Fonts" = "pagh ngutlh tu'qom poSmoHlaH";
 "Cannot Open List" = "tetlh poSmoHlaHbe'";
+"Cannot Import Some Collections" = "ngutlh tu'qom tetlhmey puS qemlaHbe'";
+"Cannot Import Collections" = "ngutlh tu'qom tetlhmey qemlaHbe'";
 "Loaded %lu of %lu items." = "%2$lu Dochmeyvo' %1$lu Dochmey laDlu'.";
 "The current list was kept." = "DaH tetlh pollu'.";
 "No Supported Fonts in Folder" = "De' ngaSwI'Daq lo'laHbogh ngutlh tu'qom tu'lu'be'";

@@ -33,8 +33,8 @@
 "Font Name" = "Nom de la police";
 "Font File" = "Fichier de police";
 "Untitled Font" = "Police sans titre";
-"Lists" = "Listes";
-"Font Book" = "Livre des polices";
+"Import from Font Book" = "Importer depuis le Livre des polices";
+"Import All" = "Tout importer";
 "Font Comparison" = "Comparer les polices";
 "Current Font" = "Police actuelle";
 "Pin" = "Épingler";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Dupliquer la liste";
 "Duplicate Window" = "Dupliquer la fenêtre";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Nombre d’éléments %lu → %lu";
 "No Saved Comparisons" = "Aucune comparaison enregistrée";
 "Cannot Open Font" = "Impossible d’ouvrir la police";
 "Cannot Open Some Fonts" = "Impossible d’ouvrir certaines polices";
 "Cannot Open Any Fonts" = "Impossible d’ouvrir la moindre police";
 "Cannot Open List" = "Impossible d’ouvrir la liste";
+"Cannot Import Some Collections" = "Impossible d’importer certaines collections";
+"Cannot Import Collections" = "Impossible d’importer les collections";
 "Loaded %lu of %lu items." = "Éléments chargés : %lu sur %lu.";
 "The current list was kept." = "La liste actuelle a été conservée.";
 "No Supported Fonts in Folder" = "Aucune police compatible dans le dossier";

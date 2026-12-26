@@ -154,7 +154,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         if (!event.isARepeat) [owner delete:nil];
     } else if (GAIsGlyphActivationKey(event)) {
         NSString *name = owner.sidebar.selectedName;
-        if (name && !owner.sidebar.selectedCollection && !event.isARepeat) [owner.sidebar beginRenaming:name];
+        if (name && !event.isARepeat) [owner.sidebar beginRenaming:name];
     } else {
         return [owner scrollForEvent:event fromPreview:NO];
     }
@@ -175,7 +175,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         NSUInteger index = GAIndexOfToolbarItem(self.toolbar, GAComparisonAdd);
         NSView *add = index == NSNotFound ? nil : self.toolbar.items[index].view;
         if (add.window == self && GAHitTestAtWindowPoint(add, event.locationInWindow)) {
-            [NSMenu popUpContextMenu:owner.sidebarHidden ? owner.listsMenu : add.menu withEvent:event forView:add];
+            [NSMenu popUpContextMenu:owner.listsMenu withEvent:event forView:add];
             return;
         }
         GAComparisonList *list = owner.list;

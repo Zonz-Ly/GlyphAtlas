@@ -33,8 +33,8 @@
 "Font Name" = "Font Name";
 "Font File" = "Font File";
 "Untitled Font" = "Untitled Font";
-"Lists" = "Lists";
-"Font Book" = "Font Book";
+"Import from Font Book" = "Import from Font Book";
+"Import All" = "Import All";
 "Font Comparison" = "Compare Fonts";
 "Current Font" = "Current Font";
 "Pin" = "Pin";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Duplicate List";
 "Duplicate Window" = "Duplicate Window";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "List size %lu → %lu";
 "No Saved Comparisons" = "No Saved Comparisons";
 "Cannot Open Font" = "Cannot Open Font";
 "Cannot Open Some Fonts" = "Cannot Open Some Fonts";
 "Cannot Open Any Fonts" = "Cannot Open Any Fonts";
 "Cannot Open List" = "Cannot Open List";
+"Cannot Import Some Collections" = "Cannot Import Some Collections";
+"Cannot Import Collections" = "Cannot Import Collections";
 "Loaded %lu of %lu items." = "Loaded %lu of %lu items.";
 "The current list was kept." = "The current list was kept.";
 "No Supported Fonts in Folder" = "No Supported Fonts in Folder";

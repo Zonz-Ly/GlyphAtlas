@@ -34,8 +34,8 @@
 "Font Name" = "字體名稱";
 "Font File" = "字體檔案";
 "Untitled Font" = "未命名字體";
-"Lists" = "清單";
-"Font Book" = "字體簿";
+"Import from Font Book" = "從字體簿匯入";
+"Import All" = "全部匯入";
 "Font Comparison" = "比較字體";
 "Current Font" = "當前字體";
 "Pin" = "固定";
@@ -61,12 +61,13 @@
 "Duplicate List" = "複製清單";
 "Duplicate Window" = "複製視窗";
 "%@ (%lu)" = "%@（%lu 項）";
-"List size %lu → %lu" = "%lu 項 → %lu 項";
 "No Saved Comparisons" = "沒有已儲存的清單";
 "Cannot Open Font" = "無法打開字體";
 "Cannot Open Some Fonts" = "無法打開部分字體";
 "Cannot Open Any Fonts" = "無法打開全部字體";
 "Cannot Open List" = "無法打開清單";
+"Cannot Import Some Collections" = "無法匯入部分字體集";
+"Cannot Import Collections" = "無法匯入字體集";
 "Loaded %lu of %lu items." = "已載入 %lu 項，共 %lu 項。";
 "The current list was kept." = "已保留目前清單。";
 "No Supported Fonts in Folder" = "資料夾中沒有支援的字體";

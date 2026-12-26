@@ -1,7 +1,7 @@
 #import "GAFontResource.h"
 
 NS_ASSUME_NONNULL_BEGIN
-@class NSFontDescriptor;
+@class NSFontCollection;
 
 FOUNDATION_EXPORT BOOL GAIsFontFolder(NSURL *url);
 
@@ -34,8 +34,7 @@ typedef NS_ENUM(NSInteger, GAFontBatchFailure) {
 + (nullable instancetype)readURLs:(NSArray<NSURL *> *)urls progress:(nullable NSProgress *)progress;
 + (nullable instancetype)restoreReferences:(NSArray<NSDictionary *> *)references progress:(nullable NSProgress *)progress;
 /// Resolve only the members matched by Font Book, in system order.
-+ (nullable instancetype)restoreCollectionDescriptors:(NSArray<NSFontDescriptor *> *)descriptors
-                                           progress:(nullable NSProgress *)progress;
++ (nullable instancetype)readCollection:(NSFontCollection *)collection progress:(nullable NSProgress *)progress;
 @end
 
 NS_ASSUME_NONNULL_END

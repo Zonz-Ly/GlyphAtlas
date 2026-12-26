@@ -33,8 +33,8 @@
 "Font Name" = "اسم الخط";
 "Font File" = "ملف خط";
 "Untitled Font" = "خط بلا عنوان";
-"Lists" = "القوائم";
-"Font Book" = "دفتر الخطوط";
+"Import from Font Book" = "استيراد من دفتر الخطوط";
+"Import All" = "استيراد الكل";
 "Font Comparison" = "مقارنة الخطوط";
 "Current Font" = "الخط الحالي";
 "Pin" = "تثبيت";
@@ -60,12 +60,13 @@
 "Duplicate List" = "تكرار القائمة";
 "Duplicate Window" = "تكرار النافذة";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "عدد العناصر %lu ← %lu";
 "No Saved Comparisons" = "لا توجد مقارنات محفوظة";
 "Cannot Open Font" = "تعذر فتح الخط";
 "Cannot Open Some Fonts" = "تعذر فتح بعض الخطوط";
 "Cannot Open Any Fonts" = "تعذر فتح أي خط";
 "Cannot Open List" = "تعذر فتح القائمة";
+"Cannot Import Some Collections" = "تعذر استيراد بعض المجموعات";
+"Cannot Import Collections" = "تعذر استيراد المجموعات";
 "Loaded %lu of %lu items." = "تم تحميل %lu من أصل %lu.";
 "The current list was kept." = "تم الاحتفاظ بالقائمة الحالية.";
 "No Supported Fonts in Folder" = "لا توجد خطوط مدعومة في المجلد";

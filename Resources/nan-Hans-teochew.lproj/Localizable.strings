@@ -33,8 +33,8 @@
 "Font Name" = "字体名";
 "Font File" = "字体文件";
 "Untitled Font" = "无名个字体";
-"Lists" = "清单";
-"Font Book" = "字体册";
+"Import from Font Book" = "从字体册导入";
+"Import All" = "拢导入";
 "Font Comparison" = "比较字体";
 "Current Font" = "当前字体";
 "Pin" = "固定";
@@ -60,12 +60,13 @@
 "Duplicate List" = "复制清单";
 "Duplicate Window" = "复制窗口";
 "%@ (%lu)" = "%@（%lu 项）";
-"List size %lu → %lu" = "%lu 项 → %lu 项";
 "No Saved Comparisons" = "无保存的清单";
 "Cannot Open Font" = "字体开𠀾起";
 "Cannot Open Some Fonts" = "有兮字体开𠀾起";
 "Cannot Open Any Fonts" = "全部字体拢开𠀾起";
 "Cannot Open List" = "清单开𠀾起";
+"Cannot Import Some Collections" = "有兮字体集导𠀾入";
+"Cannot Import Collections" = "字体集导𠀾入";
 "Loaded %lu of %lu items." = "已经载入 %lu 项，总共 %lu 项。";
 "The current list was kept." = "已经保留这张清单。";
 "No Supported Fonts in Folder" = "文件夹许底无支持个字体";

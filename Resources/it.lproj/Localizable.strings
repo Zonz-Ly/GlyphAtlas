@@ -33,8 +33,8 @@
 "Font Name" = "Nome del font";
 "Font File" = "File di font";
 "Untitled Font" = "Font senza titolo";
-"Lists" = "Elenchi";
-"Font Book" = "Libro Font";
+"Import from Font Book" = "Importa da Libro Font";
+"Import All" = "Importa tutto";
 "Font Comparison" = "Confronta font";
 "Current Font" = "Font attuale";
 "Pin" = "Fissa";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Duplica elenco";
 "Duplicate Window" = "Duplica finestra";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Numero di elementi %lu → %lu";
 "No Saved Comparisons" = "Nessun confronto salvato";
 "Cannot Open Font" = "Impossibile aprire il font";
 "Cannot Open Some Fonts" = "Impossibile aprire alcuni font";
 "Cannot Open Any Fonts" = "Impossibile aprire i font selezionati";
 "Cannot Open List" = "Impossibile aprire l’elenco";
+"Cannot Import Some Collections" = "Impossibile importare alcune raccolte";
+"Cannot Import Collections" = "Impossibile importare le raccolte";
 "Loaded %lu of %lu items." = "Caricati %lu elementi su %lu.";
 "The current list was kept." = "L’elenco attuale è stato mantenuto.";
 "No Supported Fonts in Folder" = "Nessun font supportato nella cartella";

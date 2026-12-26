@@ -33,8 +33,8 @@
 "Font Name" = "Nomen typi";
 "Font File" = "Fasciculus typi";
 "Untitled Font" = "Typus sine nomine";
-"Lists" = "Indices";
-"Font Book" = "Liber Typorum";
+"Import from Font Book" = "Ex Libro Typorum importare";
+"Import All" = "Omnia importare";
 "Font Comparison" = "Typos comparare";
 "Current Font" = "Typus praesens";
 "Pin" = "Affige";
@@ -60,12 +60,13 @@
 "Duplicate List" = "Indicem duplicare";
 "Duplicate Window" = "Fenestram duplicare";
 "%@ (%lu)" = "%@ (%lu)";
-"List size %lu → %lu" = "Numerus elementorum %lu → %lu";
 "No Saved Comparisons" = "Nullae comparationes servatae";
 "Cannot Open Font" = "Typus aperiri non potest";
 "Cannot Open Some Fonts" = "Nonnulli typi aperiri non possunt";
 "Cannot Open Any Fonts" = "Nullus typus aperiri potest";
 "Cannot Open List" = "Index aperiri non potest";
+"Cannot Import Some Collections" = "Nonnullae collectiones importari non possunt";
+"Cannot Import Collections" = "Collectiones importari non possunt";
 "Loaded %lu of %lu items." = "Ex %2$lu elementis %1$lu recepta sunt.";
 "The current list was kept." = "Index praesens servatus est.";
 "No Supported Fonts in Folder" = "Nullus typus qui adhiberi possit in plica est";
