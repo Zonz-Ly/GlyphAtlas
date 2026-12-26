@@ -126,7 +126,7 @@ class OpenType {
     /// `ownsKerning` receives whether the plan runs a lookup of the kern feature.
     std::vector<LookupStep> plan(const Settings &settings, size_t branch, bool *ownsKerning = nullptr) const;
     bool alternatePlan(std::vector<LookupStep> &steps, Tag feature) const;
-    /// Whether a rule of the lookup can start at the glyph.
+    /// Whether a rule of the lookup can start at the glyph; true for a lookup outside the list.
     bool startsRule(unsigned lookup, Glyph glyph) const;
     /// Whether a lookup of alternates makes `to` of `from` at a place in the list where each of
     /// `others` it covers, and it covers one, has nothing: taking that alternate leaves them as they are.

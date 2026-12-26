@@ -884,7 +884,7 @@ void OpenType::substitute(Buffer &buffer, const GDEF &gdef, const Settings &sett
     substituteLookups(buffer, gdef, plan(settings, branch), trace, cancellation);
 }
 bool OpenType::startsRule(unsigned lookup, Glyph glyph) const {
-    return layout::startsRule(lookups_[lookup], glyph);
+    return lookup >= lookups_.size() || layout::startsRule(lookups_[lookup], glyph);
 }
 bool OpenType::makes(Glyph from, Glyph to) const {
     for (const Lookup &lookup : lookups_)
