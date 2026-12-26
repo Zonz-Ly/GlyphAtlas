@@ -1506,7 +1506,6 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     self.recentMenu = recentMenu;
     [self rebuildRecentMenu];
 
-    [fileMenu addItem:NSMenuItem.separatorItem];
     for (NSNumber *deleting in @[@NO, @YES]) {
         NSString *title = deleting.boolValue ? NSLocalizedString(@"Delete Collections", @"Delete saved collections")
                                              : NSLocalizedString(@"Collections", @"Saved font collections");
