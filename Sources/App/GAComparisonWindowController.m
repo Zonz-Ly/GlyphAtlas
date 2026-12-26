@@ -407,7 +407,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
             item.view = button;
             return item;
         }
-        NSSegmentedControl *add = GAToolbarMenuButton(image, self.listsMenu, self, @selector(chooseFonts:));
+        NSSegmentedControl *add = GAToolbarMenuButton(image, self.listsMenu, self, @selector(chooseFonts:), self.sidebarHidden);
         add.toolTip = item.label;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {

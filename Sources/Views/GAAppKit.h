@@ -2,11 +2,15 @@
 
 static const CGFloat GAMinimumPreviewDimension = 300;
 
-/// One native segment with a press-and-hold menu. Let AppKit size it for the toolbar.
-NS_INLINE NSSegmentedControl *GAToolbarMenuButton(NSImage *image, NSMenu *menu, id target, SEL action) {
+/// One native segment with a press-and-hold menu.
+NS_INLINE NSSegmentedControl *GAToolbarMenuButton(NSImage *image, NSMenu *menu, id target, SEL action,
+                                                BOOL sidebarHidden) {
     NSSegmentedControl *button = [NSSegmentedControl segmentedControlWithImages:@[image]
         trackingMode:NSSegmentSwitchTrackingMomentary target:target action:action];
-    if (!@available(macOS 26.0, *)) button.segmentStyle = NSSegmentStyleSeparated;
+    if (!@available(macOS 26.0, *)) {
+        button.segmentStyle = NSSegmentStyleSeparated;
+        if (sidebarHidden) [button setWidth:20 forSegment:0];
+    }
     button.accessibilityLabel = image.accessibilityDescription;
     [button setMenu:menu forSegment:0];
     [button setShowsMenuIndicator:NO forSegment:0];

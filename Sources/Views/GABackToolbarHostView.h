@@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Allow the toolbar to select its native size through the transparent host.
 @property (nonatomic) NSControlSize controlSize;
 - (instancetype)initWithImage:(NSImage *)image history:(NSMenu *)history
-                       target:(id)target action:(SEL)action;
+                       target:(id)target action:(SEL)action sidebarHidden:(BOOL)sidebarHidden;
 - (void)invalidate;
 @end
 

@@ -2778,9 +2778,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if ([itemIdentifier isEqualToString:GABackItem]) {
         item.label = NSLocalizedString(@"Back", @"Return to the previous glyph or view");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"chevron.backward" accessibilityDescription:item.label];
+        // The toolbar is rebuilt before the sidebar's collapsed state changes.
+        BOOL sidebarHidden = GAIndexOfToolbarItem(toolbar, GATextInputItem) != NSNotFound;
         if (@available(macOS 27.0, *)) {
-            // The toolbar is rebuilt before the sidebar's collapsed state changes.
-            if (GAIndexOfToolbarItem(toolbar, GATextInputItem) == NSNotFound) {
+            if (!sidebarHidden) {
                 image = [image imageWithSymbolConfiguration:
                     [NSImageSymbolConfiguration configurationWithScale:NSImageSymbolScaleMedium]];
             }
@@ -2789,7 +2790,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         history.autoenablesItems = NO;
         history.delegate = self;
         item.view = [[GABackToolbarHostView alloc] initWithImage:image
-            history:history target:self action:@selector(navigateBack:)];
+            history:history target:self action:@selector(navigateBack:) sidebarHidden:sidebarHidden];
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
         overflow.submenu = history;
         item.menuFormRepresentation = overflow;

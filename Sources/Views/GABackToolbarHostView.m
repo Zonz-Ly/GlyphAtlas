@@ -4,11 +4,11 @@
 @implementation GABackToolbarHostView
 
 - (instancetype)initWithImage:(NSImage *)image history:(NSMenu *)history
-                       target:(id)target action:(SEL)action {
+                       target:(id)target action:(SEL)action sidebarHidden:(BOOL)sidebarHidden {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         _history = history;
-        _control = GAToolbarMenuButton(image, history, target, action);
+        _control = GAToolbarMenuButton(image, history, target, action, sidebarHidden);
         _control.menu = history;
         _control.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_control];
