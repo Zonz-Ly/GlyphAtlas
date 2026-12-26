@@ -48,30 +48,30 @@ static NSArray<GAGlyphLayoutRun *> *GAMergeLayoutHits(NSArray<GAGlyphLayoutRun *
         GAGlyphLayoutRun *hit = [GAGlyphLayoutRun new];
         hit.range = range;
         [result addObject:hit];
-        if (end == first + 1) {
-            GAGlyphLayoutRun *atom = atoms[positions[first].index];
-            hit.leadingRange = atom.leadingRange;
-            hit.glyphIDs = hit.leadingGlyphIDs = atom.glyphIDs;
-            continue;
+        if (end > first + 1) {
+            qsort_b(positions + first, end - first, sizeof(*positions), ^int(const void *a, const void *b) {
+                const GAHitPosition *x = a, *y = b;
+                return GAComparePositions(x->index, y->index);
+            });
         }
 
-        qsort_b(positions + first, end - first, sizeof(*positions), ^int(const void *a, const void *b) {
-            const GAHitPosition *x = a, *y = b;
-            return GAComparePositions(x->index, y->index);
-        });
-        NSMutableArray *glyphs = [NSMutableArray array], *leading = [NSMutableArray array];
-        for (NSUInteger i = first; i < end; i++) {
+        GAGlyphLayoutRun *head = atoms[positions[first].index], *leading = head;
+        NSMutableArray *glyphs = nil, *leadingGlyphs = nil;
+        for (NSUInteger i = first + 1; i < end; i++) {
             GAGlyphLayoutRun *atom = atoms[positions[i].index];
+            if (!glyphs) glyphs = [head.glyphIDs mutableCopy];
             [glyphs addObjectsFromArray:atom.glyphIDs];
-            if (i == first || atom.leadingRange.location < hit.leadingRange.location) {
-                hit.leadingRange = atom.leadingRange;
-                [leading removeAllObjects];
+            if (atom.leadingRange.location < leading.leadingRange.location) {
+                leading = atom;
+                leadingGlyphs = nil;
+            } else if (NSEqualRanges(leading.leadingRange, atom.leadingRange)) {
+                if (!leadingGlyphs) leadingGlyphs = [leading.glyphIDs mutableCopy];
+                [leadingGlyphs addObjectsFromArray:atom.glyphIDs];
             }
-            if (NSEqualRanges(hit.leadingRange, atom.leadingRange))
-                [leading addObjectsFromArray:atom.glyphIDs];
         }
-        hit.glyphIDs = glyphs;
-        hit.leadingGlyphIDs = leading;
+        hit.glyphIDs = glyphs ?: head.glyphIDs;
+        hit.leadingRange = leading.leadingRange;
+        hit.leadingGlyphIDs = leadingGlyphs ?: leading.glyphIDs;
     }
     return result;
 }
