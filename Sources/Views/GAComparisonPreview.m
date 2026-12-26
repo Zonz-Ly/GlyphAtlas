@@ -41,6 +41,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 }
 - (void)loadView {
     self.view = [[GAComparisonRow alloc] initWithFrame:NSZeroRect];
+    self.view.clipsToBounds = YES;
     _label = [[GAComparisonTextView alloc] initWithTextKit2];
     _label.textContainer.maximumNumberOfLines = 1;
     _label.textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -211,30 +212,22 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     }
 }
 
-static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14, GALabelGap = -2;
-static const CGFloat GAPreviewEnd = 28, GAPreviewSide = 16;
+static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14;
+static const CGFloat GAPreviewSide = 16;
 static const CGFloat GAPinSize = 10, GAPinGap = 4;
 
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
-    CGFloat across = GALabelHeight + GALabelGap + GAPreviewEnd + depth;
-    return vertical ? NSMakeSize(across, length) : NSMakeSize(length, across);
+    // The preview starts at the title's leading edge and fills the entire depth.
+    return vertical ? NSMakeSize(depth, length) : NSMakeSize(length, depth);
 }
 
 + (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical {
-    NSSize padding = [self itemSizeForLength:2 * GAPreviewSide depth:0 vertical:vertical];
-    return NSMakeSize(MAX(1, size.width - padding.width), MAX(1, size.height - padding.height));
+    NSRect area = [self contentRectForFrame:(NSRect){NSZeroPoint, size} vertical:vertical];
+    return NSMakeSize(MAX(1, NSWidth(area)), MAX(1, NSHeight(area)));
 }
 
-// From the title line to the far edge of the shared preview area.
 + (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical {
-    CGFloat start = (GALabelHeight - GALabelLineHeight) / 2;
-    if (vertical) {
-        start += 1; // Optical inset of the vertical title on the right.
-        return NSMakeRect(NSMinX(frame) + GAPreviewEnd, NSMinY(frame) + GAPreviewSide,
-                          NSWidth(frame) - GAPreviewEnd - start, NSHeight(frame) - 2 * GAPreviewSide);
-    }
-    return NSMakeRect(NSMinX(frame) + GAPreviewSide, NSMinY(frame) + start,
-                      NSWidth(frame) - 2 * GAPreviewSide, NSHeight(frame) - start - GAPreviewEnd);
+    return NSInsetRect(frame, vertical ? 0 : GAPreviewSide, vertical ? GAPreviewSide : 0);
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
@@ -245,7 +238,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     _sampleSize = size;
     // Any change to the sample, text or geometry invalidates the alternate.
     if (_reference) {
-        [_reference.superview removeFromSuperview];
+        [_reference removeFromSuperview];
         _reference = nil;
         _referenceSample = nil;
         _preview.hidden = NO;
@@ -264,10 +257,11 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     CGFloat prefix = pinned ? GAPinSize + GAPinGap : 0;
     CGFloat length = MAX(1, (vertical ? area.height : area.width) - prefix);
     [self showLabelForSample:sample vertical:vertical length:length colors:colors];
-    NSRect content = [GAComparisonItem contentRectForFrame:(NSRect){NSZeroPoint, size} vertical:vertical];
+    CGFloat inset = (GALabelHeight - GALabelLineHeight) / 2;
+    if (vertical) inset += 1; // Optical inset of the vertical title on the right.
     _label.frame = vertical
-        ? NSMakeRect(NSMaxX(content) - GALabelLineHeight, NSMinY(content) + prefix, GALabelLineHeight, length)
-        : NSMakeRect(NSMinX(content) + prefix, NSMinY(content), length, GALabelLineHeight);
+        ? NSMakeRect(size.width - inset - GALabelLineHeight, GAPreviewSide + prefix, GALabelLineHeight, length)
+        : NSMakeRect(GAPreviewSide + prefix, inset, length, GALabelLineHeight);
     if (pinned) {
         if (!_pin) {
             _pin = [[NSImageView alloc] initWithFrame:NSZeroRect];
@@ -291,10 +285,10 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, (across - extent) / 2) - _preview.metricStart;
     // Leave room for the native line box even when it exceeds the metric box.
-    CGFloat span = MAX(1, across + GAPreviewEnd - offset);
+    CGFloat span = MAX(1, across - offset);
     _preview.frame = vertical
         ? NSMakeRect(0, GAPreviewSide, span, area.height)
-        : NSMakeRect(GAPreviewSide, GALabelHeight + GALabelGap + offset, area.width, span);
+        : NSMakeRect(GAPreviewSide, offset, area.width, span);
     _preview.needsDisplay = YES;
 }
 
@@ -312,21 +306,11 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         atSourceIndex:(NSUInteger)index {
     BOOL vertical = _preview.layoutOrientation == NSTextLayoutOrientationVertical;
     if (!_reference) {
-        // The entire line may use the side margins. Keep shifted lines out of
-        // the title and neighboring rows without changing the wrapping width.
-        NSRect bounds = {NSZeroPoint, _sampleSize};
-        if (vertical) bounds.size.width = NSMinX(_label.frame);
-        else {
-            bounds.origin.y = NSMaxY(_label.frame);
-            bounds.size.height -= bounds.origin.y;
-        }
-        GAComparisonRow *clip = [[GAComparisonRow alloc] initWithFrame:bounds];
-        clip.clipsToBounds = YES;
-        [self.view addSubview:clip positioned:NSWindowBelow relativeTo:_label];
+        // The row clips both previews, including shifts into the side margins.
         _reference = [[GAComparisonTextView alloc] initForPreview];
         // First layer attachment can round a fractional baseline offset.
         _reference.wantsLayer = YES;
-        [clip addSubview:_reference];
+        [self.view addSubview:_reference positioned:NSWindowBelow relativeTo:_preview];
         _reference.glyphColor = _preview.glyphColor;
     }
     // Consecutive Space presses can use different rows without a layout change.
@@ -345,7 +329,7 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
         along = target.x - source.x;
         across = target.y - source.y;
     }
-    NSRect frame = [_reference.superview convertRect:_preview.frame fromView:self.view];
+    NSRect frame = _preview.frame;
     if (vertical) {
         frame.origin.y += along;
         frame.size.width = MAX(1, frame.size.width - across);
@@ -356,11 +340,11 @@ static const CGFloat GAPinSize = 10, GAPinGap = 4;
     }
     _reference.frame = frame;
     _preview.hidden = YES;
-    _reference.superview.hidden = NO;
+    _reference.hidden = NO;
 }
 
 - (void)hideReference {
-    _reference.superview.hidden = YES;
+    _reference.hidden = YES;
     _preview.hidden = NO;
 }
 @end

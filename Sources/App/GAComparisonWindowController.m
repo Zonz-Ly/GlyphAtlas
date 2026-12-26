@@ -14,6 +14,9 @@
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
 static const CGFloat GADefaultPreviewDepth = 72;
+// Preserve the opening budget of one synchronous fit per 59 pt of available
+// stack space, independent of zoom and the preview's margins.
+static const CGFloat GAOpeningFitPointsPerSample = 59;
 
 typedef struct {
     CGFloat position; // Fractional row in reading order.
@@ -263,10 +266,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         CGFloat sidebar = vertical && !hidden ? width + 1 : 0;
         CGFloat margins = !vertical && hidden ? 2 * (NSHeight(window.frame) - NSHeight(window.contentLayoutRect)) : 0;
         CGFloat limit = vertical ? size.width : size.height;
-        // Keep the first-display budget independent of zoom. Only large batches
-        // that overflow even with a one-point preview can yield before opening.
-        CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
-        _fitBeforeShowing = minimum * choices.count + margins + sidebar < limit;
+        _fitBeforeShowing = GAOpeningFitPointsPerSample * choices.count + margins + sidebar < limit;
         // Zoom fixes the actual row height or column width before text fitting.
         CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
         CGFloat stack = MAX(GAMinimumPreviewDimension, row * choices.count + margins) + sidebar;
