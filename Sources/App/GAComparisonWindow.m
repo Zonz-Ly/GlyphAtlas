@@ -309,7 +309,21 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (void)holdMouse:(NSPressGestureRecognizer *)press {
     if (press.state != NSGestureRecognizerStateBegan) return;
-    [self dragSample:self.mouseSample atWindowPoint:self.mouseDownEvent.locationInWindow press:press];
+    NSEvent *down = self.mouseDownEvent;
+    NSPoint point = down.locationInWindow;
+    if (![self dragSample:self.mouseSample atWindowPoint:point press:press]) return;
+
+    // AppKit can wait for mouse motion before requesting the drag image.
+    // Give a stationary hold one local update without replaying a real move.
+    NSWindow *window = self.window;
+    if (!window || down.window != window || !(NSEvent.pressedMouseButtons & 1)) return;
+    NSPoint cursor = window.mouseLocationOutsideOfEventStream;
+    if (hypot(cursor.x - point.x, cursor.y - point.y) >= 0.5) return;
+    NSEvent *drag = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged location:point
+        modifierFlags:NSEvent.modifierFlags timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:window.windowNumber context:nil eventNumber:down.eventNumber
+        clickCount:down.clickCount pressure:down.pressure];
+    if (drag) [window postEvent:drag atStart:NO];
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
@@ -384,12 +398,12 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [menu cancelTrackingWithoutAnimation];
 }
 
-- (void)dragSample:(GAComparisonSample *)sample atWindowPoint:(NSPoint)point press:(NSPressGestureRecognizer *)press {
+- (BOOL)dragSample:(GAComparisonSample *)sample atWindowPoint:(NSPoint)point press:(NSPressGestureRecognizer *)press {
     // A completed import can move or replace the row during the hold.
     NSIndexPath *path = [self.owner previewAtPoint:[self convertPoint:point fromView:nil] sourceIndex:NULL];
-    if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return;
+    if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return NO;
     NSCollectionViewItem *row = [self itemAtIndexPath:path];
-    if (!row || !GAEndInputEditingOutsideWindow(self.window)) return;
+    if (!row || !GAEndInputEditingOutsideWindow(self.window)) return NO;
     [self.owner focusList];
     // Space can start a comparison during the hold. Snapshot the row being dragged.
     [self.owner endComparison];
@@ -397,7 +411,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     else [self.owner selectPathForBrowsing:path];
     // A row drag offers the file, but no plain text for an input field to insert.
     NSPasteboardItem *writer = GAComparisonFileItem(sample.choice, NO);
-    if (![writer setString:@(path.item).stringValue forType:GAComparisonDragType]) return;
+    if (![writer setString:@(path.item).stringValue forType:GAComparisonDragType]) return NO;
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
     item.draggingFrame = [row.view convertRect:row.view.bounds toView:self];
     NSArray *components = row.draggingImageComponents;
@@ -407,7 +421,9 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         session = [self beginDraggingSessionWithItems:@[item] gesture:press source:self];
     else
         session = [self beginDraggingSessionWithItems:@[item] event:self.mouseDownEvent source:self];
-    if (session) [self.owner beginRowDrag:path];
+    if (!session) return NO;
+    [self.owner beginRowDrag:path];
+    return YES;
 }
 
 - (void)mouseDown:(NSEvent *)event {
