@@ -437,6 +437,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property(nonatomic, strong) NSNumber *glyphPopoverGridID;
 @property(nonatomic, weak) NSView *glyphPopoverAnchorView;
 @property(nonatomic) NSRect glyphPopoverAnchorRect;
+@property(nonatomic) unsigned short glyphPopoverBlockedArrow;
 @property(nonatomic) BOOL updatingGlyphPopover;
 @property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) BOOL verticalWriting;
@@ -1536,6 +1537,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     // A native hit can span several source groups even when selection falls back to one.
     NSRange sourceRange = [self.sidebarViewController currentInputRangeForDisplayedRange:hit.range];
     if (sourceRange.location == NSNotFound) return;
+    self.glyphPopoverBlockedArrow = 0;
     self.glyphPopoverHit = hit;
     self.glyphPopoverAnchorRect = rect;
     self.glyphPopoverAnchorView = view;
@@ -1611,9 +1613,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.glyphPopoverGridID)
         glyphID = [self.detailViewController neighborOfGridGlyphID:self.glyphPopoverGridID
             keyCode:event.keyCode rect:&rect inView:&view];
-    else
+    else {
+        // Holding an arrow at the same anchor can otherwise scan the entire layout on every repeat.
+        if (event.isARepeat && self.glyphPopoverBlockedArrow == event.keyCode) return YES;
         hit = [self.detailViewController neighborOfMultiGlyphHit:self.glyphPopoverHit
             rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
+        self.glyphPopoverBlockedArrow = hit ? 0 : event.keyCode;
+    }
     if (!glyphID && !hit) return YES;
     self.updatingGlyphPopover = YES;
     if (glyphID) [self showGlyphInformationForGlyphID:glyphID rect:rect inView:view];
