@@ -16,50 +16,66 @@ GAGlyphLayoutRun *GAUniqueGlyphHit(NSArray<GAGlyphLayoutRun *> *hits, NSRange so
     return indexes.length == 1 ? hits[indexes.location] : nil;
 }
 
+typedef struct {
+    NSRange range;
+    NSUInteger index;
+} GAHitPosition;
+
+static int GAComparePositions(NSUInteger a, NSUInteger b) {
+    return (a > b) - (a < b);
+}
+
+/// Group by overlapping source ranges, then read each group in native glyph order.
 static NSArray<GAGlyphLayoutRun *> *GAMergeLayoutHits(NSArray<GAGlyphLayoutRun *> *atoms) {
-    NSArray *sorted = [atoms
-        sortedArrayUsingComparator:^NSComparisonResult(GAGlyphLayoutRun *a, GAGlyphLayoutRun *b) {
-          if (a.range.location != b.range.location)
-              return a.range.location < b.range.location ? NSOrderedAscending : NSOrderedDescending;
-          return NSOrderedSame;
-        }];
-    NSMutableArray<GAGlyphLayoutRun *> *result = [NSMutableArray array];
-    for (GAGlyphLayoutRun *atom in sorted) {
-        GAGlyphLayoutRun *last = result.lastObject;
-        if (last && NSIntersectionRange(last.range, atom.range).length)
-            last.range = NSUnionRange(last.range, atom.range);
-        else {
-            GAGlyphLayoutRun *hit = [GAGlyphLayoutRun new];
-            hit.range = atom.range;
-            [result addObject:hit];
+    NSUInteger count = atoms.count;
+    NSMutableData *storage = [NSMutableData dataWithLength:count * sizeof(GAHitPosition)];
+    GAHitPosition *positions = storage.mutableBytes;
+    for (NSUInteger i = 0; i < count; i++) positions[i] = (GAHitPosition){atoms[i].range, i};
+    qsort_b(positions, count, sizeof(*positions), ^int(const void *a, const void *b) {
+        const GAHitPosition *x = a, *y = b;
+        return GAComparePositions(x->range.location, y->range.location);
+    });
+
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:count];
+    for (NSUInteger first = 0, end; first < count; first = end) {
+        NSRange range = positions[first].range;
+        end = first + 1;
+        while (end < count && NSIntersectionRange(range, positions[end].range).length) {
+            range = NSUnionRange(range, positions[end].range);
+            end++;
         }
-    }
-    NSMutableArray<NSMutableArray *> *glyphs = [NSMutableArray arrayWithCapacity:result.count];
-    for (NSUInteger i = 0; i < result.count; i++)
-        [glyphs addObject:[NSMutableArray array]];
-    // Keep caller order and assign in O(log n), even for large glyph atlases.
-    for (GAGlyphLayoutRun *atom in atoms) {
-        NSUInteger lo = 0, hi = result.count;
-        while (lo < hi) {
-            NSUInteger mid = (lo + hi) / 2;
-            if (result[mid].range.location <= atom.range.location)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        [glyphs[lo - 1] addObjectsFromArray:atom.glyphIDs];
-        GAGlyphLayoutRun *hit = result[lo - 1];
-        if (!hit.leadingGlyphIDs || atom.leadingRange.location < hit.leadingRange.location) {
+
+        GAGlyphLayoutRun *hit = [GAGlyphLayoutRun new];
+        hit.range = range;
+        [result addObject:hit];
+        if (end == first + 1) {
+            GAGlyphLayoutRun *atom = atoms[positions[first].index];
             hit.leadingRange = atom.leadingRange;
-            hit.leadingGlyphIDs = atom.glyphIDs;
-        } else if (NSEqualRanges(hit.leadingRange, atom.leadingRange)) {
-            hit.leadingGlyphIDs = [hit.leadingGlyphIDs arrayByAddingObjectsFromArray:atom.glyphIDs];
+            hit.glyphIDs = hit.leadingGlyphIDs = atom.glyphIDs;
+            continue;
         }
+
+        qsort_b(positions + first, end - first, sizeof(*positions), ^int(const void *a, const void *b) {
+            const GAHitPosition *x = a, *y = b;
+            return GAComparePositions(x->index, y->index);
+        });
+        NSMutableArray *glyphs = [NSMutableArray array], *leading = [NSMutableArray array];
+        for (NSUInteger i = first; i < end; i++) {
+            GAGlyphLayoutRun *atom = atoms[positions[i].index];
+            [glyphs addObjectsFromArray:atom.glyphIDs];
+            if (i == first || atom.leadingRange.location < hit.leadingRange.location) {
+                hit.leadingRange = atom.leadingRange;
+                [leading removeAllObjects];
+            }
+            if (NSEqualRanges(hit.leadingRange, atom.leadingRange))
+                [leading addObjectsFromArray:atom.glyphIDs];
+        }
+        hit.glyphIDs = glyphs;
+        hit.leadingGlyphIDs = leading;
     }
-    for (NSUInteger i = 0; i < result.count; i++)
-        result[i].glyphIDs = glyphs[i];
     return result;
 }
+
 NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
     NSArray<GAGlyphLayoutRun *> *hits, NSArray<NSNumber *> *sourceIndices,
     NSArray<NSValue *> *atomicRanges, NSString *sourceText) {
