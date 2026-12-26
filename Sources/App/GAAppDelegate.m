@@ -202,7 +202,6 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"FontFeatures": @"textformat",
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
-                @"newBlankCollectionWindow:": @"macwindow.badge.plus",
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveFromCollection": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
@@ -594,12 +593,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self showFontOpenPanelAddingTo:nil directory:nil restoringFrame:nil];
 }
 
-- (void)newBlankCollectionWindow:(id)sender {
-    NSScreen *screen = NSApp.keyWindow.screen;
-    if (!self.panelDestination) [self.openPanel cancel:nil];
-    [self openComparison:@[] settings:nil colors:nil onScreen:screen];
-}
-
 - (void)openCollectionWindow:(NSButton *)sender {
     NSOpenPanel *panel = self.openPanel;
     if (!panel || self.panelDestination) return;
@@ -853,16 +846,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
             @selector(compareCurrentFont:), @"n", self);
         current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
-    }
-    if (!menu.owner && !menu.deleting) {
-        // With no document, there is no Current Font or Save item to replace.
-        BOOL alternate = menu.numberOfItems > 0;
-        NSMenuItem *blank = GAAddMenuItem(menu, NSLocalizedString(@"New Blank Collection Window", @"Open an empty collection window"),
-            @selector(newBlankCollectionWindow:), @"", self);
-        if (alternate) {
-            blank.alternate = YES;
-            blank.keyEquivalentModifierMask = NSEventModifierFlagShift;
-        }
     }
     if (menu.owner) {
         NSString *title = NSLocalizedString(@"Import from Font Book", @"Import Font Book collections");
@@ -2239,7 +2222,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
     // Application-level commands do not require an open font window.
-    if (action == @selector(showHelp:) || action == @selector(openFont:) || action == @selector(newBlankCollectionWindow:) ||
+    if (action == @selector(showHelp:) || action == @selector(openFont:) ||
         action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:)) return YES;
     if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
     if (action == @selector(copyToFontBook:)) return self.fontCopyWindowController != nil;
