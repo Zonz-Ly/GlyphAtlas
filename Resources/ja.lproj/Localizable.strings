@@ -36,6 +36,7 @@
 "Import from Font Book" = "Font Bookから読み込む";
 "Import All" = "すべてを読み込む";
 "Open Collection Window" = "コレクションウインドウを開く";
+"New Blank Collection Window" = "新規の空のコレクションウインドウ";
 "Current Font" = "現在のフォント";
 "Pin" = "ピンで固定";
 "Unpin" = "ピン固定を解除";
