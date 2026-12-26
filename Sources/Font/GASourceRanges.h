@@ -2,6 +2,18 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Only disjoint, nonempty ranges can serve as a binary search index.
+NS_INLINE BOOL GAHasOrderedDisjointRanges(NSUInteger count, NSRange (NS_NOESCAPE ^rangeAt)(NSUInteger)) {
+    NSUInteger end = 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        NSRange range = rangeAt(i);
+        if (!range.length || range.location < end || range.location == NSNotFound ||
+            NSMaxRange(range) < range.location) return NO;
+        end = NSMaxRange(range);
+    }
+    return YES;
+}
+
 /// Binary search in a source-ordered sequence of nonoverlapping UTF-16 ranges.
 NS_INLINE NSUInteger GAFirstSourceEndingAfter(NSUInteger count, NSUInteger offset,
                                               NSRange (NS_NOESCAPE ^rangeAt)(NSUInteger)) {

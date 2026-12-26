@@ -82,17 +82,9 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
     // Ordered, disjoint selections are already an interval index. Keep the
     // original pass for small lists and for overlapping or unordered sources,
     // whose one-pass expansion depends on their original order.
-    BOOL indexed = atomicRanges.count >= 8;
-    NSUInteger previousEnd = 0;
-    if (indexed) for (NSValue *value in atomicRanges) {
-        NSRange range = value.rangeValue;
-        NSUInteger end = NSMaxRange(range);
-        if (range.location == NSNotFound || range.location < previousEnd || end < range.location) {
-            indexed = NO;
-            break;
-        }
-        previousEnd = end;
-    }
+    BOOL indexed = atomicRanges.count >= 8 && GAHasOrderedDisjointRanges(atomicRanges.count, ^NSRange(NSUInteger i) {
+        return atomicRanges[i].rangeValue;
+    });
     NSUInteger mappedLength = sourceIndices.count;
     NSUInteger displayLength = mappedLength ?: sourceText.length;
     NSMutableArray *atoms = [NSMutableArray arrayWithCapacity:hits.count];
