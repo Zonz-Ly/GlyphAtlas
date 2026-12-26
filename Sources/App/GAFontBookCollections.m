@@ -11,9 +11,8 @@
     return [names sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
 }
 
-// Named lookup can keep returning the first version after another process saves.
-// Let AppKit decode the current archive. Never substitute a cached copy for an
-// unreadable archive. Other collection stores use the normal named lookup.
+// Named lookup can cache an older version. Prefer the current archive and
+// fall back only if AppKit cannot decode it, never on a file access error.
 + (NSFontCollection *)collectionNamed:(NSString *)name {
     if (![name containsString:@"/"]) {
         NSURL *library = [NSFileManager.defaultManager URLsForDirectory:NSLibraryDirectory inDomains:NSUserDomainMask].firstObject;
@@ -26,10 +25,11 @@
             NSData *data = [NSData dataWithContentsOfURL:file];
             if (!data) return nil;
             NSKeyedUnarchiver *decoder = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL];
-            if (!decoder) return nil;
-            NSFontCollection *collection = [[NSFontCollection alloc] initWithCoder:decoder];
-            [decoder finishDecoding];
-            return decoder.error ? nil : collection;
+            if (decoder) {
+                NSFontCollection *collection = [[NSFontCollection alloc] initWithCoder:decoder];
+                [decoder finishDecoding];
+                if (collection && !decoder.error) return collection;
+            }
         }
     }
     return [NSFontCollection fontCollectionWithName:name];
