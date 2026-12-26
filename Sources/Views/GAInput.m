@@ -740,13 +740,6 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
   }
 }
 
-- (void)setPlaceholderString:(NSString *)placeholder {
-  // AppKit restarts field editing even when the hint hasn't changed.
-  NSString *current = self.placeholderString;
-  if (current == placeholder || [current isEqualToString:placeholder]) return;
-  [super setPlaceholderString:placeholder];
-}
-
 + (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate {
   GAGlyphInputField *field = [[self alloc] initWithFrame:NSZeroRect];
   field.translatesAutoresizingMaskIntoConstraints = NO;
