@@ -17,6 +17,8 @@ static const CGFloat GADefaultPreviewDepth = 72;
 // Preserve the opening budget of one synchronous fit per 59 pt of available
 // stack space, independent of zoom and the preview's margins.
 static const CGFloat GAOpeningFitPointsPerSample = 59;
+static const CFTimeInterval GAComparisonFitSlice = 0.006;
+static const CFTimeInterval GACollectionSwitchFitBudget = 0.050;
 
 typedef struct {
     CGFloat position; // Fractional row in reading order.
@@ -26,6 +28,50 @@ typedef struct {
 static CGFloat GAComparisonDepth(CGFloat depth) {
     return GAClampTextZoom(depth, GADefaultPreviewDepth);
 }
+
+// Keep the order fixed across batches, even if the user reorders the list.
+@interface GAComparisonMeasurement : NSObject
+@property (nonatomic, copy) NSArray<GAComparisonSample *> *samples, *first;
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic, strong) GAComparisonFit *fit;
+@property (nonatomic, readonly) BOOL complete;
+- (BOOL)matchesText:(NSString *)text area:(NSSize)area vertical:(BOOL)vertical;
+- (void)measureUsingView:(GAComparisonTextView *)view until:(CFTimeInterval)deadline;
+@end
+
+@implementation GAComparisonMeasurement {
+    NSUInteger _next;
+}
+
+- (BOOL)complete { return _next == _samples.count; }
+
+- (BOOL)matchesText:(NSString *)text area:(NSSize)area vertical:(BOOL)vertical {
+    return [_text isEqualToString:text] && [_fit matchesArea:area vertical:vertical];
+}
+
+- (void)measureUsingView:(GAComparisonTextView *)view until:(CFTimeInterval)deadline {
+    while (_next < _samples.count) {
+        GAComparisonSample *sample = _samples[_next++];
+        if ([_first containsObject:sample]) continue;
+        @autoreleasepool {
+            [_fit includeSample:sample text:_text usingView:view];
+        }
+        if (CACurrentMediaTime() >= deadline) break;
+    }
+}
+@end
+
+// Keep the incoming rows separate until navigation commits.
+@interface GACollectionSwitchFit : NSObject
+@property (nonatomic, weak) GAComparisonLoad *load;
+@property (nonatomic, copy) NSArray *rows;
+@property (nonatomic, strong) GAComparisonMeasurement *measurement;
+@property (nonatomic) CFTimeInterval deadline;
+@property (nonatomic) BOOL scheduled;
+@end
+
+@implementation GACollectionSwitchFit
+@end
 
 @interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
     NSSearchFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
@@ -66,6 +112,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
 @property (nonatomic, strong) GAComparisonFit *currentFit;
 @property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
+@property (nonatomic, strong) GACollectionSwitchFit *switchFit;
 
 @property (nonatomic, strong) NSMutableArray<GAComparisonLoad *> *loads;
 @property (nonatomic, strong) NSObject *viewSession;
@@ -646,15 +693,27 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
            [a.reference[@"axes"] isEqual:b.reference[@"axes"]];
 }
 
+// Returning to a collection restores the original occurrence even when
+// another copy precedes it.
+static GAComparisonSample *GAMatchingPin(GAComparisonSample *pin, NSArray *incoming) {
+    if (!pin) return nil;
+    GAComparisonSample *match = nil;
+    for (GAComparisonSample *row in incoming) {
+        if (row.member == pin.member) return row;
+        if (!match && GASameComparisonChoice(row.choice, pin.choice)) match = row;
+    }
+    return match;
+}
+
 // Only an exact row belongs to the collection. A carried pin can coexist with
 // an explicit Shift-copy of the same face and instance.
-- (NSArray *)rowsForDisplay {
-    if (!self.pinnedSample) return self.samples;
-    NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
-    if (index == 0) return self.samples;
-    NSMutableArray *rows = self.samples.mutableCopy;
+static NSArray *GARowsForDisplay(NSArray *samples, GAComparisonSample *pin) {
+    if (!pin) return samples;
+    NSUInteger index = [samples indexOfObjectIdenticalTo:pin];
+    if (index == 0) return samples;
+    NSMutableArray *rows = samples.mutableCopy;
     if (index != NSNotFound) [rows removeObjectAtIndex:index];
-    [rows insertObject:self.pinnedSample atIndex:0];
+    [rows insertObject:pin atIndex:0];
     return rows;
 }
 
@@ -668,7 +727,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     if (!keep) [self endComparison];
     self.list.selectionIndexes = NSIndexSet.indexSet;
     NSArray *previous = self.displaySamples;
-    self.displaySamples = [self rowsForDisplay];
+    self.displaySamples = GARowsForDisplay(self.samples, self.pinnedSample);
     // Reordering the same rows doesn't change their labels or common size.
     BOOL reordered = previous == self.displaySamples || (previous.count == self.displaySamples.count &&
         [[NSSet setWithArray:previous] isEqualToSet:[NSSet setWithArray:self.displaySamples]]);
@@ -800,16 +859,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
     // A regular import can adopt a temporary reference. Reordering, copying
     // and restoring a snapshot preserve the distinction between identical rows.
     if (carried && incoming.count) {
-        // Returning to a collection can put a carried pin back on its original
-        // occurrence, even if another copy precedes it in the collection.
-        GAComparisonSample *match = nil;
-        for (GAComparisonSample *row in incoming) {
-            if (row.member == pin.member) {
-                match = row;
-                break;
-            }
-            if (!match && GASameComparisonChoice(row.choice, pin.choice)) match = row;
-        }
+        GAComparisonSample *match = GAMatchingPin(pin, incoming);
         if (match) [self replacePinWithSample:match];
     }
     [self reloadDisplayKeepingComparison:keep pathsChanged:moved];
@@ -841,7 +891,7 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
 - (void)openSamples:(NSArray *)samples savedCollection:(GAFontCollection *)collection restorePin:(BOOL)restore {
     [collection loadIfNeeded:samples];
     [self useSavedCollection:collection rows:samples];
-    samples = [self.collection rowsReusing:samples];
+    samples = [self.collection rowsReusing:self.switchFit.rows ?: samples];
     if (restore) self.pinnedSample = [self sampleForMember:collection.savedPin inRows:samples];
     [self loadSamples:samples keepingComparison:NO matchingPinIn:samples];
     [self revealFirstUnpinnedSample];
@@ -1461,6 +1511,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self.collection.windows removeObject:self];
     for (GAComparisonLoad *load in self.loads) [load cancel];
     [self.loads removeAllObjects];
+    self.switchFit = nil;
     [self endComparison];
     self.currentFit = nil;
 }
@@ -1570,7 +1621,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         self.list.selectionIndexes = NSIndexSet.indexSet;
         self.positionBeforePin = nil;
         self.pinnedSample = pin;
-        self.displaySamples = [self rowsForDisplay];
+        self.displaySamples = GARowsForDisplay(self.samples, self.pinnedSample);
         if (removedReference) [GAComparisonSample updateSourceLabels:self.displaySamples];
         self.list.backgroundView.needsDisplay = YES;
         selected = selection ? [self.displaySamples indexOfObjectIdenticalTo:selection] : NSNotFound;
@@ -1671,18 +1722,18 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self fitPointSize];
 }
 
-- (NSArray<GAComparisonSample *> *)initialSamples {
+- (NSArray<GAComparisonSample *> *)initialSamplesForRows:(NSArray *)rows {
     // Remeasure up to three surviving rows. Never carry their old size limits
     // into a new layout or let a removed font constrain the remaining rows.
     NSMutableArray *first = [NSMutableArray arrayWithCapacity:3];
     for (GAComparisonSample *sample in self.currentFit.limitingSamples)
-        if ([self.displaySamples indexOfObjectIdenticalTo:sample] != NSNotFound) [first addObject:sample];
+        if ([rows indexOfObjectIdenticalTo:sample] != NSNotFound) [first addObject:sample];
     if (first.count) return first;
 
     // Width variants may be grouped at the end of a large VF.
     NSMutableArray<GAComparisonSample *> *wide = [NSMutableArray array];
     CGFloat maxWidth = 0;
-    for (GAComparisonSample *sample in self.displaySamples) {
+    for (GAComparisonSample *sample in rows) {
         CGFloat width = [sample.choice.instance.coordinates[@((uint32_t)'wdth')] doubleValue];
         if (width <= 0 || width < maxWidth) continue;
         if (width > maxWidth) {
@@ -1724,34 +1775,44 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         [self showCurrentFitRefreshingText:YES];
         return;
     }
-    NSArray *first = self.initialSamples;
-    GAComparisonFit *fit = [[GAComparisonFit alloc] initWithArea:area vertical:self.vertical];
-    self.currentFit = fit;
-    for (GAComparisonSample *sample in first) [fit includeSample:sample text:self.inputText usingView:self.measure];
-    [self measureSamples:self.displaySamples from:0 skipping:first fit:fit depth:depth];
+    // Other windows may have edited the destination while it was being sized.
+    GAComparisonMeasurement *measurement = self.switchFit.measurement;
+    if (self.switchFit.load.savedCollection != self.collection ||
+        ![measurement matchesText:self.inputText area:area vertical:self.vertical] ||
+        ![measurement.samples isEqualToArray:self.displaySamples]) {
+        measurement = [self beginMeasurement:self.displaySamples];
+        CFTimeInterval deadline = self.fitBeforeShowing ? INFINITY : CACurrentMediaTime() + GAComparisonFitSlice;
+        [measurement measureUsingView:self.measure until:deadline];
+    }
+    self.currentFit = measurement.fit;
+    [self publishMeasurement:measurement depth:depth refresh:YES];
 }
 
-- (void)measureSamples:(NSArray<GAComparisonSample *> *)samples from:(NSUInteger)start
-              skipping:(NSArray *)first fit:(GAComparisonFit *)fit depth:(NSNumber *)depth {
-    if (self.currentFit != fit) return;
-    CFTimeInterval deadline = self.fitBeforeShowing ? INFINITY : CACurrentMediaTime() + 0.006;
-    for (NSUInteger i = start; i < samples.count; i++) {
-        GAComparisonSample *sample = samples[i];
-        if ([first containsObject:sample]) continue;
-        @autoreleasepool {
-            [fit includeSample:sample text:self.inputText usingView:self.measure];
-        }
-        if (CACurrentMediaTime() >= deadline && i+1 < samples.count) {
-            if (!start) [self showCurrentFitRefreshingText:YES];
-            __weak typeof(self) weakSelf = self;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf measureSamples:samples from:i+1 skipping:first fit:fit depth:depth];
-            });
-            return;
-        }
+- (GAComparisonMeasurement *)beginMeasurement:(NSArray *)rows {
+    GAComparisonMeasurement *measurement = [GAComparisonMeasurement new];
+    measurement.samples = rows;
+    measurement.text = self.inputText;
+    measurement.first = [self initialSamplesForRows:rows];
+    measurement.fit = [[GAComparisonFit alloc] initWithArea:self.previewArea vertical:self.vertical];
+    for (GAComparisonSample *sample in measurement.first)
+        [measurement.fit includeSample:sample text:measurement.text usingView:self.measure];
+    return measurement;
+}
+
+- (void)publishMeasurement:(GAComparisonMeasurement *)measurement depth:(NSNumber *)depth refresh:(BOOL)refresh {
+    if (measurement.complete) {
+        self.fits[depth] = measurement.fit;
+        [self showCurrentFitRefreshingText:refresh];
+        return;
     }
-    self.fits[depth] = fit;
-    [self showCurrentFitRefreshingText:start == 0];
+    if (refresh) [self showCurrentFitRefreshingText:YES];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        GAComparisonWindowController *window = weakSelf;
+        if (window.currentFit != measurement.fit) return;
+        [measurement measureUsingView:window.measure until:CACurrentMediaTime() + GAComparisonFitSlice];
+        [window publishMeasurement:measurement depth:depth refresh:NO];
+    });
 }
 
 - (void)showCurrentFitRefreshingText:(BOOL)refresh {
@@ -1874,7 +1935,43 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     }
 }
 
+// Give the destination a chance to reach its final point size before replacing
+// the old preview. Yield between batches so another selection can supersede it.
+- (BOOL)prepareSwitch:(GAComparisonLoad *)load {
+    GACollectionSwitchFit *pending = self.switchFit;
+    if (!pending) {
+        pending = [GACollectionSwitchFit new];
+        pending.load = load;
+        pending.deadline = CACurrentMediaTime() + GACollectionSwitchFitBudget;
+        GAFontCollection *collection = load.savedCollection;
+        pending.rows = collection.members ? [collection rowsReusing:load.samples] : load.samples;
+        self.switchFit = pending;
+    }
+    if (pending.scheduled) return NO;
+    GAComparisonMeasurement *measurement = pending.measurement;
+    if (measurement && CACurrentMediaTime() >= pending.deadline) return YES;
+    if (![measurement matchesText:self.inputText area:self.previewArea vertical:self.vertical]) {
+        GAComparisonSample *pin = GAMatchingPin(self.pinnedSample, pending.rows) ?: self.pinnedSample;
+        measurement = [self beginMeasurement:GARowsForDisplay(pending.rows, pin)];
+        pending.measurement = measurement;
+    }
+    [measurement measureUsingView:self.measure until:MIN(pending.deadline, CACurrentMediaTime() + GAComparisonFitSlice)];
+    if (measurement.complete || CACurrentMediaTime() >= pending.deadline) return YES;
+    pending.scheduled = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (weakSelf.switchFit != pending) return;
+        pending.scheduled = NO;
+        [weakSelf applyReadyLoads];
+    });
+    return NO;
+}
+
 - (void)applyReadyLoads {
+    if (self.switchFit) {
+        NSUInteger latest = self.latestSwitchIndex;
+        if (latest == NSNotFound || self.loads[latest] != self.switchFit.load) self.switchFit = nil;
+    }
     if (!self.loads.count) return;
     __weak typeof(self) weakSelf = self;
     dispatch_block_t ready = ^{ [weakSelf applyReadyLoads]; };
@@ -1890,11 +1987,13 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
             [self discardLoadsAtIndex:index];
             [self syncSidebarSelection];
         } else {
+            if (![self prepareSwitch:load]) break;
             [self.loads removeObjectAtIndex:index];
             if (!self.savedCollection && self.samples.count)
                 [self recordViewChange:GAComparisonSwitchCollection target:self.collection];
             [self leaveLoadsBeforeIndex:index];
             [self openSamples:load.samples savedCollection:load.savedCollection restorePin:NO];
+            self.switchFit = nil;
         }
         [load finishReportingErrors:YES];
     }
