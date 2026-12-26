@@ -1321,7 +1321,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     GAApplyMenuItemImages(menu);
     // Submenu parents have no action, so AppKit does not validate their images.
     if (@available(macOS 26.0, *)) {
-        GAMainWindowController *controller = [self controllerForViewMenu:menu];
+        GAContentWindowController *controller = [self contentForViewMenu:menu];
         for (NSMenuItem *item in menu.itemArray) {
             if ([item.identifier isEqualToString:@"TextAlignment"])
                 item.image = GATextAlignmentMenuItemImage(item, controller.textAlignment);
@@ -1363,16 +1363,17 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
         GAContentWindowController *owner = self.activeContentController;
         [self bindSavedItemsInRoot:menu controller:owner];
         GAMainWindowController *controller = GAFontController(owner);
-        BOOL textLayoutAvailable = controller && GAViewModeSupportsTextLayout(controller.viewMode);
+        BOOL fontLayout = controller && GAViewModeSupportsTextLayout(controller.viewMode);
+        BOOL previewLayout = fontLayout || GAComparisonController(owner);
         for (NSMenuItem *item in menu.itemArray) {
             if (item.action == @selector(toggleWritingDirection:) ||
                 [item.identifier isEqualToString:@"TextAlignment"] ||
-                [item.identifier isEqualToString:@"WritingDirection"] ||
-                [item.identifier isEqualToString:@"TypesettingLanguage"] ||
-                [item.identifier isEqualToString:@"FontFeatures"] ||
                 [item.identifier isEqualToString:@"TextDecorations"]) {
-                item.enabled = textLayoutAvailable ||
-                    (item.action == @selector(toggleWritingDirection:) && GAComparisonController(owner));
+                item.enabled = previewLayout;
+            } else if ([item.identifier isEqualToString:@"WritingDirection"] ||
+                       [item.identifier isEqualToString:@"TypesettingLanguage"] ||
+                       [item.identifier isEqualToString:@"FontFeatures"]) {
+                item.enabled = fontLayout;
             }
             if ([item.identifier isEqualToString:@"WritingDirection"])
                 item.hidden = !controller.hasRightToLeftLanguages;
@@ -1730,11 +1731,17 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     return menu;
 }
 
-- (void)addViewAlignmentItemsToMenu:(NSMenu *)menu {
-    GAAddVerticalLayoutItem(menu, self);
-
-    NSMenu *alignmentMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Text Alignment", @"Text Alignment")];
-    GAAddSubmenu(menu, alignmentMenu).identifier = @"TextAlignment";
+- (void)addTextAlignmentToMenu:(NSMenu *)menu forView:(NSView *)view {
+    NSMenu *alignmentMenu = [[(view ? GAContextViewMenu.class : NSMenu.class) alloc]
+        initWithTitle:NSLocalizedString(@"Text Alignment", @"Text Alignment")];
+    NSMenuItem *parent = GAAddSubmenu(menu, alignmentMenu);
+    parent.identifier = @"TextAlignment";
+    if (view) {
+        // A collection builds a fresh row menu outside the shared View menu.
+        [(GAContextViewMenu *)alignmentMenu setContextView:view];
+        if (@available(macOS 26.0, *))
+            parent.image = GATextAlignmentMenuItemImage(parent, [self contentForViewMenu:alignmentMenu].textAlignment);
+    }
     const NSTextAlignment alignments[] = {
         NSTextAlignmentLeft, NSTextAlignmentCenter, NSTextAlignmentRight, NSTextAlignmentJustified,
     };
@@ -1744,6 +1751,11 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
             @selector(setTextAlignment:), @"", self);
         item.tag = alignment;
     }
+}
+
+- (void)addViewAlignmentItemsToMenu:(NSMenu *)menu {
+    GAAddVerticalLayoutItem(menu, self);
+    [self addTextAlignmentToMenu:menu forView:nil];
     BOOL isMainViewMenu = ![menu isKindOfClass:GAContextViewMenu.class];
     if (isMainViewMenu) {
         NSMenu *directions = [[NSMenu alloc]
@@ -2078,17 +2090,17 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)togglePreviewUnderline:(NSMenuItem *)sender {
-    GAMainWindowController *controller = [self controllerForViewMenu:sender.menu];
+    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
     [controller setUnderlined:!controller.underlined];
 }
 
 - (void)togglePreviewStrikethrough:(NSMenuItem *)sender {
-    GAMainWindowController *controller = [self controllerForViewMenu:sender.menu];
+    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
     [controller setStruckThrough:!controller.struckThrough];
 }
 
 - (void)togglePreviewOutline:(NSMenuItem *)sender {
-    GAMainWindowController *controller = [self controllerForViewMenu:sender.menu];
+    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
     [controller setOutlined:!controller.outlined];
 }
 
@@ -2101,7 +2113,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)setTextAlignment:(NSMenuItem *)sender {
-    [[self controllerForViewMenu:sender.menu] setTextAlignment:(NSTextAlignment)sender.tag];
+    [[self contentForViewMenu:sender.menu] setTextAlignment:(NSTextAlignment)sender.tag];
 }
 
 - (void)changeFontFeature:(NSMenuItem *)sender {
@@ -2187,9 +2199,23 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
                                 : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
         return comparison ? comparison.canCopyFonts : controller.fontURL != nil;
     }
-    if (comparison && action == @selector(toggleWritingDirection:)) {
-        item.state = GACheckmark(comparison.vertical);
-        return YES;
+    BOOL previewLayout = comparison || (controller && GAViewModeSupportsTextLayout(controller.viewMode));
+    if (action == @selector(toggleWritingDirection:)) {
+        item.state = GACheckmark(comparison ? comparison.vertical : controller.verticalWriting);
+        return previewLayout;
+    }
+    if (action == @selector(setTextAlignment:)) {
+        item.state = GACheckmark(owner && owner.textAlignment == (NSTextAlignment)item.tag);
+        item.title = [self alignmentTitle:item.tag vertical:comparison ? comparison.vertical : controller.verticalWriting];
+        if (@available(macOS 26.0, *))
+            item.image = GATextAlignmentMenuItemImage(item, item.tag);
+        return previewLayout;
+    }
+    if (action == @selector(togglePreviewUnderline:) || action == @selector(togglePreviewStrikethrough:) ||
+        action == @selector(togglePreviewOutline:)) {
+        item.state = GACheckmark(action == @selector(togglePreviewUnderline:) ? owner.underlined
+            : action == @selector(togglePreviewStrikethrough:) ? owner.struckThrough : owner.outlined);
+        return previewLayout;
     }
     if (action == @selector(zoomIn:) || action == @selector(zoomOut:)) {
         CGFloat factor = action == @selector(zoomIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep;
@@ -2233,12 +2259,6 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
         item.state = GACheckmark([owner.fontFeatures isSelectorSelected:choice[@"selector"] inGroup:choice[@"group"]]);
         return GAViewModeSupportsTextLayout(owner.viewMode);
     }
-    if (action == @selector(togglePreviewUnderline:) || action == @selector(togglePreviewStrikethrough:) ||
-        action == @selector(togglePreviewOutline:)) {
-        item.state = GACheckmark(action == @selector(togglePreviewUnderline:) ? controller.underlined
-            : action == @selector(togglePreviewStrikethrough:) ? controller.struckThrough : controller.outlined);
-        return GAViewModeSupportsTextLayout(controller.viewMode);
-    }
     if (action == @selector(setBaseWritingDirection:)) {
         item.state = GACheckmark(controller.baseWritingDirection == item.tag);
         return controller.hasRightToLeftLanguages && GAViewModeSupportsTextLayout(controller.viewMode);
@@ -2259,17 +2279,6 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
             item.state = GACheckmark(controller.showsMetrics);
         }
         return GAViewModeSupportsMetrics(controller.viewMode);
-    }
-    if (action == @selector(setTextAlignment:)) {
-        item.state = GACheckmark(controller.textAlignment == (NSTextAlignment)item.tag);
-        item.title = [self alignmentTitle:item.tag vertical:controller.verticalWriting];
-        if (@available(macOS 26.0, *))
-            item.image = GATextAlignmentMenuItemImage(item, item.tag);
-        return GAViewModeSupportsTextLayout(controller.viewMode);
-    }
-    if (action == @selector(toggleWritingDirection:)) {
-        item.state = GACheckmark(controller.verticalWriting);
-        return GAViewModeSupportsTextLayout(controller.viewMode);
     }
     return YES;
 }

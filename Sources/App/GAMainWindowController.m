@@ -439,12 +439,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property(nonatomic) NSRect glyphPopoverAnchorRect;
 @property(nonatomic) unsigned short glyphPopoverBlockedArrow;
 @property(nonatomic) BOOL updatingGlyphPopover;
-@property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) BOOL verticalWriting;
 @property(nonatomic, strong) GAFontFeatures *fontFeatures;
-@property(nonatomic) BOOL underlined;
-@property(nonatomic) BOOL struckThrough;
-@property(nonatomic) BOOL outlined;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguageTag;
 // Glyph selection, gallery and navigation
@@ -470,6 +466,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @implementation GAMainWindowController {
     _Atomic(NSUInteger) _workerGeneration;
 }
+@synthesize textAlignment = _textAlignment, underlined = _underlined, struckThrough = _struckThrough, outlined = _outlined;
 
 static const NSSize GADefaultWindowSize = {600, 400};
 

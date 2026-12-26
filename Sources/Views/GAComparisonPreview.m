@@ -212,9 +212,13 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     }
 }
 
-static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14, GALabelGap = -14;
-static const CGFloat GAPreviewStart = GALabelHeight + GALabelGap, GAPreviewEnd = 16, GAPreviewSide = 16;
+static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14, GAPreviewSide = 16;
 static const CGFloat GAPinSize = 10, GAPinGap = 4;
+
+// The preview overlaps the title band by exactly the amount left at the far edge.
+static CGFloat GAPreviewEnd(NSTextAlignment alignment) {
+    return alignment == NSTextAlignmentCenter || alignment == NSTextAlignmentRight ? 16 : 14;
+}
 
 static CGFloat GALabelInset(BOOL vertical) {
     // Optical correction for the vertical title on the right.
@@ -222,7 +226,7 @@ static CGFloat GALabelInset(BOOL vertical) {
 }
 
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical {
-    CGFloat across = GAPreviewStart + depth + GAPreviewEnd;
+    CGFloat across = GALabelHeight + depth;
     return vertical ? NSMakeSize(across, length) : NSMakeSize(length, across);
 }
 
@@ -231,20 +235,20 @@ static CGFloat GALabelInset(BOOL vertical) {
     return NSMakeSize(MAX(1, size.width - padding.width), MAX(1, size.height - padding.height));
 }
 
-+ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical {
++ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical alignment:(NSTextAlignment)alignment {
     // Count both the title and the preview when checking visibility.
-    CGFloat start = MIN(GALabelInset(vertical), GAPreviewStart);
+    CGFloat start = GALabelInset(vertical), end = GAPreviewEnd(alignment);
     if (vertical) {
-        return NSMakeRect(NSMinX(frame) + GAPreviewEnd, NSMinY(frame) + GAPreviewSide,
-                          NSWidth(frame) - GAPreviewEnd - start, NSHeight(frame) - 2 * GAPreviewSide);
+        return NSMakeRect(NSMinX(frame) + end, NSMinY(frame) + GAPreviewSide,
+                          NSWidth(frame) - end - start, NSHeight(frame) - 2 * GAPreviewSide);
     }
     return NSMakeRect(NSMinX(frame) + GAPreviewSide, NSMinY(frame) + start,
-                      NSWidth(frame) - 2 * GAPreviewSide, NSHeight(frame) - start - GAPreviewEnd);
+                      NSWidth(frame) - 2 * GAPreviewSide, NSHeight(frame) - start - end);
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
-            colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin {
+             style:(NSDictionary<NSAttributedStringKey, id> *)style colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin {
     self.representedObject = sample;
     // Reused rows can enter a held comparison before AppKit sets their frame.
     _sampleSize = size;
@@ -264,6 +268,7 @@ static CGFloat GALabelInset(BOOL vertical) {
         row.vertical = vertical;
         row.needsDisplay = YES;
     }
+    _preview.sampleStyle = style;
     _preview.glyphColor = [colors colorForRole:GAPreviewColorGlyph];
     NSSize area = [GAComparisonItem previewAreaForSize:size vertical:vertical];
     CGFloat prefix = pinned ? GAPinSize + GAPinGap : 0;
@@ -296,10 +301,12 @@ static CGFloat GALabelInset(BOOL vertical) {
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, (across - extent) / 2) - _preview.metricStart;
     // Leave room for the native line box even when it exceeds the metric box.
-    CGFloat span = MAX(1, across + GAPreviewEnd - offset);
+    NSParagraphStyle *paragraph = style[NSParagraphStyleAttributeName];
+    CGFloat end = GAPreviewEnd(paragraph.alignment);
+    CGFloat span = MAX(1, across + end - offset);
     _preview.frame = vertical
         ? NSMakeRect(0, GAPreviewSide, span, area.height)
-        : NSMakeRect(GAPreviewSide, GAPreviewStart + offset, area.width, span);
+        : NSMakeRect(GAPreviewSide, GALabelHeight - end + offset, area.width, span);
     _preview.needsDisplay = YES;
 }
 
@@ -322,6 +329,7 @@ static CGFloat GALabelInset(BOOL vertical) {
         // First layer attachment can round a fractional baseline offset.
         _reference.wantsLayer = YES;
         [self.view addSubview:_reference positioned:NSWindowBelow relativeTo:_preview];
+        _reference.sampleStyle = _preview.sampleStyle;
         _reference.glyphColor = _preview.glyphColor;
     }
     // Consecutive Space presses can use different rows without a layout change.

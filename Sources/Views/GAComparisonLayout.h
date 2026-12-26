@@ -40,6 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
                    area:(NSSize)area pointSize:(CGFloat)size;
 @property (nonatomic, readonly) CGFloat metricStart;
 @property (nonatomic, readonly) CGFloat firstLineBaseline;
+@property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *sampleStyle;
 @property (nonatomic, strong) NSColor *glyphColor;
 - (void)refreshGlyphColor:(NSColor *)color;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text;

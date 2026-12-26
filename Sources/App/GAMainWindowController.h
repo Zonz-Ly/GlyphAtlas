@@ -73,25 +73,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - Text layout
 
-@property (nonatomic, readonly) NSTextAlignment textAlignment;
-
-- (void)setTextAlignment:(NSTextAlignment)alignment;
-
 @property (nonatomic, readonly) BOOL verticalWriting;
 
 - (void)setVerticalWriting:(BOOL)vertical;
-
-@property(nonatomic, readonly) BOOL underlined;
-
-- (void)setUnderlined:(BOOL)enabled;
-
-@property(nonatomic, readonly) BOOL struckThrough;
-
-- (void)setStruckThrough:(BOOL)enabled;
-
-@property(nonatomic, readonly) BOOL outlined;
-
-- (void)setOutlined:(BOOL)enabled;
 
 @property(nonatomic, readonly) NSWritingDirection baseWritingDirection;
 

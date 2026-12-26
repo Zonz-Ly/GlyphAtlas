@@ -5,5 +5,6 @@ FOUNDATION_EXPORT NSMenuItem *GAAddVerticalLayoutItem(NSMenu *menu, id target);
 
 @interface GAAppDelegate : NSObject <NSApplicationDelegate>
 - (NSMenu *)viewMenuForContextInView:(NSView *)view;
+- (void)addTextAlignmentToMenu:(NSMenu *)menu forView:(NSView *)view;
 - (NSMenuItem *)savedTextMenuItemForWindow:(NSWindow *)window;
 @end

@@ -8,6 +8,7 @@
 #import "Views/GABoundingBoxView.h"
 #import "Views/GAGlyphInteraction.h"
 #import "Views/GAGlyphList.h"
+#import "Views/GAGlyphTextLayout.h"
 #import "Views/GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -103,6 +104,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
 
 @property (nonatomic, strong) GAComparisonTextView *measure;
+@property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *sampleStyle;
 @property (nonatomic) BOOL fitBeforeShowing;
 @property (nonatomic) CGFloat depth;
 @property (nonatomic) NSSize previewArea;
@@ -135,6 +137,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 @implementation GAComparisonWindowController
 @synthesize sidebarHidden = _sidebarHidden;
+@synthesize textAlignment = _textAlignment, underlined = _underlined, struckThrough = _struckThrough, outlined = _outlined;
+
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
                            menu:(NSMenu *)menu onScreen:(NSScreen *)screen {
     return [self initWithChoices:choices settings:settings menu:menu onScreen:screen duplicating:nil];
@@ -224,6 +228,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _inputText = preview[@"text"] ?: @"";
     _pointSize = 36;
     _measure = [[GAComparisonTextView alloc] initWithTextKit2];
+    [self readTextStyle:preview defaults:defaults];
     _fits = [NSMutableDictionary dictionary];
 
     _sidebar = [GAComparisonSidebar new];
@@ -603,8 +608,16 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     if ([self refreshFileLocationsInRows:self.displaySamples]) [self refreshSourceLabels];
 }
 
+- (NSMutableDictionary *)layoutSettings {
+    return [@{@"vertical":@(self.vertical), @"depth":@(self.depth), @"alignment":@(self.textAlignment),
+              @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),
+              @"outlined":@(self.outlined)} mutableCopy];
+}
+
 - (NSMutableDictionary *)previewSettings {
-    return [@{@"vertical":@(self.vertical), @"depth":@(self.depth), @"text":self.inputText} mutableCopy];
+    NSMutableDictionary *settings = [self layoutSettings];
+    settings[@"text"] = self.inputText;
+    return settings;
 }
 
 - (NSMutableDictionary *)snapshotForName:(NSString *)name {
@@ -621,9 +634,10 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 - (void)saveOpeningSettings {
     NSSize size = self.window.styleMask & NSWindowStyleMaskFullScreen ? self.windowedSize : self.window.frame.size;
-    [NSUserDefaults.standardUserDefaults setObject:@{@"depth":@(self.depth), @"vertical":@(self.vertical),
-        @"windowSize":NSStringFromSize(size), @"sidebarWidth":@(self.currentSidebarWidth)}
-                                            forKey:GAComparisonDefaults];
+    NSMutableDictionary *settings = [self layoutSettings];
+    settings[@"windowSize"] = NSStringFromSize(size);
+    settings[@"sidebarWidth"] = @(self.currentSidebarWidth);
+    [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAComparisonDefaults];
 }
 
 + (void)restoreOpeningSettings {
@@ -1092,7 +1106,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 - (NSRect)contentRectAtPath:(NSIndexPath *)path {
     NSCollectionViewLayoutAttributes *item = [self.flow layoutAttributesForItemAtIndexPath:path];
-    return item ? [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical] : NSZeroRect;
+    return item ? [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical alignment:self.textAlignment] : NSZeroRect;
 }
 
 - (GAComparisonSample *)visibleSelection {
@@ -1189,7 +1203,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSRect rect = self.viewport;
     NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
     for (NSCollectionViewLayoutAttributes *item in [self.flow layoutAttributesForElementsInRect:rect]) {
-        NSRect content = [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical];
+        NSRect content = [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical alignment:self.textAlignment];
         if (NSContainsRect(rect, content)) [rows addIndex:[self oppositeIndex:item.indexPath.item]];
     }
     return rows;
@@ -1594,14 +1608,78 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     return self.depth * 0.6;
 }
 
+- (BOOL)readTextStyle:(NSDictionary *)preview defaults:(NSDictionary *)defaults {
+    _textAlignment = [(preview[@"alignment"] ?: defaults[@"alignment"]) integerValue];
+    _underlined = [(preview[@"underlined"] ?: defaults[@"underlined"]) boolValue];
+    _struckThrough = [(preview[@"struckThrough"] ?: defaults[@"struckThrough"]) boolValue];
+    _outlined = [(preview[@"outlined"] ?: defaults[@"outlined"]) boolValue];
+    return [self updateTextStyle];
+}
+
+// Return whether the shared point size needs to be measured again.
+- (BOOL)updateTextStyle {
+    NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+    paragraph.alignment = self.textAlignment;
+    NSDictionary *style = GAPreviewTextStyle(paragraph, self.underlined, self.struckThrough, self.outlined);
+    if ([style isEqualToDictionary:self.sampleStyle]) return NO;
+    self.sampleStyle = style;
+
+    // Center and right alignment can shift the usage bounds without changing line breaks.
+    // Justification can wrap differently. Legacy .notdef attachments also measure the stroke.
+    NSMutableParagraphStyle *fitParagraph = [NSMutableParagraphStyle new];
+    fitParagraph.alignment = self.textAlignment == NSTextAlignmentJustified ? NSTextAlignmentJustified : NSTextAlignmentLeft;
+    BOOL measureStroke = NO;
+    if (!@available(macOS 15.0, *)) measureStroke = self.outlined;
+    NSDictionary *fitStyle = GAPreviewTextStyle(fitParagraph, NO, NO, measureStroke);
+    if ([fitStyle isEqualToDictionary:self.measure.sampleStyle]) return NO;
+    self.measure.sampleStyle = fitStyle;
+    self.switchFit.measurement = nil;
+    return YES;
+}
+
+- (void)refreshTextStyle {
+    if ([self updateTextStyle]) [self fitText];
+    else [self updateVisibleItemsRefreshingText:YES];
+}
+
+- (void)setTextAlignment:(NSTextAlignment)alignment {
+    if (_textAlignment == alignment) return;
+    _textAlignment = alignment;
+    [self refreshTextStyle];
+}
+
+- (void)setUnderlined:(BOOL)enabled {
+    if (_underlined == enabled) return;
+    _underlined = enabled;
+    [self refreshTextStyle];
+}
+
+- (void)setStruckThrough:(BOOL)enabled {
+    if (_struckThrough == enabled) return;
+    _struckThrough = enabled;
+    [self refreshTextStyle];
+}
+
+- (void)setOutlined:(BOOL)enabled {
+    if (_outlined == enabled) return;
+    _outlined = enabled;
+    [self refreshTextStyle];
+}
+
 - (void)applySavedPreview:(NSDictionary *)preview pin:(GAComparisonSample *)pin {
     NSString *text = preview[@"text"];
     BOOL replaceText = !self.inputEditor.hasMarkedText && ![self.inputText isEqual:text];
     BOOL rotate = self.vertical != [preview[@"vertical"] boolValue];
     BOOL repin = self.pinnedSample != pin;
     CGFloat depth = GAComparisonDepth([preview[@"depth"] doubleValue]);
-    if (!replaceText && !rotate && !repin) {
+    NSDictionary *previousStyle = self.sampleStyle;
+    BOOL refit = [self readTextStyle:preview defaults:nil];
+    if (!replaceText && !rotate && !repin && (!refit || self.depth == depth)) {
+        // A style-only save can require a redraw even when the size stays the same.
+        BOOL sameFrame = round(self.depth) == round(depth);
         [self resizeToDepth:depth];
+        if (refit) [self fitText];
+        else if (sameFrame && previousStyle != self.sampleStyle) [self updateVisibleItemsRefreshingText:YES];
         return;
     }
 
@@ -1633,7 +1711,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         else if (center && center != pin) anchor.position = [self positionForSample:center previousPosition:anchor.position];
     }
     // A pin can reorder identical rows without changing their common size.
-    if (replaceText || removedReference || self.depth != depth) {
+    if (replaceText || removedReference || self.depth != depth || refit) {
         self.depth = depth;
         self.currentFit = nil;
         self.otherDirectionFit = nil;
@@ -1838,7 +1916,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     // AppKit can retain a row at its old index after a move across the viewport.
     if (refresh || item.representedObject != sample) {
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
-                    size:self.flow.itemSize colors:self.previewColors pin:[self pinForSample:sample]];
+                    size:self.flow.itemSize style:self.sampleStyle colors:self.previewColors pin:[self pinForSample:sample]];
         if (self.comparisonSample) [self showReferenceInItem:item];
     }
     [item setDragHidden:!self.pendingLandings && [self.dragSlots containsIndex:index] lifting:NO];

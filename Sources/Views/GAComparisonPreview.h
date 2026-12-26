@@ -15,7 +15,7 @@ typedef NS_ENUM(NSInteger, GAComparisonPin) {
 @interface GAComparisonItem : NSCollectionViewItem
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
           vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
-            colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin;
+             style:(NSDictionary<NSAttributedStringKey, id> *)style colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin;
 - (void)refreshColors:(GAPreviewColors *)colors;
 - (void)setDragHidden:(BOOL)hidden lifting:(BOOL)lifting;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text;
@@ -25,6 +25,6 @@ typedef NS_ENUM(NSInteger, GAComparisonPin) {
 - (void)hideReference;
 + (NSSize)itemSizeForLength:(CGFloat)length depth:(CGFloat)depth vertical:(BOOL)vertical;
 + (NSSize)previewAreaForSize:(NSSize)size vertical:(BOOL)vertical;
-+ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical;
++ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical alignment:(NSTextAlignment)alignment;
 @end
 NS_ASSUME_NONNULL_END

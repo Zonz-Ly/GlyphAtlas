@@ -66,6 +66,7 @@ typedef struct {
     NSFont *_font;
     NSSize _horizontalMetrics, _verticalMetrics;
     __weak NSString *_measuredText;
+    NSDictionary *_measuredStyle;
     CGFloat _measuredLength;
     BOOL _measuredVertical;
     GAComparisonMeasure _measurements[GAComparisonMeasureCount];
@@ -273,13 +274,13 @@ typedef struct {
     return NSMakeSize(metrics->width * font.pointSize, metrics->height * font.pointSize);
 }
 
-- (BOOL)hasMeasurementsForText:(NSString *)text vertical:(BOOL)vertical length:(CGFloat)length {
-    return _measuredText == text && _measuredVertical == vertical && _measuredLength == length;
+- (BOOL)hasMeasurementsForText:(NSString *)text style:(NSDictionary *)style vertical:(BOOL)vertical length:(CGFloat)length {
+    return _measuredText == text && _measuredStyle == style && _measuredVertical == vertical && _measuredLength == length;
 }
 
-- (BOOL)getMeasuredBounds:(NSSize *)bounds text:(NSString *)text vertical:(BOOL)vertical
+- (BOOL)getMeasuredBounds:(NSSize *)bounds text:(NSString *)text style:(NSDictionary *)style vertical:(BOOL)vertical
                    length:(CGFloat)length pointSize:(CGFloat)size {
-    if (![self hasMeasurementsForText:text vertical:vertical length:length]) return NO;
+    if (![self hasMeasurementsForText:text style:style vertical:vertical length:length]) return NO;
     for (NSUInteger i = 0; i < MIN(_nextMeasurement, GAComparisonMeasureCount); i++) {
         if (_measurements[i].size != size) continue;
         *bounds = _measurements[i].bounds;
@@ -302,18 +303,20 @@ typedef struct {
             pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view {
     CGFloat length = vertical ? area.height : area.width;
     if (!text.length) text = self.choice.title;
+    NSDictionary *style = view.sampleStyle;
     NSSize bounds;
-    if ([self getMeasuredBounds:&bounds text:text vertical:vertical length:length pointSize:size]) return bounds;
+    if ([self getMeasuredBounds:&bounds text:text style:style vertical:vertical length:length pointSize:size]) return bounds;
     GAComparisonSample *other = [view measuredRowForSample:self];
     BOOL reuse = other != self &&
-        [other getMeasuredBounds:&bounds text:text vertical:vertical length:length pointSize:size] &&
+        [other getMeasuredBounds:&bounds text:text style:style vertical:vertical length:length pointSize:size] &&
         [self canReuseMeasurementsFrom:other vertical:vertical pointSize:size];
     if (!reuse) {
         CGFloat height = [view layoutSample:self text:text vertical:vertical area:area pointSize:size];
         bounds = NSMakeSize(NSWidth(view.textLayoutManager.usageBoundsForTextContainer), height);
     }
-    if (![self hasMeasurementsForText:text vertical:vertical length:length]) {
+    if (![self hasMeasurementsForText:text style:style vertical:vertical length:length]) {
         _measuredText = text;
+        _measuredStyle = style;
         _measuredVertical = vertical;
         _measuredLength = length;
         _nextMeasurement = 0;
@@ -389,8 +392,11 @@ typedef struct {
     NSFont *font = [sample fontAtSize:size];
     [self setVertical:vertical length:vertical ? area.height : area.width];
     [_sourceIndices removeAllObjects];
+    NSMutableDictionary *attributes = [self.sampleStyle mutableCopy];
+    attributes[NSFontAttributeName] = font;
+    attributes[NSForegroundColorAttributeName] = self.glyphColor;
     GALineBaselines baselines = GALayoutFontSample(self, text.length ? text : sample.choice.title,
-        font, self.glyphColor, _sourceIndices);
+        attributes, _sourceIndices);
     NSSize metrics = [sample metricsForFont:font vertical:vertical];
     _firstLineBaseline = baselines.first;
     _metricStart = baselines.first - metrics.width;

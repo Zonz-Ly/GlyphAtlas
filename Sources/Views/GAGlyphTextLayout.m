@@ -1,5 +1,4 @@
 #import "GAGlyphTextLayout.h"
-#import "GAInput.h"
 #import "Font/GAGlyphModels.h"
 #import "Font/GAUnicode.h"
 #import "Font/GASourceRanges.h"
@@ -631,10 +630,20 @@ NSArray<GAGlyphLayoutRun *> *GALayoutGlyphRuns(NSTextView *view, NSMutableAttrib
     return GAMapDisplayRunsToSource(runs, indices, atomic, text);
 }
 
-GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
+NSMutableDictionary<NSAttributedStringKey, id> *GAPreviewTextStyle(
+    NSParagraphStyle *paragraph, BOOL underlined, BOOL struckThrough, BOOL outlined) {
+    NSMutableDictionary *style = [NSMutableDictionary dictionaryWithObject:paragraph forKey:NSParagraphStyleAttributeName];
+    if (underlined) style[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
+    if (struckThrough) style[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+    if (outlined) style[NSStrokeWidthAttributeName] = @3;
+    return style;
+}
+
+GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text,
+    NSDictionary<NSAttributedStringKey, id> *attributes,
     NSMutableArray<NSNumber *> *sourceIndices) {
+    NSFont *font = attributes[NSFontAttributeName];
     // TextKit sizes the final empty paragraph using the typing font.
-    NSDictionary *attributes = GAInputTextAttributes(font, color);
     view.typingAttributes = attributes;
     NSMutableAttributedString *display = [[NSMutableAttributedString alloc] initWithString:text attributes:attributes];
     BOOL vertical = view.layoutOrientation == NSTextLayoutOrientationVertical;

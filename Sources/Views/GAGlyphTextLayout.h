@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Both previews use the same native TextKit 2 runs, including repaired .notdef glyphs.
 FOUNDATION_EXPORT void GAConfigureGlyphTextView(NSTextView *view);
+FOUNDATION_EXPORT NSMutableDictionary<NSAttributedStringKey, id> *GAPreviewTextStyle(
+    NSParagraphStyle *paragraph, BOOL underlined, BOOL struckThrough, BOOL outlined);
 FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 
 /// Look up a line with a fragment-relative UTF-16 offset, excluding a trailing empty line.
@@ -33,7 +35,8 @@ FOUNDATION_EXPORT NSUInteger GADisplayIndexAtPoint(NSTextView *view, NSPoint poi
 
 /// Comparisons need only baselines while measuring. Visible previews also track source positions.
 typedef struct { CGFloat first, last; } GALineBaselines;
-FOUNDATION_EXPORT GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text, NSFont *font, NSColor *color,
+FOUNDATION_EXPORT GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text,
+    NSDictionary<NSAttributedStringKey, id> *attributes,
     NSMutableArray<NSNumber *> * _Nullable sourceIndices);
 FOUNDATION_EXPORT NSUInteger GAFontSampleIndexAtPoint(NSTextView *view, NSPoint point,
     NSArray<NSNumber *> *sourceIndices, NSString *text);

@@ -624,14 +624,9 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     paragraph.lineHeightMultiple = self.lineHeightMultiple;
     self.displayForegroundColor =
         GAResolvedColor([self.previewColors colorForRole:GAPreviewColorGlyph], self.effectiveAppearance);
-    NSMutableDictionary<NSAttributedStringKey, id> *attributes = [@{
-        NSFontAttributeName : font,
-        NSForegroundColorAttributeName : self.displayForegroundColor,
-        NSParagraphStyleAttributeName : paragraph,
-    } mutableCopy];
-    if (self.underlined) attributes[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
-    if (self.struckThrough) attributes[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
-    if (self.outlined) attributes[NSStrokeWidthAttributeName] = @3;
+    NSMutableDictionary *attributes = GAPreviewTextStyle(paragraph, self.underlined, self.struckThrough, self.outlined);
+    attributes[NSFontAttributeName] = font;
+    attributes[NSForegroundColorAttributeName] = self.displayForegroundColor;
     if (self.typesettingLanguage.length)
         attributes[(__bridge NSString *)kCTLanguageAttributeName] = self.typesettingLanguage;
 
