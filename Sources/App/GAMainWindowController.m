@@ -3251,7 +3251,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.historyResolutions = nil;
     [self.sidebarViewController clearGroupsForFontChange:NO];
     [self.detailViewController setVariant:nil];
-    [self.detailViewController setMultiText:@"" groups:@[]];
+    [self.detailViewController setMultiText:@"" sources:@[]];
     [self restoreDuplicatePosition];
 }
 
@@ -3307,12 +3307,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
                              cancelled);
     if (!display)
         return;
-    GAScanDisplaySnapshot *snapshot = GABuildScanDisplaySnapshot(text, display, cancelled);
-    if (!snapshot || cancelled())
-        return;
-    snapshot.selections = selections;
-    snapshot.multiGroups = GAApplyDisplaySelections(snapshot.multiGroups, displaySelections, self.workerFontDocument, cancelled);
-    if (!snapshot.multiGroups) return;
+    GAScanDisplaySnapshot *snapshot = [[GAScanDisplaySnapshot alloc] initWithText:text display:display
+        selections:selections displaySelections:displaySelections cancelled:cancelled];
+    if (!snapshot || cancelled()) return;
 
     dispatch_async(dispatch_get_main_queue(), ^{
         [self applyScanSnapshot:snapshot generation:generation];
@@ -3349,7 +3346,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         }
     }
     if (!candidates.count) return NO;
-    [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+    [self.detailViewController setMultiText:snapshot.text sources:snapshot.multiSources];
     // Native readback cannot select a multi-GID sequence or a missing glyph.
     if (!hasSingleGlyphCandidate) return YES;
     GAGlyphLayoutRun *hit = [self.detailViewController singleMultiGlyphForSuffixOfRange:extent];
@@ -3405,7 +3402,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [gallery performSelectionChange:publishRows];
     else publishRows();
     if (!didSetMultiText)
-        [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+        [self.detailViewController setMultiText:snapshot.text sources:snapshot.multiSources];
     [self restoreDuplicatePosition];
     GAPendingNavigation *pending = self.pendingNavigation;
     self.pendingNavigation = nil;

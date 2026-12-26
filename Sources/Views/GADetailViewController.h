@@ -3,7 +3,7 @@
 #import "GAAppKit.h"
 #import "GAPreviewColors.h"
 
-@class GAGlyphLayoutRun;
+@class GAGlyphLayoutRun, GAMultiGlyphSource;
 
 NS_ASSUME_NONNULL_BEGIN
 @class GABoundingBoxView;
@@ -47,7 +47,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)revealAllGlyphID:(NSNumber *)glyphID quick:(BOOL)quick;
 - (void)setAllGlyphVisibleIDs:(nullable NSIndexSet *)glyphIDs;
 - (BOOL)containsAllGlyphAtWindowPoint:(NSPoint)point;
-- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
+- (void)setMultiText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources;
 /// Single nonmissing native glyph covering a suffix of the range, even in a hidden preview.
 - (nullable GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range;

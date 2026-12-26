@@ -553,9 +553,9 @@
     GAScrollToProposedBounds(self.multiScrollView, bounds);
 }
 
-- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups {
+- (void)setMultiText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
-    [self.multiView setText:text groups:groups];
+    [self.multiView setText:text sources:sources];
     [self restoreMultiScrollOrigin:origin];
 }
 

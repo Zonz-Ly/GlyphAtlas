@@ -1,7 +1,7 @@
 #import <AppKit/AppKit.h>
 #import "GAGlyphHitMapping.h"
 
-@class GACharacterGroup, GAFontBox;
+@class GAFontBox;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -11,7 +11,7 @@ FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextL
 
 /// Multi-character display construction, including explicit glyph choices.
 FOUNDATION_EXPORT CGGlyph GAGlyphForCharacter(unichar character, NSFont *font);
-FOUNDATION_EXPORT BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *text);
+FOUNDATION_EXPORT BOOL GAIsStandaloneVariationSelector(NSString *text, NSUInteger index);
 FOUNDATION_EXPORT void GASeedSourceIndices(NSMutableArray<NSNumber *> * _Nullable indices, NSUInteger length);
 FOUNDATION_EXPORT void GASetFixedGlyphs(NSMutableAttributedString *display, NSMutableArray<NSNumber *> *indices,
     NSRange range, NSArray<NSNumber *> *glyphIDs, NSString *base,

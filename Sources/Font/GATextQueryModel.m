@@ -443,66 +443,78 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
 
 #pragma mark - Preview projection
 
-@implementation GAScanDisplaySnapshot
+@implementation GAMultiGlyphSource
+
+- (instancetype)initWithText:(NSString *)text range:(NSRange)range
+                    glyphIDs:(NSArray<NSNumber *> *)glyphIDs origin:(GAMultiGlyphOrigin)origin {
+    self = [super init];
+    if (self) {
+        _range = range;
+        _text = [text copy];
+        _glyphIDs = [glyphIDs copy];
+        _origin = origin;
+    }
+    return self;
+}
+
+- (BOOL)isEqual:(id)object {
+    if (object == self) return YES;
+    if (![object isKindOfClass:GAMultiGlyphSource.class]) return NO;
+    GAMultiGlyphSource *source = object;
+    return _origin == source.origin && NSEqualRanges(_range, source.range) &&
+        [_text isEqualToString:source.text] &&
+        [(_glyphIDs ?: @[]) isEqualToArray:(source.glyphIDs ?: @[])];
+}
+
+- (NSUInteger)hash {
+    return _range.location ^ _range.length ^ _origin ^ _glyphIDs.count;
+}
+
 @end
 
-/// The native preview keeps the original text and nominal source components.
-/// Only browsing-only combinations are excluded; missing glyphs remain present.
-GAScanDisplaySnapshot *GABuildScanDisplaySnapshot(NSString *text,
-    NSArray<GACharacterGroup *> *groups, BOOL (^cancelled)(void)) {
-    NSMutableArray<GACharacterGroup *> *multiGroups = [NSMutableArray array];
-    for (GACharacterGroup *group in groups) {
+@implementation GAScanDisplaySnapshot
+
+- (instancetype)initWithText:(NSString *)text display:(NSArray<GACharacterGroup *> *)display
+                  selections:(NSArray<GAGlyphSelectionRun *> *)selections
+           displaySelections:(NSArray<GAGlyphSelectionRun *> *)displaySelections
+                   cancelled:(BOOL (^)(void))cancelled {
+    self = [super init];
+    if (!self) return nil;
+    _text = [text copy];
+    _display = display;
+    _selections = [selections copy];
+
+    // Display-only choices replace whole nominal sources, leaving the sidebar untouched.
+    NSMutableIndexSet *covered = displaySelections.count ? [NSMutableIndexSet indexSet] : nil;
+    for (GAGlyphSelectionRun *run in displaySelections) {
+        if (cancelled && cancelled()) return nil;
+        [covered addIndexesInRange:run.range];
+    }
+    NSMutableArray<GAMultiGlyphSource *> *sources = [NSMutableArray arrayWithCapacity:display.count];
+    for (GACharacterGroup *group in display) {
         if (cancelled && cancelled()) return nil;
         if (group.insertedLigature) continue;
         NSRange range = group.textRange;
-        if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) continue;
-        GAGlyphVariant *base = group.variants.firstObject;
-        GAGlyphVariant *layoutBase = [[GAGlyphVariant alloc] init];
-        layoutBase.fontBox = base.fontBox;
-        layoutBase.glyphIDs = base.glyphIDs;
-        GACharacterGroup *display = [[GACharacterGroup alloc] init];
-        display.text = [text substringWithRange:range];
-        display.textRange = range;
-        display.variants = @[layoutBase];
-        display.seeded = group.seeded;
-        [multiGroups addObject:display];
+        if (!range.length || range.location >= text.length || range.length > text.length - range.location ||
+            [covered intersectsIndexesInRange:range]) continue;
+        // A literal choice can retain the spelling of the original selection.
+        NSString *original = group.seeded ? [text substringWithRange:range] : group.text;
+        [sources addObject:[[GAMultiGlyphSource alloc] initWithText:original range:range
+            glyphIDs:group.variants.firstObject.glyphIDs origin:group.seeded ? GAMultiGlyphLiteral : GAMultiGlyphNative]];
     }
-    GAScanDisplaySnapshot *snapshot = [[GAScanDisplaySnapshot alloc] init];
-    snapshot.display = groups;
-    snapshot.text = text;
-    snapshot.multiGroups = multiGroups;
-    return snapshot;
+    for (GAGlyphSelectionRun *run in displaySelections) {
+        if (cancelled && cancelled()) return nil;
+        [sources addObject:[[GAMultiGlyphSource alloc] initWithText:run.selection.sourceText range:run.range
+            glyphIDs:run.selection.glyphIDs origin:GAMultiGlyphExplicit]];
+    }
+    if (displaySelections.count) {
+        [sources sortUsingComparator:^NSComparisonResult(GAMultiGlyphSource *a, GAMultiGlyphSource *b) {
+            return a.range.location < b.range.location ? NSOrderedAscending :
+                a.range.location > b.range.location ? NSOrderedDescending : NSOrderedSame;
+        }];
+    }
+    _multiSources = sources.copy;
+    return self;
 }
 
-NSArray<GACharacterGroup *> *GAApplyDisplaySelections(NSArray<GACharacterGroup *> *groups,
-    NSArray<GAGlyphSelectionRun *> *selections, GAFontDocument *document, BOOL (^cancelled)(void)) {
-    if (!selections.count) return groups;
-    NSMutableIndexSet *selectedSources = [NSMutableIndexSet indexSet];
-    for (GAGlyphSelectionRun *run in selections) {
-        if (cancelled && cancelled()) return nil;
-        [selectedSources addIndexesInRange:run.range];
-    }
-    NSMutableArray<GACharacterGroup *> *display = [NSMutableArray array];
-    for (GACharacterGroup *group in groups) {
-        if (cancelled && cancelled()) return nil;
-        if (![selectedSources intersectsIndexesInRange:group.textRange]) [display addObject:group];
-    }
-    for (GAGlyphSelectionRun *run in selections) {
-        if (cancelled && cancelled()) return nil;
-        GAGlyphVariant *variant = [GAGlyphVariant new];
-        variant.fontBox = document.fontBox;
-        variant.glyphIDs = run.selection.glyphIDs;
-        variant.base = YES;
-        GACharacterGroup *group = [GACharacterGroup new];
-        group.text = run.selection.sourceText;
-        group.textRange = run.range;
-        group.seeded = YES;
-        group.variants = @[variant];
-        [display addObject:group];
-    }
-    [display sortUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
-        return a.textRange.location < b.textRange.location ? NSOrderedAscending :
-            a.textRange.location > b.textRange.location ? NSOrderedDescending : NSOrderedSame;
-    }];
-    return display;
-}
+@end

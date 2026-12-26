@@ -459,16 +459,10 @@ static NSRegularExpression *GAVariationSelectors(void) {
     return selectors;
 }
 
-/// TextKit silently ignores a lone variation selector instead of producing a
-/// foreign run. The query already identifies its missing nominal glyph.
-BOOL GAGroupNeedsFixedGlyphDisplay(GACharacterGroup *group, NSString *text) {
-    if (group.seeded) return YES;
-    if (![group.variants.firstObject.glyphIDs containsObject:@0] ||
-        group.textRange.location >= text.length) return NO;
-    NSString *cluster = [text substringWithRange:
-        [text rangeOfComposedCharacterSequenceAtIndex:group.textRange.location]];
-    NSRange range = NSMakeRange(0, cluster.length);
-    return NSEqualRanges([GAVariationSelectors() rangeOfFirstMatchInString:cluster options:0 range:range], range);
+/// TextKit silently ignores a standalone variation selector without producing a foreign run.
+BOOL GAIsStandaloneVariationSelector(NSString *text, NSUInteger index) {
+    NSRange range = [text rangeOfComposedCharacterSequenceAtIndex:index];
+    return NSEqualRanges([GAVariationSelectors() rangeOfFirstMatchInString:text options:0 range:range], range);
 }
 
 #pragma mark - Native fallback repair

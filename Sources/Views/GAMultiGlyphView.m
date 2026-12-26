@@ -6,6 +6,7 @@
 #import "GAScrollSupport.h"
 #import "GABoundingBoxView.h"
 #import "Font/GAFontFeatures.h"
+#import "Font/GATextQueryModel.h"
 #import <CoreText/CoreText.h>
 #import <CoreText/SFNTLayoutTypes.h>
 #import <math.h>
@@ -210,25 +211,6 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     return NSOrderedSame;
 }
 
-#pragma mark - Display copy
-
-/// Only these group fields affect the native display copy and source mapping.
-/// Copy their values so in-place changes cannot make an old snapshot appear equal.
-static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
-    NSMutableArray *identity = [NSMutableArray arrayWithCapacity:groups.count * 7];
-    for (GACharacterGroup *group in groups) {
-        NSRange range = group.textRange;
-        [identity addObject:@(range.location)];
-        [identity addObject:@(range.length)];
-        [identity addObject:group.text.copy ?: @""];
-        [identity addObject:@(group.seeded)];
-        [identity addObject:@(group.variants.firstObject.base)];
-        [identity addObject:@(group.insertedLigature)];
-        [identity addObject:group.variants.firstObject.glyphIDs.copy ?: @[]];
-    }
-    return identity;
-}
-
 #pragma mark - View
 
 @interface GAMultiGlyphView () <GAPrimaryClickOwner>
@@ -238,8 +220,8 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
 @property (nonatomic, strong) GAMultiTextView *textView;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSArray<NSNumber *> *displaySourceIndices;
-@property(nonatomic, copy) NSArray *displayGroupIdentity;
-@property (nonatomic, copy, readonly) NSArray<GACharacterGroup *> *groups;
+@property(nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *sources;
+@property(nonatomic, copy, readonly) NSArray<NSValue *> *atomicRanges;
 @property(nonatomic, copy) NSArray<GAGlyphLayoutRun *> *glyphHits;
 @property (nonatomic) NSSize pageContentSize;
 @property(nonatomic) CGFloat naturalFirstBaseline;
@@ -328,14 +310,17 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
     [self rebuildLayout];
 }
 
-- (void)setText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups {
-    NSArray *identity = GAMultiGroupIdentity(groups);
-    BOOL unchanged = [_text isEqualToString:text] &&
-        [self.displayGroupIdentity isEqualToArray:identity];
+- (void)setText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources {
+    if ([_text isEqualToString:text] && [_sources isEqualToArray:sources]) return;
     _text = [text copy];
-    _groups = [groups copy] ?: @[];
-    self.displayGroupIdentity = identity;
-    if (!unchanged) [self rebuildLayout];
+    _sources = [sources copy];
+    NSMutableArray<NSValue *> *atomic = [NSMutableArray array];
+    for (GAMultiGlyphSource *source in sources) {
+        if (source.origin != GAMultiGlyphNative || [source.glyphIDs containsObject:@0])
+            [atomic addObject:[NSValue valueWithRange:source.range]];
+    }
+    _atomicRanges = atomic.copy;
+    [self rebuildLayout];
 }
 
 - (void)setSideInsetFraction:(CGFloat)sideInsetFraction {
@@ -599,13 +584,10 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
     return self.sourceGlyphFont;
 }
 
-// The caller excludes explicit seeds and inserted ligature groups.
-- (nullable NSNumber *)verticalQuoteGlyphForGroup:(GACharacterGroup *)group
-                                             font:(NSFont *)font {
-    if (!self.vertical || group.text.length != 1) {
-        return nil;
-    }
-    unichar quote = [group.text characterAtIndex:0];
+- (nullable NSNumber *)verticalQuoteGlyphForSource:(GAMultiGlyphSource *)source
+                                              font:(NSFont *)font {
+    if (!self.vertical || source.text.length != 1) return nil;
+    unichar quote = [source.text characterAtIndex:0];
     BOOL opening = quote == 0x2018 || quote == 0x201C;
     BOOL closing = quote == 0x2019 || quote == 0x201D;
     if (!opening && !closing) {
@@ -620,8 +602,7 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
         if ((type && type.integerValue == kVerticalSubstitutionType && selector.integerValue == kSubstituteVerticalFormsOffSelector) ||
             (([tag isEqualToString:@"vert"] || [tag isEqualToString:@"vrt2"]) && value && !value.boolValue)) return nil;
     }
-    GAGlyphVariant *variant = group.variants.firstObject;
-    NSNumber *baseGlyph = variant.glyphIDs.firstObject;
+    NSNumber *baseGlyph = source.glyphIDs.firstObject;
     if (baseGlyph.unsignedShortValue == 0) {
         return nil;
     }
@@ -643,18 +624,8 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
     return vertical;
 }
 
-- (BOOL)groupHasVisibleRange:(GACharacterGroup *)group inLength:(NSUInteger)length {
-    if (group.insertedLigature) {
-        return NO;
-    }
-    NSRange range = group.textRange;
-    return range.location != NSNotFound && range.length > 0 &&
-           NSMaxRange(range) <= length;
-}
-
 - (NSMutableAttributedString *)displayAttributedStringForFont:(NSFont *)font
-                                                sourceIndices:(NSMutableArray<NSNumber *> *)sourceIndices
-                                               hasFixedGroups:(BOOL)hasFixedGroups {
+                                                sourceIndices:(NSMutableArray<NSNumber *> *)sourceIndices {
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
     paragraph.alignment = self.textAlignment;
     paragraph.baseWritingDirection = self.baseWritingDirection;
@@ -675,42 +646,26 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
     NSMutableAttributedString *display =
         [[NSMutableAttributedString alloc] initWithString:self.text attributes:attributes];
     GASeedSourceIndices(sourceIndices, self.text.length);
-    if (!self.vertical && !hasFixedGroups) return display;
+    if (!self.vertical && !self.atomicRanges.count) return display;
 
-    // Descending replacements leave earlier source ranges valid even when a
-    // multiple substitution expands one source character into several glyphs.
-    NSArray *ordered = [self.groups
-        sortedArrayUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
-          return a.textRange.location > b.textRange.location   ? NSOrderedAscending
-                 : a.textRange.location < b.textRange.location ? NSOrderedDescending
-                                                               : NSOrderedSame;
-        }];
-    BOOL horizontal = !self.vertical;
+    // Sources are ordered. Replace from the end so expansions leave earlier ranges valid.
     NSDictionary *sourceGlyphAttributes = nil;
-    for (GACharacterGroup *group in ordered) {
-        BOOL fixed = GAGroupNeedsFixedGlyphDisplay(group, self.text);
-        if (horizontal && !fixed) continue;
-        if (![self groupHasVisibleRange:group inLength:self.text.length]) {
-            continue;
-        }
-        GAGlyphVariant *variant = group.variants.firstObject;
-        if (variant.glyphIDs.count == 0) {
-            continue;
-        }
-        NSArray<NSNumber *> *glyphIDs = variant.glyphIDs;
-        NSString *base = [self.text substringWithRange:group.textRange];
-        if (fixed) {
-            if (glyphIDs.count > 1)
-                base = [base substringWithRange:[base rangeOfComposedCharacterSequenceAtIndex:0]];
-        } else {
-            NSNumber *vertical = [self verticalQuoteGlyphForGroup:group font:font];
-            if (!vertical)
-                continue;
+    for (GAMultiGlyphSource *source in self.sources.reverseObjectEnumerator) {
+        NSArray<NSNumber *> *glyphIDs = source.glyphIDs;
+        if (!glyphIDs.count) continue;
+        NSRange range = source.range;
+        BOOL fixed = source.origin != GAMultiGlyphNative ||
+            ([glyphIDs containsObject:@0] && GAIsStandaloneVariationSelector(self.text, range.location));
+        if (!fixed) {
+            NSNumber *vertical = [self verticalQuoteGlyphForSource:source font:font];
+            if (!vertical) continue;
             glyphIDs = @[vertical];
         }
-        // Only display-only base selections retain the base flag in multiGroups.
+        NSString *base = [self.text substringWithRange:range];
+        if (glyphIDs.count > 1)
+            base = [base substringWithRange:[base rangeOfComposedCharacterSequenceAtIndex:0]];
         NSDictionary *glyphAttributes = attributes;
-        if (fixed && variant.isBase) {
+        if (source.origin == GAMultiGlyphExplicit) {
             if (!sourceGlyphAttributes) {
                 NSMutableDictionary *sourceAttributes = [attributes mutableCopy];
                 sourceAttributes[NSFontAttributeName] = [self fontForExplicitSourceGlyph:font];
@@ -718,7 +673,7 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
             }
             glyphAttributes = sourceGlyphAttributes;
         }
-        GASetFixedGlyphs(display, sourceIndices, group.textRange, glyphIDs, base,
+        GASetFixedGlyphs(display, sourceIndices, range, glyphIDs, base,
                          glyphAttributes, self.vertical, self.document.fontBox);
     }
     return display;
@@ -825,21 +780,10 @@ static NSArray *GAMultiGroupIdentity(NSArray<GACharacterGroup *> *groups) {
         ? NSTextLayoutOrientationVertical
         : NSTextLayoutOrientationHorizontal];
     self.textView.textContainer.containerSize = NSMakeSize(lineLength, 0);
-    NSMutableArray *atomic = [NSMutableArray array];
-    BOOL hasFixedGroups = NO;
-    for (GACharacterGroup *group in self.groups) {
-        BOOL fixed = GAGroupNeedsFixedGlyphDisplay(group, self.text);
-        hasFixedGroups = hasFixedGroups || fixed;
-        if (fixed || [group.variants.firstObject.glyphIDs containsObject:@0])
-            [atomic addObject:[NSValue valueWithRange:group.textRange]];
-    }
-
     NSMutableArray<NSNumber *> *sourceIndices = [NSMutableArray arrayWithCapacity:self.text.length];
-    NSMutableAttributedString *display = [self displayAttributedStringForFont:font
-                                                               sourceIndices:sourceIndices
-                                                              hasFixedGroups:hasFixedGroups];
+    NSMutableAttributedString *display = [self displayAttributedStringForFont:font sourceIndices:sourceIndices];
     NSArray *result = GALayoutGlyphRuns(self.textView, display, font, self.document.fontBox,
-        sourceIndices, atomic, self.text, sourceRange);
+        sourceIndices, self.atomicRanges, self.text, sourceRange);
     if (displayIndices) *displayIndices = sourceIndices;
     return result;
 }
