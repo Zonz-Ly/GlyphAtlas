@@ -13,6 +13,7 @@
 
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
+static const NSSize GADefaultCollectionWindowSize = {750, 500};
 static const CGFloat GADefaultPreviewDepth = 72;
 
 typedef struct {
@@ -48,6 +49,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) NSSplitViewController *split;
 @property (nonatomic, strong) GAComparisonSidebar *sidebar;
 @property (nonatomic) CGFloat sidebarWidth;
+@property (nonatomic) NSSize windowedSize;
 @property (nonatomic) BOOL sidebarTransition;
 @property (nonatomic, copy) dispatch_block_t pendingNaming;
 
@@ -130,20 +132,29 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     GAFontCollection *collection = settings[@"savedCollection"];
     NSDictionary *preview = collection.snapshot ?: settings;
     BOOL vertical = [(preview[@"vertical"] ?: defaults[@"vertical"]) boolValue];
-    // Lay out at the final line length before trimming the stacking axis.
     NSWindow *previous = source.window ?: GAFrontComparisonWindow(display);
-    NSSize size = source ? previous.frame.size : (vertical ? NSMakeSize(1000, 750) : NSMakeSize(750, 1000));
-    BOOL hidden = source ? source.sidebarHidden : ![defaults[@"showSidebar"] boolValue];
+    // Open saved collections and blank windows with the sidebar. A file batch
+    // may resolve to just one face, so its count cannot identify Current Font.
+    BOOL hidden = source ? source.sidebarHidden : choices.count && !collection;
+    BOOL fitToFonts = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
     CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
     width = MIN(GAMaximumSidebarWidth, MAX(GAMinimumSidebarWidth, width));
-    CGFloat extra = hidden ? 0 : width + 1;
-    if (!source) size.width += extra;
+    NSSize size;
+    if (source) size = previous.frame.size;
+    else if (fitToFonts) {
+        // Only a vertical stack measures its width from the preview columns.
+        size = vertical ? NSMakeSize(1000 + (hidden ? 0 : width + 1), 750) : NSMakeSize(750, 1000);
+    } else {
+        size = defaults[@"windowSize"] ? NSSizeFromString(defaults[@"windowSize"]) : GADefaultCollectionWindowSize;
+    }
+    if (!hidden) size.width = MAX(size.width, GAMinimumSidebarWidth + 1 + GAMinimumPreviewDimension);
     display = display ?: previous.screen ?: NSScreen.mainScreen;
     NSRect screen = display.visibleFrame;
     if (!NSIsEmptyRect(screen)) {
         size.width = MIN(size.width, NSWidth(screen));
         size.height = MIN(size.height, NSHeight(screen));
     }
+    if (!hidden) width = MIN(width, MAX(GAMinimumSidebarWidth, size.width - 1 - GAMinimumPreviewDimension));
     NSRect frame = {NSZeroPoint, size};
     GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentSize:size
         draggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType, NSPasteboardTypeString]];
@@ -251,12 +262,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [self updateDirection];
     // A batch that reaches the cap even at minimum depth can keep yielding
     // during measurement. Smaller batches need the final fit before display.
-    CGFloat limit = vertical ? MIN(1000, size.width) : size.height;
+    CGFloat extra = hidden ? 0 : width + 1;
+    CGFloat limit = vertical ? size.width - extra : size.height;
     // Balance the toolbar with equal space below the rows at opening only.
     CGFloat toolbarHeight = NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
     CGFloat stackInsets = vertical || !hidden ? 0 : 2 * toolbarHeight;
     CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
-    _sizingOpeningBatch = !source && minimum * choices.count + stackInsets < limit;
+    _sizingOpeningBatch = fitToFonts && minimum * choices.count + stackInsets < limit;
     if (source) [self duplicateRowsFrom:source];
     else [self openSamples:[GAComparisonSample samplesForChoices:choices] savedCollection:collection restorePin:YES];
     if (_sizingOpeningBatch) {
@@ -483,7 +495,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
             NSLocalizedString(@"%@ (%lu)", @"First font and item count of an unnamed collection"),
             samples.firstObject.choice.title, (unsigned long)samples.count];
     }
-    self.window.title = title ?: NSLocalizedString(@"Font Comparison", @"Comparison window");
+    self.window.title = title ?: NSLocalizedString(@"Collections", @"Font collection window");
 }
 
 - (GAFontCollection *)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot {
@@ -563,8 +575,9 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (void)saveOpeningSettings {
+    NSSize size = self.window.styleMask & NSWindowStyleMaskFullScreen ? self.windowedSize : self.window.frame.size;
     [NSUserDefaults.standardUserDefaults setObject:@{@"depth":@(self.depth), @"vertical":@(self.vertical),
-        @"showSidebar":@(!self.sidebarHidden), @"sidebarWidth":@(self.currentSidebarWidth)}
+        @"windowSize":NSStringFromSize(size), @"sidebarWidth":@(self.currentSidebarWidth)}
                                             forKey:GAComparisonDefaults];
 }
 
@@ -1506,6 +1519,10 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     BOOL overlap = clip && !self.pinnedSample &&
         NSMinY([clip constrainBoundsRect:clip.bounds]) - NSMinY(GAScrollPositionLimits(self.scroll)) > 0.5;
     GASetToolbarSeparatorStyle(self.window, overlap ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
+}
+
+- (void)windowWillEnterFullScreen:(NSNotification *)notification {
+    self.windowedSize = self.window.frame.size;
 }
 
 - (void)windowDidResize:(NSNotification *)notification {

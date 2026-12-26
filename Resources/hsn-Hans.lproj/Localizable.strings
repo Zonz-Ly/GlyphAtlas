@@ -35,7 +35,8 @@
 "Untitled Font" = "冇取名字的字体";
 "Import from Font Book" = "从字体册导入";
 "Import All" = "咸导入";
-"Font Comparison" = "比较字体";
+"Open Collection Window" = "打开字体集窗口";
+"New Collection Window" = "新字体集窗口";
 "Current Font" = "当前字体";
 "Pin" = "固定";
 "Unpin" = "取消固定";

@@ -35,7 +35,8 @@
 "Untitled Font" = "Tipo de letra sin título";
 "Import from Font Book" = "Importar desde el Catálogo Tipográfico";
 "Import All" = "Importar todo";
-"Font Comparison" = "Comparar tipos de letra";
+"Open Collection Window" = "Abrir ventana de colecciones";
+"New Collection Window" = "Nueva ventana de colecciones";
 "Current Font" = "Tipo de letra actual";
 "Pin" = "Fijar";
 "Unpin" = "Desfijar";

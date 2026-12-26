@@ -35,7 +35,8 @@
 "Untitled Font" = "خط بلا عنوان";
 "Import from Font Book" = "استيراد من دفتر الخطوط";
 "Import All" = "استيراد الكل";
-"Font Comparison" = "مقارنة الخطوط";
+"Open Collection Window" = "فتح نافذة المجموعات";
+"New Collection Window" = "نافذة مجموعات جديدة";
 "Current Font" = "الخط الحالي";
 "Pin" = "تثبيت";
 "Unpin" = "إلغاء التثبيت";

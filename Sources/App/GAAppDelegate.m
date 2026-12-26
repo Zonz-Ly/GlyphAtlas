@@ -202,6 +202,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"FontFeatures": @"textformat",
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
+                @"newCollectionWindow:": @"macwindow.badge.plus",
                 @"openFont:": @"arrow.up.forward",
                 @"RemoveFromCollection": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
@@ -583,6 +584,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self showFontOpenPanelAddingTo:nil directory:nil restoringFrame:nil];
 }
 
+- (void)newCollectionWindow:(id)sender {
+    NSScreen *screen = NSApp.keyWindow.screen;
+    if (!self.panelDestination) [self.openPanel cancel:nil];
+    [self openComparison:@[] settings:nil colors:nil onScreen:screen];
+}
+
 // App Exposé and the File menu can supply the selection instead of the panel.
 - (void)acceptPanelURLs:(NSArray<NSURL *> *)urls {
     GAComparisonWindowController *destination = self.panelDestination;
@@ -591,24 +598,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self readURLs:urls savedCollection:nil addingTo:destination at:nil from:nil];
 }
 
-- (void)showFontOpenPanelAddingTo:(GAComparisonWindowController *)destination
-                       directory:(NSURL *)directory restoringFrame:(NSValue *)frame {
-    self.panelDestination = destination;
-    NSString *prompt = destination ? NSLocalizedString(@"Add", @"Add selected fonts to a comparison")
-                                   : NSLocalizedString(@"Open", @"Open selected fonts");
-    if (self.openPanel != nil) {
-        self.openPanel.prompt = prompt;
-        [NSApp activateIgnoringOtherApps:YES];
-        [self.openPanel makeKeyAndOrderFront:nil];
-        return;
-    }
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.prompt = prompt;
-    if (@available(macOS 26.0, *)) panel.animationBehavior = NSWindowAnimationBehaviorNone;
-    panel.allowsMultipleSelection = YES;
-    panel.canChooseDirectories = YES;
-    panel.allowedContentTypes = GAFontContentTypes();
-    if (directory) panel.directoryURL = directory;
+- (NSView *)fontPanelAccessoryForAdding:(BOOL)adding {
     NSArray<NSString *> *folderTitles = @[
         NSLocalizedString(@"Current User", @"Current user's Fonts folder button"),
         NSLocalizedString(@"All Users", @"Shared Fonts folder button"),
@@ -621,14 +611,42 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         button.tag = folder;
         [buttons addObject:button];
     }
-    NSStackView *folders = [[NSStackView alloc] initWithFrame:NSZeroRect];
-    [folders setViews:buttons inGravity:NSStackViewGravityCenter];
-    folders.autoresizingMask = NSViewWidthSizable;
-    folders.spacing = 8;
-    folders.edgeInsets = NSEdgeInsetsMake(8, 0, 8, 0);
-    [folders setFrameSize:folders.fittingSize];
-    panel.accessoryView = folders;
-    panel.accessoryViewDisclosed = YES;
+    NSStackView *accessory = [[NSStackView alloc] initWithFrame:NSZeroRect];
+    [accessory setViews:buttons inGravity:adding ? NSStackViewGravityCenter : NSStackViewGravityLeading];
+    if (!adding) {
+        NSButton *create = [NSButton buttonWithTitle:NSLocalizedString(@"Open Collection Window", @"Open panel button")
+            target:self action:@selector(newCollectionWindow:)];
+        [accessory addView:create inGravity:NSStackViewGravityTrailing];
+    }
+    accessory.autoresizingMask = NSViewWidthSizable;
+    accessory.spacing = 8;
+    accessory.edgeInsets = NSEdgeInsetsMake(8, 0, 8, 0);
+    [accessory setFrameSize:accessory.fittingSize];
+    return accessory;
+}
+
+- (void)showFontOpenPanelAddingTo:(GAComparisonWindowController *)destination
+                       directory:(NSURL *)directory restoringFrame:(NSValue *)frame {
+    BOOL adding = destination != nil;
+    BOOL modeChanged = adding != (self.panelDestination != nil);
+    self.panelDestination = destination;
+    NSOpenPanel *panel = self.openPanel ?: [NSOpenPanel openPanel];
+    panel.prompt = adding ? NSLocalizedString(@"Add", @"Add selected fonts to a comparison")
+                          : NSLocalizedString(@"Open", @"Open selected fonts");
+    if (!self.openPanel || modeChanged) {
+        panel.accessoryView = [self fontPanelAccessoryForAdding:adding];
+        panel.accessoryViewDisclosed = YES;
+    }
+    if (self.openPanel) {
+        [NSApp activateIgnoringOtherApps:YES];
+        [panel makeKeyAndOrderFront:nil];
+        return;
+    }
+    if (@available(macOS 26.0, *)) panel.animationBehavior = NSWindowAnimationBehaviorNone;
+    panel.allowsMultipleSelection = YES;
+    panel.canChooseDirectories = YES;
+    panel.allowedContentTypes = GAFontContentTypes();
+    if (directory) panel.directoryURL = directory;
     self.openPanel = panel;
     __block id positionObserver = nil;
     if (frame) {
@@ -830,7 +848,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 - (void)compareCurrentFont:(id)sender {
     GAMainWindowController *source = self.activeMainWindowController;
     GAFontChoice *choice = [source fontChoiceForComparison];
-    if (choice) [self openComparison:@[choice] settings:@{@"text":source.inputText ?: @""}
+    if (choice) [self openComparison:@[choice] settings:@{@"text":source.inputText ?: @"", @"fromCurrentFont":@YES}
                               colors:source.previewColors.representation onScreen:source.window.screen];
 }
 
@@ -1430,6 +1448,8 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     NSMenu *fileMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"File", @"File")];
     fileItem.submenu = fileMenu;
 
+    GAAddMenuItem(fileMenu, NSLocalizedString(@"New Collection Window", @"Open a blank collection window"),
+        @selector(newCollectionWindow:), @"", self);
     NSMenuItem *open = GAAddMenuItem(fileMenu, NSLocalizedString(@"Open…", @"Open font"),
         @selector(openFont:), @"o", self);
     GAAddHiddenShortcut(open, @"n");
@@ -1445,9 +1465,10 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     self.recentMenu = recentMenu;
     [self rebuildRecentMenu];
 
+    [fileMenu addItem:NSMenuItem.separatorItem];
     for (NSNumber *deleting in @[@NO, @YES]) {
         NSString *title = deleting.boolValue ? NSLocalizedString(@"Delete Collections", @"Delete saved collections")
-                                             : NSLocalizedString(@"Font Comparison", @"Comparison window");
+                                             : NSLocalizedString(@"Collections", @"Saved font collections");
         GACollectionMenu *menu = [[GACollectionMenu alloc] initWithTitle:title];
         menu.delegate = self;
         menu.deleting = deleting.boolValue;
@@ -2178,7 +2199,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
     // Application-level commands do not require an open font window.
-    if (action == @selector(showHelp:) || action == @selector(openFont:) ||
+    if (action == @selector(showHelp:) || action == @selector(openFont:) || action == @selector(newCollectionWindow:) ||
         action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:)) return YES;
     if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
     if (action == @selector(copyToFontBook:)) return self.fontCopyWindowController != nil;

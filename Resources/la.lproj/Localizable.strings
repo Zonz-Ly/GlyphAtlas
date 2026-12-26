@@ -35,7 +35,8 @@
 "Untitled Font" = "Typus sine nomine";
 "Import from Font Book" = "Ex Libro Typorum importare";
 "Import All" = "Omnia importare";
-"Font Comparison" = "Typos comparare";
+"Open Collection Window" = "Fenestram collectionum aperire";
+"New Collection Window" = "Nova fenestra collectionum";
 "Current Font" = "Typus praesens";
 "Pin" = "Affige";
 "Unpin" = "Refige";

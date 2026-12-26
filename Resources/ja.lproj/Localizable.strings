@@ -35,7 +35,8 @@
 "Untitled Font" = "名称未設定のフォント";
 "Import from Font Book" = "Font Bookから読み込む";
 "Import All" = "すべてを読み込む";
-"Font Comparison" = "フォントを比較";
+"Open Collection Window" = "コレクションウインドウを開く";
+"New Collection Window" = "新規コレクションウインドウ";
 "Current Font" = "現在のフォント";
 "Pin" = "ピンで固定";
 "Unpin" = "ピン固定を解除";
