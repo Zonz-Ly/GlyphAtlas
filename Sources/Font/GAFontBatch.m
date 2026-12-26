@@ -131,20 +131,6 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
     return batch;
 }
 
-// Some matches identify an installed face without exposing the backing file.
-// Never accept a fallback font or activate an unavailable one for an import.
-static NSURL *GACollectionFontURL(NSFontDescriptor *descriptor, NSString *face) {
-    NSURL *url = [descriptor objectForKey:(__bridge NSString *)kCTFontURLAttribute];
-    if (url.isFileURL) return url;
-    CTFontRef font = CTFontCreateWithFontDescriptorAndOptions((__bridge CTFontDescriptorRef)descriptor,
-        0, NULL, kCTFontOptionsPreventAutoActivation);
-    if (!font) return nil;
-    NSString *resolved = CFBridgingRelease(CTFontCopyPostScriptName(font));
-    if ([resolved isEqualToString:face]) url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
-    CFRelease(font);
-    return url.isFileURL ? url : nil;
-}
-
 + (instancetype)readCollection:(NSFontCollection *)collection progress:(NSProgress *)progress {
     if (progress.cancelled) return nil;
     NSDictionary *options = @{NSFontCollectionDisallowAutoActivationOption:@YES};
@@ -155,9 +141,9 @@ static NSURL *GACollectionFontURL(NSFontDescriptor *descriptor, NSString *face) 
     NSMutableArray *references = [NSMutableArray arrayWithCapacity:descriptors.count];
     for (NSFontDescriptor *descriptor in descriptors) @autoreleasepool {
         if (progress.cancelled) return nil;
+        NSURL *url = [descriptor objectForKey:(__bridge NSString *)kCTFontURLAttribute];
         NSString *face = [descriptor objectForKey:NSFontNameAttribute];
-        NSURL *url = face.length ? GACollectionFontURL(descriptor, face) : nil;
-        if (!url) continue;
+        if (!url.isFileURL || !face.length) continue;
         [names addObject:face];
         NSURL *file = url.URLByStandardizingPath;
         if ([descriptor objectForKey:NSFontVariationAttribute]) {

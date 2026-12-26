@@ -628,16 +628,25 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         button.tag = folder;
         [buttons addObject:button];
     }
-    NSStackView *accessory = [[NSStackView alloc] initWithFrame:NSZeroRect];
-    [accessory setViews:buttons inGravity:adding ? NSStackViewGravityCenter : NSStackViewGravityLeading];
+    NSStackView *row = [[NSStackView alloc] initWithFrame:NSZeroRect];
+    [row setViews:buttons inGravity:adding ? NSStackViewGravityCenter : NSStackViewGravityLeading];
     if (!adding) {
         NSButton *create = [NSButton buttonWithTitle:NSLocalizedString(@"Open Collection Window", @"Open panel button")
             target:self action:@selector(openCollectionWindow:)];
-        [accessory addView:create inGravity:NSStackViewGravityTrailing];
+        [row addView:create inGravity:NSStackViewGravityTrailing];
     }
+    NSView *accessory = [[NSView alloc] initWithFrame:NSZeroRect];
     accessory.autoresizingMask = NSViewWidthSizable;
-    accessory.spacing = 8;
-    accessory.edgeInsets = NSEdgeInsetsMake(8, 20, 8, 20);
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.spacing = 8;
+    [accessory addSubview:row];
+    NSLayoutGuide *margins = accessory.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [row.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+        [row.topAnchor constraintEqualToAnchor:accessory.topAnchor constant:8],
+        [row.bottomAnchor constraintEqualToAnchor:accessory.bottomAnchor constant:-8]
+    ]];
     [accessory setFrameSize:accessory.fittingSize];
     return accessory;
 }
