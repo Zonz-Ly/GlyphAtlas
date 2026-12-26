@@ -779,9 +779,7 @@ GAGlyphLayoutRun *GAFontSampleGlyphAtIndex(NSTextView *view, NSString *text,
     NSFont *font = [view.textStorage attribute:NSFontAttributeName atIndex:range.location effectiveRange:NULL];
     NSArray *hits = GAReadDisplayGlyphRuns(view.textLayoutManager, map, @[], text,
         font.fontName, nil, NO, NULL, range, NULL);
-    for (GAGlyphLayoutRun *hit in hits)
-        if (NSLocationInRange(sourceIndex, hit.range)) return hit;
-    return nil;
+    return GAUniqueGlyphHit(hits, NSMakeRange(sourceIndex, 1));
 }
 
 // Work in TextKit line coordinates for both orientations. Never derive the

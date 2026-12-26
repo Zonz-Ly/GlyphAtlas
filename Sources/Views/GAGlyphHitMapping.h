@@ -18,4 +18,9 @@ FOUNDATION_EXPORT NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
     NSArray<GAGlyphLayoutRun *> *hits, NSArray<NSNumber *> * _Nullable sourceIndices,
     NSArray<NSValue *> *atomicRanges, NSString *sourceText);
 
+/// Source-mapped hits are disjoint and in logical order.
+FOUNDATION_EXPORT NSRange GAGlyphHitIndexes(NSArray<GAGlyphLayoutRun *> *hits, NSRange source);
+FOUNDATION_EXPORT GAGlyphLayoutRun * _Nullable GAUniqueGlyphHit(
+    NSArray<GAGlyphLayoutRun *> *hits, NSRange source);
+
 NS_ASSUME_NONNULL_END

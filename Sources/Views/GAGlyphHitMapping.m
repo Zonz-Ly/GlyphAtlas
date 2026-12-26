@@ -1,8 +1,20 @@
 #import "GAGlyphHitMapping.h"
+#import "Font/GASourceRanges.h"
 #import "Font/GAUnicode.h"
 
 @implementation GAGlyphLayoutRun
 @end
+
+NSRange GAGlyphHitIndexes(NSArray<GAGlyphLayoutRun *> *hits, NSRange source) {
+    return GAIntersectingSourceIndexes(hits.count, source, ^NSRange(NSUInteger i) {
+        return hits[i].range;
+    });
+}
+
+GAGlyphLayoutRun *GAUniqueGlyphHit(NSArray<GAGlyphLayoutRun *> *hits, NSRange source) {
+    NSRange indexes = GAGlyphHitIndexes(hits, source);
+    return indexes.length == 1 ? hits[indexes.location] : nil;
+}
 
 static NSArray<GAGlyphLayoutRun *> *GAMergeLayoutHits(NSArray<GAGlyphLayoutRun *> *atoms) {
     NSArray *sorted = [atoms
@@ -90,12 +102,9 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         NSRange range = [sourceText rangeOfComposedCharacterSequencesForRange:component];
         NSUInteger start = 0, end = atomicRanges.count;
         if (indexed) {
-            while (start < end) {
-                NSUInteger mid = (start + end) / 2;
-                if (NSMaxRange(atomicRanges[mid].rangeValue) <= range.location) start = mid + 1;
-                else end = mid;
-            }
-            end = atomicRanges.count;
+            start = GAFirstSourceEndingAfter(end, range.location, ^NSRange(NSUInteger i) {
+                return atomicRanges[i].rangeValue;
+            });
         }
         for (NSUInteger i = start; i < end; i++) {
             NSRange atomic = atomicRanges[i].rangeValue;

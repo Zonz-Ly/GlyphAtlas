@@ -1,4 +1,5 @@
 #import "GAFontEngine.h"
+#import "GASourceRanges.h"
 #import "GAUnicode.h"
 #import "FontLayout/GASubstitutionEngine.h"
 #import "FontLayout/GAGlyphLabels.h"
@@ -347,32 +348,6 @@ static NSArray<GACharacterGroup *> *GASourceGroups(NSString *text, NSArray<GASub
     return groups;
 }
 
-static NSRange GATargetGroups(NSArray<GACharacterGroup *> *groups, NSRange range) {
-    NSUInteger lo = 0, hi = groups.count;
-    while (lo < hi) {
-        NSUInteger mid = (lo + hi) / 2;
-        if (NSMaxRange(groups[mid].textRange) <= range.location)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    // Nominal ranges are disjoint. If the first covers the end, no second search is needed.
-    NSUInteger first = lo;
-    if (first == groups.count) return NSMakeRange(first, 0);
-    NSRange group = groups[first].textRange;
-    if (group.location < NSMaxRange(range) && NSMaxRange(group) >= NSMaxRange(range))
-        return NSMakeRange(first, 1);
-    hi = groups.count;
-    while (lo < hi) {
-        NSUInteger mid = (lo + hi) / 2;
-        if (groups[mid].textRange.location < NSMaxRange(range))
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    return NSMakeRange(first, lo - first);
-}
-
 static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSRange range) {
     NSUInteger hash = GAGlyphSequenceHash(glyphs);
     hash = (hash * 31) ^ ligature;
@@ -421,7 +396,9 @@ static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSR
         NSRange range = match.sourceRange;
         if (!range.length || NSMaxRange(range) > text.length) continue;
         if (!NSEqualRanges(range, previous)) {
-            NSRange targets = GATargetGroups(groups, range);
+            NSRange targets = GAIntersectingSourceIndexes(groups.count, range, ^NSRange(NSUInteger index) {
+                return groups[index].textRange;
+            });
             if (targets.location >= groups.count || !NSMaxRange(targets)) continue;
             target = NSMaxRange(targets) - 1;
             ligature = targets.length != 1;
