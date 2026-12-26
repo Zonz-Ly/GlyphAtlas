@@ -64,6 +64,8 @@
     <string>11</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
+    <key>NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac</key>
+    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSQuitAlwaysKeepsWindows</key>
