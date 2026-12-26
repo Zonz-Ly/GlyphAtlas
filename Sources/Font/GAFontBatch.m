@@ -1,9 +1,16 @@
 #import "GAFontBatch.h"
+#import <AppKit/NSFontDescriptor.h>
 
 BOOL GAIsFontFolder(NSURL *url) {
     NSNumber *directory = nil;
     [url getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL];
     return directory.boolValue;
+}
+
+static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NSNumber *, NSNumber *> *coordinates) {
+    NSMutableDictionary *axes = [NSMutableDictionary dictionary];
+    for (NSNumber *key in coordinates) axes[key.stringValue] = coordinates[key];
+    return @{@"file":url.path, @"face":face, @"axes":axes.copy};
 }
 
 @implementation GAFontChoice
@@ -18,9 +25,7 @@ BOOL GAIsFontFolder(NSURL *url) {
         _instance = instance;
         _title = instance ? [NSString stringWithFormat:@"%@ %@", resource.name, instance.name] : resource.name;
         NSString *name = CFBridgingRelease(CTFontDescriptorCopyAttribute(resource.defaultDescriptor, kCTFontNameAttribute));
-        NSMutableDictionary *axes = [NSMutableDictionary dictionary];
-        for (NSNumber *key in instance.coordinates) axes[key.stringValue] = instance.coordinates[key];
-        _reference = @{@"file":url.path, @"face":name ?: resource.name, @"axes":axes.copy};
+        _reference = GAFontReference(url, name ?: resource.name, instance.coordinates);
     }
     return self;
 }
@@ -123,6 +128,27 @@ BOOL GAIsFontFolder(NSURL *url) {
     if (progress.cancelled) return nil;
     batch->_choices = choices.copy;
     return batch;
+}
+
++ (instancetype)restoreCollectionDescriptors:(NSArray<NSFontDescriptor *> *)descriptors progress:(NSProgress *)progress {
+    NSMutableArray *references = [NSMutableArray arrayWithCapacity:descriptors.count];
+    for (NSFontDescriptor *descriptor in descriptors) @autoreleasepool {
+        if (progress.cancelled) return nil;
+        NSURL *url = [descriptor objectForKey:(__bridge NSString *)kCTFontURLAttribute];
+        NSURL *file = url.URLByStandardizingPath;
+        if ([descriptor objectForKey:NSFontVariationAttribute]) {
+            // Font Book can return an instance name and only the non-default axes.
+            // Normalize the single member as for a file. Any implicit default precedes it.
+            GAFontResource *resource = [GAFontResource resourcesFromDescriptors:@[descriptor] progress:progress].firstObject;
+            if (!resource) return nil;
+            GAFontChoice *choice = [[GAFontChoice alloc] initWithURL:file reference:nil resource:resource
+                                                           instance:resource.instances.lastObject];
+            [references addObject:choice.reference];
+        } else {
+            [references addObject:GAFontReference(file, [descriptor objectForKey:NSFontNameAttribute], nil)];
+        }
+    }
+    return [self restoreReferences:references progress:progress];
 }
 
 // A font update can add or remove a name at the saved position. Restore

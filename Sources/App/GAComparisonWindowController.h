@@ -5,13 +5,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The exact stored version this window opened or last wrote.
+@class GAFontBookCollection;
+
+/// The version opened by this window. Only local lists have a writable snapshot.
 @interface GASavedComparison : NSObject
 - (instancetype)initWithName:(NSString *)name snapshot:(NSDictionary *)snapshot;
+- (instancetype)initWithCollection:(GAFontBookCollection *)collection;
+@property (nonatomic, readonly) NSUInteger count;
 @property (nonatomic, readonly, getter=isEmpty) BOOL empty;
 - (void)renameTo:(NSString *)name;
 @property (nonatomic, copy, readonly) NSString *name;
-@property (nonatomic, copy, readonly) NSDictionary *snapshot;
+@property (nonatomic, copy, readonly, nullable) NSDictionary *snapshot;
+@property (nonatomic, readonly, nullable) GAFontBookCollection *collection;
+@property (nonatomic, copy, readonly, nullable) NSArray<NSFontDescriptor *> *descriptors;
 @end
 
 @class GAFontBookCopy, GAComparisonInsertion, GAGlyphLayoutRun;
@@ -26,6 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) GAComparisonSidebar *sidebar;
 @property (nonatomic, copy) void (^createList)(NSDictionary *snapshot);
 - (void)reloadListNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
+- (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
 - (NSString *)nextTitleAvoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);

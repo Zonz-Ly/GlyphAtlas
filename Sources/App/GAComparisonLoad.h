@@ -28,7 +28,7 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices at:(nullable GAComparisonInsertion *)gap;
 - (instancetype)initWithRead:(GAFontBatch * _Nullable (^)(NSProgress *))read
                    savedList:(nullable GASavedComparison *)list at:(nullable GAComparisonInsertion *)gap
-                  completion:(void (^)(GAFontBatch *))completion;
+                  completion:(nullable void (^)(GAFontBatch *))completion;
 @property (nonatomic, readonly) GAComparisonChange change;
 @property (nonatomic, readonly, nullable) GASavedComparison *savedList;
 @property (nonatomic, readonly, nullable) GAComparisonInsertion *insertion;

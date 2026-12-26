@@ -7,9 +7,14 @@
 @property (nonatomic, copy) NSString *originalName;
 @property (nonatomic, copy) NSArray<NSString *> *names;
 @property (nonatomic, copy) NSArray<NSNumber *> *counts;
+@property (nonatomic, copy) NSArray<NSString *> *collectionNames;
+@property (nonatomic, copy) NSArray<NSNumber *> *collectionCounts;
 @property (nonatomic, copy) NSString *editedName;
+@property (nonatomic) BOOL editedCollection;
 @property (nonatomic) BOOL updating;
+- (NSString *)localNameAtRow:(NSInteger)row;
 - (NSString *)nameAtRow:(NSInteger)row;
+- (void)openRow:(NSInteger)row separate:(BOOL)separate;
 @end
 
 @interface GAComparisonNameCell : NSTableCellView
@@ -37,22 +42,21 @@
 @end
 
 @implementation GAComparisonNamesTable
-- (NSString *)nameAtEvent:(NSEvent *)event {
-    NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
-    return [(GAComparisonSidebar *)self.target nameAtRow:row];
+- (NSInteger)rowAtEvent:(NSEvent *)event {
+    return [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
 }
 
 - (void)mouseDown:(NSEvent *)event {
     // Ending a rename in another window can update the name at this row.
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
-    NSString *name = [self nameAtEvent:event];
-    if (!name) {
+    GAComparisonSidebar *sidebar = self.target;
+    NSInteger row = [self rowAtEvent:event];
+    if (![sidebar nameAtRow:row]) {
         [self.window makeFirstResponder:self];
         return;
     }
     if (GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)) {
-        GAComparisonSidebar *sidebar = self.target;
-        sidebar.performAction(GAListOpenWindow, name);
+        [sidebar openRow:row separate:YES];
         return;
     }
     [super mouseDown:event];
@@ -60,8 +64,9 @@
 
 - (void)pressureChangeWithEvent:(NSEvent *)event {
     if (event.stage == 2 && GAModifiersAre(event.modifierFlags, 0)) {
-        NSString *name = [self nameAtEvent:event];
-        if (name) [(GAComparisonSidebar *)self.target beginRenaming:name];
+        GAComparisonSidebar *sidebar = self.target;
+        NSString *name = [sidebar localNameAtRow:[self rowAtEvent:event]];
+        if (name) [sidebar beginRenaming:name];
         return;
     }
     [super pressureChangeWithEvent:event];
@@ -85,7 +90,7 @@
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
-    NSString *name = [self nameAtEvent:event];
+    NSString *name = [(GAComparisonSidebar *)self.target localNameAtRow:[self rowAtEvent:event]];
     if (!name) return nil;
     NSMenu *menu = [NSMenu new];
     const GAComparisonListAction actions[] = {GAListRename, GAListDuplicate, GAListDelete};
@@ -121,28 +126,64 @@
     self.scrollView.accessibilityLabel = NSLocalizedString(@"Font Comparison", @"Saved comparison lists");
 }
 
+// Each nonempty section starts with a group row. Names are unique only within a section.
+- (NSInteger)collectionHeader {
+    return self.names.count ? self.names.count + 1 : 0;
+}
+
+- (NSString *)localNameAtRow:(NSInteger)row {
+    return row > 0 && row <= (NSInteger)self.names.count ? self.names[row - 1] : nil;
+}
+
 - (NSString *)nameAtRow:(NSInteger)row {
-    return row >= 0 && row < (NSInteger)self.names.count ? self.names[row] : nil;
+    if (row < self.collectionHeader) return [self localNameAtRow:row];
+    NSInteger index = row - self.collectionHeader - 1;
+    return index >= 0 && index < (NSInteger)self.collectionNames.count ? self.collectionNames[index] : nil;
+}
+
+- (NSUInteger)rowForName:(NSString *)name collection:(BOOL)collection {
+    NSArray *names = collection ? self.collectionNames : self.names;
+    NSUInteger index = name && names.count ? [names indexOfObject:name] : NSNotFound;
+    return index == NSNotFound ? NSNotFound : (collection ? self.collectionHeader : 0) + 1 + index;
+}
+
+- (void)openRow:(NSInteger)row separate:(BOOL)separate {
+    NSString *name = [self nameAtRow:row];
+    if (!name) return;
+    if (row > self.collectionHeader) self.openCollection(name, separate);
+    else self.performAction(separate ? GAListOpenWindow : GAListSwitch, name);
 }
 
 - (NSString *)selectedName {
     return [self nameAtRow:self.tableView.selectedRow];
 }
 
+- (BOOL)selectedCollection {
+    return self.tableView.selectedRow > self.collectionHeader;
+}
+
 - (void)renameClickedRow:(NSTableView *)table {
-    NSString *name = [self nameAtRow:table.clickedRow];
+    NSString *name = [self localNameAtRow:table.clickedRow];
     if (name) [self beginRenaming:name];
 }
 
-- (NSString *)titleForName:(NSString *)name {
-    return [name isEqual:self.editedName] ? [@"• " stringByAppendingString:name] : name;
+- (NSString *)titleForName:(NSString *)name collection:(BOOL)collection {
+    return collection == self.editedCollection && [name isEqual:self.editedName]
+        ? [@"• " stringByAppendingString:name] : name;
+}
+
+- (void)refreshTitleForName:(NSString *)name collection:(BOOL)collection {
+    NSUInteger row = [self rowForName:name collection:collection];
+    if (row == NSNotFound) return;
+    NSTableCellView *cell = [self.tableView viewAtColumn:0 row:row makeIfNecessary:NO];
+    if (cell.textField != self.nameField) cell.textField.stringValue = [self titleForName:name collection:collection];
 }
 
 - (void)beginRenaming:(NSString *)name {
     if ([self.originalName isEqual:name]) return;
     NSTableView *table = self.tableView;
     if (![table.window makeFirstResponder:table]) return;
-    NSUInteger index = [self.names indexOfObject:name];
+    NSUInteger index = [self rowForName:name collection:NO];
     if (index == NSNotFound) return;
     [table scrollRowToVisible:index];
     NSTableCellView *cell = [table viewAtColumn:0 row:index makeIfNecessary:YES];
@@ -187,7 +228,7 @@
     field.delegate = nil;
     field.editable = NO;
     field.selectable = NO;
-    field.stringValue = [self titleForName:old];
+    field.stringValue = [self titleForName:old collection:NO];
     if (name && ![old isEqual:name]) self.renameList(old, name);
 }
 
@@ -223,48 +264,75 @@
     self.updating = NO;
 }
 
-// Selection follows the pending request, then the committed source on success or failure.
-- (void)selectName:(NSString *)name editedName:(NSString *)editedName {
-    // A saved window establishes its source before it receives the sidebar data.
-    if (!self.names) return;
+- (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
+    if ([self.collectionNames isEqual:names] && [self.collectionCounts isEqual:counts]) return;
+    // Only the tail changes. Keep an active list's field editor and marked text intact.
+    NSUInteger previous = self.collectionNames.count;
+    self.collectionNames = names;
+    self.collectionCounts = counts;
     self.updating = YES;
-    if (self.editedName != editedName && ![self.editedName isEqual:editedName]) {
+    if (previous != names.count) [self.tableView noteNumberOfRowsChanged];
+    NSRange rows = NSMakeRange(self.collectionHeader + 1, MIN(previous, names.count));
+    if (rows.length) [self.tableView reloadDataForRowIndexes:[NSIndexSet indexSetWithIndexesInRange:rows]
+                                             columnIndexes:[NSIndexSet indexSetWithIndex:0]];
+    self.updating = NO;
+}
+
+// Selection follows the pending request, then the committed source on success or failure.
+- (void)selectName:(NSString *)name collection:(BOOL)collection
+        editedName:(NSString *)editedName editedCollection:(BOOL)editedCollection {
+    // A saved window establishes its source before it receives the sidebar data.
+    if (!self.names && !self.collectionNames) return;
+    self.updating = YES;
+    NSString *previous = self.editedName;
+    BOOL wasCollection = self.editedCollection;
+    if (wasCollection != editedCollection || (previous != editedName && ![previous isEqual:editedName])) {
         self.editedName = editedName;
-        NSRange visible = [self.tableView rowsInRect:self.tableView.visibleRect];
-        for (NSUInteger i = visible.location; i < MIN(NSMaxRange(visible), self.names.count); i++) {
-            NSTableCellView *cell = [self.tableView viewAtColumn:0 row:i makeIfNecessary:NO];
-            if (cell.textField != self.nameField) cell.textField.stringValue = [self titleForName:self.names[i]];
-        }
+        self.editedCollection = editedCollection;
+        [self refreshTitleForName:previous collection:wasCollection];
+        [self refreshTitleForName:editedName collection:editedCollection];
     }
-    NSUInteger index = name ? [self.names indexOfObject:name] : NSNotFound;
+    NSUInteger index = [self rowForName:name collection:collection];
     self.tableView.allowsEmptySelection = index == NSNotFound;
     if (index == NSNotFound) [self.tableView deselectAll:nil];
     else if (self.tableView.selectedRow != (NSInteger)index) {
         GASelectGlyphRow(self.tableView, index);
-        [self.tableView scrollRowToVisible:index];
+        if (!self.originalName) [self.tableView scrollRowToVisible:index];
     }
     self.updating = NO;
 }
 
 - (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge {
     NSTableView *table = self.tableView;
-    NSInteger last = (NSInteger)self.names.count - 1;
-    if (last < 0) return;
+    NSInteger last = table.numberOfRows - 1;
+    if (last < 1) return;
     // The selected row already tracks the most recent request, even during a read.
-    NSInteger row = edge ? (forward ? last : 0) : MIN(last, MAX(0, table.selectedRow + (forward ? 1 : -1)));
+    NSInteger step = forward ? 1 : -1;
+    NSInteger row = edge ? (forward ? last : 1) : MIN(last, MAX(1, table.selectedRow + step));
+    if (row == self.collectionHeader) row += step;
     if (row != table.selectedRow) GASelectGlyphRow(table, row);
     [table scrollRowToVisible:row];
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
     if (self.updating) return;
-    NSString *name = self.selectedName;
-    if (name) self.performAction(GAListSwitch, name);
+    [self openRow:self.tableView.selectedRow separate:NO];
 }
 
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return self.names.count; }
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    return self.collectionHeader + (self.collectionNames.count ? self.collectionNames.count + 1 : 0);
+}
+
+- (BOOL)tableView:(NSTableView *)table isGroupRow:(NSInteger)row {
+    return row == 0 || row == self.collectionHeader;
+}
+
+- (BOOL)tableView:(NSTableView *)table shouldSelectRow:(NSInteger)row {
+    return ![self tableView:table isGroupRow:row];
+}
 
 - (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
+    if ([self tableView:table isGroupRow:row]) return nil;
     NSTableRowView *view = [table makeViewWithIdentifier:@"SavedComparisonRow" owner:nil];
     if (!view) {
         view = [GAComparisonNameRow new];
@@ -274,6 +342,12 @@
 }
 
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+    if ([self tableView:table isGroupRow:row]) {
+        NSString *title = row == self.collectionHeader
+            ? NSLocalizedString(@"Font Book", @"System font collections in the comparison sidebar")
+            : NSLocalizedString(@"Lists", @"Saved lists in the comparison sidebar");
+        return [NSTextField labelWithString:title];
+    }
     GAComparisonNameCell *cell = [table makeViewWithIdentifier:@"SavedComparison" owner:nil];
     if (!cell) {
         cell = [GAComparisonNameCell new];
@@ -300,9 +374,10 @@
             [count.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-4],
         ]];
     }
-    NSString *name = self.names[row];
-    cell.textField.stringValue = [self titleForName:name];
-    cell.countField.stringValue = self.counts[row].stringValue;
+    BOOL collection = row > self.collectionHeader;
+    cell.textField.stringValue = [self titleForName:[self nameAtRow:row] collection:collection];
+    NSNumber *count = collection ? self.collectionCounts[row - self.collectionHeader - 1] : self.counts[row - 1];
+    cell.countField.stringValue = count.stringValue;
     return cell;
 }
 @end

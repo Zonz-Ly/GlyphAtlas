@@ -154,7 +154,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         if (!event.isARepeat) [owner delete:nil];
     } else if (GAIsGlyphActivationKey(event)) {
         NSString *name = owner.sidebar.selectedName;
-        if (name && !event.isARepeat) [owner.sidebar beginRenaming:name];
+        if (name && !owner.sidebar.selectedCollection && !event.isARepeat) [owner.sidebar beginRenaming:name];
     } else {
         return [owner scrollForEvent:event fromPreview:NO];
     }
