@@ -55,16 +55,14 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
 
 @property (nonatomic, strong) GAComparisonTextView *measure;
-@property (nonatomic) BOOL sizingOpeningBatch;
+@property (nonatomic) BOOL fitBeforeShowing;
 @property (nonatomic) CGFloat depth;
-@property (nonatomic) NSSize maximumItemSize;
+@property (nonatomic) NSSize previewArea;
 @property (nonatomic) CGFloat pointSize;
 @property (nonatomic) BOOL vertical;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
 @property (nonatomic, strong) GAComparisonFit *currentFit;
 @property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
-@property (nonatomic, copy) void (^pendingPosition)(GAComparisonWindowController *);
-@property (nonatomic, weak) GAComparisonSample *pendingSelection;
 
 @property (nonatomic, strong) NSMutableArray<GAComparisonLoad *> *loads;
 @property (nonatomic, strong) NSObject *viewSession;
@@ -260,27 +258,28 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didLiveScroll:)
         name:NSScrollViewDidLiveScrollNotification object:_scroll];
     [self updateDirection];
-    // A batch that reaches the cap even at minimum depth can keep yielding
-    // during measurement. Smaller batches need the final fit before display.
-    CGFloat extra = hidden ? 0 : width + 1;
-    CGFloat limit = vertical ? size.width - extra : size.height;
-    // Balance the toolbar with equal space below the rows at opening only.
-    CGFloat toolbarHeight = NSHeight(window.frame) - NSHeight(window.contentLayoutRect);
-    CGFloat stackInsets = vertical || !hidden ? 0 : 2 * toolbarHeight;
-    CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
-    _sizingOpeningBatch = fitToFonts && minimum * choices.count + stackInsets < limit;
+    if (fitToFonts) {
+        // Balance the toolbar with equal space below the rows at opening only.
+        CGFloat sidebar = vertical && !hidden ? width + 1 : 0;
+        CGFloat margins = !vertical && hidden ? 2 * (NSHeight(window.frame) - NSHeight(window.contentLayoutRect)) : 0;
+        CGFloat limit = vertical ? size.width : size.height;
+        // Keep the first-display budget independent of zoom. Only large batches
+        // that overflow even with a one-point preview can yield before opening.
+        CGFloat minimum = [GAComparisonItem itemSizeForLength:0 depth:1 vertical:NO].height;
+        _fitBeforeShowing = minimum * choices.count + margins + sidebar < limit;
+        // Zoom fixes the actual row height or column width before text fitting.
+        CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
+        CGFloat stack = MAX(GAMinimumPreviewDimension, row * choices.count + margins) + sidebar;
+        if (stack < limit) {
+            if (vertical) frame.size.width = stack;
+            else frame.size.height = stack;
+            [window setFrame:frame display:NO];
+            [window.contentView.superview layoutSubtreeIfNeeded];
+        }
+    }
     if (source) [self duplicateRowsFrom:source];
     else [self openSamples:[GAComparisonSample samplesForChoices:choices] savedCollection:collection restorePin:YES];
-    if (_sizingOpeningBatch) {
-        _sizingOpeningBatch = NO;
-        CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
-        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, row * choices.count + stackInsets));
-        if (vertical) size.width = MIN(size.width, stack + extra);
-        else size.height = stack;
-        frame.size = size;
-        [window setFrame:frame display:NO];
-        [window.contentView.superview layoutSubtreeIfNeeded];
-    }
+    _fitBeforeShowing = NO;
     [self updateToolbarAppearance];
     window.initialFirstResponder = _input;
     if (!previous) [window center];
@@ -690,8 +689,6 @@ static BOOL GASameComparisonChoice(GAFontChoice *a, GAFontChoice *b) {
         [self restoreReadingPosition:position atFraction:0.5];
     } else if (index != NSNotFound && selection != self.pinnedSample) {
         [self revealSelection];
-        // A later batch may change the row height after the initial reveal.
-        if ([self awaitingFinalFit]) self.pendingSelection = selection;
     }
 }
 
@@ -1033,7 +1030,6 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     // Only requests already waiting yield to the user's new position. A
     // programmatic reveal or layout pass never marks subsequent additions.
     for (GAComparisonLoad *load in self.loads) load.preservePosition = YES;
-    self.pendingSelection = nil;
 }
 
 - (void)selectPathForBrowsing:(NSIndexPath *)path {
@@ -1077,10 +1073,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     GAComparisonSample *successor = forward ? next : previous;
     [self removeSample:sample selecting:successor ?: (previous ?: next)];
     // Removing the pin preserves the reading position, even far from the first row.
-    if (removingPin && next) {
-        if (!self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
-        else if (self.pendingPosition) self.pendingSelection = next;
-    }
+    if (removingPin && next && !self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
     return successor;
 }
 
@@ -1286,17 +1279,6 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     if (self.vertical) bounds.origin.x += (current - position) * self.flow.itemSize.width;
     else bounds.origin.y += (position - current) * self.flow.itemSize.height;
     GAScrollToProposedBounds(self.scroll, bounds);
-    // A large batch can publish a provisional size before its final measurement.
-    if ([self awaitingFinalFit]) {
-        self.pendingPosition = ^(GAComparisonWindowController *target) {
-            [target restoreReadingPosition:position atFraction:fraction];
-        };
-        self.pendingSelection = nil;
-    }
-}
-
-- (BOOL)awaitingFinalFit {
-    return self.currentFit && !self.fits[@(round(self.depth))];
 }
 
 - (NSUInteger)centralSample {
@@ -1442,10 +1424,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSString *text = GAModelStringFromFieldText(self.inputEditor.textStorage);
     if ([self.inputText isEqual:text]) return;
     [self endComparison];
-    GAComparisonAnchor anchor = self.readingAnchor;
     self.inputText = text;
     [self fitText];
-    [self restoreReadingPosition:anchor.position atFraction:anchor.fraction];
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
@@ -1485,8 +1465,6 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     self.currentFit = nil;
 }
 - (void)clipBoundsDidChange:(NSNotification *)notification {
-    self.pendingPosition = nil;
-    self.pendingSelection = nil;
     self.positionBeforePin = nil;
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
     // Edge scrolling can move rows beneath a stationary pointer.
@@ -1547,14 +1525,15 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     CGFloat previous = self.depth;
     if (fabs(depth - previous) < 1e-9) return;
     if (self.displaySamples.count) [self noteBrowsing];
-    // Each provisional and final layout preserves the scroll ratio. A pending
-    // row anchor from before the zoom must not override it when fitting ends.
-    self.pendingPosition = nil;
     self.depth = depth;
     if (round(previous) == round(depth)) {
         // The point-size cap can change before the available area rounds up.
-        if (self.fits[@(round(depth))]) [self fitDepth];
-    } else [self updateItemSizeForViewport:self.scroll.contentSize];
+        if (self.fits[@(round(depth))]) [self showCurrentFitRefreshingText:NO];
+    } else {
+        GAPreserveScrollPosition(self.scroll, ^{
+            [self updateItemSizeForViewport:self.scroll.contentSize];
+        });
+    }
 }
 
 - (CGFloat)maximumPointSize {
@@ -1669,32 +1648,27 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     CGFloat length = floor(self.vertical ? viewport.height : viewport.width);
     if (length < 1) return;
     NSSize size = [GAComparisonItem itemSizeForLength:length depth:round(self.depth) vertical:self.vertical];
-    NSSize old = self.maximumItemSize;
-    if (NSEqualSizes(old, size) && (self.currentFit || !self.displaySamples.count)) {
-        [self updateColumnInset:viewport.width];
-        return;
-    }
-    // The space used for fitting must not shrink with the displayed rows.
-    self.maximumItemSize = size;
-    if (self.currentFit) {
-        if (self.vertical) size.width = self.flow.itemSize.width;
-        else size.height = self.flow.itemSize.height;
-    }
-    self.flow.itemSize = size;
+    // The clip view may have already adjusted the flow's line length before
+    // AppKit validates it. Compare against the last area used for type fitting.
+    NSSize area = [GAComparisonItem previewAreaForSize:size vertical:self.vertical];
+    NSSize old = self.previewArea;
+    self.previewArea = area;
+    if (!NSEqualSizes(self.flow.itemSize, size)) self.flow.itemSize = size;
     [self updateColumnInset:viewport.width];
+    if (NSEqualSizes(old, area) && (self.currentFit || !self.displaySamples.count)) return;
     [self.flow invalidateLayout];
     self.list.backgroundView.needsDisplay = YES;
-    BOOL sameLength = self.vertical ? old.height == size.height : old.width == size.width;
+    BOOL sameLength = self.vertical ? old.height == area.height : old.width == area.width;
     // Recheck the previous limiting fonts first even when line length changes.
     // Otherwise the first batch can make text grow while the window shrinks.
     if (!self.currentFit || !sameLength) [self.fits removeAllObjects];
-    [self fitDepth];
+    [self fitPointSize];
 }
 
 - (void)fitText {
     [self.fits removeAllObjects];
     self.otherDirectionFit = nil;
-    [self fitDepth];
+    [self fitPointSize];
 }
 
 - (NSArray<GAComparisonSample *> *)initialSamples {
@@ -1735,26 +1709,19 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 // Only depth changes while zooming. Reuse completed measurements, or start
 // with the fonts that constrained the last size before checking the remaining rows.
-- (void)fitDepth {
-    self.pendingPosition = nil;
-    self.pendingSelection = nil;
+- (void)fitPointSize {
     if (!self.displaySamples.count) {
         self.currentFit = nil;
         return;
     }
-    NSSize area = [GAComparisonItem previewAreaForSize:self.maximumItemSize vertical:self.vertical];
+    NSSize area = self.previewArea;
     NSNumber *depth = @(self.vertical ? area.width : area.height);
     if ([self.otherDirectionFit matchesArea:area vertical:self.vertical])
         self.fits[depth] = self.otherDirectionFit;
     GAComparisonFit *cached = self.fits[depth];
     if (cached) {
         self.currentFit = cached;
-        if (cached.measuredPointSize == MIN(self.maximumPointSize, cached.pointSize)) {
-            [self showCurrentFitRefreshingLayout:YES];
-        } else {
-            [self.fits removeObjectForKey:depth];
-            [self measureSamples:self.displaySamples from:0 skipping:nil fit:cached depth:depth];
-        }
+        [self showCurrentFitRefreshingText:YES];
         return;
     }
     NSArray *first = self.initialSamples;
@@ -1767,33 +1734,15 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 - (void)measureSamples:(NSArray<GAComparisonSample *> *)samples from:(NSUInteger)start
               skipping:(NSArray *)first fit:(GAComparisonFit *)fit depth:(NSNumber *)depth {
     if (self.currentFit != fit) return;
-    // On the second pass no fonts are skipped. A font that didn't limit the
-    // type size may still take the most lines at the final shared size.
-    BOOL fitting = first != nil;
-    BOOL needsPreview = start == 0 && fit.measuredPointSize == 0;
-    CGFloat size = MIN(self.maximumPointSize, fit.pointSize);
-    if (!fitting && fit.measuredPointSize != size) start = 0;
-    CFTimeInterval deadline = self.sizingOpeningBatch ? INFINITY : CACurrentMediaTime() + 0.006;
+    CFTimeInterval deadline = self.fitBeforeShowing ? INFINITY : CACurrentMediaTime() + 0.006;
     for (NSUInteger i = start; i < samples.count; i++) {
         GAComparisonSample *sample = samples[i];
+        if ([first containsObject:sample]) continue;
         @autoreleasepool {
-            if (fitting) {
-                if ([first containsObject:sample]) continue;
-                [fit includeSample:sample text:self.inputText usingView:self.measure];
-            } else {
-                [fit measureDepthOfSample:sample text:self.inputText pointSize:size usingView:self.measure];
-                if (fit.usedDepth >= depth.doubleValue) break;
-            }
+            [fit includeSample:sample text:self.inputText usingView:self.measure];
         }
         if (CACurrentMediaTime() >= deadline && i+1 < samples.count) {
-            // Publish once on the first yield. The second pass can begin with
-            // much shorter lines than the ones that determined the shared size.
-            if (needsPreview) {
-                CGFloat previewSize = MIN(self.maximumPointSize, fit.pointSize);
-                for (GAComparisonSample *candidate in [fit.limitingSamples arrayByAddingObject:sample])
-                    [fit measureDepthOfSample:candidate text:self.inputText pointSize:previewSize usingView:self.measure];
-                [self showCurrentFitRefreshingLayout:YES];
-            }
+            if (!start) [self showCurrentFitRefreshingText:YES];
             __weak typeof(self) weakSelf = self;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf measureSamples:samples from:i+1 skipping:first fit:fit depth:depth];
@@ -1801,40 +1750,14 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
             return;
         }
     }
-    if (fitting) {
-        [self measureSamples:samples from:0 skipping:nil fit:fit depth:depth];
-        return;
-    }
     self.fits[depth] = fit;
-    void (^restorePosition)(GAComparisonWindowController *) = self.pendingPosition;
-    GAComparisonSample *selection = self.pendingSelection;
-    self.pendingPosition = nil;
-    self.pendingSelection = nil;
-    [self showCurrentFitRefreshingLayout:needsPreview];
-    if (restorePosition) restorePosition(self);
-    if (selection && selection == self.selectedRow) {
-        // With a preserved position, the successor must remain visible without scrolling.
-        if (!restorePosition) [self revealSelection];
-        else if (!self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;
-    }
+    [self showCurrentFitRefreshingText:start == 0];
 }
 
-- (void)showCurrentFitRefreshingLayout:(BOOL)refresh {
-    GAComparisonFit *fit = self.currentFit;
-    CGFloat length = self.vertical ? self.maximumItemSize.height : self.maximumItemSize.width;
-    CGFloat depth = MAX(1, MIN(round(self.depth), fit.usedDepth));
-    NSSize size = [GAComparisonItem itemSizeForLength:length depth:depth vertical:self.vertical];
-    BOOL resized = !NSEqualSizes(size, self.flow.itemSize);
-    if (!refresh && !resized && self.pointSize == fit.measuredPointSize) return;
-    self.pointSize = fit.measuredPointSize;
-    if (resized) {
-        GAPreserveScrollPosition(self.scroll, ^{
-            self.flow.itemSize = size;
-            [self updateColumnInset:self.scroll.contentSize.width];
-            [self.flow invalidateLayout];
-            self.list.backgroundView.needsDisplay = YES;
-        });
-    }
+- (void)showCurrentFitRefreshingText:(BOOL)refresh {
+    CGFloat pointSize = MIN(self.maximumPointSize, self.currentFit.pointSize);
+    if (!refresh && self.pointSize == pointSize) return;
+    self.pointSize = pointSize;
     [self updateVisibleItemsRefreshingText:YES];
 }
 

@@ -52,10 +52,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithArea:(NSSize)area vertical:(BOOL)vertical;
 - (BOOL)matchesArea:(NSSize)area vertical:(BOOL)vertical;
 - (void)includeSample:(GAComparisonSample *)sample text:(NSString *)text usingView:(GAComparisonTextView *)view;
-- (void)measureDepthOfSample:(GAComparisonSample *)sample text:(NSString *)text
-                  pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view;
-@property (nonatomic, readonly) CGFloat measuredPointSize;
-@property (nonatomic, readonly) CGFloat usedDepth;
 @property (nonatomic, readonly) CGFloat pointSize;
 @property (nonatomic, readonly) NSArray<GAComparisonSample *> *limitingSamples;
 @end

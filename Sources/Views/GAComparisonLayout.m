@@ -19,8 +19,8 @@ static NSDictionary<NSString *, NSString *> *GAFontPathLabels(NSArray<NSString *
     return labels;
 }
 
-// One normal fit probes three limits and the final shared size.
-enum { GAComparisonMeasureCount = 4 };
+// Keep the three point-size limits probed for a typical row.
+enum { GAComparisonMeasureCount = 3 };
 typedef struct {
     CGFloat size;
     NSSize bounds;
@@ -399,7 +399,7 @@ typedef struct {
 
 @end
 
-#pragma mark - Shared point size and depth
+#pragma mark - Shared point size
 
 @implementation GAComparisonFit {
     NSSize _area;
@@ -465,17 +465,6 @@ typedef struct {
 - (CGFloat)pointSize {
     // Soften the plateaus before a new line fits, without exceeding the full region.
     return (_limits[0] + _limits[1] + 2 * _limits[2]) / 4;
-}
-
-// Different fonts can wrap differently at the final shared size.
-- (void)measureDepthOfSample:(GAComparisonSample *)sample text:(NSString *)text
-                  pointSize:(CGFloat)size usingView:(GAComparisonTextView *)view {
-    if (_measuredPointSize != size) {
-        _measuredPointSize = size;
-        _usedDepth = 0;
-    }
-    NSSize bounds = [sample measureText:text vertical:_vertical area:_area pointSize:size usingView:view];
-    _usedDepth = MAX(_usedDepth, ceil(bounds.height));
 }
 
 - (NSArray<GAComparisonSample *> *)limitingSamples {
