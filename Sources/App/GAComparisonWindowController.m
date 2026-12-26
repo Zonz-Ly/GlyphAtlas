@@ -315,8 +315,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         CGFloat limit = vertical ? size.width : size.height;
         _fitBeforeShowing = GAOpeningFitPointsPerSample * choices.count + margins + sidebar < limit;
         // Zoom fixes the actual row height or column width before text fitting.
-        CGFloat row = vertical ? _flow.itemSize.width : _flow.itemSize.height;
-        CGFloat stack = MAX(GAMinimumPreviewDimension, row * choices.count + margins) + sidebar;
+        CGFloat stack = MAX(GAMinimumPreviewDimension, self.rowStep * choices.count + margins) + sidebar;
         if (stack < limit) {
             if (vertical) frame.size.width = stack;
             else frame.size.height = stack;
@@ -519,21 +518,24 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 - (GAFontCollection *)savedCollection { return self.collection.name ? self.collection : nil; }
 
-- (void)useSavedCollection:(GAFontCollection *)collection rows:(NSArray<GAComparisonSample *> *)samples {
+- (void)attachCollection:(GAFontCollection *)collection rows:(NSArray<GAComparisonSample *> *)samples {
     if (!collection || collection.deleted) collection = [[GAFontCollection alloc] initWithSamples:samples];
-    if (self.collection != collection) {
-        [self.collection.windows removeObject:self];
-        // View-only unpins and scroll anchors belong to one visit to a collection.
-        if (_viewSession) [self.history removeAllActionsWithTarget:_viewSession];
-        self.viewSession = [NSObject new];
-        self.importSequence++;
-        self.collection = collection;
-        [collection.windows addObject:self];
-        self.history.sharedHistory = collection.history;
-        self.needsSavedPreview = self.needsMemberRefresh = self.adoptIncomingPin = NO;
-    }
+    if (self.collection == collection) return;
+    [self.collection.windows removeObject:self];
+    // View-only unpins and scroll anchors belong to one visit to a collection.
+    if (_viewSession) [self.history removeAllActionsWithTarget:_viewSession];
+    self.viewSession = [NSObject new];
+    self.importSequence++;
+    self.collection = collection;
+    [collection.windows addObject:self];
+    self.history.sharedHistory = collection.history;
+    self.needsSavedPreview = self.needsMemberRefresh = self.adoptIncomingPin = NO;
+}
+
+- (void)useSavedCollection:(GAFontCollection *)collection rows:(NSArray<GAComparisonSample *> *)samples {
+    [self attachCollection:collection rows:samples];
     // A family or folder is only a suggested name, never a save destination.
-    NSString *title = collection.name ?: self.sourceName;
+    NSString *title = self.collection.name ?: self.sourceName;
     self.toolbarInput.placeholderString = title ?: GAInputPlaceholder();
     if (!title) title = self.duplicateTitle;
     if (!title && samples.count) {
@@ -556,11 +558,9 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (void)detachSavedCollection {
-    // A later collection bearing the same name is unrelated to this window.
-    NSString *title = self.window.title;
-    [self useSavedCollection:nil rows:self.samples];
+    // Preserve the title and rows as this window starts a private collection history.
+    [self attachCollection:nil rows:self.samples];
     self.toolbarInput.placeholderString = GAInputPlaceholder();
-    self.window.title = title;
     [self syncSidebarSelection];
 }
 
@@ -889,9 +889,11 @@ static NSArray *GARowsForDisplay(NSArray *samples, GAComparisonSample *pin) {
 }
 
 - (void)openSamples:(NSArray *)samples savedCollection:(GAFontCollection *)collection restorePin:(BOOL)restore {
+    // Only the first load adopts the new samples' member identities.
+    NSArray *reusableRows = self.switchFit.rows ?: (collection.members ? nil : samples);
     [collection loadIfNeeded:samples];
     [self useSavedCollection:collection rows:samples];
-    samples = [self.collection rowsReusing:self.switchFit.rows ?: samples];
+    samples = [self.collection rowsReusing:reusableRows];
     if (restore) self.pinnedSample = [self sampleForMember:collection.savedPin inRows:samples];
     [self loadSamples:samples keepingComparison:NO matchingPinIn:samples];
     [self revealFirstUnpinnedSample];
@@ -1171,13 +1173,16 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     return NSIntersectionRect(self.list.visibleRect, [self.list convertRect:self.window.contentLayoutRect fromView:nil]);
 }
 
+- (CGFloat)rowStep {
+    return self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
+}
+
 - (NSRect)viewport {
     NSRect visible = self.visibleContent;
     if (!self.pinnedSample) return visible;
     // A large reference can cover the entire scrollable area.
     NSRect pin, remainder;
-    NSDivideRect(visible, &pin, &remainder, self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height,
-                 self.vertical ? NSMaxXEdge : NSMinYEdge);
+    NSDivideRect(visible, &pin, &remainder, self.rowStep, self.vertical ? NSMaxXEdge : NSMinYEdge);
     return remainder;
 }
 
@@ -1209,8 +1214,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     CGFloat position = [self readingPositionAtFraction:0];
     if (!isfinite(position)) return;
     // Allow for pixel rounding at a boundary restored by the previous jump.
-    CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
-    CGFloat tolerance = 0.5 / step;
+    CGFloat tolerance = 0.5 / self.rowStep;
     NSUInteger index = MIN(rows.count - 1, MAX((CGFloat)first, floor(position + tolerance)));
     // Skip a row only when its content has entirely passed the leading edge.
     if (index + 1 < rows.count) {
@@ -1271,7 +1275,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         if (self.vertical) bounds.origin.x = start ? NSMaxX(limits) : NSMinX(limits);
         else bounds.origin.y = start ? NSMinY(limits) : NSMaxY(limits);
     } else {
-        CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
+        CGFloat step = self.rowStep;
         if (page) step *= MAX(1, self.fullyVisibleSamples.count);
         BOOL forward = command == @selector(moveDown:) || command == @selector(moveLeft:) || command == @selector(pageDown:);
         if (self.vertical) bounds.origin.x += forward ? -step : step;
@@ -1289,7 +1293,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     if (!self.displaySamples.count || NSIsEmptyRect(rect)) return NAN;
     CGFloat start = [self positionInList:NSMakePoint(NSMaxX(rect), NSMinY(rect))];
     if (self.vertical) start = self.displaySamples.count - start;
-    CGFloat span = self.vertical ? NSWidth(rect) / self.flow.itemSize.width : NSHeight(rect) / self.flow.itemSize.height;
+    CGFloat span = (self.vertical ? NSWidth(rect) : NSHeight(rect)) / self.rowStep;
     // When the pin fills the window, keep the reading position at its far edge.
     CGFloat pin = self.pinnedSample ? 1 : 0;
     return start + pin + fraction * MAX(0, span - pin);
@@ -1300,8 +1304,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 - (GAComparisonAnchor)readingAnchor {
     CGFloat first = self.pinnedSample ? 1 : 0;
     CGFloat last = self.displaySamples.count;
-    CGFloat step = self.vertical ? self.flow.itemSize.width : self.flow.itemSize.height;
-    CGFloat tolerance = 0.5 / MAX(1, step);
+    CGFloat tolerance = 0.5 / MAX(1, self.rowStep);
     CGFloat start = [self readingPositionAtFraction:0];
     if (start <= first + tolerance) return (GAComparisonAnchor){first, 0};
     CGFloat end = [self readingPositionAtFraction:1];
@@ -1326,8 +1329,9 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     CGFloat current = [self readingPositionAtFraction:fraction];
     if (!isfinite(current)) return;
     NSRect bounds = self.scroll.contentView.bounds;
-    if (self.vertical) bounds.origin.x += (current - position) * self.flow.itemSize.width;
-    else bounds.origin.y += (position - current) * self.flow.itemSize.height;
+    CGFloat delta = (position - current) * self.rowStep;
+    if (self.vertical) bounds.origin.x -= delta;
+    else bounds.origin.y += delta;
     GAScrollToProposedBounds(self.scroll, bounds);
 }
 
@@ -1944,7 +1948,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         pending.load = load;
         pending.deadline = CACurrentMediaTime() + GACollectionSwitchFitBudget;
         GAFontCollection *collection = load.savedCollection;
-        pending.rows = collection.members ? [collection rowsReusing:load.samples] : load.samples;
+        pending.rows = collection.members ? [collection rowsReusing:nil] : load.samples;
         self.switchFit = pending;
     }
     if (pending.scheduled) return NO;
@@ -1968,16 +1972,13 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)applyReadyLoads {
-    if (self.switchFit) {
-        NSUInteger latest = self.latestSwitchIndex;
-        if (latest == NSNotFound || self.loads[latest] != self.switchFit.load) self.switchFit = nil;
-    }
+    NSUInteger index = self.latestSwitchIndex;
+    if (self.switchFit && (index == NSNotFound || self.loads[index] != self.switchFit.load)) self.switchFit = nil;
     if (!self.loads.count) return;
     __weak typeof(self) weakSelf = self;
     dispatch_block_t ready = ^{ [weakSelf applyReadyLoads]; };
     // Navigation never waits for an earlier folder read, even inside Core Text.
-    NSUInteger index;
-    while ((index = self.latestSwitchIndex) != NSNotFound) {
+    for (; index != NSNotFound; index = self.latestSwitchIndex) {
         GAComparisonLoad *load = self.loads[index];
         if (!load.samples || self.loadDeferrals) {
             [load startWithCompletion:ready];
@@ -2113,8 +2114,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (CGFloat)positionInList:(NSPoint)point {
-    return self.vertical ? (point.x - self.flow.sectionInset.left) / self.flow.itemSize.width
-                         : point.y / self.flow.itemSize.height;
+    return (self.vertical ? point.x - self.flow.sectionInset.left : point.y) / self.rowStep;
 }
 
 - (NSUInteger)insertionSlotAtPoint:(NSPoint)point {

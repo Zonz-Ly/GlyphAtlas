@@ -203,9 +203,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Selects the toolbar input, or the sidebar input when NO.
 - (void)useInputInToolbar:(BOOL)toolbar;
 
-/// Shown only while the toolbar input is empty; never becomes query text.
-- (void)setToolbarInputPlaceholder:(NSString *)placeholder;
-
 - (void)setGlyphListDimmed:(BOOL)dimmed;
 
 @end

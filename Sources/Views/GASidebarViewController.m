@@ -157,10 +157,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [self syncDetachedInput];
 }
 
-- (void)setToolbarInputPlaceholder:(NSString *)placeholder {
-    self.toolbarInputField.placeholderString = placeholder;
-}
-
 - (NSFont *)inputFont {
     return self.inputField.font ?: [NSFont systemFontOfSize:0];
 }

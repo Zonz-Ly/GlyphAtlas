@@ -550,7 +550,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self initializeSidebarWithWidth:sidebarWidth];
         if ([settings[@"sidebarHidden"] boolValue]) {
             [self toggleSidebar];
-            [self.sidebarViewController setToolbarInputPlaceholder:fontName];
+            self.sidebarViewController.toolbarInputField.placeholderString = fontName;
         }
         [self setGlyphNavigationEnabled:[settings[@"glyphNavigation"] boolValue]];
         [window center];
@@ -2717,7 +2717,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (hidden) {
         [self.sidebarViewController.toolbarInputField limitWidthTo:NSWidth(window.frame)];
         if (self.fontDocument)
-            [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
+            self.sidebarViewController.toolbarInputField.placeholderString = self.titleFontNameField.stringValue;
     }
     [self invalidateBackToolbarItem];
     GAReplaceToolbarItems(toolbar, hidden ? @[GATextInputItem, NSToolbarFlexibleSpaceItemIdentifier]
@@ -2989,7 +2989,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (!preserve && self.onFontLoaded) self.onFontLoaded(document.fontURL);
     self.window.title = displayName;
     self.window.subtitle = document.fontURL.lastPathComponent ?: @"";
-    [self.sidebarViewController setToolbarInputPlaceholder:displayName];
+    self.sidebarViewController.toolbarInputField.placeholderString = displayName;
     if (![self.titleFontNameField.stringValue isEqualToString:displayName]) {
         self.titleFontNameField.stringValue = displayName;
         [self.titleFontNameField invalidateIntrinsicContentSize];
