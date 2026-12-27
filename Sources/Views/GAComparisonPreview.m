@@ -46,7 +46,8 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     self.view.clipsToBounds = YES;
     _label = [[GAComparisonTextView alloc] initWithTextKit2];
     _label.textContainer.maximumNumberOfLines = 1;
-    _label.textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
+    // On macOS 12, requesting tail truncation detaches the TextKit 2 layout manager.
+    if (@available(macOS 13.0, *)) _label.textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
     _preview = [[GAComparisonTextView alloc] initForPreview];
     [self.view addSubview:_label];
     [self.view addSubview:_preview];
@@ -175,7 +176,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
                              withString:_compactSource];
         fits = [self labelFits:label length:length];
     }
-    // Only the title can shrink from here. Keep the fitted suffix for recoloring.
+    // Keep the source suffix intact while shortening the title.
     _sourceSuffixLength = label.length - name.length;
     // Preserve the distinguishing source, then the style or VF coordinates.
     if (!fits) {
@@ -188,7 +189,13 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
         }
         if (!fits && source && name.length > family.length) {
             NSUInteger styleLength = label.length - _sourceSuffixLength - 1;
-            [self shortenLabel:label range:NSMakeRange(1, styleLength) middle:NO length:length];
+            fits = [self shortenLabel:label range:NSMakeRange(1, styleLength) middle:NO length:length];
+        }
+        // Supply the final ellipsis on macOS 12 if a style or filename still overflows.
+        if (!fits && _label.textContainer.lineBreakMode != NSLineBreakByTruncatingTail) {
+            NSUInteger sourceStart = label.length - _sourceSuffixLength;
+            [self shortenLabel:label range:NSMakeRange(0, label.length) middle:NO length:length];
+            _sourceSuffixLength = label.length > sourceStart ? label.length - sourceStart : 0;
         }
     }
     // The last fit measured the final title, including any shortened source or axes.
