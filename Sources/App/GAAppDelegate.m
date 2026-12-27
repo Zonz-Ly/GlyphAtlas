@@ -439,16 +439,15 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
             // A folder can yield a single face and open a regular font window.
             // Record only a directly requested file, regardless of the destination.
             GAFontChoice *first = batch.choices.firstObject;
-            BOOL singleFile = !collection && urls.count == 1 &&
-                [first.url.path isEqual:urls.firstObject.URLByStandardizingPath.path];
+            BOOL singleFile = [first.url.path isEqual:batch.sourceURL.path];
             if (!reuseWindow) {
                 // The source display may have disconnected during the read.
                 NSScreen *display = screen && ![NSScreen.screens containsObject:screen] ? NSScreen.mainScreen : screen;
                 if (batch.compare || fromPanelButton) {
                     NSMutableDictionary *settings = [NSMutableDictionary dictionary];
                     if (collection) settings[@"savedCollection"] = collection;
-                    else if (first && urls.count == 1)
-                        settings[@"sourceName"] = GAComparisonSourceName(urls.firstObject, batch.choices);
+                    else if (first && batch.sourceURL)
+                        settings[@"sourceName"] = GAComparisonSourceName(batch.sourceURL, batch.choices);
                     if (fromPanelButton) settings[@"fromPanelButton"] = @YES;
                     destination = [self openComparison:batch.choices settings:settings colors:colors onScreen:display];
                 } else {

@@ -1392,15 +1392,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSArray *types = board.types;
     if (![types containsObject:NSPasteboardTypeFileURL])
         return includeText && [types containsObject:NSPasteboardTypeString];
-    if (!self.addFonts) return NO;
-    static NSDictionary *options;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSArray *sources = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
-        options = @{NSPasteboardURLReadingFileURLsOnlyKey: @YES,
-                    NSPasteboardURLReadingContentsConformToTypesKey: [sources valueForKey:@"identifier"]};
-    });
-    return [board canReadObjectForClasses:@[NSURL.class] options:options];
+    return self.addFonts && GACanPasteFontURLs(board);
 }
 
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(GAComparisonInsertion *)gap {

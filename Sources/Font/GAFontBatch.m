@@ -8,6 +8,19 @@ BOOL GAIsFontFolder(NSURL *url) {
     return directory.boolValue;
 }
 
+static NSURL *GAResolveFinderAlias(NSURL *url) {
+    return [NSURL URLByResolvingAliasFileAtURL:url
+        options:NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting error:NULL];
+}
+
+NSURL *GAResolveFontInputURL(NSURL *url) {
+    // NSURLIsAliasFileKey also includes Unix symlinks, which keep their existing paths.
+    UTType *type;
+    if ([url getResourceValue:&type forKey:NSURLContentTypeKey error:NULL] && [type isEqual:UTTypeAliasFile])
+        return GAResolveFinderAlias(url);
+    return url;
+}
+
 static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NSNumber *, NSNumber *> *coordinates) {
     NSMutableDictionary *axes = [NSMutableDictionary dictionary];
     for (NSNumber *key in coordinates) axes[key.stringValue] = coordinates[key];
@@ -48,10 +61,16 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
 
 - (NSArray<NSURL *> *)expandURLs:(NSArray<NSURL *> *)urls progress:(NSProgress *)progress {
     NSMutableArray *files = [NSMutableArray array];
-    for (NSURL *url in urls) {
+    for (NSURL *input in urls) {
         if (progress.cancelled) return nil;
+        NSURL *url = GAResolveFontInputURL(input).URLByStandardizingPath;
+        if (!url) {
+            _failure = urls.count == 1 ? GAFontBatchSingleFileFailure : GAFontBatchLoadFailure;
+            continue;
+        }
+        if (urls.count == 1) _sourceURL = url;
         if (!GAIsFontFolder(url)) {
-            [files addObject:url.URLByStandardizingPath];
+            [files addObject:url];
             continue;
         }
         __block BOOL scanFailed = NO;
@@ -67,6 +86,7 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
             continue;
         }
         NSMutableArray<NSURL *> *found = [NSMutableArray array];
+        NSMutableDictionary<NSURL *, NSURL *> *aliases = nil;
         for (NSURL *entry in enumerator) {
             if (progress.cancelled) return nil;
             NSNumber *regular;
@@ -74,16 +94,27 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
             if (![entry getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL] ||
                 (regular.boolValue && ![entry getResourceValue:&type forKey:NSURLContentTypeKey error:NULL])) {
                 scanFailed = YES;
-            } else if (regular.boolValue && GAIsFontContentType(type)) {
-                [found addObject:entry.URLByStandardizingPath];
+                continue;
             }
+            if (!regular.boolValue) continue;
+            if ([type isEqual:UTTypeAliasFile]) {
+                // Keep the alias's place in the folder order. Never descend into a linked folder.
+                NSURL *font = GAResolveFinderAlias(entry);
+                if (!font || !GAFontURLIsFont(font)) continue;
+                if (!aliases) aliases = [NSMutableDictionary dictionary];
+                aliases[entry] = font;
+            } else if (!GAIsFontContentType(type)) continue;
+            [found addObject:entry];
         }
         if (progress.cancelled) return nil;
         [found sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
             return [a.path localizedStandardCompare:b.path];
         }];
         if (scanFailed) _failure = GAFontBatchLoadFailure;
-        [files addObjectsFromArray:found];
+        for (NSURL *entry in found) {
+            if (progress.cancelled) return nil;
+            [files addObject:(aliases[entry] ?: entry).URLByStandardizingPath];
+        }
     }
     // A successfully scanned folder contributes zero or more fonts to the batch.
     if (urls.count && !files.count && _failure == GAFontBatchNoFailure)
@@ -95,8 +126,12 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
     GAFontBatch *batch = [self new];
     NSArray<NSURL *> *files = [batch expandURLs:urls progress:progress];
     if (!files) return nil;
-    NSMutableArray *choices = [NSMutableArray array];
     batch->_compare = urls.count > 1 || files.count > 1;
+    return [batch readFiles:files progress:progress];
+}
+
+- (instancetype)readFiles:(NSArray<NSURL *> *)files progress:(NSProgress *)progress {
+    NSMutableArray *choices = [NSMutableArray array];
     for (NSURL *file in files) {
         if (progress.cancelled) return nil;
         @autoreleasepool {
@@ -104,17 +139,17 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
             NSArray *descriptors = CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)file));
             if (progress.cancelled) return nil;
             if (!descriptors.count) {
-                batch->_failure = urls.count == 1 && [file isEqual:urls.firstObject.URLByStandardizingPath]
+                _failure = [file isEqual:_sourceURL]
                     ? GAFontBatchSingleFileFailure : GAFontBatchLoadFailure;
                 continue;
             }
             NSArray<GAFontResource *> *resources = [GAFontResource resourcesFromDescriptors:descriptors progress:progress];
             if (!resources) return nil;
             NSString *ext = file.pathExtension.lowercaseString;
-            if (resources.count > 1 || [ext isEqual:@"ttc"] || [ext isEqual:@"otc"]) batch->_compare = YES;
+            if (resources.count > 1 || [ext isEqual:@"ttc"] || [ext isEqual:@"otc"]) _compare = YES;
             for (GAFontResource *resource in resources) {
                 if (progress.cancelled) return nil;
-                if (resource.namedInstanceCount > 1) batch->_compare = YES;
+                if (resource.namedInstanceCount > 1) _compare = YES;
                 if (!resource.instances.count) {
                     [choices addObject:[[GAFontChoice alloc] initWithURL:file reference:reference resource:resource instance:nil]];
                     continue;
@@ -127,8 +162,8 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
         }
     }
     if (progress.cancelled) return nil;
-    batch->_choices = choices.copy;
-    return batch;
+    _choices = choices.copy;
+    return self;
 }
 
 + (instancetype)readCollection:(NSFontCollection *)collection progress:(NSProgress *)progress {
@@ -218,7 +253,7 @@ static CFHashCode GAFontReferenceHash(const void *key) {
         NSURL *file = [NSURL fileURLWithPath:path isDirectory:NO];
         if (!GAIsFontFolder(file)) [urls addObject:file];
     }
-    GAFontBatch *batch = [self readURLs:urls progress:progress];
+    GAFontBatch *batch = [[self new] readFiles:urls progress:progress];
     if (!batch) return nil;
     CFDictionaryKeyCallBacks keys = kCFTypeDictionaryKeyCallBacks;
     keys.hash = GAFontReferenceHash;

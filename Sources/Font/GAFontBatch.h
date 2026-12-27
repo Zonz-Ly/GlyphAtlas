@@ -4,6 +4,8 @@ NS_ASSUME_NONNULL_BEGIN
 @class NSFontCollection;
 
 FOUNDATION_EXPORT BOOL GAIsFontFolder(NSURL *url);
+/// Resolve Finder aliases without prompting or mounting a volume. Other URLs are unchanged.
+FOUNDATION_EXPORT NSURL * _Nullable GAResolveFontInputURL(NSURL *url);
 
 /// A file, collection member and, for variable fonts, a fixed set of coordinates.
 @interface GAFontChoice : NSObject
@@ -29,6 +31,8 @@ typedef NS_ENUM(NSInteger, GAFontBatchFailure) {
 
 @interface GAFontBatch : NSObject
 @property (nonatomic, readonly) NSArray<GAFontChoice *> *choices;
+/// The single requested file or folder, after resolving a Finder alias.
+@property (nonatomic, readonly, nullable) NSURL *sourceURL;
 @property (nonatomic, readonly) GAFontBatchFailure failure;
 @property (nonatomic, readonly) BOOL compare;
 + (nullable instancetype)readURLs:(NSArray<NSURL *> *)urls progress:(nullable NSProgress *)progress;

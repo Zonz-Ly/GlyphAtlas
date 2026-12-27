@@ -32,16 +32,36 @@ void GAPlaceFontWindow(NSWindow *window, NSScreen *screen, NSWindow *previous, N
     if (!NSEqualRects(frame, window.frame)) [window setFrame:frame display:NO];
 }
 
-static BOOL GAIsFontSource(NSURL *url) {
-    return GAFontURLIsFont(url) || GAIsFontFolder(url);
+static NSURL *GAFontSourceURL(NSURL *url) {
+    NSURL *source = GAResolveFontInputURL(url);
+    return source && (GAFontURLIsFont(source) || GAIsFontFolder(source)) ? source : nil;
+}
+
+BOOL GACanPasteFontURLs(NSPasteboard *board) {
+    static NSDictionary *options;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSArray *sources = [GAFontContentTypes() arrayByAddingObject:UTTypeDirectory];
+        options = @{NSPasteboardURLReadingFileURLsOnlyKey: @YES,
+                    NSPasteboardURLReadingContentsConformToTypesKey: [sources valueForKey:@"identifier"]};
+    });
+    if ([board canReadObjectForClasses:@[NSURL.class] options:options]) return YES;
+    // An alias alone says nothing about the target's type.
+    NSArray *aliases = [board readObjectsForClasses:@[NSURL.class] options:@{
+        NSPasteboardURLReadingFileURLsOnlyKey: @YES,
+        NSPasteboardURLReadingContentsConformToTypesKey: @[UTTypeAliasFile.identifier]}];
+    for (NSURL *url in aliases) if (GAFontSourceURL(url)) return YES;
+    return NO;
 }
 
 NSArray<NSURL *> *GAFontURLsFromPasteboard(NSPasteboard *board) {
     NSArray *urls = [board readObjectsForClasses:@[NSURL.class]
                                         options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
     NSMutableArray *fonts = [NSMutableArray array];
-    for (NSURL *url in urls)
-        if (GAIsFontSource(url)) [fonts addObject:url];
+    for (NSURL *url in urls) {
+        NSURL *source = GAFontSourceURL(url);
+        if (source) [fonts addObject:source];
+    }
     return fonts;
 }
 
@@ -67,7 +87,7 @@ NSArray<NSURL *> *GAFontURLsFromPasteboard(NSPasteboard *board) {
     [sender enumerateDraggingItemsWithOptions:0 forView:nil classes:@[NSURL.class]
         searchOptions:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}
         usingBlock:^(NSDraggingItem *item, __unused NSInteger index, BOOL *stop) {
-            accepted = GAIsFontSource(item.item);
+            accepted = GAFontSourceURL(item.item) != nil;
             *stop = accepted;
         }];
     return accepted ? NSDragOperationCopy : NSDragOperationNone;

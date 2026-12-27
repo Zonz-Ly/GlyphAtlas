@@ -1,5 +1,6 @@
 #import "GAGlyphInteraction.h"
 #import "GAAppKit.h"
+#import "GAScrollSupport.h"
 #import <math.h>
 
 NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreviewWillScrollNotification";
@@ -102,6 +103,7 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (void)scrollWheel:(NSEvent *)event {
     [NSNotificationCenter.defaultCenter postNotificationName:GAGlyphPreviewWillScrollNotification object:self];
+    if (self.scrollsHorizontally && GAScrollHorizontallyForWheel(self, event, YES)) return;
     [super scrollWheel:event];
 }
 @end

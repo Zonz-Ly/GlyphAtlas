@@ -5,6 +5,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Resolve AppKit key bindings, normalizing equivalent preview scroll commands.
 FOUNDATION_EXPORT SEL _Nullable GAPreviewCommandForEvent(NSEvent *event);
 
+/// Translate plain vertical wheels only. Leave gestures and momentum to AppKit.
+FOUNDATION_EXPORT BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL rightToLeft);
+
 NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect proposed) {
     NSClipView *clip = scrollView.contentView;
     [clip scrollToPoint:[clip constrainBoundsRect:proposed].origin];
