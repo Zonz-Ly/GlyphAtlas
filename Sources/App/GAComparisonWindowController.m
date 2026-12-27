@@ -627,9 +627,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (void)saveOpeningSettings {
-    NSSize size = self.window.styleMask & NSWindowStyleMaskFullScreen ? self.windowedSize : self.window.frame.size;
     NSMutableDictionary *settings = [self layoutSettings];
-    settings[@"windowSize"] = NSStringFromSize(size);
+    settings[@"windowSize"] = NSStringFromSize(self.windowedSize);
     settings[@"sidebarWidth"] = @(self.currentSidebarWidth);
     [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAComparisonDefaults];
 }
@@ -1727,8 +1726,6 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 - (void)updateDirection {
     self.scroll.scrollsHorizontally = self.vertical;
-    self.scroll.hasHorizontalScroller = self.vertical;
-    self.scroll.hasVerticalScroller = !self.vertical;
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
     [self updateToolbarClearance];
     [self.scroll tile];

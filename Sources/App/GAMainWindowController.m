@@ -485,7 +485,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     state.sidebarAnchor = [source.sidebarViewController captureScrollAnchor];
     state.inputSelection = source.sidebarViewController.inputFocused
         ? source.inputEditor.committedSelection : NSMakeRange(NSNotFound, 0);
-    self = [self initWithOpeningSettings:source.currentOpeningSettings fontName:source.titleFontNameField.stringValue];
+    self = [self initWithOpeningSettings:[source openingSettingsForSize:source.window.frame.size]
+                                fontName:source.titleFontNameField.stringValue];
     if (self) {
         self.duplicateState = state;
         [self.sidebarViewController seedInputFromSidebar:source.sidebarViewController];
@@ -2086,7 +2087,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController resetZoom];
 }
 
-- (NSMutableDictionary *)currentOpeningSettings {
+- (NSMutableDictionary *)openingSettingsForSize:(NSSize)size {
     NSMutableDictionary *settings = [self textSettingsForVertical:self.verticalWriting];
     [settings addEntriesFromDictionary:self.detailViewController.currentPreviewSettings];
     CGFloat sidebarWidth = self.sidebarHidden ? self.sidebarExpandedWidth
@@ -2096,7 +2097,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         @"glyphNavigation":@(self.glyphNavigationEnabled),
         @"baseWritingDirection":@(self.baseWritingDirection),
         @"typesettingLanguageTag":self.typesettingLanguageTag,
-        @"windowSize":NSStringFromSize(self.window.frame.size),
+        @"windowSize":NSStringFromSize(size),
         @"sidebarHidden":@(self.sidebarHidden),
         @"glyphGalleryOpen":@(self.glyphGalleryOpen),
         @"sidebarWidth":@(sidebarWidth),
@@ -2105,10 +2106,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)saveOpeningSettings {
-    NSMutableDictionary *settings = self.currentOpeningSettings;
-    BOOL fullScreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    settings[@"fullScreen"] = @(fullScreen);
-    if (fullScreen) settings[@"windowSize"] = NSStringFromSize(self.windowedSize);
+    NSMutableDictionary *settings = [self openingSettingsForSize:self.windowedSize];
+    settings[@"fullScreen"] = @((self.window.styleMask & NSWindowStyleMaskFullScreen) != 0);
     [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAOpeningSettingsKey];
 }
 
@@ -2441,7 +2440,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
-    [self.sidebarViewController setGlyphListDimmed:NO];
     if (self.didFocusInitialField) {
         return;
     }
@@ -2455,7 +2453,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)windowDidResignKey:(NSNotification *)notification {
     self.repeatingDeletion = nil;
     if (!self.glyphPopover.shown) [self closeGlyphPopover];
-    [self.sidebarViewController setGlyphListDimmed:YES];
 }
 
 - (NSText *)windowWillReturnFieldEditor:(NSWindow *)sender toObject:(id)client {

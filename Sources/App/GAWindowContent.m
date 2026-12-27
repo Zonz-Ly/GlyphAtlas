@@ -1,6 +1,12 @@
 #import "GAWindowContent.h"
 
-@implementation GAPreviewWindowController
+@implementation GAPreviewWindowController {
+    NSSize _sizeBeforeFullScreen;
+}
+
+- (NSSize)windowedSize {
+    return self.window.styleMask & NSWindowStyleMaskFullScreen ? _sizeBeforeFullScreen : self.window.frame.size;
+}
 
 // The style mask can still reflect the old state while AppKit lays out the new one.
 - (void)setFullScreenLayout:(BOOL)fullScreen {
@@ -9,7 +15,7 @@
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
-    _windowedSize = self.window.frame.size;
+    _sizeBeforeFullScreen = self.window.frame.size;
     [self setFullScreenLayout:YES];
 }
 

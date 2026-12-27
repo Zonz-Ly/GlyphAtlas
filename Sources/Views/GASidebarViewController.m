@@ -109,8 +109,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
 @end
 
-static const CGFloat GASidebarInactiveGlyphListAlpha = 0.37;
-
 static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *text) {
     [storage beginEditing];
     [text enumerateAttributesInRange:NSMakeRange(0, text.length) options:0
@@ -899,10 +897,6 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
 - (NSRange)currentInputRangeForDisplayedRange:(NSRange)range {
     NSData *edits = self.currentSourceEdits;
     return edits ? GARemapSourceRangeThroughEdits(range, edits) : NSMakeRange(NSNotFound, 0);
-}
-
-- (void)setGlyphListDimmed:(BOOL)dimmed {
-    self.tableView.alphaValue = dimmed ? GASidebarInactiveGlyphListAlpha : 1.0;
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)obj {

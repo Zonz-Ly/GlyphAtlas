@@ -60,7 +60,7 @@ typedef struct {
 @property (nonatomic) BOOL highlightAppendStyle;
 @property (nonatomic, strong, nullable) NSTimer *highlightTimer;
 @property (nonatomic, copy, nullable) void (^onDoubleClick)(NSNumber *glyphID);
-- (void)updateLayoutForWidth:(CGFloat)width;
+- (void)updateGridLayout;
 - (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick;
 @end
 
@@ -140,7 +140,11 @@ typedef struct {
     return GAAllGlyphsBaseCell * self.cellScale;
 }
 
-- (void)updateLayoutForWidth:(CGFloat)width {
+- (void)updateGridLayout {
+    NSScrollView *scrollView = self.enclosingScrollView;
+    NSEdgeInsets insets = scrollView.contentInsets;
+    NSSize viewport = scrollView.contentSize;
+    CGFloat width = viewport.width - insets.left - insets.right;
     if (width < 1) {
         return;
     }
@@ -153,9 +157,7 @@ typedef struct {
         : (self.glyphCount + self.columns - 1) / self.columns;
     CGFloat height = self.topInset + GAAllGlyphsVerticalMargin + rows * cell +
         MAX(0, (NSInteger)rows - 1) * GAAllGlyphsVerticalGap;
-    NSScrollView *scrollView = self.enclosingScrollView;
-    NSEdgeInsets insets = scrollView.contentInsets;
-    CGFloat minimum = scrollView.contentSize.height - insets.top - insets.bottom;
+    CGFloat minimum = viewport.height - insets.top - insets.bottom;
     CGFloat target = MAX(height, minimum);
     NSSize current = self.frame.size;
     if (fabs(current.width - width) > 0.5 || fabs(current.height - target) > 0.5) {
@@ -437,8 +439,6 @@ typedef struct {
     if (self) {
         _cellScale = 1.0;
         _scrollView = [[GAGlyphPreviewScrollView alloc] initWithFrame:NSZeroRect];
-        _scrollView.hasVerticalScroller = YES;
-        _scrollView.autohidesScrollers = YES;
         _scrollView.automaticallyAdjustsContentInsets = NO;
         _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_scrollView];
@@ -533,7 +533,7 @@ typedef struct {
     }
     self.appliedGlyphIDs = glyphIDs;
     [self.grid showGlyphs:filtered totalCount:count];
-    [self.grid updateLayoutForWidth:NSWidth(self.bounds)];
+    [self.grid updateGridLayout];
 }
 
 - (void)setFrameSize:(NSSize)newSize {
@@ -567,7 +567,7 @@ typedef struct {
     }
     [super layout];
     self.grid.topInset = usesToolbarClearance ? 0 : GAAllGlyphsVerticalMargin;
-    [self.grid updateLayoutForWidth:NSWidth(self.bounds)];
+    [self.grid updateGridLayout];
 }
 
 - (void)revealGlyphID:(NSNumber *)glyphID quick:(BOOL)quick {
@@ -613,7 +613,7 @@ typedef struct {
     GAPreserveScrollPosition(self.scrollView, ^{
         self->_cellScale = clamped;
         self.grid.cellScale = clamped;
-        [self.grid updateLayoutForWidth:NSWidth(self.bounds)];
+        [self.grid updateGridLayout];
     });
 }
 

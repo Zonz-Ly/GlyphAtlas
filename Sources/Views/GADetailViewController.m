@@ -64,9 +64,6 @@
 
     self.multiScrollView = [[GAGlyphPreviewScrollView alloc] initWithFrame:NSZeroRect];
     self.multiScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.multiScrollView.hasVerticalScroller = YES;
-    self.multiScrollView.hasHorizontalScroller = YES;
-    self.multiScrollView.autohidesScrollers = YES;
     self.multiScrollView.automaticallyAdjustsContentInsets = NO;
     [self.view addSubview:self.multiScrollView];
 

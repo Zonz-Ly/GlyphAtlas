@@ -14,7 +14,10 @@ FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle;
 @end
 
-@interface GAVariantRowView : NSTableRowView
+@interface GASourceListRowView : NSTableRowView
+@end
+
+@interface GAVariantRowView : GASourceListRowView
 @end
 
 @interface GAVariantCellView : NSTableCellView

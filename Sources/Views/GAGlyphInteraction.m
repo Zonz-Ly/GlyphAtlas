@@ -67,8 +67,17 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (void)setScrollsHorizontally:(BOOL)scrollsHorizontally {
     _scrollsHorizontally = scrollsHorizontally;
+    // Reserve room for the one legacy scroller even when the document fits.
+    self.hasHorizontalScroller = scrollsHorizontally;
+    self.hasVerticalScroller = !scrollsHorizontally;
     self.horizontalScrollElasticity = scrollsHorizontally ? NSScrollElasticityAllowed : NSScrollElasticityNone;
     self.verticalScrollElasticity = scrollsHorizontally ? NSScrollElasticityNone : NSScrollElasticityAllowed;
+}
+- (void)setScrollerStyle:(NSScrollerStyle)style {
+    NSScrollerStyle previous = self.scrollerStyle;
+    [super setScrollerStyle:style];
+    // Switching styles resizes the clip without resizing the preview container.
+    if (previous != style) self.superview.needsLayout = YES;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     if (touch.type != NSTouchTypeDirect) return NO;

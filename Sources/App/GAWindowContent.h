@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Both previews follow the destination layout throughout a full-screen transition.
 @interface GAPreviewWindowController : NSWindowController <NSWindowDelegate>
+/// Size to save as the opening default, including when the window is full screen.
 @property (nonatomic, readonly) NSSize windowedSize;
 @property (nonatomic, readonly) BOOL fullScreenLayout;
 - (void)updateToolbarClearance;

@@ -203,8 +203,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Selects the toolbar input, or the sidebar input when NO.
 - (void)useInputInToolbar:(BOOL)toolbar;
 
-- (void)setGlyphListDimmed:(BOOL)dimmed;
-
 @end
 
 NS_ASSUME_NONNULL_END

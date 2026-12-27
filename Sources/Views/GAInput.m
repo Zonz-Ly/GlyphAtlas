@@ -568,7 +568,12 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   NSRange caret = self.selectedRange;
   if (caret.length || caret.location < inserted.length || caret.location > self.string.length) return;
   NSRange range = NSMakeRange(caret.location - inserted.length, inserted.length);
-  if ([[self.string substringWithRange:range] isEqualToString:inserted]) self.inputCommitRange = range;
+  if (![[self.string substringWithRange:range] isEqualToString:inserted]) return;
+  // Plain paste can inherit the separator attribute from the adjacent or replaced marker.
+  if ([self.textStorage attribute:GALineBreakAttributeName atIndex:range.location effectiveRange:nil] &&
+      !GANeedsExplicitLineBreakAttributes(inserted))
+    [self.textStorage removeAttribute:GALineBreakAttributeName range:range];
+  self.inputCommitRange = range;
 }
 
 - (NSDragOperation)dragOperationForDraggingInfo:(id<NSDraggingInfo>)info type:(NSPasteboardType)type {
