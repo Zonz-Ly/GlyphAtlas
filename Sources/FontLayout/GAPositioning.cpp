@@ -4,9 +4,9 @@
 #include <array>
 #include <cmath>
 
-// OpenType positioning.
-
 namespace ga::layout {
+
+// OpenType positioning.
 namespace {
 double positioningDelta(View device, const GDEF &gdef, const Metrics &metrics) {
     if (!device) return 0;
@@ -73,7 +73,7 @@ class Positioning {
     Budget budget_;
     std::map<size_t, Attachment> attachments_;
     std::vector<Point> pens_;
-    std::set<std::pair<unsigned, size_t>> active_;
+    std::vector<std::pair<unsigned, size_t>> active_;
     double &minorOffset(size_t index) {
         return settings_.vertical ? buffer_[index].xOffset : buffer_[index].yOffset;
     }
@@ -128,7 +128,7 @@ class Positioning {
         auto second = next(at, lookup);
         if (!second)
             return {};
-        View d = sub.data;
+        const View &d = sub.data;
         int ci = sub.coverage.index(buffer_[at].glyph);
         if (ci < 0)
             return {};
@@ -142,19 +142,11 @@ class Positioning {
             unsigned count = set.u16(0);
             size_t stride = 2 + size1 + size2;
             set.array(2, count, stride);
-            size_t lo = 0, hi = count;
-            Glyph wanted = buffer_[*second].glyph;
-            while (lo < hi) {
-                size_t mid = (lo + hi) / 2, p = 2 + mid * stride;
-                Glyph g = set.u16(p);
-                if (g < wanted)
-                    lo = mid + 1;
-                else
-                    hi = mid;
-            }
-            if (lo >= count || set.u16(2 + lo * stride) != wanted)
+            const Glyph wanted = buffer_[*second].glyph;
+            const size_t found = lowerBound(count, wanted, [&](size_t i) { return set.u16(2 + i * stride); });
+            if (found == count || set.u16(2 + found * stride) != wanted)
                 return {};
-            size_t p = 4 + lo * stride;
+            size_t p = 4 + found * stride;
             adjustValue(at, set, p, f1);
             adjustValue(*second, set, p + size1, f2);
         } else if (format == 2) {
@@ -175,7 +167,7 @@ class Positioning {
         auto second = next(at, lookup);
         if (!second)
             return {};
-        View d = sub.data;
+        const View &d = sub.data;
         if (d.u16(0) != 1)
             throw InvalidTable("unknown cursive format");
         int a = sub.coverage.index(buffer_[at].glyph),
@@ -217,7 +209,7 @@ class Positioning {
         return {true, at + 1};
     }
     PositionResult mark(const Subtable &sub, const Lookup &lookup, size_t at) {
-        View d = sub.data;
+        const View &d = sub.data;
         if (d.u16(0) != 1)
             throw InvalidTable("unknown mark positioning format");
         int ci = sub.coverage.index(buffer_[at].glyph);
@@ -285,7 +277,7 @@ class Positioning {
         return {true, at + 1};
     }
     PositionResult subtable(const Subtable &sub, const Lookup &lookup, size_t at) {
-        View d = sub.data;
+        const View &d = sub.data;
         if (sub.type == 1) {
             int ci = sub.coverage.index(buffer_[at].glyph);
             if (ci < 0)
@@ -313,7 +305,7 @@ class Positioning {
         for (unsigned pi : candidates->second) {
             budget_.step();
             const auto &pattern = sub.patterns[pi];
-            auto positions = match(pattern, buffer_, at, gdef_, lookup, nullptr, &budget_);
+            auto positions = match(pattern, buffer_, at, gdef_, lookup, budget_);
             if (!positions)
                 continue;
             size_t end = positions->back() + 1;
@@ -331,9 +323,11 @@ class Positioning {
     }
     PositionResult apply(unsigned index, size_t at) {
         budget_.step();
+        const std::pair<unsigned, size_t> key{index, at};
         if (index >= lookups_.size() || at >= buffer_.size() || active_.size() >= 64 ||
-            !active_.insert({index, at}).second)
+            std::find(active_.begin(), active_.end(), key) != active_.end())
             return {};
+        active_.push_back(key);
         const auto &lookup = lookups_[index];
         PositionResult result;
         if (accepts(gdef_, lookup, buffer_[at]))
@@ -343,7 +337,7 @@ class Positioning {
                 if (result.matched)
                     break;
             }
-        active_.erase({index, at});
+        active_.pop_back();
         return result;
     }
     Point pen(size_t index) {
@@ -449,18 +443,14 @@ class Positioning {
     }
 };
 } // namespace
-bool OpenType::position(Buffer &buffer, const GDEF &gdef, const Settings &settings,
-                        const Metrics &metrics, size_t branch, const Kerning *fallback,
-                        const Cancellation *cancellation) const {
+void OpenType::position(Buffer &buffer, const GDEF &gdef, const Settings &settings, const Metrics &metrics,
+                        size_t branch, const Kerning *fallback, const Cancellation *cancellation) const {
     checkCancellation(cancellation);
-    if (!positioning_)
-        throw InvalidTable("substitution program used for positioning");
     bool ownsKerning;
-    auto steps = buildPlan(settings, branch, &ownsKerning);
+    auto steps = plan(settings, branch, &ownsKerning);
     Positioning(lookups_, gdef, settings, metrics, buffer, cancellation)
         .run(steps, ownsKerning ? nullptr : fallback, bool(data_));
     checkCancellation(cancellation);
-    return ownsKerning;
 }
 void zeroMarkAdvances(Buffer &buffer, const GDEF &gdef, Tag script, bool gpos,
                       const Cancellation *cancellation) {
@@ -488,31 +478,20 @@ void zeroMarkAdvances(Buffer &buffer, const GDEF &gdef, Tag script, bool gpos,
             item.xAdvance = item.yAdvance = 0;
     }
 }
-} // namespace ga::layout
 
 // Legacy kern/kerx positioning.
-
-namespace ga::layout {
 namespace {
-std::optional<double> pair(View body, Glyph first, Glyph second, bool extended) {
+std::optional<double> pair(const View &body, Glyph first, Glyph second, bool extended) {
     unsigned count = extended ? body.u32(0) : body.u16(0);
     size_t start = extended ? 16 : 8;
     body.array(start, count, 6);
-    uint32_t key = (uint32_t(first) << 16) | second;
-    size_t lo = 0, hi = count;
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2, p = start + mid * 6;
-        uint32_t found = body.u32(p);
-        if (found < key)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    return lo < count && body.u32(start + lo * 6) == key
-               ? std::optional<double>(body.s16(start + lo * 6 + 4))
+    const uint32_t wanted = (uint32_t(first) << 16) | second;
+    const size_t found = lowerBound(count, wanted, [&](size_t i) { return body.u32(start + i * 6); });
+    return found < count && body.u32(start + found * 6) == wanted
+               ? std::optional<double>(body.s16(start + found * 6 + 4))
                : std::nullopt;
 }
-unsigned classicClass(View table, size_t offset, Glyph glyph, unsigned fallback = 0) {
+unsigned classicClass(const View &table, size_t offset, Glyph glyph, unsigned fallback = 0) {
     unsigned first = table.u16(offset), count = table.u16(offset + 2);
     return glyph >= first && glyph - first < count
                ? table.u16(offset + 4 + size_t(glyph - first) * 2)
@@ -561,10 +540,8 @@ double sharedTupleScalar(View gvar, unsigned tuple, const Metrics &metrics) {
     }
     return scalar;
 }
-void table(View table, bool extended, View gvar, Buffer &buffer, const Settings &settings, const GDEF &gdef,
-           const Metrics &metrics, KerningDeltas &deltas, Budget &budget) {
-    if (!table)
-        return;
+void table(const View &table, bool extended, const View &gvar, Buffer &buffer, const Settings &settings,
+           const GDEF &gdef, const Metrics &metrics, KerningDeltas &deltas, Budget &budget) {
     bool apple = extended || table.u16(0) != 0;
     unsigned count = apple ? table.u32(4) : table.u16(2);
     size_t at = apple ? 8 : 4;
@@ -696,10 +673,7 @@ void Kerning::position(Buffer &buffer, const Settings &settings, const GDEF &gde
         return;
     KerningDeltas deltas(buffer.size());
     Budget budget(buffer.size(), cancellation);
-    if (kerx_)
-        table(kerx_, true, gvar_, buffer, settings, gdef, metrics, deltas, budget);
-    else
-        table(kern_, false, gvar_, buffer, settings, gdef, metrics, deltas, budget);
+    table(kerx_ ? kerx_ : kern_, bool(kerx_), gvar_, buffer, settings, gdef, metrics, deltas, budget);
     checkCancellation(cancellation);
 }
 } // namespace ga::layout

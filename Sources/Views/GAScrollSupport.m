@@ -1,4 +1,58 @@
 #import "GAScrollSupport.h"
+#import "GAAppKit.h"
+
+// Read AppKit's key binding without applying text commands to the current responder.
+@interface GAPreviewKeyBinding : NSResponder
+@property (nonatomic) SEL command;
+@end
+
+@implementation GAPreviewKeyBinding
+- (void)doCommandBySelector:(SEL)command {
+    self.command = command;
+}
+
+- (void)insertText:(id)text {
+}
+@end
+
+SEL GAPreviewCommandForEvent(NSEvent *event) {
+    GAPreviewKeyBinding *binding = [GAPreviewKeyBinding new];
+    [binding interpretKeyEvents:@[event]];
+    SEL command = binding.command;
+    if (command == @selector(scrollToBeginningOfDocument:)) return @selector(moveToBeginningOfDocument:);
+    if (command == @selector(scrollToEndOfDocument:)) return @selector(moveToEndOfDocument:);
+    if (command == @selector(scrollPageUp:)) return @selector(pageUp:);
+    if (command == @selector(scrollPageDown:)) return @selector(pageDown:);
+    if (command == @selector(scrollLineUp:)) return @selector(moveUp:);
+    if (command == @selector(scrollLineDown:)) return @selector(moveDown:);
+    return command;
+}
+
+BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL rightToLeft) {
+    if (event.phase != NSEventPhaseNone || event.momentumPhase != NSEventPhaseNone ||
+        !GAModifiersAre(event.modifierFlags, 0) || fabs(event.scrollingDeltaY) <= fabs(event.scrollingDeltaX))
+        return NO;
+    NSRect proposed = scrollView.contentView.bounds;
+    CGFloat unit = event.hasPreciseScrollingDeltas ? 1 : scrollView.horizontalLineScroll;
+    proposed.origin.x += event.scrollingDeltaY * (rightToLeft ? unit : -unit);
+    GAScrollToProposedBounds(scrollView, proposed);
+    return YES;
+}
+
+NSEdgeInsets GAPreviewScrollerInsets(NSScrollView *scrollView) {
+    if (scrollView.scrollerStyle != NSScrollerStyleLegacy) return NSEdgeInsetsZero;
+    NSRect frame = scrollView.contentView.frame, bounds = scrollView.bounds;
+    if (scrollView.hasHorizontalScroller)
+        return NSEdgeInsetsMake(0, 0, MAX(0, NSHeight(bounds) - NSHeight(frame)), 0);
+    return NSEdgeInsetsMake(0, MAX(0, NSMinX(frame) - NSMinX(bounds)), 0,
+                            MAX(0, NSMaxX(bounds) - NSMaxX(frame)));
+}
+
+void GASetToolbarSeparatorStyle(NSWindow *window, NSTitlebarSeparatorStyle style) {
+    BOOL transparent = style == NSTitlebarSeparatorStyleNone;
+    if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;
+    if (window.titlebarSeparatorStyle != style) window.titlebarSeparatorStyle = style;
+}
 
 // Ask the clip view for its actual limits, including any content insets.
 // The views use custom content sizing rather than NSScrollView magnification.
@@ -15,11 +69,19 @@ NSRect GAScrollPositionLimits(NSScrollView *scrollView) {
                        MAX(0, maximum.y - minimum.y));
 }
 
-void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom) {
+BOOL GAScrolledPastTop(NSScrollView *scrollView) {
+    NSClipView *clip = scrollView.contentView;
+    NSRect limits = GAScrollPositionLimits(scrollView);
+    CGFloat y = NSMinY([clip constrainBoundsRect:clip.bounds]);
+    return (clip.isFlipped ? y - NSMinY(limits) : NSMaxY(limits) - y) > 0.5;
+}
+
+void GAScrollToReadingEdge(NSScrollView *scrollView, BOOL verticalWriting, BOOL end) {
     NSClipView *clip = scrollView.contentView;
     NSRect limits = GAScrollPositionLimits(scrollView);
     NSRect bounds = clip.bounds;
-    bounds.origin.y = clip.isFlipped != bottom ? NSMinY(limits) : NSMaxY(limits);
+    if (verticalWriting) bounds.origin.x = end ? NSMinX(limits) : NSMaxX(limits);
+    else bounds.origin.y = clip.isFlipped != end ? NSMinY(limits) : NSMaxY(limits);
     GAScrollToProposedBounds(scrollView, bounds);
 }
 

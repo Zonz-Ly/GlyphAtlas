@@ -3,7 +3,7 @@
 #import "GAAppKit.h"
 #import "GAPreviewColors.h"
 
-@class GAGlyphLayoutRun;
+@class GAGlyphLayoutRun, GAMultiGlyphSource;
 
 NS_ASSUME_NONNULL_BEGIN
 @class GABoundingBoxView;
@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)adjustLineHeight:(NSInteger)steps;
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
+@property (nonatomic) NSPoint previewScrollOrigin;
 @property (nonatomic) GAViewMode viewMode;
 @property (nonatomic, strong, readonly) GABoundingBoxView *boundingBoxView;
 @property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;
@@ -24,19 +25,21 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) CGFloat glyphGalleryHeight;
 @property (nonatomic) CGFloat glyphGalleryReveal;
 @property (nonatomic, copy, nullable) BOOL (^onGalleryScroll)(NSEvent *event);
+- (void)setGlyphTableToolbarClearance:(BOOL)enabled;
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
-- (BOOL)performPreviewScrollCommand:(SEL)command;
-@property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(GAAllGlyphEntry *entry);
+- (BOOL)performPreviewScrollCommand:(nullable SEL)command;
+@property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(NSNumber *glyphID);
 @property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
-@property(nonatomic, copy, nullable) void (^onAllGlyphPressed)(GAAllGlyphEntry *entry, NSRect rect, NSView *view);
+@property(nonatomic, copy, nullable) void (^onAllGlyphPressed)(NSNumber *glyphID, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onMultiGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)setVariant:(nullable GAGlyphVariant *)variant;
 - (void)setFontDocument:(nullable GAFontDocument *)document;
 @property (nonatomic) BOOL showsMetrics;
+- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor;
 - (void)zoomIn;
 - (void)zoomOut;
 - (void)resetZoom;
@@ -45,13 +48,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)revealAllGlyphID:(NSNumber *)glyphID quick:(BOOL)quick;
 - (void)setAllGlyphVisibleIDs:(nullable NSIndexSet *)glyphIDs;
 - (BOOL)containsAllGlyphAtWindowPoint:(NSPoint)point;
-- (void)setMultiText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
+- (void)setMultiText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources;
 /// Single nonmissing native glyph covering a suffix of the range, even in a hidden preview.
 - (nullable GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
                                              forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;
-- (nullable GAAllGlyphEntry *)neighborOfAllGlyphEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+- (nullable NSNumber *)neighborOfGridGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                                rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;
 - (void)setTextAlignment:(NSTextAlignment)alignment;
 - (void)setBaseWritingDirection:(NSWritingDirection)direction;

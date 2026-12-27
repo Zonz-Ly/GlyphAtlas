@@ -25,11 +25,6 @@ static NSRect GAAllGlyphsInkRect(GAGlyphPage page, CGPoint origin, CGFloat unitS
     return NSInsetRect(ink, -GAAllGlyphsInkOutset, -GAAllGlyphsInkOutset);
 }
 
-/// Ten zoom-outs and ten zoom-ins from the default cell: `1 / GAGlyphZoomStep^10`
-/// to `GAGlyphZoomStep^10`.
-static CGFloat GAAllGlyphsClampScale(CGFloat scale) {
-    return MIN(GAGlyphZoomStep10, MAX(1.0 / GAGlyphZoomStep10, scale));
-}
 static const NSTimeInterval GAHighlightBlinkOn = 0.1;
 static const NSTimeInterval GAHighlightBlinkOff = 0.1;
 static const NSTimeInterval GAHighlightHold = 1.0;
@@ -38,19 +33,27 @@ static const NSTimeInterval GAHighlightAppendOn = 0.2;
 static const NSTimeInterval GAHighlightAppendFade = 0.8;
 static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
+// One validity bit per page. Allocate only the blocks reached by the grid.
+enum { GAGridBlockSize = sizeof(uint64_t) * CHAR_BIT };
+typedef struct {
+    uint64_t valid;
+    GAGlyphPage pages[GAGridBlockSize];
+} GAGridPageBlock;
+
 @interface GAAllGlyphsGrid : NSView <GAPrimaryClickOwner>
 @property(nonatomic, strong) GAGlyphInteraction *interaction;
 @property(nonatomic, copy) void (^onPrimaryClick)(NSView *);
-@property(nonatomic, copy) void (^onGlyphPressed)(GAAllGlyphEntry *, NSRect, NSView *);
+@property(nonatomic, copy) void (^onGlyphPressed)(NSNumber *, NSRect, NSView *);
 @property(nonatomic, copy) void (^onDismissGlyphPopover)(void);
 @property(nonatomic, strong) GAPreviewColors *previewColors;
-@property (nonatomic, copy) NSArray<GAAllGlyphEntry *> *entries;
+@property (nonatomic, readonly) NSUInteger glyphCount;
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *filteredGlyphs;
 @property (nonatomic, strong, nullable) GAFontBox *fontBox;
-/// Lazily computed GAGlyphPage per entry, and one validity byte per entry.
-@property (nonatomic, strong) NSMutableData *pageMetrics;
-@property (nonatomic, strong) NSMutableData *pageMetricsValid;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSMutableData *> *pageBlocks;
 @property (nonatomic) CGFloat cellScale;
 @property (nonatomic) NSUInteger columns;
+@property (nonatomic) CGFloat firstColumnX;
+@property (nonatomic) CGFloat columnStride;
 /// Top spacing before the first row.
 @property (nonatomic) CGFloat topInset;
 @property (nonatomic) NSUInteger highlightIndex;
@@ -58,8 +61,8 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 @property (nonatomic) NSTimeInterval highlightElapsed;
 @property (nonatomic) BOOL highlightAppendStyle;
 @property (nonatomic, strong, nullable) NSTimer *highlightTimer;
-@property (nonatomic, copy, nullable) void (^onDoubleClick)(GAAllGlyphEntry *entry);
-- (void)updateLayoutForWidth:(CGFloat)width;
+@property (nonatomic, copy, nullable) void (^onDoubleClick)(NSNumber *glyphID);
+- (void)updateGridLayout;
 - (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick;
 @end
 
@@ -82,7 +85,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
             GAAllGlyphsGrid *grid = weakSelf;
             NSInteger index = [grid indexAtPoint:point];
             if (index >= 0 && grid.onGlyphPressed)
-                grid.onGlyphPressed(grid.entries[(NSUInteger)index], [grid rectForIndex:(NSUInteger)index], grid);
+                grid.onGlyphPressed(@([grid glyphAtIndex:(NSUInteger)index]), [grid rectForIndex:(NSUInteger)index], grid);
         };
         _interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
     }
@@ -98,25 +101,33 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     [self.interaction viewDidMoveToSuperview];
 }
 
-- (void)setEntries:(NSArray<GAAllGlyphEntry *> *)entries {
+- (void)showGlyphs:(NSArray<NSNumber *> *)filtered totalCount:(NSUInteger)count {
     [self.highlightTimer invalidate];
     self.highlightTimer = nil;
     self.highlightIndex = NSNotFound;
-    if (_entries != entries) {
-        _entries = [entries copy];
-        _pageMetrics = [NSMutableData dataWithLength:_entries.count * sizeof(GAGlyphPage)];
-        _pageMetricsValid = [NSMutableData dataWithLength:_entries.count];
-    }
+    self.filteredGlyphs = filtered;
+    _glyphCount = filtered ? filtered.count : count;
     [self setNeedsDisplay:YES];
 }
 
 - (void)setFontBox:(GAFontBox *)fontBox {
     _fontBox = fontBox;
-    // The page metrics depend on the font, not just on the glyph ID.
-    if (_pageMetricsValid.length > 0) {
-        [_pageMetricsValid resetBytesInRange:NSMakeRange(0, _pageMetricsValid.length)];
-    }
+    // Changing the filter preserves the metrics. New font coordinates do not.
+    _pageBlocks = [NSMutableDictionary dictionary];
     [self setNeedsDisplay:YES];
+}
+
+- (NSUInteger)glyphAtIndex:(NSUInteger)index {
+    return _filteredGlyphs ? _filteredGlyphs[index].unsignedIntegerValue : index;
+}
+
+- (NSUInteger)indexForGlyphID:(NSNumber *)glyphID {
+    if (!_filteredGlyphs) {
+        NSUInteger index = glyphID.unsignedIntegerValue;
+        return index < _glyphCount ? index : NSNotFound;
+    }
+    return [_filteredGlyphs indexOfObject:glyphID inSortedRange:NSMakeRange(0, _glyphCount)
+        options:0 usingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) { return [a compare:b]; }];
 }
 
 - (BOOL)isFlipped {
@@ -131,22 +142,33 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     return GAAllGlyphsBaseCell * self.cellScale;
 }
 
-- (void)updateLayoutForWidth:(CGFloat)width {
+- (void)updateGridLayout {
+    NSScrollView *scrollView = self.enclosingScrollView;
+    NSEdgeInsets insets = scrollView.contentInsets;
+    NSSize viewport = scrollView.contentSize;
+    CGFloat width = viewport.width - insets.left - insets.right;
     if (width < 1) {
         return;
     }
+    // Lay out across the full pane, keeping the scroll document inside the clip.
+    NSEdgeInsets bar = GAPreviewScrollerInsets(scrollView);
+    CGFloat fullWidth = width + bar.left + bar.right;
     CGFloat cell = self.cellSide;
-    CGFloat usable = MAX(cell, width - 2 * GAAllGlyphsSideMargin);
+    CGFloat usable = MAX(cell, MIN(width, fullWidth - 2 * GAAllGlyphsSideMargin));
     self.columns = MAX(1, (NSUInteger)floor((usable + GAAllGlyphsHorizontalGap) /
                                            (cell + GAAllGlyphsHorizontalGap)));
-    NSUInteger rows = self.entries.count == 0
+    // Extra space gives each outer margin two shares and each gap one.
+    CGFloat used = 2 * GAAllGlyphsSideMargin + self.columns * cell + (self.columns - 1) * GAAllGlyphsHorizontalGap;
+    CGFloat extra = MAX(0, (fullWidth - used) / (self.columns + 3));
+    CGFloat margin = GAAllGlyphsSideMargin + 2 * extra;
+    self.firstColumnX = MAX(0, margin - bar.left - MAX(0, bar.right - margin));
+    self.columnStride = cell + GAAllGlyphsHorizontalGap + extra;
+    NSUInteger rows = self.glyphCount == 0
         ? 0
-        : (self.entries.count + self.columns - 1) / self.columns;
+        : (self.glyphCount + self.columns - 1) / self.columns;
     CGFloat height = self.topInset + GAAllGlyphsVerticalMargin + rows * cell +
         MAX(0, (NSInteger)rows - 1) * GAAllGlyphsVerticalGap;
-    NSScrollView *scrollView = self.enclosingScrollView;
-    NSEdgeInsets insets = scrollView.contentInsets;
-    CGFloat minimum = scrollView.contentSize.height - insets.top - insets.bottom;
+    CGFloat minimum = viewport.height - insets.top - insets.bottom;
     CGFloat target = MAX(height, minimum);
     NSSize current = self.frame.size;
     if (fabs(current.width - width) > 0.5 || fabs(current.height - target) > 0.5) {
@@ -155,34 +177,29 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     [self setNeedsDisplay:YES];
 }
 
-- (CGFloat)horizontalExtraSpacing {
-    // Preserve the base margins and gaps; each outer edge gets two extra shares.
-    CGFloat used = 2 * GAAllGlyphsSideMargin + self.columns * self.cellSide +
-        (self.columns - 1) * GAAllGlyphsHorizontalGap;
-    return MAX(0, (NSWidth(self.bounds) - used) / (self.columns + 3));
-}
-
 - (NSRect)rectForIndex:(NSUInteger)index {
     CGFloat cell = self.cellSide;
-    CGFloat extra = self.horizontalExtraSpacing;
-    return NSMakeRect(GAAllGlyphsSideMargin + 2 * extra +
-                          (index % self.columns) * (cell + GAAllGlyphsHorizontalGap + extra),
+    return NSMakeRect(self.firstColumnX + (index % self.columns) * self.columnStride,
                       self.topInset + (index / self.columns) * GAAllGlyphsRowStride(cell),
                       cell, cell);
 }
 
 - (GAGlyphPage)pageForIndex:(NSUInteger)index {
-    GAGlyphPage *pages = self.pageMetrics.mutableBytes;
-    uint8_t *valid = self.pageMetricsValid.mutableBytes;
-    if (!valid[index]) {
-        // Advance width × (ascent + descent); cached per entry.
-        GAGlyphVariant *probe = [[GAGlyphVariant alloc] init];
-        probe.fontBox = self.fontBox;
-        probe.glyphIDs = @[self.entries[index].glyphID];
-        pages[index] = [GAFontDocument pageForVariant:probe usesVerticalMetrics:NO];
-        valid[index] = 1;
+    NSUInteger glyph = [self glyphAtIndex:index];
+    NSNumber *key = @(glyph / GAGridBlockSize);
+    NSMutableData *storage = _pageBlocks[key];
+    if (!storage) {
+        storage = [NSMutableData dataWithLength:sizeof(GAGridPageBlock)];
+        _pageBlocks[key] = storage;
     }
-    return pages[index];
+    GAGridPageBlock *block = storage.mutableBytes;
+    NSUInteger offset = glyph % GAGridBlockSize;
+    uint64_t mask = UINT64_C(1) << offset;
+    if (!(block->valid & mask)) {
+        block->pages[offset] = [GAFontDocument pageForGlyph:(CGGlyph)glyph fontBox:_fontBox];
+        block->valid |= mask;
+    }
+    return block->pages[offset];
 }
 
 - (CGPoint)glyphOriginForIndex:(NSUInteger)index
@@ -196,7 +213,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (NSRect)redrawRectForIndex:(NSUInteger)index {
-    if (index >= self.entries.count || self.fontBox == nil) {
+    if (index >= self.glyphCount || self.fontBox == nil) {
         return NSZeroRect;
     }
     GAGlyphPage page = [self pageForIndex:index];
@@ -212,10 +229,10 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
 - (NSInteger)indexAtPoint:(NSPoint)point {
     CGFloat cell = self.cellSide;
-    CGFloat extra = self.horizontalExtraSpacing;
-    CGFloat horizontalStride = cell + GAAllGlyphsHorizontalGap + extra;
+    CGFloat horizontalStride = self.columnStride;
+    if (horizontalStride <= 0) return -1;
     CGFloat verticalStride = GAAllGlyphsRowStride(cell);
-    CGFloat x = point.x - GAAllGlyphsSideMargin - 2 * extra;
+    CGFloat x = point.x - self.firstColumnX;
     CGFloat y = point.y - self.topInset;
     if (x < 0 || y < 0) {
         return -1;
@@ -230,27 +247,12 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         return -1;
     }
     NSUInteger index = row * self.columns + column;
-    return index < self.entries.count ? (NSInteger)index : -1;
+    return index < self.glyphCount ? (NSInteger)index : -1;
 }
 
 - (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick {
-    const NSUInteger target = glyphID.unsignedIntegerValue;
-    NSArray<GAAllGlyphEntry *> *entries = self.entries;
-    NSUInteger index = target;
-    // The complete inventory is contiguous. Filtered inventories remain sorted.
-    if (index >= entries.count || entries[index].glyphID.unsignedIntegerValue != target) {
-        NSUInteger low = 0, high = entries.count;
-        while (low < high) {
-            NSUInteger mid = low + (high - low) / 2;
-            if (entries[mid].glyphID.unsignedIntegerValue < target)
-                low = mid + 1;
-            else
-                high = mid;
-        }
-        if (low == entries.count || entries[low].glyphID.unsignedIntegerValue != target)
-            return;
-        index = low;
-    }
+    NSUInteger index = [self indexForGlyphID:glyphID];
+    if (index == NSNotFound) return;
     NSRect row = [self rectForIndex:index];
     if (NSIntersectsRect(row, [self unobscuredVisibleRect])) {
         [self scrollRectToVisible:NSInsetRect(row, -4, -4)];
@@ -262,7 +264,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
 - (NSRect)unobscuredVisibleRect {
     NSClipView *clip = self.enclosingScrollView.contentView;
-    if (!clip) return self.visibleRect;
     NSRect viewport = [self convertRect:clip.bounds fromView:clip];
     NSEdgeInsets insets = clip.contentInsets;
     viewport.origin.y += insets.top;
@@ -275,12 +276,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 /// view keep the minimal scroll; the centre is clamped at the document ends.
 - (void)centerRow:(NSRect)row {
     NSScrollView *scrollView = self.enclosingScrollView;
-    if (scrollView == nil) {
-        [self scrollRectToVisible:NSInsetRect(row, -4, -4)];
-        return;
-    }
-    NSClipView *clipView = scrollView.contentView;
-    NSRect viewport = clipView.bounds;
+    NSRect viewport = scrollView.contentView.bounds;
     viewport.origin.y += NSMidY(row) - NSMidY([self unobscuredVisibleRect]);
     GAScrollToProposedBounds(scrollView, viewport);
 }
@@ -344,7 +340,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
 - (void)activateGlyphAtPoint:(NSPoint)point {
     NSInteger index = [self indexAtPoint:point];
-    if (index >= 0 && self.onDoubleClick) self.onDoubleClick(self.entries[(NSUInteger)index]);
+    if (index >= 0 && self.onDoubleClick) self.onDoubleClick(@([self glyphAtIndex:(NSUInteger)index]));
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -355,7 +351,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 - (void)drawRect:(NSRect)dirtyRect {
     [[self.previewColors colorForRole:GAPreviewColorBackground] setFill];
     NSRectFill(self.bounds);
-    if (self.entries.count == 0 || self.fontBox == nil) {
+    if (self.glyphCount == 0 || self.fontBox == nil) {
         return;
     }
     CTFontRef font = self.fontBox.font;
@@ -377,10 +373,11 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         floor((NSMinY(drawingRect) - contentTop - inkBottom) / stride));
     NSUInteger lastRow = (NSUInteger)MAX(0.0,
         floor((NSMaxY(drawingRect) - contentTop - inkTop) / stride));
-    NSUInteger firstIndex = MIN(self.entries.count, firstRow * self.columns);
-    NSUInteger lastIndex = MIN(self.entries.count, (lastRow + 1) * self.columns);
+    NSUInteger firstIndex = MIN(self.glyphCount, firstRow * self.columns);
+    NSUInteger lastIndex = MIN(self.glyphCount, (lastRow + 1) * self.columns);
     NSColor *glyphColor = [self.previewColors colorForRole:GAPreviewColorGlyph];
     CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    CGContextSetFillColorWithColor(context, glyphColor.CGColor);
 
     for (NSUInteger index = firstIndex; index < lastIndex; index++) {
         GAGlyphPage page = [self pageForIndex:index];
@@ -391,19 +388,15 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         if (!NSIntersectsRect(GAAllGlyphsInkRect(page, origin, unitScale), drawingRect)) {
             continue;
         }
-        BOOL highlighted = index == self.highlightIndex && self.highlightAlpha > 0;
-        if (highlighted) {
+        CGContextSaveGState(context);
+        if (index == self.highlightIndex && self.highlightAlpha > 0) {
             // Tint the glyph itself; the fade blends it back to the glyph colour.
             NSColor *blend = [glyphColor blendedColorWithFraction:self.highlightAlpha
                                                           ofColor:[NSColor controlAccentColor]]
                 ?: [NSColor controlAccentColor];
             CGContextSetFillColorWithColor(context, blend.CGColor);
-        } else {
-            CGContextSetFillColorWithColor(context, glyphColor.CGColor);
         }
-        GAAllGlyphEntry *entry = self.entries[index];
-        CGGlyph glyph = (CGGlyph)entry.glyphID.unsignedShortValue;
-        CGContextSaveGState(context);
+        CGGlyph glyph = (CGGlyph)[self glyphAtIndex:index];
         CGContextTranslateCTM(context, origin.x, origin.y);
         CGContextScaleCTM(context, glyphScale, -glyphScale);
         CTFontDrawGlyphs(font, &glyph, &(CGPoint){0, 0}, 1, context);
@@ -415,7 +408,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
 @interface GAAllGlyphsView ()
 @property (nonatomic, strong) GAAllGlyphsGrid *grid;
-@property (nonatomic, strong) NSArray<GAAllGlyphEntry *> *inventory;
+@property (nonatomic, strong) GAGlyphInventory *inventory;
 @property(nonatomic, copy) NSIndexSet *appliedGlyphIDs;
 @property(nonatomic, copy) NSIndexSet *pendingGlyphIDs;
 @property(nonatomic) BOOL hasPendingGlyphIDs;
@@ -424,10 +417,10 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
 @implementation GAAllGlyphsView
 
-- (GAAllGlyphEntry *)neighborOfEntry:(GAAllGlyphEntry *)entry keyCode:(unsigned short)keyCode
+- (NSNumber *)neighborOfGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                rect:(NSRect *)rect inView:(NSView **)view {
     GAAllGlyphsGrid *grid = self.grid;
-    NSUInteger index = [grid.entries indexOfObjectIdenticalTo:entry];
+    NSUInteger index = [grid indexForGlyphID:glyphID];
     if (index == NSNotFound) return nil;
     NSInteger target = (NSInteger)index;
     switch (keyCode) {
@@ -437,10 +430,10 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         case 125: target += (NSInteger)grid.columns; break;
         default: return nil;
     }
-    if (target < 0 || target >= (NSInteger)grid.entries.count) return nil;
+    if (target < 0 || target >= (NSInteger)grid.glyphCount) return nil;
     *rect = [grid rectForIndex:(NSUInteger)target];
     *view = grid;
-    return grid.entries[(NSUInteger)target];
+    return @([grid glyphAtIndex:(NSUInteger)target]);
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -448,8 +441,6 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     if (self) {
         _cellScale = 1.0;
         _scrollView = [[GAGlyphPreviewScrollView alloc] initWithFrame:NSZeroRect];
-        _scrollView.hasVerticalScroller = YES;
-        _scrollView.autohidesScrollers = YES;
         _scrollView.automaticallyAdjustsContentInsets = NO;
         _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_scrollView];
@@ -465,13 +456,13 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
         _scrollView.documentView = _grid;
         __weak typeof(self) weakSelf = self;
         _grid.onPrimaryClick = ^(NSView *view) { if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(view); };
-        _grid.onGlyphPressed = ^(GAAllGlyphEntry *entry, NSRect rect, NSView *view) {
-            if (weakSelf.onGlyphPressed) weakSelf.onGlyphPressed(entry, rect, view);
+        _grid.onGlyphPressed = ^(NSNumber *glyphID, NSRect rect, NSView *view) {
+            if (weakSelf.onGlyphPressed) weakSelf.onGlyphPressed(glyphID, rect, view);
         };
         _grid.onDismissGlyphPopover = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
-        _grid.onDoubleClick = ^(GAAllGlyphEntry *entry) {
+        _grid.onDoubleClick = ^(NSNumber *glyphID) {
             if (weakSelf.onGlyphDoubleClick != nil) {
-                weakSelf.onGlyphDoubleClick(entry);
+                weakSelf.onGlyphDoubleClick(glyphID);
             }
         };
         GAMagnificationGestureRecognizer *magnification =
@@ -502,7 +493,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (void)updateInventory {
-    NSArray<GAAllGlyphEntry *> *inventory = self.document.allGlyphEntries;
+    GAGlyphInventory *inventory = self.document.glyphInventory;
     self.grid.fontBox = self.document.fontBox;
     if (self.inventory != inventory) {
         self.inventory = inventory;
@@ -530,26 +521,21 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (void)applyVisibleGlyphIDs:(NSIndexSet *)glyphIDs {
-    NSArray<GAAllGlyphEntry *> *inventory = self.inventory ?: @[];
-    NSArray<GAAllGlyphEntry *> *entries = inventory;
+    NSArray<NSNumber *> *filtered = nil;
+    NSUInteger count = self.inventory.count;
     if (glyphIDs && self.appliedGlyphIDs && [glyphIDs isEqualToIndexSet:self.appliedGlyphIDs]) {
-        // An inventory change clears the filter. Font changes invalidate page
-        // metrics separately, even when the filtered entries stay the same.
-        entries = self.grid.entries;
+        filtered = self.grid.filteredGlyphs;
     } else if (glyphIDs) {
-        NSMutableArray<GAAllGlyphEntry *> *filtered = [NSMutableArray arrayWithCapacity:glyphIDs.count];
+        NSMutableArray *ids = [NSMutableArray arrayWithCapacity:MIN(glyphIDs.count, count)];
         [glyphIDs enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
-            if (index >= inventory.count) {
-                *stop = YES;
-                return;
-            }
-            [filtered addObject:inventory[index]];
+            if (index >= count) *stop = YES;
+            else [ids addObject:@(index)];
         }];
-        entries = filtered;
+        filtered = ids;
     }
     self.appliedGlyphIDs = glyphIDs;
-    self.grid.entries = entries;
-    [self.grid updateLayoutForWidth:NSWidth(self.bounds)];
+    [self.grid showGlyphs:filtered totalCount:count];
+    [self.grid updateGridLayout];
 }
 
 - (void)setFrameSize:(NSSize)newSize {
@@ -566,6 +552,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (void)setScrollsUnderToolbar:(BOOL)enabled {
+    if (_scrollsUnderToolbar == enabled) return;
     GAPreserveScrollPosition(self.scrollView, ^{
         self->_scrollsUnderToolbar = enabled;
         self.needsLayout = YES;
@@ -574,8 +561,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 }
 
 - (void)layout {
-    BOOL usesToolbarClearance = self.scrollsUnderToolbar ||
-        (self.window.styleMask & NSWindowStyleMaskFullScreen);
+    BOOL usesToolbarClearance = self.scrollsUnderToolbar;
     if (self.scrollView.automaticallyAdjustsContentInsets != usesToolbarClearance) {
         self.scrollView.automaticallyAdjustsContentInsets = usesToolbarClearance;
         if (!usesToolbarClearance) self.scrollView.contentInsets = NSEdgeInsetsZero;
@@ -583,7 +569,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     }
     [super layout];
     self.grid.topInset = usesToolbarClearance ? 0 : GAAllGlyphsVerticalMargin;
-    [self.grid updateLayoutForWidth:NSWidth(self.bounds)];
+    [self.grid updateGridLayout];
 }
 
 - (void)revealGlyphID:(NSNumber *)glyphID quick:(BOOL)quick {
@@ -608,7 +594,7 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
 
 - (NSUInteger)fullyVisibleRowCount {
     GAAllGlyphsGrid *grid = self.grid;
-    if (!grid.columns || !grid.entries.count) return 0;
+    if (!grid.columns || !grid.glyphCount) return 0;
     NSClipView *clip = self.scrollView.contentView;
     NSRect visible = [grid convertRect:clip.safeAreaRect fromView:clip];
     // Count the em square inside each cell. Only the step includes padding and the gap.
@@ -617,19 +603,19 @@ static const NSTimeInterval GAHighlightTick = 1.0 / 30.0;
     CGFloat stride = self.rowStride;
     NSInteger first = MAX(0, (NSInteger)ceil((NSMinY(visible) - grid.topInset - padding) / stride));
     NSInteger last = (NSInteger)floor((NSMaxY(visible) - grid.topInset - side + padding) / stride);
-    NSInteger finalRow = (grid.entries.count - 1) / grid.columns;
+    NSInteger finalRow = (grid.glyphCount - 1) / grid.columns;
     return MAX(0, MIN(last, finalRow) - first + 1);
 }
 
 - (void)setCellScale:(CGFloat)cellScale {
-    CGFloat clamped = GAAllGlyphsClampScale(cellScale);
+    CGFloat clamped = GAClampTenStepZoom(cellScale);
     if (fabs(clamped - _cellScale) < 1e-9) return;
     if (self.onDismissGlyphPopover) self.onDismissGlyphPopover();
     [self layoutSubtreeIfNeeded];
     GAPreserveScrollPosition(self.scrollView, ^{
         self->_cellScale = clamped;
         self.grid.cellScale = clamped;
-        [self.grid updateLayoutForWidth:NSWidth(self.bounds)];
+        [self.grid updateGridLayout];
     });
 }
 

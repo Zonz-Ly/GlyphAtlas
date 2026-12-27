@@ -1,39 +1,40 @@
 #import <AppKit/AppKit.h>
 #import "Views/GAAppKit.h"
-#import "Views/GAPreviewColors.h"
+#import "GAWindowContent.h"
 #import "Font/GAFontFeatures.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface GAMainWindowController : NSWindowController
+@class GAFontChoice, GAGlyphLayoutRun;
+
+@interface GAMainWindowController : GAPreviewWindowController <GAWindowContent>
 
 #pragma mark - Font and loading
 
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithFontName:(NSString *)fontName;
+- (nullable instancetype)initDuplicating:(GAMainWindowController *)source;
+
 @property (nonatomic, readonly, nullable) NSURL *fontURL;
 
-/// Original file available before a collection's style has been selected.
+/// Original file for copy and reveal operations.
 @property (nonatomic, readonly, nullable) NSURL *fontFileURL;
 
 /// An in-session reference to the opened file, resolved through any symlink.
 @property (nonatomic, readonly, nullable) NSURL *fontFileReference;
 
-- (void)loadFontAtURL:(NSURL *)url;
+/// Commit an active VF value editor before capturing the fixed coordinates.
+- (nullable GAFontChoice *)fontChoiceForComparison;
++ (NSDictionary *)defaultPreviewColorRepresentation;
+/// A comparison passes its text (possibly empty) to retain the chosen instance.
+- (void)loadChoice:(GAFontChoice *)choice comparisonText:(nullable NSString *)text
+               hit:(nullable GAGlyphLayoutRun *)hit;
 
-#pragma mark - Input
-
-@property(nonatomic, readonly) NSString *inputText;
-
-- (void)replaceInputText:(NSString *)text;
-
-#pragma mark - Views and sidebar
+#pragma mark - Views
 
 @property (nonatomic, readonly) GAViewMode viewMode;
 
 - (void)setViewMode:(GAViewMode)viewMode;
-
-@property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
-
-- (void)toggleSidebar;
 
 #pragma mark - Glyph navigation
 
@@ -64,11 +65,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)toggleShowsMetrics;
 
-- (void)zoomIn;
-
-- (void)zoomOut;
-
-- (void)resetZoom;
+- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor;
 
 - (void)zoomMetricsIn;
 
@@ -76,25 +73,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - Text layout
 
-@property (nonatomic, readonly) NSTextAlignment textAlignment;
-
-- (void)setTextAlignment:(NSTextAlignment)alignment;
-
 @property (nonatomic, readonly) BOOL verticalWriting;
 
 - (void)setVerticalWriting:(BOOL)vertical;
-
-@property(nonatomic, readonly) BOOL underlined;
-
-- (void)setUnderlined:(BOOL)enabled;
-
-@property(nonatomic, readonly) BOOL struckThrough;
-
-- (void)setStruckThrough:(BOOL)enabled;
-
-@property(nonatomic, readonly) BOOL outlined;
-
-- (void)setOutlined:(BOOL)enabled;
 
 @property(nonatomic, readonly) NSWritingDirection baseWritingDirection;
 
@@ -114,27 +95,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)adjustLineHeight:(NSInteger)steps;
 
-#pragma mark - Preview colors
-
-@property(nonatomic, readonly) GAPreviewColors *previewColors;
-
-- (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation;
-
-- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role;
-
-- (void)followSystemColors;
-
-#pragma mark - Opening settings
-
-- (void)saveOpeningSettings;
-
-+ (void)restoreOpeningSettings;
-
 #pragma mark - Callbacks
 
 @property (nonatomic, copy, nullable) void (^onFontLoaded)(NSURL *url);
 
-@property (nonatomic, copy, nullable) void (^onFontDropRequest)(NSURL *url);
+@property (nonatomic, copy, nullable) void (^onFontDropRequest)(NSArray<NSURL *> *urls);
 
 @end
 

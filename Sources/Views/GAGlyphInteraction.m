@@ -1,5 +1,6 @@
 #import "GAGlyphInteraction.h"
 #import "GAAppKit.h"
+#import "GAScrollSupport.h"
 #import <math.h>
 
 NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreviewWillScrollNotification";
@@ -57,7 +58,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
             // immediate native window-drag pan used by the single-glyph view.
             NSPanGestureRecognizer *drag = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragWindow:)];
             drag.buttonMask = 0;
-            drag.allowedTouchTypes = NSTouchTypeMaskDirect;
             drag.maximumNumberOfTouches = 0;
             drag.delegate = self;
             [self addGestureRecognizer:drag];
@@ -67,8 +67,23 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (void)setScrollsHorizontally:(BOOL)scrollsHorizontally {
     _scrollsHorizontally = scrollsHorizontally;
+    // Install the new scroller first. With neither present, a collection
+    // view can resize its rows to the full width before AppKit reserves space.
+    if (scrollsHorizontally) {
+        self.hasHorizontalScroller = YES;
+        self.hasVerticalScroller = NO;
+    } else {
+        self.hasVerticalScroller = YES;
+        self.hasHorizontalScroller = NO;
+    }
     self.horizontalScrollElasticity = scrollsHorizontally ? NSScrollElasticityAllowed : NSScrollElasticityNone;
     self.verticalScrollElasticity = scrollsHorizontally ? NSScrollElasticityNone : NSScrollElasticityAllowed;
+}
+- (void)setScrollerStyle:(NSScrollerStyle)style {
+    NSScrollerStyle previous = self.scrollerStyle;
+    [super setScrollerStyle:style];
+    // Switching styles resizes the clip without resizing the preview container.
+    if (previous != style) self.superview.needsLayout = YES;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     if (touch.type != NSTouchTypeDirect) return NO;
@@ -103,13 +118,33 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (void)scrollWheel:(NSEvent *)event {
     [NSNotificationCenter.defaultCenter postNotificationName:GAGlyphPreviewWillScrollNotification object:self];
+    if (self.scrollsHorizontally && GAScrollHorizontallyForWheel(self, event, YES)) return;
     [super scrollWheel:event];
 }
 @end
 
-@interface GAGlyphPressRecognizer : NSPressGestureRecognizer
-@property(nonatomic, weak) NSView *glyphView;
+@interface GAWindowDragPressRecognizer ()
+@property(nonatomic, strong) NSEvent *mouseDownEvent;
 @end
+
+@implementation GAWindowDragPressRecognizer
+- (void)mouseDown:(NSEvent *)event {
+    self.mouseDownEvent = event;
+    [super mouseDown:event];
+}
+- (void)mouseDragged:(NSEvent *)event {
+    // AppKit can reset the failed recognizer before the view gets mouseDragged:.
+    NSGestureRecognizerState before = self.state;
+    [super mouseDragged:event];
+    if (before == NSGestureRecognizerStatePossible && self.state == NSGestureRecognizerStateFailed)
+        [self.view.window performWindowDragWithEvent:self.mouseDownEvent];
+}
+- (void)reset {
+    self.mouseDownEvent = nil;
+    [super reset];
+}
+@end
+
 @implementation GAGlyphPressRecognizer
 - (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
     return [other isKindOfClass:NSPressGestureRecognizer.class] &&
@@ -189,9 +224,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     [self.view.superview addGestureRecognizer:gesture];
 }
 - (BOOL)hitAtWindowPoint:(NSPoint)point {
-    NSView *parent = self.view.superview;
-    NSView *hit = [parent hitTest:[parent.superview convertPoint:point fromView:nil]];
-    return [hit isDescendantOf:self.view];
+    return [GAHitTestAtWindowPoint(self.view.superview, point) isDescendantOf:self.view];
 }
 - (void)prepareMouseDown:(NSEvent *)event {
     if (self.preparedMouseDownEvent == event) return;
@@ -207,8 +240,8 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (void)mouseDown:(NSEvent *)event {
     [self prepareMouseDown:event];
-    // Hand off from the view, after AppKit has gathered the recognizers.
-    if (self.phase == GAGlyphInteractionReady)
+    // Blank areas and views with inspection disabled can drag immediately.
+    if (self.phase == GAGlyphInteractionReady && self.press.mouseDownEvent != event)
         [self.view.window performWindowDragWithEvent:event];
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
@@ -218,7 +251,9 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (![self hitAtWindowPoint:event.locationInWindow]) return NO;
     if (event.type == NSEventTypeLeftMouseDown) {
         [self prepareMouseDown:event];
-        return self.phase != GAGlyphInteractionDoubleClick;
+        if (self.phase == GAGlyphInteractionDoubleClick) return NO;
+        if (gesture == self.press)
+            return self.hasGlyphAtPoint && self.hasGlyphAtPoint([self.view convertPoint:event.locationInWindow fromView:nil]);
     }
     return YES;
 }

@@ -4,6 +4,11 @@
 @class GAGlyphSelectionRun;
 
 NS_ASSUME_NONNULL_BEGIN
+
+/// Read the same typographic metrics without constructing the shaping program.
+FOUNDATION_EXPORT BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary * _Nullable coordinates,
+                                         CGFloat *ascender, CGFloat *descender);
+
 /// A discovered literal glyph sequence. Ranges use UTF-16 in the supplied text.
 @interface GASubstitutionMatch : NSObject <GAGlyphIdentityFields>
 @property(nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
@@ -37,7 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Base matches precede substitutions and are ordered by source location.
 - (nullable NSArray<GASubstitutionMatch *> *)discoverText:(NSString *)text
                                                 selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                                                incomplete:(BOOL * _Nullable)incomplete
+                                                incomplete:(BOOL *)incomplete
                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
 - (nullable NSArray<GASubstitutionMatch *> *)discoverGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
                                             markComponents:(NSArray<NSNumber *> *)components

@@ -17,10 +17,7 @@ BOOL GAGlyphIdentityFieldsEqual(id<GAGlyphIdentityFields> first, id<GAGlyphIdent
 
 const CGFloat GAFontShapingSize = 200.0;
 
-#pragma mark - GAAllGlyphEntry
-
-@implementation GAAllGlyphEntry
-@end
+#pragma mark - GAGlyphIdentity
 
 @implementation GAGlyphIdentity
 - (instancetype)initWithGlyphIDs:(NSArray<NSNumber *> *)glyphIDs markComponents:(NSArray<NSNumber *> *)components
@@ -85,6 +82,10 @@ static NSString *GAFeatureSourceTag(NSString *source) {
 }
 
 - (void)addFeatureSources:(NSArray<NSString *> *)sources {
+    if (!_featureSources.count && sources.count == 1 && sources.firstObject.length) {
+        _featureSources = [sources copy];
+        return;
+    }
     NSMutableArray<NSString *> *merged = nil;
     for (NSString *source in sources) {
         if (source.length == 0) continue;
@@ -105,21 +106,23 @@ static NSString *GAFeatureSourceTag(NSString *source) {
 
 - (id)copyWithZone:(NSZone *)zone {
     GAGlyphVariant *copy = [[GAGlyphVariant allocWithZone:zone] init];
-    copy.fontBox = self.fontBox;
-    copy.glyphIDs = self.glyphIDs;
-    copy.markComponents = self.markComponents;
-    copy.markLigatures = self.markLigatures;
-    copy.ligatureStructures = self.ligatureStructures;
-    copy.positions = self.positions;
-    copy.sequenceMetrics = self.sequenceMetrics;
+    // The array and string properties already hold immutable copies.
+    copy->_fontBox = _fontBox;
+    copy->_glyphIDs = _glyphIDs;
+    copy->_markComponents = _markComponents;
+    copy->_markLigatures = _markLigatures;
+    copy->_ligatureStructures = _ligatureStructures;
+    copy->_positions = _positions;
+    copy->_sequenceMetrics = _sequenceMetrics;
+    copy->_positioningText = _positioningText;
     copy->_featureSources = _featureSources;
-    copy.base = self.base;
-    copy.unicodeScalars = self.unicodeScalars;
-    copy.glyphName = self.glyphName;
-    copy.ligature = self.ligature;
-    copy.temporary = self.temporary;
-    copy.fromGlyphSeed = self.fromGlyphSeed;
-    copy.sourceTextRange = self.sourceTextRange;
+    copy->_base = _base;
+    copy->_unicodeScalars = _unicodeScalars;
+    copy->_glyphName = _glyphName;
+    copy->_ligature = _ligature;
+    copy->_temporary = _temporary;
+    copy->_fromGlyphSeed = _fromGlyphSeed;
+    copy->_sourceTextRange = _sourceTextRange;
     return copy;
 }
 

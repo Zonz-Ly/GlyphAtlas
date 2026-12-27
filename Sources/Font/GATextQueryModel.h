@@ -14,10 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 - (BOOL)analyzeText:(NSString *)text
          selections:(NSArray<GAGlyphSelectionRun *> *)selections
-          cancelled:(BOOL (^_Nullable)(void))cancelled;
+          cancelled:(BOOL (^)(void))cancelled;
 /// Rebinds metrics without querying substitution rules again.
 - (BOOL)updateFontDocument:(GAFontDocument *)document
-                cancelled:(BOOL (^_Nullable)(void))cancelled;
+                cancelled:(BOOL (^)(void))cancelled;
 @end
 
 #pragma mark - Display groups
@@ -28,22 +28,37 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSArray<GACharacterGroup *> * _Nullable
 GABuildDisplayGroups(NSArray<GACharacterGroup *> *groups, NSString *text,
                      NSArray<GAGlyphSelectionRun *> *selections, GAFontDocument *document,
-                     BOOL (^_Nullable cancelled)(void));
-/// A complete sidebar and native-preview projection of one query.
-@interface GAScanDisplaySnapshot : NSObject
-@property (nonatomic, strong) NSArray<GACharacterGroup *> *display;
-@property (nonatomic, copy) NSString *text;
-@property (nonatomic, copy) NSArray<GAGlyphSelectionRun *> *selections;
-/// Original-text ranges, including missing glyphs, without browsing-only combinations.
-@property (nonatomic, strong, nonnull) NSArray<GACharacterGroup *> *multiGroups;
+                     BOOL (^cancelled)(void));
+
+#pragma mark - Preview projection
+
+typedef NS_ENUM(NSUInteger, GAMultiGlyphOrigin) {
+    GAMultiGlyphNative,   // TextKit shapes the original text.
+    GAMultiGlyphLiteral,  // A chosen replacement, also used by the query.
+    GAMultiGlyphExplicit  // A display-only choice of the original glyph.
+};
+
+/// Only the fields that affect native layout or identify a display choice.
+@interface GAMultiGlyphSource : NSObject
+@property(nonatomic, readonly) NSRange range;
+@property(nonatomic, copy, readonly) NSString *text;
+@property(nonatomic, copy, readonly, nullable) NSArray<NSNumber *> *glyphIDs;
+@property(nonatomic, readonly) GAMultiGlyphOrigin origin;
+- (instancetype)init NS_UNAVAILABLE;
 @end
 
-FOUNDATION_EXPORT GAScanDisplaySnapshot * _Nullable GABuildScanDisplaySnapshot(NSString *text,
-    NSArray<GACharacterGroup *> *groups, BOOL (^_Nullable cancelled)(void));
+/// A complete sidebar and native preview of one query.
+@interface GAScanDisplaySnapshot : NSObject
+@property(nonatomic, strong, readonly) NSArray<GACharacterGroup *> *display;
+@property(nonatomic, copy, readonly) NSString *text;
+@property(nonatomic, copy, readonly) NSArray<GAGlyphSelectionRun *> *selections;
+@property(nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *multiSources;
 
-/// Overlay explicit source glyphs on the native preview without changing sidebar groups.
-FOUNDATION_EXPORT NSArray<GACharacterGroup *> * _Nullable GAApplyDisplaySelections(
-    NSArray<GACharacterGroup *> *groups, NSArray<GAGlyphSelectionRun *> *selections,
-    GAFontDocument *document, BOOL (^_Nullable cancelled)(void));
+- (nullable instancetype)initWithText:(NSString *)text display:(NSArray<GACharacterGroup *> *)display
+                          selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                   displaySelections:(NSArray<GAGlyphSelectionRun *> *)displaySelections
+                           cancelled:(BOOL (^)(void))cancelled NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@end
 
 NS_ASSUME_NONNULL_END

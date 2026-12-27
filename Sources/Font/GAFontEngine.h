@@ -1,16 +1,8 @@
 #import "GAGlyphModels.h"
+#import "GAGlyphInventory.h"
 #import "GAGlyphSelection.h"
 
 NS_ASSUME_NONNULL_BEGIN
-
-@interface GARawScanResult : NSObject
-/// YES if substitution discovery reached its safety limit.
-@property (nonatomic) BOOL incomplete;
-@end
-
-/// Builds source groups matching the complete scan's nominal component ranges.
-FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *text,
-                                                                    GARawScanResult *result);
 
 @interface GAFontDocument : NSObject
 - (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor
@@ -27,16 +19,14 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// Same resource, new coordinates; shares parsed tables and immutable inventory.
 - (GAFontDocument *)documentWithDescriptor:(CTFontDescriptorRef)descriptor;
 /// Rebind existing discoveries without enumerating substitutions again.
-- (nullable GARawScanResult *)rebindResult:(GARawScanResult *)result content:(NSString *)content
-                               cancelled:(BOOL (^_Nullable)(void))cancelled;
 - (nullable GAGlyphVariant *)rebindVariant:(GAGlyphVariant *)variant content:(NSString *)content
                                cancelled:(BOOL (^ _Nullable)(void))cancelled;
 
 /// All GIDs in the font, including glyphs without Unicode mappings.
-- (NSArray<GAAllGlyphEntry *> *)allGlyphEntries;
+@property (nonatomic, readonly) GAGlyphInventory *glyphInventory;
 /// Inventory metadata and feature-output membership, without candidate discovery.
 - (nullable GAGlyphVariant *)informationForGlyphID:(NSNumber *)glyphID
-                                      cancelled:(BOOL (^_Nullable)(void))cancelled;
+                                      cancelled:(BOOL (^)(void))cancelled;
 /// Actual cmap aliases, sorted and deduplicated; does not add source-text hints.
 - (NSArray<NSNumber *> *)unicodeScalarsForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs;
 /// First encoded replacement's first alias, in the normal candidate order.
@@ -44,22 +34,17 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 - (NSArray<NSString *> *)glyphFeatureTags;
 /// An empty tag returns the glyphs outside the union of the listed feature outputs.
 - (nullable NSIndexSet *)glyphOutputsForFeatureTag:(NSString *)tag
-                                          cancelled:(BOOL (^_Nullable)(void))cancelled;
+                                          cancelled:(BOOL (^)(void))cancelled;
 
-/// Scans the complete input text with its explicit glyph selections.
-/// The underlying query cache is keyed by both text and those selections.
-- (nullable GARawScanResult *)rawScanContent:(NSString *)content
-                                  selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                                   cancelled:(BOOL (^_Nullable)(void))cancelled;
-
-/// Applies a full-text result to groups made by GAGroupsForScanResult in place.
-/// Candidates use targetGroupIndex; source ranges already refer to the full text.
-- (BOOL)applyRawResult:(GARawScanResult *)result
-                groups:(NSArray<GACharacterGroup *> *)groups
-             cancelled:(BOOL (^_Nullable)(void))cancelled;
+/// A cancelled scan returns nil. A limited scan returns the verified groups
+/// and marks them incomplete so the next request can retry discovery.
+- (nullable NSArray<GACharacterGroup *> *)scanGroupsForText:(NSString *)text
+                                                 selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                                                 incomplete:(BOOL *)incomplete
+                                                  cancelled:(BOOL (^)(void))cancelled;
 
 - (nullable NSArray<GAGlyphVariant *> *)variantsForSelection:(GAGlyphSelection *)selection
-                                                   cancelled:(BOOL (^_Nullable)(void))cancelled;
+                                                   cancelled:(BOOL (^)(void))cancelled;
 
 /// Resolves a missing native glyph against existing rows at the same source
 /// range. Returns a decorated temporary row and its existing parent.
@@ -83,6 +68,9 @@ FOUNDATION_EXPORT NSArray<GACharacterGroup *> *GAGroupsForScanResult(NSString *t
 /// Horizontal advance in font units. Positioned sequences use their final pen.
 /// Shares the page-width calculation without measuring ink or vertical metrics.
 + (CGFloat)advanceWidthForVariant:(GAGlyphVariant *)variant;
+
+/// Horizontal page for a single unpositioned grid glyph.
++ (GAGlyphPage)pageForGlyph:(CGGlyph)glyph fontBox:(GAFontBox *)fontBox;
 
 /// Page, baseline and ink for a variant, in font units. With
 /// `usesVerticalMetrics` YES and vmtx/vhea present, the height is the current

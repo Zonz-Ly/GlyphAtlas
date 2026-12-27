@@ -1,0 +1,241 @@
+#import "GAFontCollection.h"
+#import "GAComparisonWindowController.h"
+#import "Views/GAComparisonLayout.h"
+
+NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArray *after, BOOL (^same)(id, id)) {
+    if (index >= before.count) return NSNotFound;
+    id font = before[index];
+    NSUInteger earlier = 0;
+    for (NSUInteger i = 0; i < index; i++) if (same(before[i], font)) earlier++;
+    for (NSUInteger i = 0; i < after.count; i++) {
+        if (!same(after[i], font)) continue;
+        if (!earlier) return i;
+        earlier--;
+    }
+    return NSNotFound;
+}
+
+@implementation GAFontCollection {
+    NSArray<GAFontCollectionMember *> *_importedMembers;
+    NSUInteger _previewRevision;
+    BOOL _hasMissing;
+}
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _windows = NSHashTable.weakObjectsHashTable;
+        _history = [GAComparisonHistory new];
+        _history.groupsByEvent = NO;
+        _snapshot = @{};
+    }
+    return self;
+}
+
+- (instancetype)initWithSamples:(NSArray<GAComparisonSample *> *)samples {
+    if ((self = [self init])) _members = [samples valueForKey:@"member"];
+    return self;
+}
+
+- (instancetype)initWithName:(NSString *)name snapshot:(NSDictionary *)snapshot {
+    if ((self = [self init])) {
+        _name = name.copy;
+        _snapshot = snapshot.copy;
+        _importSource = snapshot[@"fontBookSource"];
+    }
+    return self;
+}
+
+// Naming a temporary collection keeps its existing undo and redo on the same stack.
+// In particular, a later edit in another window invalidates any pre-save redo.
+- (void)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot {
+    _name = name.copy;
+    _snapshot = snapshot.copy;
+    _previewRevision++;
+    NSNumber *pin = snapshot[@"pinnedIndex"];
+    if (pin && pin.unsignedIntegerValue < _members.count) _savedPin = _members[pin.unsignedIntegerValue];
+}
+
+- (BOOL)isEmpty { return [self.snapshot[@"fonts"] count] == 0; }
+
+- (void)forgetImport {
+    _importSource = nil;
+    _importedMembers = nil;
+    NSMutableDictionary *value = _snapshot.mutableCopy;
+    [value removeObjectForKey:@"fontBookSource"];
+    _snapshot = value.copy;
+}
+
+- (void)renameTo:(NSString *)name numbered:(BOOL)numbered {
+    _name = name.copy;
+    if (_importSource) [self forgetImport];
+    NSMutableDictionary *value = _snapshot.mutableCopy;
+    value[@"numberedTitle"] = numbered ? @YES : nil;
+    _snapshot = value.copy;
+}
+
+- (void)detach {
+    _deleted = YES;
+    _persist = nil;
+    [self.history removeAllActions];
+    for (GAComparisonWindowController *window in self.windows.allObjects) [window detachSavedCollection];
+}
+
+// restoreReferences returns successful occurrences in order. Identical references
+// either all resolve or all fail. Keep missing slots out of the visible samples.
+- (void)loadIfNeeded:(NSArray<GAComparisonSample *> *)samples {
+    if (_members && _hasMissing) {
+        // Another opening may make a formerly missing file available. Reuse
+        // its occurrence so that pins and history continue to refer to it.
+        BOOL recovered = NO;
+        _hasMissing = NO;
+        NSUInteger index = 0;
+        for (GAFontCollectionMember *member in _members) {
+            if (index < samples.count && [member.reference isEqual:samples[index].choice.reference]) {
+                if (!member.choice) {
+                    [member resolveWithChoice:samples[index].choice];
+                    recovered = YES;
+                }
+                index++;
+            }
+            if (!member.choice) _hasMissing = YES;
+        }
+        if (recovered) for (GAComparisonWindowController *window in self.windows)
+            [window refreshCollectionMembersAdopting:NO];
+    }
+    if (_members) return;
+    NSArray *fonts = _snapshot[@"fonts"];
+    NSMutableArray *members = [NSMutableArray arrayWithCapacity:fonts.count];
+    NSUInteger next = 0;
+    for (NSDictionary *ref in fonts) {
+        GAFontCollectionMember *member = next < samples.count ? samples[next].member : nil;
+        if (member && (samples.count == fonts.count || [ref isEqual:member.reference])) next++;
+        else member = [[GAFontCollectionMember alloc] initWithMissingReference:ref];
+        [members addObject:member];
+    }
+    _members = members.copy;
+    if (_importSource) _importedMembers = _members;
+    _hasMissing = next < fonts.count;
+    NSNumber *index = _snapshot[@"pinnedIndex"];
+    _savedPin = index && index.unsignedIntegerValue < members.count ? members[index.unsignedIntegerValue] : nil;
+}
+
+// A view owns the rendered rows. Only the occurrence and order are shared.
+- (NSArray *)rowsReusing:(NSArray<GAComparisonSample *> *)rows {
+    if (!_members.count) return @[];
+    if (_members.count == rows.count) {
+        NSUInteger i = 0;
+        while (i < rows.count && rows[i].member == _members[i]) i++;
+        if (i == rows.count) return rows;
+    }
+    NSMapTable *local = rows.count ? NSMapTable.strongToStrongObjectsMapTable : nil;
+    for (GAComparisonSample *row in rows) [local setObject:row forKey:row.member];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:_members.count];
+    for (GAFontCollectionMember *member in _members) {
+        if (!member.choice) continue;
+        GAComparisonSample *row = [local objectForKey:member];
+        [result addObject:row ?: [[GAComparisonSample alloc] initWithMember:member]];
+    }
+    return result.copy;
+}
+
+- (void)updateImport:(NSDictionary *)snapshot choices:(NSArray<GAFontChoice *> *)choices {
+    if ([_snapshot[@"fonts"] isEqual:snapshot[@"fonts"]] && _members && !_hasMissing) return;
+    // A fresh import replaces the base contents. An old edit must never restore
+    // a previous version of that collection over the new import.
+    [self.history removeAllActions];
+    _snapshot = snapshot.copy;
+    _importSource = snapshot[@"fontBookSource"];
+    _members = nil;
+    [self loadIfNeeded:[GAComparisonSample samplesForChoices:choices]];
+    for (GAComparisonWindowController *window in self.windows) [window refreshCollectionMembersAdopting:NO];
+}
+
+- (void)publish:(NSMutableDictionary *)value {
+    if (!_name || _deleted) return;
+    NSUInteger pin = _savedPin ? [_members indexOfObjectIdenticalTo:_savedPin] : NSNotFound;
+    value[@"pinnedIndex"] = pin == NSNotFound ? nil : @(pin);
+    NSMutableArray *fonts = [NSMutableArray arrayWithCapacity:_members.count];
+    // The original occurrences track file moves too. Resolving a path is
+    // not a collection edit, and an equivalent replacement can still match by value.
+    BOOL original = _importSource && _members.count == _importedMembers.count;
+    for (GAFontCollectionMember *member in _members) {
+        if (original && ![member.reference isEqual:_importedMembers[fonts.count].reference]) original = NO;
+        [fonts addObject:member.reference];
+    }
+    value[@"fonts"] = fonts.copy;
+    value[@"fontBookSource"] = original ? _importSource : nil;
+    _snapshot = value.copy;
+    if (self.persist) self.persist(self);
+}
+
+- (void)savePreview:(NSDictionary *)preview pin:(GAFontCollectionMember *)pin from:(GAComparisonWindowController *)owner {
+    NSMutableDictionary *value = _snapshot.mutableCopy;
+    [value addEntriesFromDictionary:preview];
+    _previewRevision++;
+    // A pin that couldn't be loaded cannot be explicitly unpinned here.
+    if (pin || _savedPin.choice) _savedPin = pin;
+    [self publish:value];
+    for (GAComparisonWindowController *window in self.windows)
+        if (window != owner) [window receiveSavedPreview];
+}
+
+// Only membership belongs to the shared undo stack. Each viewer captures its
+// own pin, selection and reading position, with no strong reference to a window.
+- (void)recordChange:(GAComparisonChange)change action:(NSString *)action inSession:(NSObject *)session {
+    NSArray *before = _members;
+    GAFontCollectionMember *pin = _savedPin;
+    NSUInteger revision = _previewRevision;
+    NSMapTable *views = NSMapTable.weakToStrongObjectsMapTable;
+    for (GAComparisonWindowController *window in self.windows) {
+        NSObject *visit = window.viewSession;
+        [views setObject:[window restoreViewForChange:change originatingHere:visit == session] forKey:visit];
+    }
+    __weak NSObject *origin = session;
+    [self.history recordAction:action target:self handler:^(GAFontCollection *collection) {
+        [collection recordChange:change action:action inSession:origin];
+        collection->_members = before;
+        BOOL samePreview = collection->_previewRevision == revision;
+        if (samePreview) collection->_savedPin = pin;
+        for (GAComparisonWindowController *window in collection.windows) {
+            // A subsequent Save supersedes the old view as well as the stored pin.
+            dispatch_block_t restore = samePreview ? [views objectForKey:window.viewSession] : nil;
+            if (restore) restore();
+            else [window refreshCollectionMembersAdopting:NO];
+        }
+        // Loading the restored rows resolves files moved while they were absent.
+        [collection publish:collection.snapshot.mutableCopy];
+    }];
+}
+
+- (void)commitRows:(NSArray<GAComparisonSample *> *)samples from:(GAComparisonWindowController *)owner adopting:(BOOL)adopt {
+    NSMutableArray<GAFontCollectionMember *> *next = [NSMutableArray arrayWithCapacity:samples.count];
+    for (GAComparisonSample *sample in samples) [next addObject:sample.member];
+    // Missing fonts remain immediately before their next surviving neighbour.
+    // Undo restores the exact full order, even when all visible rows were removed.
+    if (_hasMissing) {
+        NSSet *survivors = [NSSet setWithArray:next];
+        NSMapTable *gaps = NSMapTable.strongToStrongObjectsMapTable;
+        NSMutableArray *missing = [NSMutableArray array];
+        for (GAFontCollectionMember *member in _members) {
+            if (!member.choice) [missing addObject:member];
+            else if (missing.count && [survivors containsObject:member]) {
+                [gaps setObject:missing forKey:member];
+                missing = [NSMutableArray array];
+            }
+        }
+        NSMutableArray *full = [NSMutableArray array];
+        for (GAFontCollectionMember *member in next) {
+            NSArray *gap = [gaps objectForKey:member];
+            if (gap) [full addObjectsFromArray:gap];
+            [full addObject:member];
+        }
+        [full addObjectsFromArray:missing];
+        next = full;
+    }
+    if ([_members isEqual:next]) return;
+    _members = next.copy;
+    [self publish:_snapshot.mutableCopy];
+    for (GAComparisonWindowController *window in self.windows)
+        if (window != owner) [window refreshCollectionMembersAdopting:adopt];
+}
+@end

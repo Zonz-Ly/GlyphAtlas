@@ -25,7 +25,7 @@ static NSArray<GAGlyphListRow *> *GARowsForGroups(NSArray<GACharacterGroup *> *g
     return rows;
 }
 
-@interface GASidebarTableView : NSTableView
+@interface GASidebarTableView : GAInputSidebarTable
 @end
 
 @implementation GASidebarTableView
@@ -51,6 +51,7 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic, strong, nullable) GACharacterGroup *sourceGroup;
 @property (nonatomic) NSRange range;
 @property (nonatomic) NSRange commitRange;
+@property (nonatomic) GAGlyphMatch match;
 @property (nonatomic, copy, nullable) GAGlyphIdentity *identity;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *glyphIDs;
 @end
@@ -58,28 +59,18 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @implementation GAUndoGlyphSelection
 @end
 
-@interface GASidebarViewController () <NSTextFieldDelegate,
+@interface GASidebarViewController () <NSSearchFieldDelegate,
                                        NSTableViewDataSource,
                                        NSTableViewDelegate, GAGlyphGalleryDataSource,
                                        NSCollectionViewDelegate, GAGlyphListActions>
 // Input fields and layout
 @property (nonatomic, strong) NSTextField *inputField;
-@property (nonatomic, strong) GASearchField *sidebarInputField;
-@property (nonatomic, strong, nullable) NSTextField *toolbarInputField;
-@property (nonatomic, strong) NSLayoutConstraint *sidebarListTopConstraint;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedSidebarListTopConstraint;
-@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *sidebarInputConstraints;
-@property (nonatomic, copy, nullable) NSArray<NSLayoutConstraint *> *pinnedSidebarInputConstraints;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedAccessoryHeightConstraint;
-@property (nonatomic) BOOL sidebarAdjustsContentInsets;
+@property (nonatomic, strong, nullable) GAGlyphInputField *toolbarInputField;
 // List and gallery presentation
-@property (nonatomic, strong) NSTableView *tableView;
-@property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSScrollView *glyphGalleryView;
 @property (nonatomic) BOOL synchronizingGallerySelection;
 @property (nonatomic) NSRange galleryRows;
 @property (nonatomic) BOOL galleryDataInvalid;
-@property (nonatomic, strong) NSViewController *inputAccessory;
 // Published rows and source tracking
 @property (nonatomic, strong) NSArray<GACharacterGroup *> *groups;
 @property (nonatomic, strong) NSArray<GAGlyphListRow *> *rows;
@@ -95,10 +86,10 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *pendingSelectionGlyphIDs;
 @property (nonatomic, copy, nullable) GAGlyphIdentity *pendingSelectionIdentity;
 @property (nonatomic) NSRange pendingSelectionTextRange;
+@property (nonatomic) GAGlyphMatch pendingSelectionMatch;
 @property (nonatomic) GAPendingSelectionScroll pendingSelectionScroll;
 @property (nonatomic, copy, nullable) GAGlyphIdentity *lastNotifiedIdentity;
 @property (nonatomic) NSRange lastNotifiedRange;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
 // Native input editing
 @property (nonatomic) BOOL suppressTextChangeCallback;
 @property (nonatomic) BOOL handlingNativeInputEdit;
@@ -116,29 +107,14 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic) NSRange inputAutoSelectionRange;
 @property (nonatomic) NSRange selectionAfterMarkedDeletion;
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
-/// Rebinds the same visual row sequence, including shifted source ranges,
-/// without reloading the table or changing the selected row.
-/// The horizontal glyph list still reveals the selection by its existing rules.
-/// Returns NO if the rows or selected source need to change.
-- (BOOL)updateGroupsWithSameRows:(NSArray<GACharacterGroup *> *)groups
-                           rows:(NSArray<GAGlyphListRow *> *)rows
-                  selectedRange:(NSRange)selectedRange;
-- (void)clearTemporaryGlyph;
 @end
 
 static const CGFloat GASidebarInactiveGlyphListAlpha = 0.37;
-static const CGFloat GASidebarInputSpacing = 9;
-
-static NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) {
-    NSUInteger start = MIN(selection.location, length);
-    return NSMakeRange(start, MIN(selection.length, length - start));
-}
 
 static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *text) {
     [storage beginEditing];
     [text enumerateAttributesInRange:NSMakeRange(0, text.length) options:0
-        usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attributes, NSRange range, BOOL *stop) {
-            (void)stop;
+        usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attributes, NSRange range, __unused BOOL *stop) {
             [storage setAttributes:attributes range:range];
         }];
     [storage endEditing];
@@ -146,221 +122,22 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 @implementation GASidebarViewController
 
-- (void)loadView {
-    // The sidebar item + NSTableView Source List style provide the material.
-    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 280, 760)];
-}
-
-- (NSTextField *)newInputFieldForToolbar:(BOOL)toolbar {
-    NSTextField *field = toolbar
-        ? [[GAGlyphInputField alloc] initWithFrame:NSZeroRect]
-        : [[GASearchField alloc] initWithFrame:NSZeroRect];
-    field.translatesAutoresizingMaskIntoConstraints = NO;
-    NSControlSize controlSize = NSControlSizeLarge;
-    if (toolbar) {
-        if (@available(macOS 26.0, *)) controlSize = NSControlSizeExtraLarge;
-        field.bezelStyle = NSTextFieldRoundedBezel;
-    } else {
-        field.placeholderString = NSLocalizedString(@"Enter text", @"Enter text");
-        NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
-        cell.searchButtonCell = nil;
-        cell.cancelButtonCell = nil;
-        [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-            forOrientation:NSLayoutConstraintOrientationHorizontal];
-    }
-    field.controlSize = controlSize;
-    field.font = [NSFont systemFontOfSize:0];
-    // Custom selection attributes live in the field's attributed string and
-    // must survive the field editor's edit cycle.
-    field.allowsEditingTextAttributes = YES;
-    field.delegate = self;
-    field.accessibilityLabel = NSLocalizedString(@"Enter text", @"Enter text");
-    return field;
-}
-
 - (void)viewDidLoad {
     [super viewDidLoad];
-
-    self.sidebarInputField = (GASearchField *)[self newInputFieldForToolbar:NO];
+    GASidebarTableView *tableView = [[GASidebarTableView alloc] initWithFrame:NSZeroRect];
+    tableView.rowHeight = 44;
+    [self installTable:tableView inputDelegate:self];
+    tableView.doubleAction = @selector(tableDoubleClicked:);
+    self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
     self.inputField = self.sidebarInputField;
     self.inputEditor = [[GAGlyphInputEditor alloc] initWithTextKit2];
-    self.inputEditor.fieldEditor = YES;
-    self.inputEditor.allowsUndo = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(recordFieldEdit:)
         name:NSTextStorageWillProcessEditingNotification object:self.inputEditor.textStorage];
-
-    GASidebarTableView *tableView = [[GASidebarTableView alloc] initWithFrame:NSZeroRect];
-    self.tableView = tableView;
-    tableView.rowHeight = 44;
-    GAConfigureGlyphTable(tableView, self);
-    tableView.doubleAction = @selector(tableDoubleClicked:);
-
-    self.scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.scrollView.hasVerticalScroller = YES;
-    self.scrollView.autohidesScrollers = YES;
-    self.scrollView.documentView = self.tableView;
-    // Preserve AppKit's native Source List background setup before automatic inset adjustment.
-    self.scrollView.contentInsets = NSEdgeInsetsMake(4, 0, 14, 0);
-    CGFloat selectionBottomInset;
-    if (@available(macOS 26.0, *)) {
-        selectionBottomInset = 9;
-        self.scrollView.drawsBackground = NO;
-        self.tableView.backgroundColor = NSColor.clearColor;
-    } else {
-        selectionBottomInset = 10;
-    }
-    self.scrollView.contentView.additionalSafeAreaInsets = NSEdgeInsetsMake(0, 0, selectionBottomInset, 0);
-    self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
-
-    [self.view addSubview:self.inputField];
-    [self.view addSubview:self.scrollView];
-
-    BOOL tahoeLayout = GAUsesMacOS26Layout();
-    NSLayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
-    self.sidebarListTopConstraint =
-        [self.scrollView.topAnchor constraintEqualToAnchor:self.sidebarInputField.bottomAnchor
-                                                  constant:GASidebarInputSpacing];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.inputField.leadingAnchor constraintEqualToAnchor:
-            tahoeLayout ? safeArea.leadingAnchor : self.view.leadingAnchor
-                                                        constant:tahoeLayout ? 12 : 9],
-        [self.inputField.trailingAnchor constraintEqualToAnchor:
-            tahoeLayout ? safeArea.trailingAnchor : self.view.trailingAnchor
-                                                         constant:tahoeLayout ? -12 : -9],
-        self.sidebarListTopConstraint,
-        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.scrollView.bottomAnchor constraintEqualToAnchor:
-            tahoeLayout ? safeArea.bottomAnchor : self.view.bottomAnchor],
-    ]];
-}
-
-- (void)viewDidAppear {
-    [super viewDidAppear];
-    [self prepareInputLayout];
-}
-
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item {
-    [self view];
-    self.searchTopConstraint.active = NO;
-    self.searchTopConstraint = nil;
-    self.sidebarListTopConstraint.active = NO;
-    [self.sidebarInputField removeFromSuperview];
-
-    NSView *content = [[NSView alloc] initWithFrame:
-        NSMakeRect(0, 0, NSWidth(self.view.bounds),
-                   self.sidebarInputField.fittingSize.height + GASidebarInputSpacing)];
-    [content addSubview:self.sidebarInputField];
-    self.sidebarInputConstraints = @[
-        [self.sidebarInputField.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:12],
-        [self.sidebarInputField.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-12],
-        [self.sidebarInputField.topAnchor constraintEqualToAnchor:content.topAnchor],
-        [self.sidebarInputField.bottomAnchor constraintEqualToAnchor:content.bottomAnchor
-                                                          constant:-GASidebarInputSpacing],
-    ];
-    [NSLayoutConstraint activateConstraints:self.sidebarInputConstraints];
-
-    // Resolve at runtime so builds with an older SDK can use the public class.
-    NSSplitViewItemAccessoryViewController *accessory =
-        [NSClassFromString(@"NSSplitViewItemAccessoryViewController") new];
-    accessory.automaticallyAppliesContentInsets = NO;
-    if (@available(macOS 26.1, *)) {
-        accessory.preferredScrollEdgeEffectStyle =
-            [NSClassFromString(@"NSScrollEdgeEffectStyle") softStyle];
-    }
-    accessory.view = content;
-    self.inputAccessory = accessory;
-    self.sidebarListTopConstraint =
-        [self.scrollView.topAnchor constraintEqualToAnchor:self.view.topAnchor];
-    self.sidebarListTopConstraint.active = YES;
-    [item addTopAlignedAccessoryViewController:accessory];
-}
-
-- (void)prepareInputLayout {
-    self.searchTopConstraint.active = NO;
-    self.searchTopConstraint = nil;
-    if (self.inputAccessory) return;
-    NSLayoutGuide *guide = (NSLayoutGuide *)self.view.window.contentLayoutGuide;
-    if (!guide) return;
-
-    self.searchTopConstraint = [self.sidebarInputField.topAnchor constraintEqualToAnchor:guide.topAnchor constant:-1];
-    self.searchTopConstraint.active = YES;
-}
-
-- (void)setSidebarContentTopPinned:(BOOL)pinned {
-    if (pinned == (self.pinnedSidebarInputConstraints != nil)) return;
-    self.pinnedSidebarListTopConstraint.active = NO;
-    self.pinnedSidebarListTopConstraint = nil;
-    self.sidebarListTopConstraint.active = !pinned;
-    if (pinned) {
-        NSEdgeInsets insets = self.scrollView.contentInsets;
-        NSPoint origin = self.scrollView.contentView.bounds.origin;
-        self.sidebarAdjustsContentInsets = self.scrollView.automaticallyAdjustsContentInsets;
-        self.scrollView.automaticallyAdjustsContentInsets = NO;
-        self.scrollView.contentInsets = insets;
-        [self.scrollView tile];
-        [self.scrollView.contentView scrollToPoint:origin];
-        [self.scrollView reflectScrolledClipView:self.scrollView.contentView];
-        NSRect inputFrame = [self.view convertRect:self.sidebarInputField.bounds fromView:self.sidebarInputField];
-        self.searchTopConstraint.active = NO;
-        if (self.inputAccessory) {
-            NSView *host = self.inputAccessory.view;
-            self.pinnedAccessoryHeightConstraint =
-                [host.heightAnchor constraintEqualToConstant:NSHeight(host.frame)];
-            self.pinnedAccessoryHeightConstraint.active = YES;
-            [NSLayoutConstraint deactivateConstraints:self.sidebarInputConstraints];
-            [self.sidebarInputField removeFromSuperview];
-            [self.view addSubview:self.sidebarInputField positioned:NSWindowAbove relativeTo:self.scrollView];
-        }
-        CGFloat inputTop = GATopOffsetInView(self.view, inputFrame);
-        NSMutableArray<NSLayoutConstraint *> *constraints = [NSMutableArray arrayWithArray:@[
-            [self.sidebarInputField.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:inputTop],
-            [self.sidebarInputField.heightAnchor constraintEqualToConstant:NSHeight(inputFrame)],
-        ]];
-        if (self.inputAccessory) {
-            [constraints addObjectsFromArray:@[
-                [self.sidebarInputField.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor
-                                                                   constant:NSMinX(inputFrame)],
-                [self.sidebarInputField.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor
-                                                                    constant:NSMaxX(inputFrame) - NSWidth(self.view.bounds)],
-            ]];
-        }
-        self.pinnedSidebarInputConstraints = constraints;
-        [NSLayoutConstraint activateConstraints:constraints];
-        NSRect frame = self.scrollView.frame;
-        CGFloat top = GATopOffsetInView(self.view, frame);
-        self.pinnedSidebarListTopConstraint =
-            [self.scrollView.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:top];
-        self.pinnedSidebarListTopConstraint.active = YES;
-    } else {
-        [NSLayoutConstraint deactivateConstraints:self.pinnedSidebarInputConstraints];
-        self.pinnedSidebarInputConstraints = nil;
-        if (self.inputAccessory) {
-            [self.sidebarInputField removeFromSuperview];
-            [self.inputAccessory.view addSubview:self.sidebarInputField];
-            [NSLayoutConstraint activateConstraints:self.sidebarInputConstraints];
-            self.pinnedAccessoryHeightConstraint.active = NO;
-            self.pinnedAccessoryHeightConstraint = nil;
-        } else {
-            [self prepareInputLayout];
-        }
-        NSPoint origin = self.scrollView.contentView.bounds.origin;
-        self.scrollView.automaticallyAdjustsContentInsets = self.sidebarAdjustsContentInsets;
-        [self.scrollView tile];
-        [self.scrollView.contentView scrollToPoint:origin];
-        [self.scrollView reflectScrolledClipView:self.scrollView.contentView];
-    }
 }
 
 - (void)useInputInToolbar:(BOOL)toolbar {
-    if (toolbar && !self.toolbarInputField) {
-        GAGlyphInputField *field = (GAGlyphInputField *)[self newInputFieldForToolbar:YES];
-        self.toolbarInputField = field;
-        [field setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression
-                          forOrientation:NSLayoutConstraintOrientationHorizontal];
-        [field.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
-    }
+    if (toolbar && !self.toolbarInputField)
+        self.toolbarInputField = [GAGlyphInputField toolbarInputWithDelegate:self];
     NSTextField *input = toolbar ? self.toolbarInputField : self.sidebarInputField;
     if (input == self.inputField) return;
     // Both controls use the same editor and undo history, one at a time.
@@ -369,15 +146,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     self.inputField = input;
     input.editable = YES;
     [self syncDetachedInput];
-}
-
-- (void)setToolbarInputPlaceholder:(NSString *)placeholder {
-    self.toolbarInputField.placeholderString = placeholder;
-}
-
-- (void)viewDidLayout {
-    [super viewDidLayout];
-    [self.tableView sizeLastColumnToFit];
 }
 
 - (NSFont *)inputFont {
@@ -399,9 +167,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     // pastes plain so external formatting cannot enter the field.
     BOOL wasSuppressed = self.suppressTextChangeCallback;
     self.suppressTextChangeCallback = YES;
-    editor.richText = NO;
-    editor.usesFontPanel = NO;
-    editor.typingAttributes = GAInputTextAttributes(font, color);
+    GAPrepareInputEditor(editor, font, color);
     self.suppressTextChangeCallback = wasSuppressed;
 
     NSTextStorage *storage = editor.textStorage;
@@ -455,6 +221,21 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return GAAnalysisTextFromFieldText(self.inputEditor.textStorage);
 }
 
+- (void)seedInputFromSidebar:(GASidebarViewController *)source {
+    self.inputEditor.textStorage.attributedString =
+        GANormalizedSidebarInput(source.inputEditor.committedFieldText, self.inputFont, self.inputTextColor, NO);
+    [self syncDetachedInput];
+    GAUndoGlyphSelection *selection = source.currentUndoSelection;
+    if (!selection.glyphIDs) return;
+    if (source.inputEditor.hasMarkedText && !source.pendingSelectionGlyphIDs && !source.pendingReplaySelection) {
+        // The live edit map includes the composition, while the duplicate does not.
+        selection.range = GARemapSourceRange(source.selectedGlyphTextRange,
+                                              GASourceEditBetween(source.displayedText, self.text));
+    }
+    [self prepareGlyphSelection:selection.glyphIDs textRange:selection.range
+                         scroll:GAPendingSelectionScrollGroup replay:selection];
+}
+
 - (BOOL)hasInputText {
     // Each visible line-break marker replaces one UTF-16 unit.
     return self.inputEditor.textStorage.length != 0;
@@ -504,8 +285,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         for (NSValue *value in ranges) {
             NSRange range = value.rangeValue;
             [text enumerateAttribute:key inRange:range options:0
-                usingBlock:^(GAGlyphSelection *selection, NSRange subrange, BOOL *stop) {
-                    (void)stop;
+                usingBlock:^(GAGlyphSelection *selection, NSRange subrange, __unused BOOL *stop) {
                     [self setGlyphSelection:selection inRange:subrange attribute:key registerUndo:registerUndo];
                 }];
         }
@@ -592,8 +372,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     NSUInteger lastClearedSourceID = self.lastClearedSourceID;
     NSMutableDictionary<NSNumber *, NSValue *> *positions = [NSMutableDictionary dictionary];
     [storage enumerateAttribute:GANavigationSourceIDAttributeName inRange:NSMakeRange(0, storage.length) options:0
-        usingBlock:^(NSNumber *sourceID, NSRange range, BOOL *stop) {
-            (void)stop;
+        usingBlock:^(NSNumber *sourceID, NSRange range, __unused BOOL *stop) {
             if (sourceID.unsignedIntegerValue <= lastClearedSourceID) return;
             positions[sourceID] = [NSValue valueWithRange:positions[sourceID] ? NSMakeRange(NSNotFound, 0) : range];
         }];
@@ -683,25 +462,34 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
     return applied;
 }
 
-- (void)replaceInputText:(NSString *)text {
-    if (!self.inputFocused && ![self.inputField.window makeFirstResponder:self.inputField]) return;
+- (void)applyInputText:(NSString *)text append:(BOOL)append {
+    if (![self.inputEditor focusField:self.inputField appending:append]) return;
     [self prepareFieldEditor];
-    NSTextView *editor = (NSTextView *)self.inputField.currentEditor;
-    [editor insertText:text replacementRange:NSMakeRange(0, editor.string.length)];
+    [self.inputEditor insertTextAsSeparateEdit:text append:append];
 }
 
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
     if (!GAIsGlyphDeletionKey(event) ||
         [self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
-    if (self.onDeleteRequested) self.onDeleteRequested(nil, nil);
+    if (self.onDeleteRequested) self.onDeleteRequested(nil, nil, event);
     return YES;
 }
 
-- (void)deleteGlyphSourceRange:(NSRange)range {
+// This position locates a source group after analysis, never a deletion unit.
+static NSRange GASelectionAfterGlyphDeletion(NSRange deleted, NSUInteger remaining, BOOL forward) {
+    if (!remaining) return NSMakeRange(NSNotFound, 0);
+    NSUInteger position = deleted.location;
+    if (position && (!forward || position == remaining)) position--;
+    return NSMakeRange(position, 1);
+}
+
+- (NSRange)deleteGlyphSourceRange:(NSRange)range forward:(BOOL)forward {
     NSMutableAttributedString *text = self.attributedText;
-    if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return;
-    NSRange next = [self autoSelectionRangeAfterDeleting:range];
+    if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length)
+        return NSMakeRange(NSNotFound, 0);
+    BOOL selected = [self deletionIntersectsSelection:range];
     [text deleteCharactersInRange:range];
+    NSRange next = GASelectionAfterGlyphDeletion(range, text.length, forward);
     NSUndoManager *undoManager = self.inputEditor.undoManager;
     // Several queued deletes can commit in one run-loop pass. Each commit already opens its own group.
     BOOL isolateUndo = undoManager.undoRegistrationEnabled && undoManager.groupsByEvent && undoManager.groupingLevel == 0;
@@ -712,8 +500,10 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
     } @finally {
         if (isolateUndo) undoManager.groupsByEvent = YES;
     }
-    if (!applied) return;
-    [self inputDidChangeSelectingGlyphIDs:text.length && next.length ? @[] : nil textRange:next];
+    if (!applied) return NSMakeRange(NSNotFound, 0);
+    [self inputDidChangeSelectingGlyphIDs:selected && next.length ? @[] : nil textRange:next
+                                   match:forward ? GAGlyphMatchForward : GAGlyphMatchAutomatic];
+    return next;
 }
 
 - (void)clearPendingGlyphSelection {
@@ -743,6 +533,10 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
         ? self.inputEditor.inputCommitRange : NSMakeRange(0, 0);
 }
 
+- (void)selectGlyphIDsAfterNextReload:(NSArray<NSNumber *> *)glyphIDs textRange:(NSRange)range {
+    [self prepareGlyphSelection:glyphIDs textRange:range scroll:GAPendingSelectionScrollGroup replay:nil];
+}
+
 - (void)selectGlyphIdentityAfterNextReload:(GAGlyphIdentity *)identity textRange:(NSRange)range
                                   scroll:(GAPendingSelectionScroll)scroll {
     [self prepareGlyphSelection:identity.glyphIDs textRange:range scroll:scroll replay:nil];
@@ -753,6 +547,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
                       scroll:(GAPendingSelectionScroll)scroll replay:(GAUndoGlyphSelection *)replay {
     self.pendingSelectionGlyphIDs = glyphIDs;
     self.pendingSelectionTextRange = range;
+    self.pendingSelectionMatch = replay ? replay.match : GAGlyphMatchAutomatic;
     self.pendingSelectionScroll = scroll;
     self.pendingSelectionIdentity = replay.identity;
     self.pendingReplaySelection = replay;
@@ -760,8 +555,9 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
 }
 
 - (void)inputDidChangeSelectingGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                            textRange:(NSRange)range {
-    [self prepareGlyphSelection:glyphIDs textRange:range scroll:GAPendingSelectionScrollGroup replay:nil];
+                               textRange:(NSRange)range match:(GAGlyphMatch)match {
+    [self selectGlyphIDsAfterNextReload:glyphIDs textRange:range];
+    self.pendingSelectionMatch = match;
     if (self.onTextChanged) self.onTextChanged();
 }
 
@@ -864,7 +660,8 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     }
     if (![self commitGlyphInput:text replacingRange:NSMakeRange(range.location, 0) actionName:actionName]) return NO;
     // Plain text follows native paste: select the last source, or its complete shaped suffix.
-    [self inputDidChangeSelectingGlyphIDs:glyphIDs textRange:glyphIDs.count ? range : GASelectionAfterInput(range)];
+    [self inputDidChangeSelectingGlyphIDs:glyphIDs textRange:glyphIDs.count ? range : GASelectionAfterInput(range)
+                                   match:GAGlyphMatchAutomatic];
     if (!glyphIDs.count) self.inputEditor.inputCommitRange = range;
     return YES;
 }
@@ -938,12 +735,14 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     GAUndoGlyphSelection *selection = [GAUndoGlyphSelection new];
     if (self.pendingSelectionGlyphIDs) {
         selection.range = self.pendingSelectionTextRange;
+        selection.match = self.pendingSelectionMatch;
         selection.identity = self.pendingSelectionIdentity;
         selection.glyphIDs = self.pendingSelectionGlyphIDs;
         selection.commitRange = self.pendingInputCommitRange;
     } else {
         NSRange range = self.selectedGlyphTextRange;
         selection.range = self.displayedSourceEdits.length ? [self currentInputRangeForDisplayedRange:range] : range;
+        selection.match = GAGlyphMatchAutomatic;
         selection.identity = self.selectedVariant.glyphIdentity;
         selection.glyphIDs = selection.identity.glyphIDs;
         if (self.selectedVariant.isTemporary) {
@@ -1001,14 +800,10 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
 }
 
 /// Uses the source before this deletion, including edits not yet published.
-- (NSRange)autoSelectionRangeAfterDeleting:(NSRange)deleted {
+- (BOOL)deletionIntersectsSelection:(NSRange)deleted {
     NSRange selectedRange = GARemapSourceRangeThroughEdits(self.selectedVariantTextRange,
                                                           self.displayedSourceEdits);
-    if (selectedRange.location != NSNotFound &&
-        NSIntersectionRange(selectedRange, deleted).length) {
-        return GASelectionAfterGlyphDeletion(deleted);
-    }
-    return NSMakeRange(0, 0);
+    return selectedRange.location != NSNotFound && NSIntersectionRange(selectedRange, deleted).length;
 }
 
 - (void)recordFieldEdit:(NSNotification *)notification {
@@ -1084,7 +879,8 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
             };
         } else if (replaced.length && after.length && (!changed.length || marked)) {
             // Marked text can displace the selected glyph before the final deletion arrives.
-            NSRange next = [self autoSelectionRangeAfterDeleting:replaced];
+            NSRange next = [self deletionIntersectsSelection:replaced]
+                ? GASelectionAfterGlyphDeletion(replaced, after.length, NO) : NSMakeRange(0, 0);
             if (!changed.length)
                 self.inputAutoSelectionRange = next.length ? next : self.selectionAfterMarkedDeletion;
             else if (next.length)
@@ -1126,38 +922,15 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     [self prepareFieldEditor];
     self.handlingNativeInputEdit = YES;
     [self inputDidChangeSelectingGlyphIDs:autoSelectionRange.length ? @[] : nil
-                               textRange:autoSelectionRange];
+                               textRange:autoSelectionRange match:GAGlyphMatchAutomatic];
     self.handlingNativeInputEdit = NO;
 }
 
-- (BOOL)control:(NSControl *)control
-    textView:(NSTextView *)textView
-    doCommandBySelector:(SEL)commandSelector {
-    BOOL backwards = commandSelector == @selector(insertBacktab:);
-    if (control == self.inputField && (commandSelector == @selector(insertTab:) || backwards)) {
-        if (textView.hasMarkedText) return NO;
-        NSArray<NSString *> *texts = [NSUserDefaults.standardUserDefaults arrayForKey:GASavedTextsKey];
-        if (!texts.count) {
-            NSBeep();
-            return YES;
-        }
-        NSUInteger current = [texts indexOfObject:self.text];
-        NSUInteger next = backwards
-            ? (current == NSNotFound || current == 0 ? texts.count - 1 : current - 1)
-            : (current == NSNotFound || current + 1 == texts.count ? 0 : current + 1);
-        [self replaceInputText:texts[next]];
-        return YES;
-    }
-    if (commandSelector == @selector(cancelOperation:) ||
-        commandSelector == @selector(insertNewline:)) {
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
+    if (textView != self.inputEditor) return NO;
+    return [self.inputEditor handleInputCommand:command finish:^(__unused BOOL cancelled) {
         [self focusGlyphList];
-        return YES;
-    }
-    if (commandSelector == @selector(insertNewlineIgnoringFieldEditor:)) {
-        [textView insertText:@"\n" replacementRange:textView.selectedRange];
-        return YES;
-    }
-    return NO;
+    }];
 }
 
 #pragma mark - Row lookup
@@ -1192,8 +965,9 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
 }
 
 /// Exact glyph requests never move to another source. Automatic base selection
-/// skips separators to the nearest preceding source, then the next source.
-- (GACharacterGroup *)groupForPendingTextRange:(NSRange)textRange nearest:(BOOL)nearest {
+/// skips separators in the requested direction before trying the other side.
+- (GACharacterGroup *)groupForPendingTextRange:(NSRange)textRange match:(GAGlyphMatch)match {
+    BOOL nearest = match != GAGlyphMatchExact;
     if (!textRange.length || textRange.location == NSNotFound) return nil;
     GACharacterGroup *containing, *before, *after;
     NSUInteger beforeEnd = 0, afterStart = NSNotFound;
@@ -1220,16 +994,17 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
             }
         }
     }
-    return containing ?: before ?: after;
+    if (containing) return containing;
+    return match == GAGlyphMatchForward ? (after ?: before) : (before ?: after);
 }
 
 /// Resolves the pending selection by text range first. An empty GID list
 /// requests the base row directly; an unavailable GID also falls back to it.
 - (NSInteger)rowForSelectionGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-    identity:(GAGlyphIdentity *)identity range:(NSRange)range {
+    identity:(GAGlyphIdentity *)identity range:(NSRange)range match:(GAGlyphMatch)match {
     if (!glyphIDs) return NSNotFound;
     BOOL requestsExactGlyph = glyphIDs.count > 0;
-    GACharacterGroup *group = [self groupForPendingTextRange:range nearest:!requestsExactGlyph];
+    GACharacterGroup *group = [self groupForPendingTextRange:range match:requestsExactGlyph ? GAGlyphMatchExact : match];
     if (!group) return NSNotFound;
     NSInteger baseRow = NSNotFound;
     for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
@@ -1246,9 +1021,10 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
 }
 
 - (GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
-    identity:(GAGlyphIdentity *)identity range:(NSRange)range automatic:(BOOL)automatic {
-    NSInteger row = automatic ? [self rowForSelectionGlyphIDs:glyphIDs identity:identity range:range]
-        : [self exactRowForGlyphIDs:glyphIDs identity:identity range:range];
+    identity:(GAGlyphIdentity *)identity range:(NSRange)range match:(GAGlyphMatch)match {
+    NSInteger row = match == GAGlyphMatchExact
+        ? [self exactRowForGlyphIDs:glyphIDs identity:identity range:range]
+        : [self rowForSelectionGlyphIDs:glyphIDs identity:identity range:range match:match];
     return GARowAtIndex(self.rows, row);
 }
 
@@ -1349,7 +1125,7 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
 /// Consumes the request when its query publishes, even if there is no target row.
 - (BOOL)applyPendingSelection {
     NSInteger row = [self rowForSelectionGlyphIDs:self.pendingSelectionGlyphIDs
-        identity:self.pendingSelectionIdentity range:self.pendingSelectionTextRange];
+        identity:self.pendingSelectionIdentity range:self.pendingSelectionTextRange match:self.pendingSelectionMatch];
     [self clearPendingGlyphSelection];
     if (row == NSNotFound) {
         return NO;
@@ -1414,8 +1190,7 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
 
 - (NSRect)rectForGlyphAtIndex:(NSInteger)index {
     if (self.glyphListIsHorizontal) {
-        if (self.galleryRows.location == NSNotFound || index < (NSInteger)self.galleryRows.location ||
-            (NSUInteger)index >= NSMaxRange(self.galleryRows)) return NSZeroRect;
+        if (!NSLocationInRange((NSUInteger)index, self.galleryRows)) return NSZeroRect;
         return [self.galleryCollectionView layoutAttributesForItemAtIndexPath:
             [NSIndexPath indexPathForItem:index - (NSInteger)self.galleryRows.location inSection:0]].frame;
     }
@@ -1506,8 +1281,7 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
         if (range.location != NSNotFound) [visible addIndexesInRange:range];
     }
     NSMutableArray *rows = [NSMutableArray array];
-    [visible enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
-        (void)stop;
+    [visible enumerateIndexesUsingBlock:^(NSUInteger i, __unused BOOL *stop) {
         if (i >= self.rows.count) return;
         [rows addObject:@{
             @"row" : self.rows[i],
@@ -1541,9 +1315,6 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
         if (group == nil) continue;
         NSInteger row = [self rowForScrollAnchor:oldRow.variant inGroup:group];
         if (row == NSNotFound) continue;
-        if (self.glyphListIsHorizontal &&
-            (self.galleryRows.location == NSNotFound ||
-             !NSLocationInRange((NSUInteger)row, self.galleryRows))) continue;
         NSRect rect = [self rectForGlyphAtIndex:row];
         if (NSIsEmptyRect(rect)) continue;
         CGFloat target = [self glyphListStart:rect] +
@@ -1586,8 +1357,8 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
     __weak typeof(self) weakSelf = self;
     if (!controller) controller = [[GAGlyphChoicesController alloc] initWithNibName:nil bundle:nil];
     [controller updateRows:rows appliedRow:selected == NSNotFound ? -1 : (NSInteger)selected
-             maximumHeight:height onActivate:activate onDelete:^(GAGlyphListRow *row) {
-        if (weakSelf.onDeleteRequested) weakSelf.onDeleteRequested(row.group, row.variant);
+             maximumHeight:height onActivate:activate onDelete:^(GAGlyphListRow *row, NSEvent *event) {
+        if (weakSelf.onDeleteRequested) weakSelf.onDeleteRequested(row.group, row.variant, event);
     }];
     [controller view];
     return controller;
@@ -1656,6 +1427,10 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
     return nil;
 }
 
+/// Rebinds the same visual row sequence, including shifted source ranges,
+/// without reloading the table or changing the selected row.
+/// The horizontal glyph list still reveals the selection by its existing rules.
+/// Returns NO if the rows or selected source need to change.
 - (BOOL)updateGroupsWithSameRows:(NSArray<GACharacterGroup *> *)groups
                            rows:(NSArray<GAGlyphListRow *> *)rows
                   selectedRange:(NSRange)selectedRange {
@@ -1689,13 +1464,11 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
         // Identity is unchanged; move the notification baseline with its source.
         self.lastNotifiedRange = self.selectedVariantTextRange;
     }
-    NSRange visible = [self.tableView rowsInRect:self.tableView.visibleRect];
-    if (visible.location != NSNotFound) {
-        for (NSUInteger i = visible.location; i < MIN(rows.count, NSMaxRange(visible)); i++) {
-            GAVariantCellView *cell = [self.tableView viewAtColumn:0 row:(NSInteger)i makeIfNecessary:NO];
-            [cell configureWithVariant:rows[i].variant];
-        }
-    }
+    // AppKit can keep prepared rows just outside the visible rect.
+    [self.tableView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rowView, NSInteger row) {
+        GAGlyphListRow *item = GARowAtIndex(rows, row);
+        if (item) [(GAVariantCellView *)[rowView viewAtColumn:0] updateThumbnail:item.variant];
+    }];
     for (GAGlyphGalleryItem *item in self.galleryCollectionView.visibleItems) {
         NSIndexPath *path = [self.galleryCollectionView indexPathForItem:item];
         if (path) [item configureWithVariant:[self glyphGalleryVariantAtIndex:(NSUInteger)path.item]];
@@ -1781,7 +1554,6 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
         _glyphGalleryView.autohidesScrollers = YES;
         _glyphGalleryView.automaticallyAdjustsContentInsets = NO;
         _glyphGalleryView.documentView = collection;
-        _glyphGalleryView.contentView.postsBoundsChangedNotifications = YES;
         _glyphGalleryView.accessibilityLabel = self.scrollView.accessibilityLabel;
         [collection reloadData];
         [self synchronizeGallerySelection];
@@ -1808,8 +1580,7 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
 }
 
 - (NSInteger)rowForGalleryItemAtIndex:(NSUInteger)index {
-    return self.galleryRows.location != NSNotFound && index < self.galleryRows.length
-        ? (NSInteger)(self.galleryRows.location + index) : NSNotFound;
+    return index < self.galleryRows.length ? (NSInteger)(self.galleryRows.location + index) : NSNotFound;
 }
 
 - (GAGlyphVariant *)glyphGalleryVariantAtIndex:(NSUInteger)index {

@@ -5,6 +5,23 @@
 
 NSString *const GASavedTextsKey = @"GASavedTexts";
 
+static NSString *GANextSavedText(NSString *currentText, BOOL backwards) {
+    NSArray<NSString *> *texts = [NSUserDefaults.standardUserDefaults arrayForKey:GASavedTextsKey];
+    if (!texts.count) {
+        NSBeep();
+        return nil;
+    }
+    NSUInteger current = [texts indexOfObject:currentText];
+    NSUInteger next = backwards
+        ? (current == NSNotFound || current == 0 ? texts.count - 1 : current - 1)
+        : (current == NSNotFound || current + 1 == texts.count ? 0 : current + 1);
+    return texts[next];
+}
+
+NSString *GAInputPlaceholder(void) {
+    return NSLocalizedString(@"Enter text", @"Enter text");
+}
+
 #pragma mark - Native input menus
 
 typedef NS_OPTIONS(NSUInteger, GAInputMenuOptions) {
@@ -78,10 +95,7 @@ BOOL GAEndInputEditingOutsideWindow(NSWindow *destination) {
 
 static NSView *GAInputHitViewForEvent(NSEvent *event) {
     NSView *content = event.window.contentView;
-    NSView *root = content.superview ?: content;
-    if (root == nil) return nil;
-    NSPoint point = [root convertPoint:event.locationInWindow fromView:nil];
-    return [root hitTest:[root convertPoint:point toView:root.superview]];
+    return GAHitTestAtWindowPoint(content.superview ?: content, event.locationInWindow);
 }
 
 static BOOL GAInputShouldEndEditingForBlankHit(NSView *hitView) {
@@ -203,8 +217,7 @@ static void GAEnumerateLineBreakMarkers(NSAttributedString *text,
   NSString *string = text.string;
   [text enumerateAttribute:GALineBreakAttributeName
                    inRange:NSMakeRange(0, text.length) options:0
-                usingBlock:^(id value, NSRange range, BOOL *stop) {
-    (void)stop;
+                usingBlock:^(id value, NSRange range, __unused BOOL *stop) {
     if (!value) return;
     unichar separator = [value unsignedShortValue];
     unichar marker = GAInputSeparatorMarker(separator);
@@ -330,13 +343,18 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 @implementation GAGlyphInputEditor {
   // AppKit reloads the untagged cell on focus. Keep the missing runs until then.
   NSMutableDictionary<NSValue *, NSNumber *> *_pendingSourceIDs;
-  NSString *_textBeforeComposition;
+  NSAttributedString *_textBeforeComposition;
+  NSRange _selectionBeforeComposition;
   // Paste may call readSelection and insertText. Only the outer operation sets the range.
   NSUInteger _inputCommitDepth;
 }
 
 - (instancetype)initWithTextKit2 {
-  if ((self = [super initWithTextKit2])) self.textContentStorage.delegate = self;
+  if ((self = [super initWithTextKit2])) {
+    self.textContentStorage.delegate = self;
+    self.fieldEditor = YES;
+    self.allowsUndo = YES;
+  }
   return self;
 }
 
@@ -364,8 +382,7 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   NSMutableDictionary<NSValue *, NSNumber *> *sourceIDs = [NSMutableDictionary dictionary];
   [self.textStorage enumerateAttribute:GANavigationSourceIDAttributeName
       inRange:NSMakeRange(0, self.textStorage.length) options:0
-      usingBlock:^(NSNumber *sourceID, NSRange range, BOOL *stop) {
-        (void)stop;
+      usingBlock:^(NSNumber *sourceID, NSRange range, __unused BOOL *stop) {
         if (sourceID) sourceIDs[[NSValue valueWithRange:range]] = sourceID;
       }];
   _pendingSourceIDs = sourceIDs;
@@ -401,6 +418,30 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   prepare();
 }
 
+- (BOOL)handleInputCommand:(SEL)command finish:(void (^)(BOOL))finish {
+  if (self.hasMarkedText) return NO;
+  if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
+    NSString *next = GANextSavedText(GAModelStringFromFieldText(self.textStorage), command == @selector(insertBacktab:));
+    if (next) [self insertTextAsSeparateEdit:next append:NO];
+    return YES;
+  }
+  if (command == @selector(insertNewlineIgnoringFieldEditor:)) {
+    [self insertText:@"\n" replacementRange:self.selectedRange];
+    return YES;
+  }
+  if (command != @selector(insertNewline:) && command != @selector(cancelOperation:)) return NO;
+  finish(command == @selector(cancelOperation:));
+  return YES;
+}
+
+- (NSAttributedString *)committedFieldText {
+  return self.hasMarkedText && _textBeforeComposition ? _textBeforeComposition : self.textStorage;
+}
+
+- (NSRange)committedSelection {
+  return self.hasMarkedText && _textBeforeComposition ? _selectionBeforeComposition : self.selectedRange;
+}
+
 - (void)unmarkText {
   // AppKit can clear the mark before committing the same text.
   _discardMarkedEditsOnCancel = nil;
@@ -428,12 +469,13 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   if (!self.hasMarkedText) {
     // An IME can start at the caret and extend the replacement into existing text later.
     [self prepareForEditAfterReplay];
-    _textBeforeComposition = [self.string copy];
+    _selectionBeforeComposition = self.selectedRange;
+    _textBeforeComposition = [self.textStorage copy];
   }
   [super setMarkedText:string selectedRange:selection replacementRange:replacement];
   // Clearing marked text may delete the original selection without a change notification.
   if (!_textBeforeComposition || self.hasMarkedText) return;
-  if ([_textBeforeComposition isEqualToString:self.string]) [self finishCompositionCancelled:YES];
+  if ([_textBeforeComposition.string isEqualToString:self.string]) [self finishCompositionCancelled:YES];
   else [self didChangeText];
 }
 
@@ -481,6 +523,22 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   [super keyDown:event];
 }
 
+- (BOOL)focusField:(NSTextField *)field appending:(BOOL)append {
+  if (field.currentEditor == self && field.window.firstResponder == self) return YES;
+  if (![field.window makeFirstResponder:field] || field.currentEditor != self) return NO;
+  // Otherwise the field's initial Select All survives the append and the next key replaces the prefix.
+  if (append && !self.hasMarkedText) self.selectedRange = NSMakeRange(self.string.length, 0);
+  return YES;
+}
+
+- (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append {
+  // The editor can include marked text that hasn't reached the preview yet.
+  NSUInteger length = self.string.length;
+  [self breakUndoCoalescing];
+  [self insertText:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
+  [self breakUndoCoalescing];
+}
+
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
   NSString *inserted;
   if ([string isKindOfClass:[NSAttributedString class]]) {
@@ -510,7 +568,18 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   NSRange caret = self.selectedRange;
   if (caret.length || caret.location < inserted.length || caret.location > self.string.length) return;
   NSRange range = NSMakeRange(caret.location - inserted.length, inserted.length);
-  if ([[self.string substringWithRange:range] isEqualToString:inserted]) self.inputCommitRange = range;
+  if (![[self.string substringWithRange:range] isEqualToString:inserted]) return;
+  // Plain paste can inherit the separator attribute from the adjacent or replaced marker.
+  if ([self.textStorage attribute:GALineBreakAttributeName atIndex:range.location effectiveRange:nil] &&
+      !GANeedsExplicitLineBreakAttributes(inserted))
+    [self.textStorage removeAttribute:GALineBreakAttributeName range:range];
+  self.inputCommitRange = range;
+}
+
+- (NSDragOperation)dragOperationForDraggingInfo:(id<NSDraggingInfo>)info type:(NSPasteboardType)type {
+  // A comparison row's file URL is for other apps, not a path to insert.
+  if (GAIsLocalComparisonDrag(info)) return NSDragOperationNone;
+  return [super dragOperationForDraggingInfo:info type:type];
 }
 
 - (BOOL)readSelectionFromPasteboard:(NSPasteboard *)pasteboard type:(NSPasteboardType)type {
@@ -694,8 +763,36 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 + (Class)cellClass { return GASearchFieldCell.class; }
 @end
 
-@implementation GAGlyphInputField
+@implementation GAGlyphInputField {
+  NSLayoutConstraint *_widthLimit;
+}
 + (Class)cellClass { return GAGlyphInputCell.class; }
+
+- (void)limitWidthTo:(CGFloat)width {
+  if (!_widthLimit) {
+    _widthLimit = [self.widthAnchor constraintLessThanOrEqualToConstant:width];
+    _widthLimit.active = YES;
+  } else {
+    _widthLimit.constant = width;
+  }
+}
+
++ (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate {
+  GAGlyphInputField *field = [[self alloc] initWithFrame:NSZeroRect];
+  field.translatesAutoresizingMaskIntoConstraints = NO;
+  field.bezelStyle = NSTextFieldRoundedBezel;
+  if (@available(macOS 26.0, *)) field.controlSize = NSControlSizeExtraLarge;
+  else field.controlSize = NSControlSizeLarge;
+  field.font = [NSFont systemFontOfSize:0];
+  // Keep separator markers through editing. The field editor accepts plain text.
+  field.allowsEditingTextAttributes = YES;
+  field.delegate = delegate;
+  field.accessibilityLabel = GAInputPlaceholder();
+  [field setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression
+                   forOrientation:NSLayoutConstraintOrientationHorizontal];
+  [field.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
+  return field;
+}
 
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];
@@ -710,8 +807,7 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 static void GACopyInputAttribute(NSAttributedString *source, NSMutableAttributedString *copy,
                                  NSAttributedStringKey key, Class expected) {
   [source enumerateAttribute:key inRange:NSMakeRange(0, source.length) options:0
-      usingBlock:^(id value, NSRange range, BOOL *stop) {
-        (void)stop;
+      usingBlock:^(id value, NSRange range, __unused BOOL *stop) {
         if ([value isKindOfClass:expected]) [copy addAttribute:key value:value range:range];
       }];
 }
@@ -735,8 +831,7 @@ NSMutableAttributedString *GAAnalysisTextFromFieldText(NSAttributedString *field
 NSMutableAttributedString *GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font, NSColor *color) {
   NSMutableAttributedString *model = GAInputCopy(fieldText, GAModelStringFromFieldText(fieldText),
                                                   GAInputTextAttributes(font, color), YES);
-  GAEnumerateLineBreakMarkers(fieldText, ^(NSRange range, unichar separator) {
-    (void)separator;
+  GAEnumerateLineBreakMarkers(fieldText, ^(NSRange range, __unused unichar separator) {
     [model addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor range:range];
   });
   return model;

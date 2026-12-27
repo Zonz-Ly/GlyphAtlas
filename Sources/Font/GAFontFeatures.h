@@ -12,7 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// A font's native catalogue and this window's explicit choices. Discovery of
 /// sidebar candidates is independent of these display settings.
-@interface GAFontFeatures : NSObject
+@interface GAFontFeatures : NSObject <NSCopying>
 - (instancetype)initWithFont:(CTFontRef)font;
 @property(nonatomic, copy, readonly) NSArray<GAFontFeatureGroup *> *groups;
 @property(nonatomic, copy, readonly) NSArray<NSDictionary *> *settings;

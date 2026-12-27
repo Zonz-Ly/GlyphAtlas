@@ -18,11 +18,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) GAGlyphVariant *variant;
 @end
 
-/// Source position for the next selection when deleting the selected glyph.
-NS_INLINE NSRange GASelectionAfterGlyphDeletion(NSRange deleted) {
-    return NSMakeRange(deleted.location ? deleted.location - 1 : 0, 1);
-}
-
 NS_INLINE void GASelectGlyphRow(NSTableView *table, NSUInteger row) {
     [table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
 }

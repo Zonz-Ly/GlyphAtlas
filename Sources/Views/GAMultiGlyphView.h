@@ -2,7 +2,7 @@
 #import "Font/GAFontEngine.h"
 #import "GAPreviewColors.h"
 
-@class GAGlyphLayoutRun;
+@class GAGlyphLayoutRun, GAMultiGlyphSource;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -54,7 +54,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
 @property(nonatomic, copy, nullable) void (^onGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
-- (void)setText:(NSString *)text groups:(NSArray<GACharacterGroup *> *)groups;
+- (void)setText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources;
 - (void)zoomTextIn;
 - (void)zoomTextOut;
 /// Returns the unique current native hit intersecting this source span.

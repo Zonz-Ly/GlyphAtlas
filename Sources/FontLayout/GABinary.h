@@ -111,6 +111,19 @@ class View {
     }
 };
 
+// The first of `count` records in ascending order whose key is not below `wanted`.
+template <typename Wanted, typename Key> size_t lowerBound(size_t count, Wanted wanted, Key key) {
+    size_t lo = 0, hi = count;
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (key(mid) < wanted)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
 class Coverage {
     View data_;
 

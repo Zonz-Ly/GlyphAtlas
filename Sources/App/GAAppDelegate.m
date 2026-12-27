@@ -1,10 +1,16 @@
 #import "GAAppDelegate.h"
+#import "GAComparisonPasteboard.h"
+#import "GAComparisonWindowController.h"
+#import "GAFontBookCopy.h"
+#import "GAFontBookCollections.h"
+#import "GAFontDropWindow.h"
 #import "GAMainWindowController.h"
 #import "Font/GAFontResource.h"
 #import "Font/GAFontFeatures.h"
+#import "Views/GAAppKit.h"
 #import "Views/GAInput.h"
+#import "Views/GABoundingBoxView.h"
 #include <math.h>
-#include <sys/stat.h>
 
 static NSString *const GARecentFontPathsKey = @"GAPersistentRecentFontPaths";
 static NSString *const GASavedPalettesKey = @"GASavedPalettes";
@@ -19,13 +25,21 @@ static void GAAddDisabledMenuItem(NSMenu *menu, NSString *title) {
     [menu addItemWithTitle:title action:nil keyEquivalent:@""].enabled = NO;
 }
 
-static void GAAddHiddenShortcut(NSMenuItem *item, NSString *keyEquivalent) {
+/// The parent item takes its title from the submenu.
+static NSMenuItem *GAAddSubmenu(NSMenu *menu, NSMenu *submenu) {
+    NSMenuItem *item = [menu addItemWithTitle:submenu.title action:nil keyEquivalent:@""];
+    item.submenu = submenu;
+    return item;
+}
+
+static NSMenuItem *GAAddHiddenShortcut(NSMenuItem *item, NSString *keyEquivalent) {
     NSMenuItem *shortcut = [item copy];
     shortcut.keyEquivalent = keyEquivalent;
     shortcut.alternate = NO;
     shortcut.hidden = YES;
     shortcut.allowsKeyEquivalentWhenHidden = YES;
     [item.menu addItem:shortcut];
+    return shortcut;
 }
 
 static const GAPreviewColorRole GAPaletteRoles[] = {
@@ -33,12 +47,16 @@ static const GAPreviewColorRole GAPaletteRoles[] = {
 };
 enum { GAPaletteRoleCount = sizeof(GAPaletteRoles) / sizeof(*GAPaletteRoles) };
 
-static NSString *GAPaletteRoleTitle(GAPreviewColorRole role) {
+static NSString *GAPaletteRoleTitle(GAPreviewColorRole role, BOOL ellipsis) {
+    NSString *title;
     switch (role) {
-        case GAPreviewColorGlyph: return NSLocalizedString(@"Glyph…", @"Choose preview glyph color");
-        case GAPreviewColorBoundingBox: return NSLocalizedString(@"Bounding Box…", @"Choose shadow color");
-        case GAPreviewColorBackground: return NSLocalizedString(@"Background…", @"Choose preview background color");
+        case GAPreviewColorGlyph: title = NSLocalizedString(@"Glyph…", @"Choose preview glyph color"); break;
+        case GAPreviewColorBoundingBox: title = NSLocalizedString(@"Bounding Box…", @"Choose shadow color"); break;
+        case GAPreviewColorBackground: title = NSLocalizedString(@"Background…", @"Choose preview background color"); break;
     }
+    if (ellipsis || (![title hasSuffix:@"…"] && ![title hasSuffix:@"⋯"])) return title;
+    return [[title substringToIndex:title.length - 1]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
 static void GAFillPaletteSwatch(GAPreviewColors *palette, GAPreviewColorRole role, NSRect swatch) {
@@ -105,7 +123,8 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 }
 
 @interface GASavedItemsMenu : NSMenu
-@property(nonatomic, weak) GAMainWindowController *controller;
+@property(nonatomic, weak) id<GASavedTextTarget> textTarget;
+@property(nonatomic, weak) NSWindowController<GAPreviewColorTarget> *controller;
 @property(nonatomic, readonly) BOOL paletteMenu;
 @property(nonatomic, readonly) BOOL deleting;
 - (instancetype)initWithTitle:(NSString *)title paletteMenu:(BOOL)paletteMenu deleting:(BOOL)deleting;
@@ -131,10 +150,10 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 
 - (NSMenuItem *)addSavedItemWithTitle:(NSString *)title value:(id)value target:(id)target {
     SEL action = self.deleting ? @selector(deleteSavedItem:)
-        : (self.paletteMenu ? @selector(useSavedPalette:) : @selector(useSavedText:));
+        : (self.paletteMenu ? @selector(applyPalette:) : @selector(useSavedText:));
     NSMenuItem *item = GAAddMenuItem(self, title, action, @"", target);
     item.representedObject = value;
-    item.enabled = self.deleting || self.controller.fontURL != nil;
+    item.enabled = self.deleting || (self.paletteMenu ? self.controller.hasFonts : self.textTarget.canUseSavedText);
     return item;
 }
 @end
@@ -189,11 +208,21 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
                 @"openFont:": @"arrow.up.forward",
+                @"RemoveFromCollection": @"minus.circle",
+                @"copyClickedSample:": @"doc.on.doc",
+                @"pasteFonts:": @"doc.on.clipboard",
+                @"copyFontsForComparison:": @"doc.on.doc",
+                @"saveCurrentCollection:": @"square.and.arrow.down",
+                @"clearCollections:": @"trash",
+                @"duplicateWindow:": @"plus.square.on.square",
+                @"pinSample:": @"pin",
+                @"UnpinComparisonFont": @"pin.slash",
+                @"revealSample:": @"folder",
                 @"copyToFontBook:": @"character.book.closed",
                 @"clearRecentFonts:": @"trash",
                 @"saveCurrentText:": @"square.and.arrow.down",
                 @"clearSavedItems:": @"trash",
-                @"followSystemColors:": @"circle.lefthalf.filled",
+                @"applyPalette:": @"circle.lefthalf.filled",
                 @"saveCurrentPalette:": @"square.and.arrow.down",
                 @"toggleGlyphNavigation:": @"signpost.right",
                 @"navigateBack:": @"chevron.backward",
@@ -235,11 +264,42 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
     }
 }
 
-static void GAApplyMenuItemImages(NSMenu *menu) {
+void GAApplyMenuItemImages(NSMenu *menu) {
     for (NSMenuItem *item in menu.itemArray) GAApplyMenuItemImage(item);
 }
 
+NSMenuItem *GAAddVerticalLayoutItem(NSMenu *menu, id target) {
+    return GAAddMenuItem(menu, NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout"),
+        @selector(toggleWritingDirection:), @"5", target);
+}
+
+static NSString *const GAFontCollectionsKey = @"GAFontCollections";
+static NSString *const GAFontCollectionOrderKey = @"GAFontCollectionOrder";
+
+// Sidebars only need counts in display order. Build them once per change.
+static NSArray<NSNumber *> *GACollectionCounts(NSArray<NSString *> *names, NSDictionary *snapshots) {
+    NSMutableArray *counts = [NSMutableArray arrayWithCapacity:names.count];
+    for (NSString *name in names) [counts addObject:@([snapshots[name][@"fonts"] count])];
+    return counts.copy;
+}
+
+@interface GACollectionMenu : NSMenu
+@property (nonatomic) BOOL deleting;
+@property (nonatomic) BOOL importing;
+@property (nonatomic, weak) GAComparisonWindowController *owner;
+@end
+@implementation GACollectionMenu
+@end
+
 @interface GAAppDelegate () <NSMenuDelegate>
+@property (nonatomic, strong) NSMutableSet<GAComparisonWindowController *> *comparisons;
+@property (nonatomic, strong) NSHashTable<GAFontCollection *> *liveCollections;
+@property (nonatomic, strong) NSMutableSet<GAFontCollection *> *editedCollections;
+@property (nonatomic, strong) NSMapTable<NSWindow *, GAFontBookCopy *> *fontCopies;
+@property (nonatomic, weak) GAComparisonWindowController *panelDestination;
+@property (nonatomic, strong) dispatch_queue_t fontOpenQueue;
+@property (nonatomic, strong) dispatch_queue_t importQueue;
+@property (nonatomic) NSUInteger pendingWindowOpens;
 @property (nonatomic, strong) NSMutableArray<GAMainWindowController *> *windowControllers;
 @property (nonatomic, strong) NSMutableArray<NSURL *> *pendingFontURLs;
 @property (nonatomic, strong, nullable) NSOpenPanel *openPanel;
@@ -254,7 +314,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 @property(nonatomic, strong) NSMenuItem *deletePalettesItem;
 @property(nonatomic, weak, nullable) NSMenu *trackedSavedItemsRootMenu;
 @property(nonatomic, strong) NSUserDefaults *preferences;
-@property(nonatomic, weak) GAMainWindowController *colorOwner;
+@property(nonatomic, weak) NSWindowController<GAPreviewColorTarget> *colorOwner;
 @property(nonatomic) GAPreviewColorRole editingColorRole;
 @property (nonatomic) BOOL launched;
 @property (nonatomic) BOOL handlingOpenFiles;
@@ -264,13 +324,10 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
 - (void)applicationWillFinishLaunching:(NSNotification *)notification {
     self.preferences = NSUserDefaults.standardUserDefaults;
-    if (![self.preferences objectForKey:GARecentFontPathsKey]) {
-        NSMutableArray *paths = [NSMutableArray array];
-        for (NSURL *url in NSDocumentController.sharedDocumentController.recentDocumentURLs)
-            if (url.isFileURL && GAFontURLIsFont(url) && ![paths containsObject:url.path])
-                [paths addObject:url.path];
-        [self.preferences setObject:paths forKey:GARecentFontPathsKey];
-    }
+    self.comparisons = [NSMutableSet set];
+    self.liveCollections = NSHashTable.weakObjectsHashTable;
+    self.fontCopies = [NSMapTable weakToStrongObjectsMapTable];
+    self.fontOpenQueue = dispatch_queue_create("com.zonz.GlyphAtlas.open", DISPATCH_QUEUE_SERIAL);
     self.windowControllers = [NSMutableArray array];
     self.pendingFontURLs = [NSMutableArray array];
     [self buildMainMenu];
@@ -278,23 +335,17 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     self.launched = YES;
-    [self restoreSystemRecentDocuments];
+    if ([self.preferences arrayForKey:GARecentFontPathsKey]) [self restoreSystemRecentDocuments];
     [NSApp activateIgnoringOtherApps:YES];
 
     if (self.pendingFontURLs.count > 0) {
         NSArray<NSURL *> *urls = [self.pendingFontURLs copy];
         [self.pendingFontURLs removeAllObjects];
-        for (NSURL *url in urls) {
-            [self openWindowForFontURL:url];
-        }
+        [self readURLs:urls savedCollection:nil addingTo:nil at:nil from:nil];
         return;
     }
 
     [self openFont:nil];
-}
-
-- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
-    return NO;
 }
 
 - (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)app {
@@ -302,7 +353,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
-    if (!flag && !self.handlingOpenFiles && self.windowControllers.count == 0) {
+    if (!flag && !self.handlingOpenFiles && self.windowControllers.count == 0 && !self.comparisons.count && !self.pendingWindowOpens) {
         [self openFont:nil];
     }
     return YES;
@@ -313,84 +364,245 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         [application replyToOpenOrPrint:NSApplicationDelegateReplyFailure];
         return;
     }
+    NSMutableArray *urls = [NSMutableArray arrayWithCapacity:filenames.count];
+    for (NSString *filename in filenames) [urls addObject:[NSURL fileURLWithPath:filename]];
     if (!self.launched) {
-        for (NSString *filename in filenames) {
-            [self.pendingFontURLs addObject:[NSURL fileURLWithPath:filename]];
-        }
-        [application replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
-        return;
+        [self.pendingFontURLs addObjectsFromArray:urls];
+    } else {
+        self.handlingOpenFiles = YES;
+        [self acceptPanelURLs:urls];
+        self.handlingOpenFiles = NO;
     }
-
-    self.pendingOpenPanelDirectory = nil;
-    [self.openPanel cancel:nil];
-    self.handlingOpenFiles = YES;
-    for (NSString *filename in filenames) {
-        [self openWindowForFontURL:[NSURL fileURLWithPath:filename]];
-    }
-    self.handlingOpenFiles = NO;
     [application replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
 }
 
 #pragma mark - Windows
 
-- (void)openWindowForFontURL:(NSURL *)url {
-    GAMainWindowController *controller = [[GAMainWindowController alloc] init];
-    [self.windowControllers addObject:controller];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(windowWillClose:)
-                                                 name:NSWindowWillCloseNotification
-                                               object:controller.window];
-    __weak typeof(self) weakSelf = self;
-    controller.onFontLoaded = ^(NSURL *loadedURL) {
-        [weakSelf noteRecentFontURL:loadedURL];
+static NSString *GAComparisonSourceName(NSURL *source, NSArray<GAFontChoice *> *choices) {
+    NSString *family = choices.firstObject.resource.familyName;
+    for (GAFontChoice *choice in choices)
+        if (![family isEqualToString:choice.resource.familyName]) return source.lastPathComponent;
+    return family.length ? family : source.lastPathComponent;
+}
+
+static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollection *collection, BOOL reuseWindow) {
+    if (batch.failure == GAFontBatchSingleFileFailure) return GAFontOpenAlert(source);
+    NSAlert *alert = [NSAlert new];
+    if (batch.failure == GAFontBatchEmptyFolder) {
+        alert.messageText = NSLocalizedString(@"No Supported Fonts in Folder", @"Folder scanned successfully");
+        if (source) alert.informativeText = source.lastPathComponent;
+    } else if (batch.choices.count) {
+        alert.messageText = NSLocalizedString(@"Cannot Open Some Fonts", @"Partial font load");
+        if (collection) alert.informativeText = [NSString localizedStringWithFormat:
+            NSLocalizedString(@"Loaded %lu of %lu items.", @"Loaded and saved collection counts"),
+            (unsigned long)batch.choices.count, (unsigned long)[collection.snapshot[@"fonts"] count]];
+    } else if (collection) {
+        alert.messageText = NSLocalizedString(@"Cannot Open Collection", @"No saved font could be loaded");
+        NSString *name = collection.name;
+        alert.informativeText = reuseWindow
+            ? [name stringByAppendingFormat:@"\n%@", NSLocalizedString(@"The current collection was kept.", @"Failed collection switch")]
+            : name;
+    } else {
+        alert.messageText = NSLocalizedString(@"Cannot Open Any Fonts", @"All fonts failed to load");
+    }
+    return alert;
+}
+
+- (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
+        addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
+            from:(NSWindowController<GAPreviewColorTarget> *)source {
+    [self readURLs:urls savedCollection:collection addingTo:target at:insertion from:source collectionPanel:nil];
+}
+
+- (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
+        addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
+            from:(NSWindowController<GAPreviewColorTarget> *)source collectionPanel:(NSOpenPanel *)panel {
+    BOOL reuseWindow = target != nil;
+    // Keep the reader independent of windows and of renames on the main thread.
+    BOOL fromPanelButton = panel != nil;
+    NSScreen *screen = panel.screen ?: source.window.screen;
+    NSDictionary *colors = reuseWindow ? nil : (source ?: self.activeMainWindowController).previewColors.representation;
+    NSArray *references = collection.snapshot[@"fonts"];
+    __weak GAComparisonWindowController *weakTarget = target;
+    GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
+        return references ? [GAFontBatch restoreReferences:references progress:progress]
+                          : [GAFontBatch readURLs:urls progress:progress];
     };
-    controller.onFontDropRequest = ^(NSURL *url) {
-        [weakSelf openWindowForFontURL:url];
+    void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
+        GAComparisonWindowController *destination = weakTarget;
+        if (collection.deleted) return;
+        if (reuseWindow && ![self.comparisons containsObject:destination]) return;
+        BOOL emptyFolder = fromPanelButton && batch.failure == GAFontBatchEmptyFolder;
+        if (batch.choices.count || collection.empty || emptyFolder) {
+            // A folder can yield a single face and open a regular font window.
+            // Record only a directly requested file, regardless of the destination.
+            GAFontChoice *first = batch.choices.firstObject;
+            BOOL singleFile = [first.url.path isEqual:batch.sourceURL.path];
+            if (!reuseWindow) {
+                // The source display may have disconnected during the read.
+                NSScreen *display = screen && ![NSScreen.screens containsObject:screen] ? NSScreen.mainScreen : screen;
+                if (batch.compare || fromPanelButton) {
+                    NSMutableDictionary *settings = [NSMutableDictionary dictionary];
+                    if (collection) settings[@"savedCollection"] = collection;
+                    else if (first && batch.sourceURL)
+                        settings[@"sourceName"] = GAComparisonSourceName(batch.sourceURL, batch.choices);
+                    if (fromPanelButton) settings[@"fromPanelButton"] = @YES;
+                    destination = [self openComparison:batch.choices settings:settings colors:colors onScreen:display];
+                } else {
+                    [self openChoice:first text:nil hit:nil comparisonColors:nil onScreen:display recordRecent:singleFile];
+                }
+            }
+            if (destination && singleFile) {
+                NSURL *source = first.currentURL;
+                if (GAFontURLIsFont(source)) [self noteRecentFontURL:source];
+            }
+        }
+        if (batch.failure == GAFontBatchNoFailure || emptyFolder) return;
+        NSAlert *alert = GAFontBatchAlert(batch, urls.count == 1 ? urls.firstObject : nil, collection, reuseWindow);
+        if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
+        else [alert runModal];
+    };
+    if (target) {
+        [target enqueueFontRead:read savedCollection:collection at:insertion completion:finish];
+        return;
+    }
+    self.pendingWindowOpens++;
+    dispatch_async(self.fontOpenQueue, ^{
+        GAFontBatch *batch = read(nil);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.pendingWindowOpens--;
+            if (batch) finish(batch);
+        });
+    });
+}
+
+- (GAComparisonWindowController *)openComparison:(NSArray<GAFontChoice *> *)choices
+                                       settings:(NSDictionary *)settings colors:(NSDictionary *)colors
+                                       onScreen:(NSScreen *)screen {
+    NSMutableDictionary *initial = settings.mutableCopy ?: [NSMutableDictionary dictionary];
+    initial[@"colors"] = colors ?: GAMainWindowController.defaultPreviewColorRepresentation;
+    GACollectionMenu *menu = [GACollectionMenu new];
+    GAComparisonWindowController *controller = [[GAComparisonWindowController alloc]
+        initWithChoices:choices settings:initial menu:menu onScreen:screen];
+    return [self showComparison:controller menu:menu];
+}
+
+- (GAComparisonWindowController *)showComparison:(GAComparisonWindowController *)controller
+                                            menu:(GACollectionMenu *)menu {
+    menu.delegate = self;
+    menu.owner = controller;
+    [self.comparisons addObject:controller];
+    __weak typeof(self) weakSelf = self;
+    __weak GAComparisonWindowController *weakController = controller;
+    controller.createCollection = ^(NSDictionary *snapshot) {
+        [weakSelf createCollectionWithSnapshot:snapshot inComparison:weakController];
+    };
+    controller.sidebar.renameCollection = ^(NSString *name, NSString *newName) {
+        [weakSelf renameCollection:name to:newName];
+    };
+    controller.sidebar.performAction = ^(GACollectionAction action, NSString *name) {
+        [weakSelf performCollectionAction:action named:name inComparison:weakController];
+    };
+    NSDictionary *snapshots = self.collectionSnapshots;
+    NSArray *names = [self orderedCollectionNames:snapshots];
+    [controller reloadCollectionNames:names counts:GACollectionCounts(names, snapshots)];
+    controller.addFonts = ^(NSArray<NSURL *> *urls, GAComparisonInsertion *insertion) {
+        if (urls.count) [weakSelf readURLs:urls savedCollection:nil addingTo:weakController at:insertion from:nil];
+        else [weakSelf showFontOpenPanelAddingTo:weakController directory:nil restoringFrame:nil];
+    };
+    controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
+        [weakSelf openChoice:choice text:text hit:hit comparisonColors:weakController.previewColors
+                    onScreen:weakController.window.screen recordRecent:YES];
+    };
+    [self presentWindowOf:controller];
+    return controller;
+}
+
+- (void)presentWindowOf:(NSWindowController *)controller {
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowWillClose:)
+        name:NSWindowWillCloseNotification object:controller.window];
+    [controller showWindow:nil];
+}
+
+- (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit
+  comparisonColors:(GAPreviewColors *)colors onScreen:(NSScreen *)screen recordRecent:(BOOL)recordRecent {
+    GAMainWindowController *controller = [[GAMainWindowController alloc] initWithFontName:choice.resource.name];
+    if (colors) [controller applyPreviewColorRepresentation:colors.representation];
+    if (recordRecent) {
+        __weak typeof(self) weakSelf = self;
+        controller.onFontLoaded = ^(NSURL *loadedURL) {
+            [weakSelf noteRecentFontURL:loadedURL];
+        };
+    }
+    NSWindow *previous = nil;
+    for (GAMainWindowController *candidate in self.windowControllers.reverseObjectEnumerator) {
+        if (screen && !GACanCascadeFromWindow(candidate.window, screen)) continue;
+        previous = candidate.window;
+        break;
+    }
+    [self showFontWindow:controller onScreen:screen afterWindow:previous];
+    [controller loadChoice:choice comparisonText:text hit:hit];
+}
+
+- (void)showFontWindow:(GAMainWindowController *)controller onScreen:(NSScreen *)screen afterWindow:(NSWindow *)previous {
+    [self.windowControllers addObject:controller];
+    __weak typeof(self) weakSelf = self;
+    __weak GAMainWindowController *weakController = controller;
+    controller.onFontDropRequest = ^(NSArray<NSURL *> *urls) {
+        [weakSelf readURLs:urls savedCollection:nil addingTo:nil at:nil from:weakController];
     };
 
-    [controller showWindow:nil];
-    NSUInteger count = self.windowControllers.count;
-    if (count > 1) {
-        GAMainWindowController *previous = self.windowControllers[count - 2];
-        NSRect frame = controller.window.frame;
-        frame.origin.x = previous.window.frame.origin.x + 24;
-        frame.origin.y = previous.window.frame.origin.y - 24;
-        [controller.window setFrame:frame display:NO];
-    }
-    [controller.window makeKeyAndOrderFront:nil];
-    [controller loadFontAtURL:url];
+    GAPlaceFontWindow(controller.window, screen, previous, NSMinYEdge);
+    [self presentWindowOf:controller];
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
     NSWindow *window = notification.object;
-    for (GAMainWindowController *controller in [self.windowControllers copy]) {
-        if (controller.window == window) {
-            [[NSNotificationCenter defaultCenter] removeObserver:self
-                                                            name:NSWindowWillCloseNotification
-                                                          object:window];
-            [self.windowControllers removeObject:controller];
-            break;
-        }
+    [[self.fontCopies objectForKey:window] cancel];
+    [self.fontCopies removeObjectForKey:window];
+    [NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowWillCloseNotification object:window];
+    GAComparisonWindowController *comparison = GAComparisonController(window.windowController);
+    if (!comparison) {
+        [self.windowControllers removeObject:window.windowController];
+        return;
     }
+    if (self.panelDestination == comparison) {
+        self.pendingOpenPanelDirectory = nil;
+        [self.openPanel cancel:nil];
+    }
+    [self.comparisons removeObject:comparison];
+    if (!self.comparisons.count) self.editedCollections = nil;
 }
 
 #pragma mark - Open panel
 
 - (void)openFont:(id)sender {
-    [self showFontOpenPanelAtDirectory:nil restoringFrame:nil];
+    [self showFontOpenPanelAddingTo:nil directory:nil restoringFrame:nil];
 }
 
-- (void)showFontOpenPanelAtDirectory:(NSURL *)directory restoringFrame:(NSValue *)frame {
-    if (self.openPanel != nil) {
-        [NSApp activateIgnoringOtherApps:YES];
-        [self.openPanel makeKeyAndOrderFront:nil];
-        return;
-    }
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    if (@available(macOS 26.0, *)) panel.animationBehavior = NSWindowAnimationBehaviorNone;
-    panel.allowsMultipleSelection = YES;
-    panel.allowedContentTypes = GAFontContentTypes();
-    if (directory) panel.directoryURL = directory;
+- (void)openCollectionWindow:(NSButton *)sender {
+    NSOpenPanel *panel = self.openPanel;
+    if (!panel || self.panelDestination) return;
+    // Capture the selection before dismissing the panel. Virtual locations
+    // such as Recents may have neither a selection nor a directory URL.
+    NSArray<NSURL *> *urls = panel.URLs;
+    if (!urls.count && panel.directoryURL.isFileURL) urls = @[panel.directoryURL];
+    NSScreen *screen = panel.screen;
+    if (urls.count)
+        [self readURLs:urls savedCollection:nil addingTo:nil at:nil from:nil collectionPanel:panel];
+    [panel cancel:nil];
+    if (!urls.count) [self openComparison:@[] settings:nil colors:nil onScreen:screen];
+}
+
+// App Exposé and the File menu can supply the selection instead of the panel.
+- (void)acceptPanelURLs:(NSArray<NSURL *> *)urls {
+    GAComparisonWindowController *destination = self.panelDestination;
+    self.pendingOpenPanelDirectory = nil;
+    [self.openPanel cancel:nil];
+    [self readURLs:urls savedCollection:nil addingTo:destination at:nil from:nil];
+}
+
+- (NSView *)fontPanelAccessoryForAdding:(BOOL)adding {
     NSArray<NSString *> *folderTitles = @[
         NSLocalizedString(@"Current User", @"Current user's Fonts folder button"),
         NSLocalizedString(@"All Users", @"Shared Fonts folder button"),
@@ -403,14 +615,51 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         button.tag = folder;
         [buttons addObject:button];
     }
-    NSStackView *folders = [[NSStackView alloc] initWithFrame:NSZeroRect];
-    [folders setViews:buttons inGravity:NSStackViewGravityCenter];
-    folders.autoresizingMask = NSViewWidthSizable;
-    folders.spacing = 8;
-    folders.edgeInsets = NSEdgeInsetsMake(8, 0, 8, 0);
-    [folders setFrameSize:folders.fittingSize];
-    panel.accessoryView = folders;
-    panel.accessoryViewDisclosed = YES;
+    NSStackView *row = [[NSStackView alloc] initWithFrame:NSZeroRect];
+    [row setViews:buttons inGravity:adding ? NSStackViewGravityCenter : NSStackViewGravityLeading];
+    if (!adding) {
+        NSButton *create = [NSButton buttonWithTitle:NSLocalizedString(@"Open Collection Window", @"Open panel button")
+            target:self action:@selector(openCollectionWindow:)];
+        [row addView:create inGravity:NSStackViewGravityTrailing];
+    }
+    NSView *accessory = [[NSView alloc] initWithFrame:NSZeroRect];
+    accessory.autoresizingMask = NSViewWidthSizable;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.spacing = 8;
+    [accessory addSubview:row];
+    NSLayoutGuide *margins = accessory.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [row.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+        [row.topAnchor constraintEqualToAnchor:accessory.topAnchor constant:8],
+        [row.bottomAnchor constraintEqualToAnchor:accessory.bottomAnchor constant:-8]
+    ]];
+    [accessory setFrameSize:accessory.fittingSize];
+    return accessory;
+}
+
+- (void)showFontOpenPanelAddingTo:(GAComparisonWindowController *)destination
+                       directory:(NSURL *)directory restoringFrame:(NSValue *)frame {
+    BOOL adding = destination != nil;
+    BOOL modeChanged = adding != (self.panelDestination != nil);
+    self.panelDestination = destination;
+    NSOpenPanel *panel = self.openPanel ?: [NSOpenPanel openPanel];
+    panel.prompt = adding ? NSLocalizedString(@"Add", @"Add selected fonts to a comparison")
+                          : NSLocalizedString(@"Open", @"Open selected fonts");
+    if (!self.openPanel || modeChanged) {
+        panel.accessoryView = [self fontPanelAccessoryForAdding:adding];
+        panel.accessoryViewDisclosed = YES;
+    }
+    if (self.openPanel) {
+        [NSApp activateIgnoringOtherApps:YES];
+        [panel makeKeyAndOrderFront:nil];
+        return;
+    }
+    if (@available(macOS 26.0, *)) panel.animationBehavior = NSWindowAnimationBehaviorNone;
+    panel.allowsMultipleSelection = YES;
+    panel.allowedContentTypes = GAFontContentTypes();
+    panel.canChooseDirectories = YES;
+    if (directory) panel.directoryURL = directory;
     self.openPanel = panel;
     __block id positionObserver = nil;
     if (frame) {
@@ -438,13 +687,13 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         self.pendingOpenPanelFrame = nil;
         self.openPanel = nil;
         if (nextDirectory) {
-            [self showFontOpenPanelAtDirectory:nextDirectory restoringFrame:nextFrame];
+            [self showFontOpenPanelAddingTo:self.panelDestination directory:nextDirectory restoringFrame:nextFrame];
             return;
         }
-        if (result != NSModalResponseOK) return;
-        for (NSURL *url in [panel.URLs copy]) {
-            [self openWindowForFontURL:url];
-        }
+        GAComparisonWindowController *destination = self.panelDestination;
+        self.panelDestination = nil;
+        if (result == NSModalResponseOK)
+            [self readURLs:[panel.URLs copy] savedCollection:nil addingTo:destination at:nil from:nil];
     }];
 }
 
@@ -458,7 +707,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
 - (void)noteRecentFontURL:(NSURL *)url {
     if (url.path.length == 0) return;
-    NSMutableArray *paths = [[self.preferences arrayForKey:GARecentFontPathsKey] mutableCopy];
+    NSMutableArray *paths = [[self.preferences arrayForKey:GARecentFontPathsKey] mutableCopy] ?: [NSMutableArray array];
     [paths removeObject:url.path];
     [paths insertObject:url.path atIndex:0];
     NSUInteger limit = NSDocumentController.sharedDocumentController.maximumRecentDocumentCount;
@@ -489,37 +738,425 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)rebuildRecentMenu {
-    NSArray<NSURL *> *urls = [self recentFontURLs];
     NSMenu *menu = self.recentMenu;
-    if (menu == nil) return;
+    if (!menu) return;
     [menu removeAllItems];
-
-    if (urls.count == 0) {
+    NSArray<NSURL *> *urls = [self recentFontURLs];
+    if (!urls.count) {
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Recent Fonts", @"No Recent Fonts"));
-        return;
+        if (![self.preferences arrayForKey:GARecentFontPathsKey].count) return;
     }
-
     for (NSURL *url in urls) {
-        NSString *title = url.lastPathComponent.length > 0
-            ? url.lastPathComponent
-            : url.path;
-        NSMenuItem *item = GAAddMenuItem(menu, title, @selector(openRecentFont:), @"", self);
-        item.representedObject = url;
+        GAAddMenuItem(menu, url.lastPathComponent, @selector(openRecentFont:), @"", self).representedObject = url;
     }
-
-    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItem:NSMenuItem.separatorItem];
     GAAddMenuItem(menu, NSLocalizedString(@"Clear Menu", @"Clear Menu"),
         @selector(clearRecentFonts:), @"", self);
 }
 
 - (void)openRecentFont:(NSMenuItem *)sender {
-    [self openWindowForFontURL:sender.representedObject];
+    [self acceptPanelURLs:@[sender.representedObject]];
 }
 
 - (void)clearRecentFonts:(id)sender {
     [self.preferences setObject:@[] forKey:GARecentFontPathsKey];
     [NSDocumentController.sharedDocumentController clearRecentDocuments:sender];
     [self rebuildRecentMenu];
+}
+
+#pragma mark - Font collections
+
+- (NSDictionary<NSString *, NSDictionary *> *)collectionSnapshots {
+    return [self.preferences dictionaryForKey:GAFontCollectionsKey] ?: @{};
+}
+
+- (NSMutableArray<NSString *> *)orderedCollectionNames:(NSDictionary *)snapshots {
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSString *name in [self.preferences arrayForKey:GAFontCollectionOrderKey])
+        if (snapshots[name]) [names addObject:name];
+    return names;
+}
+
+- (void)storeCollections:(NSDictionary *)collections newest:(NSString *)name {
+    NSMutableArray *order = [self orderedCollectionNames:collections];
+    if (name) {
+        [order removeObject:name];
+        [order insertObject:name atIndex:0];
+    }
+    [self storeCollections:collections order:order];
+}
+
+- (void)storeCollections:(NSDictionary *)collections order:(NSArray<NSString *> *)order {
+    for (GAFontCollection *collection in self.liveCollections.allObjects) {
+        if (!collection.deleted && !collections[collection.name]) [collection detach];
+        if (!collection.history.canUndo && !collection.history.canRedo) [self.editedCollections removeObject:collection];
+    }
+    [self.preferences setObject:collections forKey:GAFontCollectionsKey];
+    [self.preferences setObject:order forKey:GAFontCollectionOrderKey];
+    if (!self.comparisons.count) return;
+    NSArray *names = order.copy;
+    NSArray *counts = GACollectionCounts(names, collections);
+    for (GAComparisonWindowController *window in self.comparisons)
+        [window reloadCollectionNames:names counts:counts];
+}
+
+- (void)populateCollectionMenu:(GACollectionMenu *)menu {
+    [menu removeAllItems];
+    if (menu.importing) {
+        NSArray *collections = GAFontBookCollections.collectionNames;
+        for (NSString *name in collections)
+            GAAddMenuItem(menu, name, @selector(importCollections:), @"", self).representedObject = @[name];
+        if (collections.count) [menu addItem:NSMenuItem.separatorItem];
+        GAAddMenuItem(menu, NSLocalizedString(@"Import All", @"Import all Font Book collections"),
+            @selector(importCollections:), @"", self).representedObject = collections;
+        return;
+    }
+    // Only the two versions of the toolbar plus menu have a window owner.
+    BOOL sidebar = menu.owner && !menu.owner.sidebarHidden;
+    if (sidebar) {
+        GAAddMenuItem(menu, NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison"),
+            @selector(chooseFonts:), @"", menu.owner);
+    }
+    GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
+    NSDictionary *snapshots = self.collectionSnapshots;
+    NSArray *names = [self orderedCollectionNames:snapshots];
+    if (menu.deleting) {
+        if (names.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Collections", @"Delete all collections"),
+            @selector(clearCollections:), @"", self);
+    } else if (owner && !sidebar) {
+        NSString *title = owner.savedCollection ? NSLocalizedString(@"Save Collection", @"Save this collection’s preview settings")
+                                                : NSLocalizedString(@"Save Collection…", @"Name a temporary collection");
+        GAAddMenuItem(menu, title, @selector(saveCurrentCollection:), @"s", self);
+    } else if (!owner && self.activeMainWindowController) {
+        NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
+            @selector(compareCurrentFont:), @"n", self);
+        current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    }
+    if (menu.owner) {
+        GACollectionMenu *submenu = [[GACollectionMenu alloc]
+            initWithTitle:NSLocalizedString(@"Import from Font Book", @"Import Font Book collections")];
+        submenu.importing = YES;
+        submenu.delegate = self;
+        submenu.owner = menu.owner;
+        GAAddSubmenu(menu, submenu);
+        if (sidebar) return;
+    }
+    if (!names.count) {
+        if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Collections", @"No saved collections"));
+        return;
+    }
+    if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
+    NSString *source = menu.deleting ? nil : owner.savedCollection.name;
+    for (NSString *name in names) {
+        SEL action = menu.deleting ? @selector(deleteCollection:) : @selector(openCollection:);
+        NSMenuItem *item = GAAddMenuItem(menu, name, action, @"", self);
+        item.representedObject = name;
+        if ([source isEqualToString:name])
+            item.state = NSControlStateValueOn;
+    }
+}
+
+- (void)compareCurrentFont:(id)sender {
+    GAMainWindowController *source = self.activeMainWindowController;
+    GAFontChoice *choice = [source fontChoiceForComparison];
+    if (choice) [self openComparison:@[choice] settings:@{@"text":source.inputText ?: @"", @"fromCurrentFont":@YES}
+                              colors:source.previewColors.representation onScreen:source.window.screen];
+}
+
+- (void)copyFontsForComparison:(id)sender {
+    GAContentWindowController *owner = self.activeContentController;
+    GAComparisonWindowController *comparison = GAComparisonController(owner);
+    if (comparison) [comparison copyFontsToPasteboard];
+    else GACopyComparisonChoice([GAFontController(owner) fontChoiceForComparison]);
+}
+
+- (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
+    GACollectionMenu *menu = [item.menu isKindOfClass:GACollectionMenu.class] ? (id)item.menu : nil;
+    return menu.owner ?: self.activeComparison;
+}
+
+- (NSMutableSet<NSString *> *)occupiedComparisonNames:(NSDictionary *)snapshots except:(GAComparisonWindowController *)owner {
+    NSMutableSet *names = [NSMutableSet setWithArray:snapshots.allKeys];
+    for (GAComparisonWindowController *controller in self.comparisons)
+        if (controller != owner) [names addObject:controller.window.title];
+    return names;
+}
+
+// Only advance a numeric suffix that we generated. A literal name such as
+// "Studio 54" must remain intact, even when another collection already uses it.
+static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *value, NSSet *names) {
+    if (![names containsObject:name]) return name;
+    BOOL numbered = [value[@"numberedTitle"] boolValue];
+    value[@"numberedTitle"] = @YES;
+    return [GAComparisonWindowController nextTitle:name numbered:numbered avoidingNames:names];
+}
+
+- (void)duplicateWindow:(NSMenuItem *)sender {
+    GAContentWindowController *owner = self.activeContentController;
+    if (!owner.hasFonts) return;
+    GAMainWindowController *font = GAFontController(owner);
+    if (font) {
+        GAMainWindowController *copy = [[GAMainWindowController alloc] initDuplicating:font];
+        if (copy) [self showFontWindow:copy onScreen:font.window.screen afterWindow:font.window];
+        return;
+    }
+    GAComparisonWindowController *source = GAComparisonController(owner);
+    GACollectionMenu *menu = [GACollectionMenu new];
+    NSSet *names = [self occupiedComparisonNames:self.collectionSnapshots except:nil];
+    GAComparisonWindowController *copy = [[GAComparisonWindowController alloc] initDuplicating:source
+                                                                                         menu:menu avoidingNames:names];
+    [self showComparison:copy menu:menu];
+}
+
+- (void)saveCurrentCollection:(NSMenuItem *)sender {
+    GAComparisonWindowController *owner = [self comparisonForItem:sender];
+    BOOL naming = owner.sidebar.namingNewCollection;
+    if (!owner.canSaveCollection || ![owner.sidebar commitRenamingForSave] || naming) return;
+    if (owner.savedCollection) {
+        [owner savePreview];
+        return;
+    }
+    __weak GAComparisonWindowController *weakOwner = owner;
+    [owner beginSavingWithName:owner.window.title completion:^(NSString *name) {
+        GAComparisonWindowController *window = weakOwner;
+        if (![self.comparisons containsObject:window] || !window.canSaveCollection || window.savedCollection) return;
+        NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
+        NSMutableDictionary *value = [window snapshotForName:name];
+        NSString *title = GAAvailableCollectionName(name, value, [self occupiedComparisonNames:collections except:window]);
+        collections[title] = value;
+        [self storeCollections:collections newest:title];
+        [self registerCollection:[window nameTemporaryCollection:title snapshot:value]];
+    }];
+}
+
+// All users of a collection share its identity, including outstanding reads.
+// Deleting a collection retires it even when its name is immediately reused.
+- (GAFontCollection *)liveCollectionNamed:(NSString *)name snapshot:(NSDictionary *)snapshot {
+    for (GAFontCollection *collection in self.liveCollections)
+        if (!collection.deleted && [collection.name isEqual:name]) return collection;
+    GAFontCollection *collection = [[GAFontCollection alloc] initWithName:name snapshot:snapshot];
+    [self registerCollection:collection];
+    return collection;
+}
+
+// A -> B -> A must retain A's edits even if nobody else is viewing A. Keep
+// only undoable collections alive, and only for this comparison-window session.
+- (void)keepHistoryForCollection:(GAFontCollection *)collection {
+    if (!collection.history.canUndo && !collection.history.canRedo) return;
+    if (!self.editedCollections) self.editedCollections = [NSMutableSet set];
+    [self.editedCollections addObject:collection];
+}
+
+- (void)registerCollection:(GAFontCollection *)collection {
+    [self keepHistoryForCollection:collection];
+    __weak typeof(self) weakSelf = self;
+    collection.persist = ^(GAFontCollection *changed) {
+        GAAppDelegate *app = weakSelf;
+        [app keepHistoryForCollection:changed];
+        NSMutableDictionary *collections = app.collectionSnapshots.mutableCopy;
+        NSDictionary *previous = collections[changed.name];
+        if (!previous || [previous isEqual:changed.snapshot]) return;
+        collections[changed.name] = changed.snapshot;
+        // Membership and preview changes never change sidebar order.
+        if ([previous[@"fonts"] count] == [changed.snapshot[@"fonts"] count])
+            [app.preferences setObject:collections forKey:GAFontCollectionsKey];
+        else
+            [app storeCollections:collections newest:nil];
+    };
+    [self.liveCollections addObject:collection];
+}
+
+- (void)createCollectionWithSnapshot:(NSDictionary *)snapshot inComparison:(GAComparisonWindowController *)owner {
+    if (!owner) return;
+    NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
+    NSString *base = NSLocalizedString(@"Untitled Collection", @"Default name for an empty collection");
+    NSMutableDictionary *value = snapshot.mutableCopy;
+    NSString *name = GAAvailableCollectionName(base, value, [self occupiedComparisonNames:collections except:nil]);
+    collections[name] = value;
+    [self storeCollections:collections newest:name];
+    [self performCollectionAction:GACollectionSwitch named:name inComparison:owner];
+    [owner.sidebar beginRenaming:name];
+}
+
+- (void)renameCollection:(NSString *)old to:(NSString *)newName {
+    NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
+    NSMutableArray *order = [self orderedCollectionNames:collections];
+    NSUInteger index = [order indexOfObject:old];
+    if (index == NSNotFound || !newName.length || [old isEqual:newName]) return;
+    NSMutableSet *occupied = [self occupiedComparisonNames:collections except:nil];
+    [occupied removeObject:old];
+    NSMutableDictionary *value = [collections[old] mutableCopy];
+    [value removeObjectsForKeys:@[@"numberedTitle", @"fontBookSource"]];
+    newName = GAAvailableCollectionName(newName, value, occupied);
+    if ([old isEqual:newName]) return;
+    [collections removeObjectForKey:old];
+    collections[newName] = value;
+    order[index] = newName;
+    for (GAFontCollection *collection in self.liveCollections)
+        if (!collection.deleted && [collection.name isEqual:old])
+            [collection renameTo:newName numbered:[value[@"numberedTitle"] boolValue]];
+    [self storeCollections:collections order:order];
+}
+
+- (void)performCollectionAction:(GACollectionAction)action named:(NSString *)name
+                   inComparison:(GAComparisonWindowController *)owner {
+    NSDictionary *snapshots = self.collectionSnapshots;
+    NSDictionary *snapshot = snapshots[name];
+    if (!snapshot) return;
+    if (action == GACollectionDuplicate) {
+        NSMutableDictionary *value = snapshot.mutableCopy, *collections = snapshots.mutableCopy;
+        [value removeObjectForKey:@"fontBookSource"];
+        NSString *copy = GAAvailableCollectionName(name, value, [self occupiedComparisonNames:snapshots except:nil]);
+        collections[copy] = value;
+        [self storeCollections:collections newest:copy];
+        return;
+    }
+    if (action == GACollectionDelete) {
+        NSMutableDictionary *collections = snapshots.mutableCopy;
+        [collections removeObjectForKey:name];
+        [self storeCollections:collections newest:nil];
+        return;
+    }
+    NSWindowController<GAPreviewColorTarget> *source = owner ? nil : self.activeMainWindowController;
+    if (action == GACollectionOpenWindow) {
+        source = owner;
+        owner = nil;
+    }
+    if (!self.panelDestination) [self.openPanel cancel:nil];
+    GAFontCollection *collection = [self liveCollectionNamed:name snapshot:snapshot];
+    [self readURLs:nil savedCollection:collection addingTo:owner at:nil from:source];
+}
+
+- (void)openCollection:(NSMenuItem *)sender {
+    GAComparisonWindowController *owner = [self comparisonForItem:sender];
+    if (owner.sidebar.namingNewCollection && ![owner.sidebar commitRenamingForSave]) return;
+    BOOL separate = owner && GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift);
+    [self performCollectionAction:separate ? GACollectionOpenWindow : GACollectionSwitch named:sender.representedObject inComparison:owner];
+}
+
+- (void)deleteCollection:(NSMenuItem *)sender {
+    [self performCollectionAction:GACollectionDelete named:sender.representedObject inComparison:nil];
+}
+
+- (void)clearCollections:(id)sender {
+    [self storeCollections:@{} newest:nil];
+}
+
+#pragma mark - Import from Font Book
+
+- (void)importCollections:(NSMenuItem *)sender {
+    NSArray<NSString *> *names = sender.representedObject;
+    GAComparisonWindowController *owner = [self comparisonForItem:sender];
+    if (!names.count || !owner || ![owner.sidebar commitRenamingForSave]) return;
+    // All requests are saved. Only the latest request may switch this window.
+    NSUInteger sequence = ++owner.importSequence;
+    __weak GAComparisonWindowController *weakOwner = owner;
+    GAFontCollection *original = owner.savedCollection;
+    NSString *previewSource = names.count == 1 ? names.firstObject : nil;
+    NSMutableSet *previewSources = [NSMutableSet set];
+    if (previewSource) [previewSources addObject:previewSource];
+    // A saved import can be opened while the batch is being read.
+    for (NSDictionary *collection in self.collectionSnapshots.allValues) {
+        NSString *source = collection[@"fontBookSource"];
+        if (source) [previewSources addObject:source];
+    }
+    // An undo during the read can make a previously edited import eligible again.
+    for (GAFontCollection *collection in self.liveCollections)
+        if (!collection.deleted && collection.importSource) [previewSources addObject:collection.importSource];
+    if (!self.importQueue)
+        self.importQueue = dispatch_queue_create("com.zonz.GlyphAtlas.import", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(self.importQueue, ^{
+        // Release each collection's font resources unless we need them for the preview.
+        NSMutableDictionary *imports = [NSMutableDictionary dictionary];
+        NSMutableDictionary *choices = [NSMutableDictionary dictionary];
+        for (NSString *name in names) @autoreleasepool {
+            GAFontBatch *batch = [GAFontBookCollections readCollectionNamed:name progress:nil];
+            if (!batch || batch.failure != GAFontBatchNoFailure) continue;
+            NSMutableArray *fonts = [NSMutableArray arrayWithCapacity:batch.choices.count];
+            for (GAFontChoice *choice in batch.choices) [fonts addObject:choice.reference];
+            imports[name] = fonts.copy;
+            if ([previewSources containsObject:name]) choices[name] = batch.choices;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GAComparisonWindowController *window = weakOwner;
+            if (![self.comparisons containsObject:window]) return;
+            if (imports.count) {
+                NSDictionary *targets = [self storeImports:imports choices:choices inOrder:names owner:window];
+                if (previewSource && choices[previewSource] && sequence == window.importSequence &&
+                    original == window.savedCollection && !window.busyWithCollection) {
+                    NSString *name = targets[previewSource];
+                    GAFontCollection *collection = [self liveCollectionNamed:name snapshot:self.collectionSnapshots[name]];
+                    if (collection != original)
+                        [window openImportedCollection:collection choices:choices[previewSource]];
+                }
+            }
+            if (imports.count == names.count) return;
+            NSAlert *alert = [NSAlert new];
+            alert.messageText = imports.count
+                ? NSLocalizedString(@"Cannot Import Some Collections", @"Partial Font Book import")
+                : NSLocalizedString(@"Cannot Import Collections", @"Font Book import failed");
+            [alert beginSheetModalForWindow:window.window completionHandler:nil];
+        });
+    });
+}
+
+- (NSDictionary *)storeImports:(NSDictionary *)imports choices:(NSDictionary *)choices inOrder:(NSArray<NSString *> *)names
+                         owner:(GAComparisonWindowController *)owner {
+    // Reconcile against the latest saves and edits, not the state at menu open.
+    NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
+    NSMutableArray *order = [self orderedCollectionNames:collections];
+    NSMutableSet *protected = [NSMutableSet set];
+    for (GAComparisonWindowController *window in self.comparisons) {
+        if (window.sidebar.renamingName) [protected addObject:window.sidebar.renamingName];
+    }
+    NSMutableDictionary *targets = [NSMutableDictionary dictionary];
+    for (NSString *name in order) {
+        NSString *source = collections[name][@"fontBookSource"];
+        if (!source || !imports[source]) continue;
+        if ([protected containsObject:name]) {
+            // The new numbered copy becomes the only future import target.
+            NSMutableDictionary *value = [collections[name] mutableCopy];
+            [value removeObjectForKey:@"fontBookSource"];
+            collections[name] = value;
+        } else targets[source] = name;
+    }
+    NSSet *occupied = [self occupiedComparisonNames:collections except:owner];
+    NSMutableSet *reserved = occupied.mutableCopy;
+    [reserved addObjectsFromArray:imports.allKeys];
+    NSMutableArray *added = [NSMutableArray array];
+    for (NSString *source in names) {
+        NSArray *fonts = imports[source];
+        if (!fonts) continue;
+        NSString *name = targets[source];
+        NSMutableDictionary *value;
+        if (name) {
+            value = [collections[name] mutableCopy];
+            NSNumber *pin = value[@"pinnedIndex"];
+            if (pin) {
+                NSUInteger next = GACollectionReplacementIndex(value[@"fonts"], pin.unsignedIntegerValue, fonts,
+                                                               ^BOOL(id a, id b) { return [a isEqual:b]; });
+                value[@"pinnedIndex"] = next == NSNotFound ? nil : @(next);
+            }
+        } else {
+            value = [@{@"fontBookSource":source} mutableCopy];
+            // In Import All, leave a free literal name such as "A 2" for its own collection.
+            name = [occupied containsObject:source] ? GAAvailableCollectionName(source, value, reserved) : source;
+            [reserved addObject:name];
+            [added addObject:name];
+            targets[source] = name;
+        }
+        value[@"fonts"] = fonts;
+        collections[name] = value;
+    }
+    for (GAFontCollection *collection in self.liveCollections.allObjects) {
+        if (collection.deleted) continue;
+        NSString *source = collection.importSource;
+        if (!source || !targets[source]) continue;
+        if (![targets[source] isEqual:collection.name]) [collection forgetImport];
+        else if (choices[source]) [collection updateImport:collections[collection.name] choices:choices[source]];
+    }
+    [self storeCollections:collections order:[added arrayByAddingObjectsFromArray:order]];
+    return targets;
 }
 
 #pragma mark - Saved text
@@ -529,15 +1166,16 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
                                                action:nil keyEquivalent:@""];
     GASavedItemsMenu *menu = [[GASavedItemsMenu alloc] initWithTitle:item.title paletteMenu:NO deleting:NO];
     menu.delegate = self;
-    menu.controller = window ? (GAMainWindowController *)window.windowController : self.activeMainWindowController;
+    menu.textTarget = window ? (id<GASavedTextTarget>)window.windowController : self.activeMainWindowController;
     [self rebuildSavedTextMenu:menu];
     item.submenu = menu;
     GAApplyMenuItemImage(item);
     return item;
 }
 
-- (NSString *)previewForSavedText:(NSString *)text {
-    NSMutableString *label = [text mutableCopy];
+static void GASetSavedTextTitle(NSMenuItem *item, NSString *text) {
+    NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:text];
+    BOOL hasMarkers = NO;
     NSCharacterSet *breaks = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     for (NSUInteger end = text.length; end > 0;) {
         NSRange range = [text rangeOfCharacterFromSet:breaks options:NSBackwardsSearch
@@ -546,23 +1184,33 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         end = range.location;
         unichar character = [text characterAtIndex:end];
         unichar marker = character == '\t' ? 0x21E5 : GAInputSeparatorMarker(character);
-        if (marker) [label replaceCharactersInRange:range withString:[NSString stringWithFormat:@" %C ", marker]];
+        if (!marker) continue;
+        // Color only generated symbols. The user may also have typed the same glyph.
+        [label replaceCharactersInRange:range withString:[NSString stringWithFormat:@" %C ", marker]];
+        [label addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor
+                      range:NSMakeRange(end + 1, 1)];
+        hasMarkers = YES;
     }
-    NSString *preview = label;
     if (![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
-        preview = [preview stringByReplacingOccurrencesOfString:@" " withString:@"␠"];
-    if (preview.length > 48) {
-        NSRange range = [preview rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 48)];
-        preview = [[preview substringWithRange:range] stringByAppendingString:@"…"];
+        [label.mutableString replaceOccurrencesOfString:@" " withString:@"␠" options:0 range:NSMakeRange(0, label.length)];
+    if (label.length > 48) {
+        NSRange range = [label.string rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 48)];
+        [label deleteCharactersInRange:NSMakeRange(range.length, label.length - range.length)];
+        [label appendAttributedString:[[NSAttributedString alloc] initWithString:@"…"]];
     }
-    return preview;
+    item.title = label.string;
+    if (hasMarkers) item.attributedTitle = label;
+}
+
+static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<NSString *> *texts) {
+    return target.canUseSavedText && !target.inputEditor.hasMarkedText && text.length && ![texts containsObject:text];
 }
 
 - (void)rebuildSavedTextMenu:(GASavedItemsMenu *)menu {
     [menu removeAllItems];
     NSArray<NSString *> *texts = [self.preferences arrayForKey:GASavedTextsKey];
-    NSString *current = menu.controller.inputText;
-    BOOL canSave = menu.controller.fontURL && current.length && ![texts containsObject:current];
+    NSString *current = menu.textTarget.inputText;
+    BOOL canSave = GACanSaveText(menu.textTarget, current, texts);
     NSMenuItem *command;
     if (menu.deleting ? texts.count > 0 : canSave) {
         NSString *title = menu.deleting
@@ -580,7 +1228,9 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Text", @"Empty saved text list"));
     }
     for (NSString *text in texts) {
-        [menu addSavedItemWithTitle:[self previewForSavedText:text] value:text target:self];
+        NSMenuItem *item = [menu addSavedItemWithTitle:@"" value:text target:self];
+        GASetSavedTextTitle(item, text);
+        if (!menu.deleting && [current isEqualToString:text]) item.state = NSControlStateValueOn;
     }
     if (command && !canSave) {
         [menu addItem:NSMenuItem.separatorItem];
@@ -589,18 +1239,19 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)saveCurrentText:(NSMenuItem *)sender {
-    GAMainWindowController *controller = ((GASavedItemsMenu *)sender.menu).controller;
-    NSString *text = controller.inputText;
-    if (!controller.fontURL || !text.length) return;
-    NSMutableArray *texts = [[self.preferences arrayForKey:GASavedTextsKey] mutableCopy]
-        ?: [NSMutableArray array];
-    if ([texts containsObject:text]) return;
+    id<GASavedTextTarget> target = ((GASavedItemsMenu *)sender.menu).textTarget;
+    NSString *text = target.inputText;
+    NSArray *saved = [self.preferences arrayForKey:GASavedTextsKey];
+    if (!GACanSaveText(target, text, saved)) return;
+    NSMutableArray *texts = saved.mutableCopy ?: [NSMutableArray array];
     [texts insertObject:text atIndex:0];
     [self.preferences setObject:texts forKey:GASavedTextsKey];
+    [target.inputEditor breakUndoCoalescing];
 }
 
 - (void)useSavedText:(NSMenuItem *)sender {
-    [((GASavedItemsMenu *)sender.menu).controller replaceInputText:sender.representedObject];
+    BOOL append = GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift);
+    [((GASavedItemsMenu *)sender.menu).textTarget applyInputText:sender.representedObject append:append];
 }
 
 - (void)deleteSavedItem:(NSMenuItem *)sender {
@@ -621,15 +1272,15 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     NSString *title = applyMenu.paletteMenu
         ? NSLocalizedString(@"Delete Palettes", @"Delete saved palettes submenu")
         : NSLocalizedString(@"Delete Saved Text", @"Delete saved text submenu");
-    NSMenuItem *alternate = [root addItemWithTitle:title action:nil keyEquivalent:@""];
-    alternate.alternate = YES;
-    alternate.keyEquivalentModifierMask = NSEventModifierFlagOption;
     GASavedItemsMenu *deleteMenu = [[GASavedItemsMenu alloc] initWithTitle:title
                                                             paletteMenu:applyMenu.paletteMenu deleting:YES];
     deleteMenu.delegate = self;
     deleteMenu.controller = applyMenu.controller;
-    alternate.submenu = deleteMenu;
+    deleteMenu.textTarget = applyMenu.textTarget;
     [self rebuildSavedItemsMenu:deleteMenu];
+    NSMenuItem *alternate = GAAddSubmenu(root, deleteMenu);
+    alternate.alternate = YES;
+    alternate.keyEquivalentModifierMask = NSEventModifierFlagOption;
     return alternate;
 }
 
@@ -646,14 +1297,20 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     if (menu == self.trackedSavedItemsRootMenu) self.trackedSavedItemsRootMenu = nil;
 }
 
-- (void)bindSavedItemsInRoot:(NSMenu *)root controller:(GAMainWindowController *)controller {
+- (void)bindSavedItemsInRoot:(NSMenu *)root controller:(GAContentWindowController *)controller {
     if (root == self.trackedSavedItemsRootMenu) return;
     BOOL isEditMenu = root == self.editMenu;
     NSMenuItem *apply = isEditMenu ? self.savedTextItem : self.colorsItem;
     NSMenuItem *alternate = isEditMenu ? self.deleteSavedTextItem : self.deletePalettesItem;
-    ((GASavedItemsMenu *)apply.submenu).controller = controller;
-    ((GASavedItemsMenu *)alternate.submenu).controller = controller;
-    apply.enabled = controller.fontURL != nil;
+    GASavedItemsMenu *items = (GASavedItemsMenu *)apply.submenu;
+    GASavedItemsMenu *deleting = (GASavedItemsMenu *)alternate.submenu;
+    if (isEditMenu) {
+        items.textTarget = deleting.textTarget = controller;
+        apply.enabled = controller.canUseSavedText;
+    } else {
+        items.controller = deleting.controller = controller;
+        apply.enabled = controller.hasFonts;
+    }
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
@@ -661,7 +1318,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     GAApplyMenuItemImages(menu);
     // Submenu parents have no action, so AppKit does not validate their images.
     if (@available(macOS 26.0, *)) {
-        GAMainWindowController *controller = [self controllerForViewMenu:menu];
+        GAContentWindowController *controller = [self contentForViewMenu:menu];
         for (NSMenuItem *item in menu.itemArray) {
             if ([item.identifier isEqualToString:@"TextAlignment"])
                 item.image = GATextAlignmentMenuItemImage(item, controller.textAlignment);
@@ -670,9 +1327,13 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)updateMenu:(NSMenu *)menu {
+    if ([menu isKindOfClass:GACollectionMenu.class]) {
+        [self populateCollectionMenu:(GACollectionMenu *)menu];
+        return;
+    }
     if (menu == self.editMenu) {
         // Keep both native alternatives bound to the window that opened the menu.
-        [self bindSavedItemsInRoot:menu controller:self.activeMainWindowController];
+        [self bindSavedItemsInRoot:menu controller:self.activeContentController];
         return;
     }
     if ([menu isKindOfClass:GASavedItemsMenu.class]) {
@@ -696,17 +1357,19 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         return;
     }
     if (menu == self.viewMenu) {
-        GAMainWindowController *controller = self.activeMainWindowController;
-        [self bindSavedItemsInRoot:menu controller:controller];
-        BOOL textLayoutAvailable = controller && GAViewModeSupportsTextLayout(controller.viewMode);
+        GAContentWindowController *owner = self.activeContentController;
+        [self bindSavedItemsInRoot:menu controller:owner];
+        GAMainWindowController *controller = GAFontController(owner);
+        BOOL previewLayout = GAPreviewSupportsTextLayout(controller, GAComparisonController(owner));
         for (NSMenuItem *item in menu.itemArray) {
             if (item.action == @selector(toggleWritingDirection:) ||
                 [item.identifier isEqualToString:@"TextAlignment"] ||
-                [item.identifier isEqualToString:@"WritingDirection"] ||
-                [item.identifier isEqualToString:@"TypesettingLanguage"] ||
-                [item.identifier isEqualToString:@"FontFeatures"] ||
                 [item.identifier isEqualToString:@"TextDecorations"]) {
-                item.enabled = textLayoutAvailable;
+                item.enabled = previewLayout;
+            } else if ([item.identifier isEqualToString:@"WritingDirection"] ||
+                       [item.identifier isEqualToString:@"TypesettingLanguage"] ||
+                       [item.identifier isEqualToString:@"FontFeatures"]) {
+                item.enabled = controller && previewLayout;
             }
             if ([item.identifier isEqualToString:@"WritingDirection"])
                 item.hidden = !controller.hasRightToLeftLanguages;
@@ -754,21 +1417,15 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     NSMenu *mainMenu = [[NSMenu alloc] initWithTitle:@"MainMenu"];
     NSString *appName = @"Glyph Atlas";
 
-    NSMenuItem *appItem = [mainMenu addItemWithTitle:appName
-                                              action:nil
-                                       keyEquivalent:@""];
     NSMenu *appMenu = [[NSMenu alloc] initWithTitle:appName];
-    appItem.submenu = appMenu;
+    GAAddSubmenu(mainMenu, appMenu);
 
     GAAddMenuItem(appMenu, NSLocalizedString(@"About Glyph Atlas", @"About Glyph Atlas"),
         @selector(orderFrontStandardAboutPanel:), @"", NSApp);
     [appMenu addItem:[NSMenuItem separatorItem]];
 
     NSMenu *servicesMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Services", @"Services")];
-    NSMenuItem *servicesItem = [appMenu addItemWithTitle:NSLocalizedString(@"Services", @"Services")
-                                                  action:nil
-                                           keyEquivalent:@""];
-    servicesItem.submenu = servicesMenu;
+    GAAddSubmenu(appMenu, servicesMenu);
     NSApp.servicesMenu = servicesMenu;
 
     [appMenu addItem:[NSMenuItem separatorItem]];
@@ -789,26 +1446,32 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         @selector(terminate:), @"q", NSApp);
 
     // File
-    NSMenuItem *fileItem = [mainMenu addItemWithTitle:NSLocalizedString(@"File", @"File")
-                                               action:nil
-                                        keyEquivalent:@""];
     NSMenu *fileMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"File", @"File")];
-    fileItem.submenu = fileMenu;
+    GAAddSubmenu(mainMenu, fileMenu);
 
     NSMenuItem *open = GAAddMenuItem(fileMenu, NSLocalizedString(@"Open…", @"Open font"),
         @selector(openFont:), @"o", self);
     GAAddHiddenShortcut(open, @"n");
 
-    NSString *recentTitle = NSLocalizedString(@"Open Recent", @"Open Recent");
-    NSMenuItem *recentItem = [fileMenu addItemWithTitle:recentTitle
-                                                 action:nil
-                                          keyEquivalent:@""];
-    NSMenu *recentMenu = [[NSMenu alloc] initWithTitle:recentTitle];
+    NSMenu *recentMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Open Recent", @"Open Recent")];
     recentMenu.delegate = self;
-    recentItem.submenu = recentMenu;
-    recentItem.identifier = @"RecentFonts";
+    GAAddSubmenu(fileMenu, recentMenu).identifier = @"RecentFonts";
     self.recentMenu = recentMenu;
     [self rebuildRecentMenu];
+
+    for (NSNumber *deleting in @[@NO, @YES]) {
+        NSString *title = deleting.boolValue ? NSLocalizedString(@"Delete Collections", @"Delete saved collections")
+                                             : NSLocalizedString(@"Collections", @"Saved font collections");
+        GACollectionMenu *menu = [[GACollectionMenu alloc] initWithTitle:title];
+        menu.delegate = self;
+        menu.deleting = deleting.boolValue;
+        [self populateCollectionMenu:menu];
+        NSMenuItem *item = GAAddSubmenu(fileMenu, menu);
+        if (menu.deleting) {
+            item.alternate = YES;
+            item.keyEquivalentModifierMask = NSEventModifierFlagOption;
+        }
+    }
 
     GAAddMenuItem(fileMenu, NSLocalizedString(@"Copy to Font Book", @"Copy to Font Book"),
         @selector(copyToFontBook:), @"", self);
@@ -825,11 +1488,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
                  keyEquivalent:@"w"];
 
     // Edit
-    NSMenuItem *editItem = [mainMenu addItemWithTitle:NSLocalizedString(@"Edit", @"Edit")
-                                               action:nil
-                                        keyEquivalent:@""];
     NSMenu *editMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Edit", @"Edit")];
-    editItem.submenu = editMenu;
+    GAAddSubmenu(mainMenu, editMenu);
     self.editMenu = editMenu;
     editMenu.delegate = self;
 
@@ -839,6 +1499,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     [editMenu addItem:[NSMenuItem separatorItem]];
     [editMenu addItemWithTitle:NSLocalizedString(@"Cut", @"Cut") action:@selector(cut:) keyEquivalent:@"x"];
     [editMenu addItemWithTitle:NSLocalizedString(@"Copy", @"Copy") action:@selector(copy:) keyEquivalent:@"c"];
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Copy Font", @"Copy one comparison font")
+        action:@selector(copyFontsForComparison:) keyEquivalent:@"c" modifier:NSEventModifierFlagShift toMenu:editMenu];
     [editMenu addItemWithTitle:NSLocalizedString(@"Paste", @"Paste") action:@selector(paste:) keyEquivalent:@"v"];
     [editMenu addItemWithTitle:NSLocalizedString(@"Delete", @"Delete") action:@selector(delete:) keyEquivalent:@""];
     [editMenu addItemWithTitle:NSLocalizedString(@"Select All", @"Select All") action:@selector(selectAll:) keyEquivalent:@"a"];
@@ -848,32 +1510,25 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     self.deleteSavedTextItem = [self addDeleteAlternateToMenu:editMenu forItem:self.savedTextItem];
 
     // View
-    NSMenuItem *viewItem = [mainMenu addItemWithTitle:NSLocalizedString(@"View", @"View")
-                                               action:nil
-                                        keyEquivalent:@""];
     self.viewMenu = [self buildViewMenuForMainMenu:YES];
     self.viewMenu.delegate = self;
-    viewItem.submenu = self.viewMenu;
+    GAAddSubmenu(mainMenu, self.viewMenu);
 
     // Window
-    NSMenuItem *windowItem = [mainMenu addItemWithTitle:NSLocalizedString(@"Window", @"Window")
-                                                 action:nil
-                                          keyEquivalent:@""];
     NSMenu *windowMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Window", @"Window")];
-    windowItem.submenu = windowMenu;
+    GAAddSubmenu(mainMenu, windowMenu);
     NSApp.windowsMenu = windowMenu;
 
     [windowMenu addItemWithTitle:NSLocalizedString(@"Minimize", @"Minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
     [windowMenu addItemWithTitle:NSLocalizedString(@"Zoom", @"Zoom") action:@selector(performZoom:) keyEquivalent:@""];
+    GAAddMenuItem(windowMenu, NSLocalizedString(@"Duplicate Window", @"Duplicate the active font or comparison window"),
+        @selector(duplicateWindow:), @"d", self);
     [windowMenu addItem:[NSMenuItem separatorItem]];
     [windowMenu addItemWithTitle:NSLocalizedString(@"Bring All to Front", @"Bring All to Front") action:@selector(arrangeInFront:) keyEquivalent:@""];
 
     // Help
-    NSMenuItem *helpItem = [mainMenu addItemWithTitle:NSLocalizedString(@"Help", @"Help")
-                                               action:nil
-                                        keyEquivalent:@""];
     NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Help", @"Help")];
-    helpItem.submenu = helpMenu;
+    GAAddSubmenu(mainMenu, helpMenu);
     NSApp.helpMenu = helpMenu;
 
     GAAddMenuItem(helpMenu, NSLocalizedString(@"Glyph Atlas Help", @"Glyph Atlas Help"),
@@ -885,17 +1540,11 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
 - (NSString *)accessibilityDescriptionForPalette:(GAPreviewColors *)palette appearance:(NSAppearance *)appearance {
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:GAPaletteRoleCount];
-    NSCharacterSet *whitespace = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     NSString *labelFormat = NSLocalizedString(@"%@: %@", @"Accessible palette color role and value");
     [appearance performAsCurrentDrawingAppearance:^{
         for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
             GAPreviewColorRole role = GAPaletteRoles[i];
-            NSString *title = GAPaletteRoleTitle(role);
-            if ([title hasSuffix:@"…"] || [title hasSuffix:@"⋯"]) {
-                title = [title substringToIndex:title.length - 1];
-                while (title.length && [whitespace characterIsMember:[title characterAtIndex:title.length - 1]])
-                    title = [title substringToIndex:title.length - 1];
-            }
+            NSString *title = GAPaletteRoleTitle(role, NO);
             if ([palette followsSystemForRole:role]) {
                 [lines addObject:[NSString stringWithFormat:labelFormat, title,
                     NSLocalizedString(@"Follow System", @"Restore all preview colors")]];
@@ -923,7 +1572,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     [menu removeAllItems];
     NSArray *saved = [self.preferences arrayForKey:GASavedPalettesKey];
     GAPreviewColors *current = menu.controller.previewColors;
-    BOOL hasFont = menu.controller.fontURL != nil;
+    BOOL hasFont = menu.controller.hasFonts;
     NSAppearance *appearance = menu.controller.window.effectiveAppearance ?: NSApp.effectiveAppearance;
     if (menu.deleting) {
         menu.showsStateColumn = NO;
@@ -934,7 +1583,8 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         command.enabled = saved.count > 0;
     } else {
         NSMenuItem *command = GAAddMenuItem(menu, NSLocalizedString(@"Follow System", @"Restore all preview colors"),
-            @selector(followSystemColors:), @"", self);
+            @selector(applyPalette:), @"", self);
+        command.representedObject = @{};
         command.enabled = hasFont;
         command.state = current.systemState;
     }
@@ -949,21 +1599,21 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         item.image.accessibilityDescription = [self accessibilityDescriptionForPalette:palette appearance:appearance];
         if (@available(macOS 27.0, *)) item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
     }
-    if (menu.deleting) return;
-    if (hasFont && current.systemState != NSControlStateValueOn && !currentIsSaved) {
+    if (!menu.deleting && hasFont && current.systemState != NSControlStateValueOn && !currentIsSaved) {
         GAAddMenuItem(menu, NSLocalizedString(@"Save Current Palette", @"Save the three current preview colors"),
             @selector(saveCurrentPalette:), @"", self);
     }
     [menu addItem:NSMenuItem.separatorItem];
     for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
         GAPreviewColorRole role = GAPaletteRoles[i];
-        NSMenuItem *item = GAAddMenuItem(menu, GAPaletteRoleTitle(role), @selector(choosePreviewColor:), @"", self);
+        NSMenuItem *item = GAAddMenuItem(menu, GAPaletteRoleTitle(role, !menu.deleting),
+            @selector(choosePreviewColor:), @"", self);
         item.tag = role;
-        item.enabled = hasFont;
+        item.enabled = hasFont && (!menu.deleting || ![current followsSystemForRole:role]);
     }
 }
 
-- (NSMenuItem *)addZoomAlternateWithTitle:(NSString *)title action:(SEL)action
+- (NSMenuItem *)addCommandAlternateWithTitle:(NSString *)title action:(SEL)action
                            keyEquivalent:(NSString *)key modifier:(NSEventModifierFlags)modifier
                                    toMenu:(NSMenu *)menu {
     NSMenuItem *item = GAAddMenuItem(menu, title, action, key, self);
@@ -1027,12 +1677,11 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
         : NSLocalizedString(@"Bounding Box", @"Toggle the bounding box");
     GAAddMenuItem(menu, metricsTitle, @selector(toggleShowMetrics:), @"4", self);
     if (mainMenu) {
-        NSString *title = NSLocalizedString(@"Colors", @"Preview colors");
-        self.colorsItem = [menu addItemWithTitle:title action:nil keyEquivalent:@""];
-        GASavedItemsMenu *colors = [[GASavedItemsMenu alloc] initWithTitle:title paletteMenu:YES deleting:NO];
+        GASavedItemsMenu *colors = [[GASavedItemsMenu alloc]
+            initWithTitle:NSLocalizedString(@"Colors", @"Preview colors") paletteMenu:YES deleting:NO];
         colors.delegate = self;
         [self rebuildColorMenu:colors];
-        self.colorsItem.submenu = colors;
+        self.colorsItem = GAAddSubmenu(menu, colors);
         self.deletePalettesItem = [self addDeleteAlternateToMenu:menu forItem:self.colorsItem];
     }
     [menu addItem:[NSMenuItem separatorItem]];
@@ -1045,16 +1694,16 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 
     GAAddMenuItem(menu, NSLocalizedString(@"Make Text Bigger", @"Increase the preview text size"),
         @selector(zoomIn:), @"+", self);
-    [self addZoomAlternateWithTitle:NSLocalizedString(@"Expand Bounding Box", @"Expand the preview bounding box")
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Expand Bounding Box", @"Expand the preview bounding box")
         action:@selector(zoomMetricsIn:) keyEquivalent:@"+" modifier:NSEventModifierFlagOption toMenu:menu];
-    NSMenuItem *increaseLeading = [self addZoomAlternateWithTitle:NSLocalizedString(@"Increase Leading", @"Increase preview leading")
+    NSMenuItem *increaseLeading = [self addCommandAlternateWithTitle:NSLocalizedString(@"Increase Leading", @"Increase preview leading")
         action:@selector(increaseLineHeight:) keyEquivalent:@"+" modifier:NSEventModifierFlagControl toMenu:menu];
 
     GAAddMenuItem(menu, NSLocalizedString(@"Make Text Smaller", @"Decrease the preview text size"),
         @selector(zoomOut:), @"-", self);
-    [self addZoomAlternateWithTitle:NSLocalizedString(@"Shrink Bounding Box", @"Shrink the preview bounding box")
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Shrink Bounding Box", @"Shrink the preview bounding box")
         action:@selector(zoomMetricsOut:) keyEquivalent:@"-" modifier:NSEventModifierFlagOption toMenu:menu];
-    [self addZoomAlternateWithTitle:NSLocalizedString(@"Decrease Leading", @"Decrease preview leading")
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Decrease Leading", @"Decrease preview leading")
         action:@selector(decreaseLineHeight:) keyEquivalent:@"-" modifier:NSEventModifierFlagControl toMenu:menu];
 
     GAAddHiddenShortcut(increaseLeading, @"=");
@@ -1078,14 +1727,17 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     return menu;
 }
 
-- (void)addViewAlignmentItemsToMenu:(NSMenu *)menu {
-    GAAddMenuItem(menu, NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout"),
-        @selector(toggleWritingDirection:), @"5", self);
-
-    NSMenuItem *alignmentItem = [menu addItemWithTitle:NSLocalizedString(@"Text Alignment", @"Text Alignment")
-                                                action:nil
-                                         keyEquivalent:@""];
-    NSMenu *alignmentMenu = [[NSMenu alloc] initWithTitle:alignmentItem.title];
+- (void)addTextAlignmentToMenu:(NSMenu *)menu forView:(NSView *)view {
+    NSMenu *alignmentMenu = [[(view ? GAContextViewMenu.class : NSMenu.class) alloc]
+        initWithTitle:NSLocalizedString(@"Text Alignment", @"Text Alignment")];
+    NSMenuItem *parent = GAAddSubmenu(menu, alignmentMenu);
+    parent.identifier = @"TextAlignment";
+    if (view) {
+        // A collection builds a fresh row menu outside the shared View menu.
+        [(GAContextViewMenu *)alignmentMenu setContextView:view];
+        if (@available(macOS 26.0, *))
+            parent.image = GATextAlignmentMenuItemImage(parent, [self contentForViewMenu:alignmentMenu].textAlignment);
+    }
     const NSTextAlignment alignments[] = {
         NSTextAlignmentLeft, NSTextAlignmentCenter, NSTextAlignmentRight, NSTextAlignmentJustified,
     };
@@ -1095,16 +1747,18 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
             @selector(setTextAlignment:), @"", self);
         item.tag = alignment;
     }
-    alignmentItem.identifier = @"TextAlignment";
-    alignmentItem.submenu = alignmentMenu;
+}
+
+- (void)addViewAlignmentItemsToMenu:(NSMenu *)menu {
+    GAAddVerticalLayoutItem(menu, self);
+    [self addTextAlignmentToMenu:menu forView:nil];
     BOOL isMainViewMenu = ![menu isKindOfClass:GAContextViewMenu.class];
     if (isMainViewMenu) {
-        NSMenuItem *direction = [menu addItemWithTitle:NSLocalizedString(@"Writing Direction", @"Paragraph writing direction")
-            action:nil keyEquivalent:@""];
+        NSMenu *directions = [[NSMenu alloc]
+            initWithTitle:NSLocalizedString(@"Writing Direction", @"Paragraph writing direction")];
+        NSMenuItem *direction = GAAddSubmenu(menu, directions);
         direction.identifier = @"WritingDirection";
         direction.hidden = YES;
-        NSMenu *directions = [[NSMenu alloc] initWithTitle:direction.title];
-        direction.submenu = directions;
         NSArray *titles = @[NSLocalizedString(@"Default", @"Default"),
             NSLocalizedString(@"Left to Right", @"Paragraph writing direction"),
             NSLocalizedString(@"Right to Left", @"Paragraph writing direction")];
@@ -1114,26 +1768,21 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
             NSMenuItem *item = GAAddMenuItem(directions, titles[i], @selector(setBaseWritingDirection:), @"", self);
             item.tag = [values[i] integerValue];
         }
-        NSMenuItem *language = [menu addItemWithTitle:NSLocalizedString(@"Typesetting Language", @"OpenType localized language systems")
-            action:nil keyEquivalent:@""];
-        language.identifier = @"TypesettingLanguage";
-        GALoclLanguageMenu *languages = [[GALoclLanguageMenu alloc] initWithTitle:language.title];
+        GALoclLanguageMenu *languages = [[GALoclLanguageMenu alloc]
+            initWithTitle:NSLocalizedString(@"Typesetting Language", @"OpenType localized language systems")];
         languages.delegate = self;
-        language.submenu = languages;
+        GAAddSubmenu(menu, languages).identifier = @"TypesettingLanguage";
         [self rebuildLoclLanguageMenu:languages];
     }
-    NSMenuItem *features = [menu addItemWithTitle:NSLocalizedString(@"Typography", @"Native font features") action:nil keyEquivalent:@""];
-    features.identifier = @"FontFeatures";
-    GAFontFeaturesMenu *featureMenu = [[GAFontFeaturesMenu alloc] initWithTitle:features.title];
+    GAFontFeaturesMenu *featureMenu = [[GAFontFeaturesMenu alloc]
+        initWithTitle:NSLocalizedString(@"Typography", @"Native font features")];
     featureMenu.delegate = self;
-    features.submenu = featureMenu;
+    GAAddSubmenu(menu, featureMenu).identifier = @"FontFeatures";
     [self rebuildFontFeaturesMenu:featureMenu];
     if (isMainViewMenu) {
-        NSMenuItem *decorations = [menu addItemWithTitle:NSLocalizedString(@"Text Decorations", @"Preview text decoration submenu")
-            action:nil keyEquivalent:@""];
-        decorations.identifier = @"TextDecorations";
-        NSMenu *decorationMenu = [[NSMenu alloc] initWithTitle:decorations.title];
-        decorations.submenu = decorationMenu;
+        NSMenu *decorationMenu = [[NSMenu alloc]
+            initWithTitle:NSLocalizedString(@"Text Decorations", @"Preview text decoration submenu")];
+        GAAddSubmenu(menu, decorationMenu).identifier = @"TextDecorations";
         GAAddMenuItem(decorationMenu, NSLocalizedString(@"Underline", @"Text decoration"),
             @selector(togglePreviewUnderline:), @"u", self);
         GAAddMenuItem(decorationMenu, NSLocalizedString(@"Strikethrough", @"Text decoration"),
@@ -1146,13 +1795,11 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)addGlyphFeatureFilterToMenu:(NSMenu *)menu {
-    NSString *title = NSLocalizedString(@"Filter by Feature", @"Glyph Grid feature output filter");
-    NSMenuItem *item = [menu addItemWithTitle:title action:nil keyEquivalent:@""];
-    item.identifier = @"GlyphFeatureFilter";
-    GAGlyphFeatureFilterMenu *choices = [[GAGlyphFeatureFilterMenu alloc] initWithTitle:title];
+    GAGlyphFeatureFilterMenu *choices = [[GAGlyphFeatureFilterMenu alloc]
+        initWithTitle:NSLocalizedString(@"Filter by Feature", @"Glyph Grid feature output filter")];
     choices.delegate = self;
     choices.autoenablesItems = NO;
-    item.submenu = choices;
+    GAAddSubmenu(menu, choices).identifier = @"GlyphFeatureFilter";
 }
 
 - (void)addGlyphFeatureFilterChoiceWithTitle:(NSString *)title tag:(NSString *)tag
@@ -1160,8 +1807,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     NSMenuItem *item = GAAddMenuItem(menu, title, @selector(chooseGlyphFeatureFilter:), @"", self);
     item.representedObject = tag;
     NSString *selectedTag = menu.controller.allGlyphFeatureTag;
-    BOOL selected = tag ? [tag isEqualToString:selectedTag] : selectedTag == nil;
-    item.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
+    item.state = GACheckmark(tag ? [tag isEqualToString:selectedTag] : selectedTag == nil);
 }
 
 - (void)rebuildGlyphFeatureFilterMenu:(GAGlyphFeatureFilterMenu *)menu {
@@ -1242,45 +1888,79 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     return menu;
 }
 
-- (GAMainWindowController *)controllerForViewMenu:(NSMenu *)menu {
-    for (NSMenu *ancestor = menu; ancestor; ancestor = ancestor.supermenu) {
-        if ([ancestor isKindOfClass:GAContextViewMenu.class])
-            return (GAMainWindowController *)[(GAContextViewMenu *)ancestor contextView].window.windowController;
-    }
-    return self.activeMainWindowController;
-}
-
 #pragma mark - Active window
 
-- (GAMainWindowController *)fontCopyWindowController {
-    // A style chooser or a copy prompt belongs to its root font window,
-    // even when another font window is still the application's main window.
-    for (NSWindow *window = NSApp.keyWindow; window; window = window.sheetParent) {
-        if ([window.windowController isKindOfClass:GAMainWindowController.class])
-            return (GAMainWindowController *)window.windowController;
+static GAMainWindowController *GAFontController(NSWindowController *owner) {
+    return [owner isKindOfClass:GAMainWindowController.class] ? (id)owner : nil;
+}
+
+static GAComparisonWindowController *GAComparisonController(NSWindowController *owner) {
+    return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
+}
+
+static BOOL GAPreviewSupportsTextLayout(GAMainWindowController *font, GAComparisonWindowController *comparison) {
+    return comparison || (font && GAViewModeSupportsTextLayout(font.viewMode));
+}
+
+static GAContentWindowController *GAContentController(NSWindow *window) {
+    NSWindowController *controller = window.windowController;
+    return GAFontController(controller) ?: (id)GAComparisonController(controller);
+}
+
+// A contextual menu belongs to the clicked window even when another window
+// remains key. A detached context must not forward its actions elsewhere.
+- (GAContentWindowController *)contentForViewMenu:(NSMenu *)menu {
+    for (NSMenu *ancestor = menu; ancestor; ancestor = ancestor.supermenu) {
+        if ([ancestor isKindOfClass:GAContextViewMenu.class])
+            return GAContentController([(GAContextViewMenu *)ancestor contextView].window);
     }
-    return self.activeMainWindowController;
+    return self.activeContentController;
+}
+
+- (GAMainWindowController *)controllerForViewMenu:(NSMenu *)menu {
+    return GAFontController([self contentForViewMenu:menu]);
+}
+
+- (GAContentWindowController *)activeContentController {
+    NSWindow *key = NSApp.keyWindow;
+    // A sheet or the modeless chooser must not pass commands to the window behind it.
+    if (key.sheetParent || (self.openPanel && (!key || key == self.openPanel))) return nil;
+
+    // Floating panels can take keyboard focus without changing the main document.
+    GAContentWindowController *owner = GAContentController(key) ?: GAContentController(NSApp.mainWindow);
+    if (owner) return owner.window.attachedSheet ? nil : owner;
+
+    // Preserve the font-only fallback without guessing between window types.
+    if (!self.comparisons.count) {
+        for (GAMainWindowController *candidate in self.windowControllers)
+            if (candidate.window.isVisible && !candidate.window.attachedSheet) return candidate;
+    }
+    return nil;
+}
+
+- (NSWindowController *)fontCopyWindowController {
+    NSWindowController *owner = self.activeContentController;
+    // Keep the original font window as the owner of a nested font prompt.
+    for (NSWindow *window = NSApp.keyWindow; !owner && window; window = window.sheetParent) {
+        if ([window.windowController isKindOfClass:GAMainWindowController.class])
+            owner = window.windowController;
+    }
+    if (!owner || [self.fontCopies objectForKey:owner.window]) return nil;
+    return GAFontController(owner).fontFileURL || GAComparisonController(owner).canCopyFonts ? owner : nil;
 }
 
 - (GAMainWindowController *)activeMainWindowController {
-    NSWindow *keyWindow = NSApp.keyWindow;
-    NSWindowController *controller = keyWindow.windowController;
-    if ([controller isKindOfClass:GAMainWindowController.class]) {
-        return (GAMainWindowController *)controller;
-    }
-    // The modeless chooser can be key while a font window remains main.
-    if (self.openPanel &&
-        (!keyWindow || keyWindow == self.openPanel || keyWindow.sheetParent == self.openPanel)) {
-        return nil;
-    }
-    controller = NSApp.mainWindow.windowController;
-    if ([controller isKindOfClass:GAMainWindowController.class]) return (GAMainWindowController *)controller;
-    for (GAMainWindowController *candidate in self.windowControllers) {
-        if (candidate.window.isVisible) {
-            return candidate;
-        }
-    }
-    return nil;
+    return GAFontController(self.activeContentController);
+}
+
+- (GAComparisonWindowController *)activeComparison {
+    return GAComparisonController(self.activeContentController);
+}
+
+- (Class)openingSettingsClass {
+    // The app still offers the font defaults command when no documents are open.
+    if (!self.windowControllers.count && !self.comparisons.count) return GAMainWindowController.class;
+    return self.activeContentController.class;
 }
 
 #pragma mark - View actions
@@ -1303,7 +1983,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)toggleSidebar:(NSMenuItem *)sender {
-    [[self controllerForViewMenu:sender.menu] toggleSidebar];
+    [[self contentForViewMenu:sender.menu] toggleSidebar];
 }
 
 - (void)toggleShowMetrics:(id)sender {
@@ -1311,11 +1991,11 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)zoomIn:(id)sender {
-    [self.activeMainWindowController zoomIn];
+    [self.activeContentController zoomIn];
 }
 
 - (void)zoomOut:(id)sender {
-    [self.activeMainWindowController zoomOut];
+    [self.activeContentController zoomOut];
 }
 
 - (void)zoomMetricsIn:(id)sender {
@@ -1334,13 +2014,9 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     [self.activeMainWindowController adjustLineHeight:-1];
 }
 
-- (void)followSystemColors:(NSMenuItem *)sender {
-    [((GASavedItemsMenu *)sender.menu).controller followSystemColors];
-}
-
 - (void)saveCurrentPalette:(NSMenuItem *)sender {
-    GAMainWindowController *controller = ((GASavedItemsMenu *)sender.menu).controller;
-    if (!controller.fontURL) return;
+    NSWindowController<GAPreviewColorTarget> *controller = ((GASavedItemsMenu *)sender.menu).controller;
+    if (!controller.hasFonts) return;
     GAPreviewColors *current = controller.previewColors;
     NSDictionary *representation = current.representation;
     if (representation.count == 0) return;
@@ -1354,21 +2030,37 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     [self.preferences setObject:palettes forKey:GASavedPalettesKey];
 }
 
-- (void)useSavedPalette:(NSMenuItem *)sender {
-    [((GASavedItemsMenu *)sender.menu).controller applyPreviewColorRepresentation:sender.representedObject];
+- (void)applyPalette:(NSMenuItem *)sender {
+    GASavedItemsMenu *menu = (GASavedItemsMenu *)sender.menu;
+    [menu.controller applyPreviewColorRepresentation:sender.representedObject];
+    [self syncColorPanelFor:menu.controller opening:NO];
 }
 
 - (void)choosePreviewColor:(NSMenuItem *)sender {
-    self.colorOwner = ((GASavedItemsMenu *)sender.menu).controller;
-    self.editingColorRole = (GAPreviewColorRole)sender.tag;
+    GASavedItemsMenu *menu = (GASavedItemsMenu *)sender.menu;
+    GAPreviewColorRole role = (GAPreviewColorRole)sender.tag;
+    if (menu.deleting) {
+        [menu.controller setPreviewColor:nil forRole:role];
+        if (role == self.editingColorRole) [self syncColorPanelFor:menu.controller opening:NO];
+        return;
+    }
+    self.colorOwner = menu.controller;
+    self.editingColorRole = role;
+    [self syncColorPanelFor:menu.controller opening:YES];
+}
+
+- (void)syncColorPanelFor:(NSWindowController<GAPreviewColorTarget> *)controller opening:(BOOL)opening {
+    if (!controller || controller != self.colorOwner) return;
     NSColorPanel *panel = NSColorPanel.sharedColorPanel;
-    panel.target = nil;
+    if (!opening && !panel.visible) return;
+    // A programmatic refresh must not turn a system color into a fixed override.
+    panel.action = NULL;
     panel.showsAlpha = self.editingColorRole == GAPreviewColorBoundingBox;
-    GAPreviewColors *colors = self.colorOwner.previewColors;
+    GAPreviewColors *colors = controller.previewColors;
     NSColor *color = [colors colorForRole:self.editingColorRole];
     if (panel.showsAlpha && [colors followsSystemForRole:self.editingColorRole]) {
         // Alpha edits on the dynamic system color produce an unarchivable color.
-        [self.colorOwner.window.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [controller.window.effectiveAppearance performAsCurrentDrawingAppearance:^{
             panel.color = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
         }];
     } else {
@@ -1377,7 +2069,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     panel.target = self;
     panel.action = @selector(changePreviewColor:);
     panel.continuous = YES;
-    [panel makeKeyAndOrderFront:nil];
+    if (opening) [panel makeKeyAndOrderFront:nil];
 }
 
 - (void)changePreviewColor:(NSColorPanel *)sender {
@@ -1386,29 +2078,29 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)resetZoom:(id)sender {
-    [self.activeMainWindowController resetZoom];
+    [self.activeContentController resetZoom];
 }
 
 - (void)saveOpeningSettings:(NSMenuItem *)sender {
-    [[self controllerForViewMenu:sender.menu] saveOpeningSettings];
+    [[self contentForViewMenu:sender.menu] saveOpeningSettings];
 }
 
 - (void)restoreOpeningSettings:(id)sender {
-    [GAMainWindowController restoreOpeningSettings];
+    [self.openingSettingsClass restoreOpeningSettings];
 }
 
 - (void)togglePreviewUnderline:(NSMenuItem *)sender {
-    GAMainWindowController *controller = [self controllerForViewMenu:sender.menu];
+    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
     [controller setUnderlined:!controller.underlined];
 }
 
 - (void)togglePreviewStrikethrough:(NSMenuItem *)sender {
-    GAMainWindowController *controller = [self controllerForViewMenu:sender.menu];
+    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
     [controller setStruckThrough:!controller.struckThrough];
 }
 
 - (void)togglePreviewOutline:(NSMenuItem *)sender {
-    GAMainWindowController *controller = [self controllerForViewMenu:sender.menu];
+    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
     [controller setOutlined:!controller.outlined];
 }
 
@@ -1421,7 +2113,7 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 }
 
 - (void)setTextAlignment:(NSMenuItem *)sender {
-    [[self controllerForViewMenu:sender.menu] setTextAlignment:(NSTextAlignment)sender.tag];
+    [[self contentForViewMenu:sender.menu] setTextAlignment:(NSTextAlignment)sender.tag];
 }
 
 - (void)changeFontFeature:(NSMenuItem *)sender {
@@ -1437,46 +2129,49 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
     item.representedObject = @{@"group":group, @"selector":selector};
 }
 
+- (GAFontFeaturesMenu *)addFeatureChoicesWithTitle:(NSString *)title toMenu:(GAFontFeaturesMenu *)menu {
+    GAFontFeaturesMenu *choices = [[GAFontFeaturesMenu alloc] initWithTitle:title];
+    choices.controller = menu.controller;
+    GAAddSubmenu(menu, choices);
+    return choices;
+}
+
 - (void)rebuildFontFeaturesMenu:(GAFontFeaturesMenu *)menu {
     menu.controller = [self controllerForViewMenu:menu];
     [menu removeAllItems];
     GAFontFeatures *features = menu.controller.fontFeatures;
     if (!features.groups.count) {
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Typographic Features", @"Empty native feature catalogue"));
-    } else {
-        // Preserve the native catalogue order within radio groups and checkbox groups.
-        NSMutableArray<GAFontFeatureGroup *> *grouped = [NSMutableArray array], *other = [NSMutableArray array];
-        for (GAFontFeatureGroup *group in features.groups) {
-            if (group.booleanChoice || (!group.exclusive && group.selectors.count == 1)) [other addObject:group];
-            else if (group.exclusive) [grouped addObject:group];
-        }
-        for (GAFontFeatureGroup *group in features.groups)
-            if (!group.exclusive && group.selectors.count > 1) [grouped addObject:group];
-        for (GAFontFeatureGroup *group in grouped) {
-            NSMenuItem *parent = [menu addItemWithTitle:group.name action:nil keyEquivalent:@""];
-            GAFontFeaturesMenu *choices = [[GAFontFeaturesMenu alloc] initWithTitle:group.name];
-            choices.controller = menu.controller;
-            parent.submenu = choices;
-            for (NSDictionary *selector in group.selectors)
-                [self addFeatureSelector:selector group:group
-                    title:selector[(__bridge NSString *)kCTFontFeatureSelectorNameKey] toMenu:choices];
-        }
-        if (other.count) {
-            NSMenuItem *parent = [menu addItemWithTitle:NSLocalizedString(@"Other", @"Other native font features") action:nil keyEquivalent:@""];
-            GAFontFeaturesMenu *choices = [[GAFontFeaturesMenu alloc] initWithTitle:parent.title];
-            choices.controller = menu.controller;
-            parent.submenu = choices;
-            for (GAFontFeatureGroup *group in other) {
-                NSDictionary *selector = group.selectors[group.booleanChoice ? 1 : 0];
-                [self addFeatureSelector:selector group:group title:group.name toMenu:choices];
-            }
-        }
+        return;
+    }
+    // Preserve the native catalogue order within radio groups and checkbox groups.
+    NSMutableArray<GAFontFeatureGroup *> *grouped = [NSMutableArray array], *other = [NSMutableArray array];
+    for (GAFontFeatureGroup *group in features.groups) {
+        if (group.booleanChoice || (!group.exclusive && group.selectors.count == 1)) [other addObject:group];
+        else if (group.exclusive) [grouped addObject:group];
+    }
+    for (GAFontFeatureGroup *group in features.groups)
+        if (!group.exclusive && group.selectors.count > 1) [grouped addObject:group];
+    for (GAFontFeatureGroup *group in grouped) {
+        GAFontFeaturesMenu *choices = [self addFeatureChoicesWithTitle:group.name toMenu:menu];
+        for (NSDictionary *selector in group.selectors)
+            [self addFeatureSelector:selector group:group
+                title:selector[(__bridge NSString *)kCTFontFeatureSelectorNameKey] toMenu:choices];
+    }
+    if (!other.count) return;
+    GAFontFeaturesMenu *choices = [self addFeatureChoicesWithTitle:
+        NSLocalizedString(@"Other", @"Other native font features") toMenu:menu];
+    for (GAFontFeatureGroup *group in other) {
+        NSDictionary *selector = group.selectors[group.booleanChoice ? 1 : 0];
+        [self addFeatureSelector:selector group:group title:group.name toMenu:choices];
     }
 }
 
-- (void)toggleWritingDirection:(id)sender {
-    GAMainWindowController *controller = [self controllerForViewMenu:[sender menu]];
-    [controller setVerticalWriting:!controller.verticalWriting];
+- (void)toggleWritingDirection:(NSMenuItem *)sender {
+    GAContentWindowController *owner = [self contentForViewMenu:sender.menu];
+    GAMainWindowController *font = GAFontController(owner);
+    if (font) [font setVerticalWriting:!font.verticalWriting];
+    else [GAComparisonController(owner) toggleWritingDirection:sender];
 }
 
 #pragma mark - Menu validation
@@ -1484,24 +2179,58 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
     // Application-level commands do not require an open font window.
-    if (action == @selector(showHelp:) ||
-        action == @selector(openFont:) ||
-        action == @selector(openRecentFont:) ||
-        action == @selector(clearRecentFonts:) || action == @selector(restoreOpeningSettings:)) {
-        return YES;
+    if (action == @selector(showHelp:) || action == @selector(openFont:) ||
+        action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:) ||
+        action == @selector(openCollection:) || action == @selector(deleteCollection:) ||
+        action == @selector(clearCollections:)) return YES;
+    if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
+    if (action == @selector(copyToFontBook:)) return self.fontCopyWindowController != nil;
+    if (action == @selector(compareCurrentFont:))
+        return self.activeMainWindowController.fontURL != nil;
+    if (action == @selector(importCollections:)) return [item.representedObject count] > 0;
+    if (action == @selector(saveCurrentCollection:))
+        return [self comparisonForItem:item].canSaveCollection;
+    GAContentWindowController *owner = [self contentForViewMenu:item.menu];
+    GAMainWindowController *controller = GAFontController(owner);
+    GAComparisonWindowController *comparison = GAComparisonController(owner);
+    if (action == @selector(duplicateWindow:)) return owner.hasFonts;
+    if (action == @selector(copyFontsForComparison:)) {
+        item.title = comparison ? NSLocalizedString(@"Copy Fonts in Collection", @"Copy the fonts in the collection")
+                                : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
+        return comparison ? comparison.canCopyFonts : controller.fontURL != nil;
     }
-    if (action == @selector(copyToFontBook:)) {
-        return self.fontCopyWindowController.fontFileURL != nil;
+    BOOL previewLayout = GAPreviewSupportsTextLayout(controller, comparison);
+    if (action == @selector(toggleWritingDirection:)) {
+        item.state = GACheckmark(comparison ? comparison.vertical : controller.verticalWriting);
+        return previewLayout;
     }
-    GAMainWindowController *controller = [self controllerForViewMenu:item.menu];
+    if (action == @selector(setTextAlignment:)) {
+        item.state = GACheckmark(owner && owner.textAlignment == (NSTextAlignment)item.tag);
+        item.title = [self alignmentTitle:item.tag vertical:comparison ? comparison.vertical : controller.verticalWriting];
+        if (@available(macOS 26.0, *))
+            item.image = GATextAlignmentMenuItemImage(item, item.tag);
+        return previewLayout;
+    }
+    if (action == @selector(togglePreviewUnderline:) || action == @selector(togglePreviewStrikethrough:) ||
+        action == @selector(togglePreviewOutline:)) {
+        item.state = GACheckmark(action == @selector(togglePreviewUnderline:) ? owner.underlined
+            : action == @selector(togglePreviewStrikethrough:) ? owner.struckThrough : owner.outlined);
+        return previewLayout;
+    }
+    if (action == @selector(zoomIn:) || action == @selector(zoomOut:)) {
+        CGFloat factor = action == @selector(zoomIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep;
+        return comparison ? [comparison canZoomBy:factor]
+                          : [controller canZoom:GAZoomPreview by:factor];
+    }
+    if (action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:)) return owner != nil;
     if (action == @selector(toggleSidebar:)) {
-        item.title = controller.isSidebarHidden
+        item.title = owner.isSidebarHidden
             ? NSLocalizedString(@"Show Sidebar", @"Show the glyph sidebar")
             : NSLocalizedString(@"Hide Sidebar", @"Hide the glyph sidebar");
-        return controller != nil;
+        return owner != nil;
     }
     if (action == @selector(toggleGlyphNavigation:)) {
-        item.state = controller.glyphNavigationEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = GACheckmark(controller.glyphNavigationEnabled);
         return controller.fontURL != nil;
     }
     if (controller == nil) {
@@ -1516,37 +2245,28 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
             [(NSTextView *)responder isFieldEditor]) return NO;
         return action == @selector(navigateBack:) ? controller.canNavigateBack : controller.canNavigateForward;
     }
-    if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:) ||
-        action == @selector(zoomMetricsIn:) || action == @selector(zoomMetricsOut:))
-        return GAViewModeSupportsTextLayout(controller.viewMode);
+    if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:))
+        return [controller canZoom:GAZoomLeading by:action == @selector(increaseLineHeight:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep];
+    if (action == @selector(zoomMetricsIn:) || action == @selector(zoomMetricsOut:))
+        return [controller canZoom:GAZoomBoundingBox by:action == @selector(zoomMetricsIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep];
     if (action == @selector(switchViewMode:)) {
-        item.state = controller.viewMode == (GAViewMode)item.tag
-            ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = GACheckmark(controller.viewMode == (GAViewMode)item.tag);
         return YES;
     }
     if (action == @selector(changeFontFeature:)) {
         GAMainWindowController *owner = ((GAFontFeaturesMenu *)item.menu).controller;
         NSDictionary *choice = item.representedObject;
-        item.state = [owner.fontFeatures isSelectorSelected:choice[@"selector"] inGroup:choice[@"group"]]
-            ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = GACheckmark([owner.fontFeatures isSelectorSelected:choice[@"selector"] inGroup:choice[@"group"]]);
         return GAViewModeSupportsTextLayout(owner.viewMode);
     }
-    if (action == @selector(togglePreviewUnderline:) || action == @selector(togglePreviewStrikethrough:) ||
-        action == @selector(togglePreviewOutline:)) {
-        BOOL selected = action == @selector(togglePreviewUnderline:) ? controller.underlined
-            : action == @selector(togglePreviewStrikethrough:) ? controller.struckThrough : controller.outlined;
-        item.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
-        return GAViewModeSupportsTextLayout(controller.viewMode);
-    }
     if (action == @selector(setBaseWritingDirection:)) {
-        item.state = controller.baseWritingDirection == item.tag ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = GACheckmark(controller.baseWritingDirection == item.tag);
         return controller.hasRightToLeftLanguages && GAViewModeSupportsTextLayout(controller.viewMode);
     }
     if (action == @selector(setTypesettingLanguage:)) {
         GAMainWindowController *owner = ((GALoclLanguageMenu *)item.menu).controller;
         NSString *tag = item.representedObject;
-        item.state = [owner.typesettingLanguageTag isEqualToString:tag]
-            ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = GACheckmark([owner.typesettingLanguageTag isEqualToString:tag]);
         return owner != nil && GAViewModeSupportsTextLayout(owner.viewMode) &&
             (!tag.length || GAIdentifierForOpenTypeLanguage(tag) != nil);
     }
@@ -1556,22 +2276,9 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
                 ? NSLocalizedString(@"Hide Bounding Box", @"Hide the bounding box")
                 : NSLocalizedString(@"Show Bounding Box", @"Show the bounding box");
         } else {
-            item.state = controller.showsMetrics ? NSControlStateValueOn : NSControlStateValueOff;
+            item.state = GACheckmark(controller.showsMetrics);
         }
         return GAViewModeSupportsMetrics(controller.viewMode);
-    }
-    if (action == @selector(setTextAlignment:)) {
-        item.state = controller.textAlignment == (NSTextAlignment)item.tag
-            ? NSControlStateValueOn : NSControlStateValueOff;
-        item.title = [self alignmentTitle:item.tag vertical:controller.verticalWriting];
-        if (@available(macOS 26.0, *))
-            item.image = GATextAlignmentMenuItemImage(item, item.tag);
-        return GAViewModeSupportsTextLayout(controller.viewMode);
-    }
-    if (action == @selector(toggleWritingDirection:)) {
-        item.state = controller.verticalWriting
-            ? NSControlStateValueOn : NSControlStateValueOff;
-        return GAViewModeSupportsTextLayout(controller.viewMode);
     }
     return YES;
 }
@@ -1579,93 +2286,17 @@ static void GAApplyMenuItemImages(NSMenu *menu) {
 #pragma mark - File and application actions
 
 - (void)copyToFontBook:(NSMenuItem *)sender {
-    GAMainWindowController *controller = self.fontCopyWindowController;
-    NSURL *fontURL = controller.fontFileURL;
-    if (fontURL == nil)
-        return;
-    NSURL *reference = controller.fontFileReference;
-    NSWindow *presentationWindow = controller.window;
-    while (presentationWindow.attachedSheet)
-        presentationWindow = presentationWindow.attachedSheet;
-    NSError *error;
-    NSURL *source = GAResolveFontFileReference(reference, fontURL, &error);
-    if (!source) {
-        [NSApp presentError:error];
-        return;
-    }
-    GAFontFolder folder = sender.tag;
-    NSURL *directory = GAFontFolderURL(folder);
-    NSFileManager *files = [NSFileManager defaultManager];
-    NSURLRelationship relationship;
-    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES
-                         attributes:nil error:&error] ||
-        ![files getRelationship:&relationship ofDirectoryAtURL:directory.URLByResolvingSymlinksInPath
-                     toItemAtURL:source error:&error]) {
-        [NSApp presentError:error];
-        return;
-    }
-    if (relationship == NSURLRelationshipContains) {
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = [NSString localizedStringWithFormat:
-            NSLocalizedString(@"“%@” is already in Font Book.", @"Font already in user Fonts folder"),
-            fontURL.lastPathComponent];
-        if (folder == GAFontFolderAllUsers) alert.informativeText = directory.path;
-        [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
-        [alert beginSheetModalForWindow:presentationWindow completionHandler:nil];
-        return;
-    }
-    NSURL *destination = [directory URLByAppendingPathComponent:fontURL.lastPathComponent isDirectory:NO];
-    mode_t destinationType = GAFontFileItemType(destination, &error);
-    if (error) {
-        [NSApp presentError:error];
-        return;
-    }
-    if (!destinationType) {
-        error = GACopyFontFile(reference, fontURL, destination, NO);
-        if (error) [NSApp presentError:error];
-        return;
-    }
-
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString localizedStringWithFormat:
-        NSLocalizedString(@"An item named “%@” already exists in Font Book.", @"Font filename conflict"),
-        fontURL.lastPathComponent];
-    if (folder == GAFontFolderAllUsers) alert.informativeText = directory.path;
-    BOOL canReplace = destinationType != S_IFDIR;
-    if (canReplace) {
-        NSButton *replace = [alert addButtonWithTitle:NSLocalizedString(@"Replace", @"Finder file conflict button")];
-        replace.keyEquivalent = @"";
-    }
-    NSModalResponse keepBothResponse = canReplace ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn;
-    NSButton *keepBoth = [alert addButtonWithTitle:NSLocalizedString(@"Keep Both", @"Finder file conflict button")];
-    keepBoth.keyEquivalent = @"";
-    NSButton *stop = [alert addButtonWithTitle:NSLocalizedString(@"Stop", @"Finder file conflict button")];
-    stop.keyEquivalent = @"\033";
-    [alert layout];
-    alert.window.defaultButtonCell = stop.cell;
-    [alert beginSheetModalForWindow:presentationWindow completionHandler:^(NSModalResponse response) {
-        BOOL replace = canReplace && response == NSAlertFirstButtonReturn;
-        if (!replace && response != keepBothResponse)
-            return;
-        NSURL *target = destination;
-        if (!replace) {
-            NSError *nameError;
-            NSString *baseName = fontURL.lastPathComponent.stringByDeletingPathExtension;
-            NSString *extension = fontURL.pathExtension;
-            NSUInteger suffix = 2;
-            do {
-                NSString *name = [NSString stringWithFormat:@"%@ %lu", baseName, (unsigned long)suffix++];
-                if (extension.length)
-                    name = [name stringByAppendingPathExtension:extension];
-                target = [directory URLByAppendingPathComponent:name isDirectory:NO];
-            } while (GAFontFileItemType(target, &nameError));
-            if (nameError) {
-                [NSApp presentError:nameError];
-                return;
-            }
-        }
-        NSError *copyError = GACopyFontFile(reference, fontURL, target, replace);
-        if (copyError) [NSApp presentError:copyError];
+    NSWindowController *owner = self.fontCopyWindowController;
+    if (!owner) return;
+    GAFontBookCopy *copy = [[GAFontBookCopy alloc] initWithDirectory:GAFontFolderURL(sender.tag)
+                                                           allUsers:sender.tag == GAFontFolderAllUsers];
+    GAMainWindowController *font = GAFontController(owner);
+    if (font) [copy addFile:font.fontFileURL reference:font.fontFileReference];
+    else [GAComparisonController(owner) addFilesToCopy:copy];
+    [self.fontCopies setObject:copy forKey:owner.window];
+    __weak NSWindow *window = owner.window;
+    [copy beginForWindow:owner.window completion:^{
+        if (window) [self.fontCopies removeObjectForKey:window];
     }];
 }
 

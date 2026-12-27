@@ -12,6 +12,17 @@ FOUNDATION_EXPORT NSString *const GANavigationSourceIDAttributeName;
 FOUNDATION_EXPORT NSNotificationName const GAInputBlankClickNotification;
 FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 
+@class GAGlyphInputEditor;
+@protocol GASavedTextTarget <NSObject>
+@property (nonatomic, readonly) BOOL canUseSavedText;
+@property (nonatomic, readonly) GAGlyphInputEditor *inputEditor;
+/// Application commands read committed text even while the field is composing.
+@property (nonatomic, readonly) NSString *inputText;
+- (void)applyInputText:(NSString *)text append:(BOOL)append;
+@end
+
+FOUNDATION_EXPORT NSString *GAInputPlaceholder(void);
+
 /// Let AppKit validate and end field editing outside the clicked window.
 FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 
@@ -22,6 +33,8 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @interface GASearchField : NSSearchField
 @end
 @interface GAGlyphInputField : NSTextField
++ (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate;
+- (void)limitWidthTo:(CGFloat)width;
 @end
 /// Both the input editor and the multi-character preview require TextKit 2.
 @interface GATextKit2View : NSTextView
@@ -29,6 +42,15 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @end
 
 @interface GAGlyphInputEditor : GATextKit2View
+/// Let the input method handle commands until its marked text is resolved.
+- (BOOL)handleInputCommand:(SEL)command finish:(void (^)(BOOL cancelled))finish;
+/// The field before the first marked edit, including replaced text and glyph attributes.
+@property (nonatomic, readonly) NSAttributedString *committedFieldText;
+@property (nonatomic, readonly) NSRange committedSelection;
+/// Start a new append at the end without disturbing an existing editing selection.
+- (BOOL)focusField:(NSTextField *)field appending:(BOOL)append;
+/// Keep an explicit replacement or append separate from surrounding typing.
+- (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append;
 - (void)setSourceID:(NSNumber *)sourceID range:(NSRange)range;
 - (void)clearSourceIDs;
 - (void)saveSourceIDsForNextEdit;
@@ -51,6 +73,17 @@ FOUNDATION_EXPORT unichar GAInputSeparatorMarker(unichar separator);
 FOUNDATION_EXPORT NSString *GANormalizeInputLineBreaks(NSString *string);
 NS_INLINE NSDictionary<NSAttributedStringKey, id> *GAInputTextAttributes(NSFont *font, NSColor *color) {
     return @{NSFontAttributeName: font, NSForegroundColorAttributeName: color};
+}
+
+NS_INLINE void GAPrepareInputEditor(NSTextView *editor, NSFont *font, NSColor *color) {
+    editor.richText = NO;
+    editor.usesFontPanel = NO;
+    editor.typingAttributes = GAInputTextAttributes(font, color);
+}
+
+NS_INLINE NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) {
+    NSUInteger start = MIN(selection.location, length);
+    return NSMakeRange(start, MIN(selection.length, length - start));
 }
 
 /// Convert between the editor and the model, keeping the sidebar style, selections and source IDs.

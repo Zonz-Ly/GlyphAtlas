@@ -8,6 +8,8 @@
 #import "Font/GAGlyphInput.h"
 #import "Font/GAUnicode.h"
 #import "Font/GAFontResource.h"
+#import "Font/GAFontBatch.h"
+#import "GAFontDropWindow.h"
 #import "Views/GAVariationViewController.h"
 #import "Views/GABackToolbarHostView.h"
 #import "Views/GAAppKit.h"
@@ -28,10 +30,8 @@ static NSToolbarItemIdentifier const GAFontNameItem = @"GAFontName";
 static NSToolbarItemIdentifier const GATextInputItem = @"GATextInput";
 static NSToolbarItemIdentifier const GAVariationItem = @"GAVariation";
 static NSToolbarItemIdentifier const GABackItem = @"GABack";
-static const CGFloat GAMacOS26SidebarInputTopOffset = -8;
 /// Initial motion outside either endpoint, relative to finger motion.
 static const CGFloat GAGlyphGalleryOverscrollFactor = 0.10;
-static const CGFloat GAGlyphChoicesWindowHeightFraction = 0.80;
 
 static NSEventModifierFlags GAGestureModifierFlags(NSGestureRecognizer *gesture) {
     if (@available(macOS 26.0, *)) return gesture.modifierFlags;
@@ -47,13 +47,6 @@ static CGFloat GAGlyphGalleryElasticPosition(CGFloat position, CGFloat height, B
 
 static BOOL GAResponderIsInView(NSResponder *responder, NSView *view) {
     return view && [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:view];
-}
-
-static NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifier identifier) {
-    return [toolbar.items indexOfObjectPassingTest:^BOOL(NSToolbarItem *item, NSUInteger index, BOOL *stop) {
-        (void)index; (void)stop;
-        return [item.itemIdentifier isEqualToString:identifier];
-    }];
 }
 
 // Number of glass groups when Back, VF and the input are all present.
@@ -126,22 +119,6 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
 
 @end
 
-#pragma mark - Preview key bindings
-
-// Read AppKit's key binding without applying text commands to the current responder.
-@interface GAPreviewKeyBinding : NSResponder
-@property (nonatomic) SEL command;
-@end
-
-@implementation GAPreviewKeyBinding
-- (void)doCommandBySelector:(SEL)command {
-    self.command = command;
-}
-
-- (void)insertText:(id)text {
-}
-@end
-
 #pragma mark - Drop window
 
 /// Observe completed touches alongside native control clicks, yielding to
@@ -172,8 +149,7 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
 }
 @end
 
-@interface GADropWindow : NSWindow
-@property (nonatomic, copy, nullable) void (^onFontDrop)(NSURL *url);
+@interface GADropWindow : GAFontDropWindow
 @property (nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *hitView);
 @property (nonatomic, copy, nullable) BOOL (^onGlyphKey)(NSEvent *event);
 @property (nonatomic, copy, nullable) BOOL (^glyphDoubleClickHitTest)(NSPoint point);
@@ -189,16 +165,13 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
 }
 
 - (nullable NSView *)viewAtWindowPoint:(NSPoint)point {
-    NSView *root = self.contentView.superview;
-    NSPoint rootPoint = [root convertPoint:point fromView:nil];
-    NSView *hit = [root hitTest:[root convertPoint:rootPoint toView:root.superview]];
+    NSView *hit = GAHitTestAtWindowPoint(self.contentView.superview, point);
     NSUInteger index = GAIndexOfToolbarItem(self.toolbar, GABackItem);
     if (hit && index != NSNotFound) {
         NSView *back = self.toolbar.items[index].view;
         if (back.window == self && [back isDescendantOf:hit]) {
             // Some systems stop at a toolbar ancestor instead of its item view.
-            NSPoint backPoint = [back convertPoint:point fromView:nil];
-            NSView *backHit = [back hitTest:[back convertPoint:backPoint toView:back.superview]];
+            NSView *backHit = GAHitTestAtWindowPoint(back, point);
             if (backHit) return backHit;
         }
     }
@@ -229,54 +202,6 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
         }
     }
     [super sendEvent:event];
-}
-
-- (instancetype)initWithContentRect:(NSRect)contentRect
-                           styleMask:(NSWindowStyleMask)style
-                             backing:(NSBackingStoreType)backingStoreType
-                               defer:(BOOL)flag {
-    self = [super initWithContentRect:contentRect
-                            styleMask:style
-                              backing:backingStoreType
-                                defer:flag];
-    if (self) {
-        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
-    }
-    return self;
-}
-
-- (NSArray<NSURL *> *)fontURLsFromDraggingInfo:(id<NSDraggingInfo>)sender {
-    NSPasteboard *pasteboard = sender.draggingPasteboard;
-    NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[NSURL.class]
-                                                       options:@{
-        NSPasteboardURLReadingFileURLsOnlyKey: @YES,
-    }];
-    NSMutableArray<NSURL *> *fonts = [NSMutableArray array];
-    for (NSURL *url in urls) {
-        if (GAFontURLIsFont(url)) {
-            [fonts addObject:url];
-        }
-    }
-    return fonts;
-}
-
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return [self fontURLsFromDraggingInfo:sender].count > 0
-        ? NSDragOperationCopy
-        : NSDragOperationNone;
-}
-
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL *> *urls = [self fontURLsFromDraggingInfo:sender];
-    if (urls.count == 0) {
-        return NO;
-    }
-    for (NSURL *url in urls) {
-        if (self.onFontDrop) {
-            self.onFontDrop(url);
-        }
-    }
-    return YES;
 }
 
 @end
@@ -315,7 +240,7 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @property (nonatomic, copy) NSArray<NSNumber *> *leadingGlyphIDs;
 @property (nonatomic, strong) GAGlyphIdentity *identity;
 @property (nonatomic) BOOL layoutSelection;
-@property (nonatomic) BOOL automaticSelection;
+@property (nonatomic) GAGlyphMatch match;
 @property (nonatomic) BOOL inputSelection;
 @property (nonatomic) NSUInteger layoutGeneration;
 @property (nonatomic, strong) GAGlyphResolutionContext *context;
@@ -340,6 +265,20 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
     GAGlyphOperationHistory,
     GAGlyphOperationRecordNavigation,
 };
+/// One physical press may enqueue several deletes before the first scan completes.
+@interface GAGlyphDeletion : NSObject
+@property (nonatomic) BOOL forward;
+@property (nonatomic) NSUInteger selectionRevision;
+@property (nonatomic) NSUInteger boundary;
+- (BOOL)allowsRange:(NSRange)range;
+@end
+@implementation GAGlyphDeletion
+- (BOOL)allowsRange:(NSRange)range {
+    if (_boundary == NSNotFound) return YES;
+    return _forward ? range.location >= _boundary : NSMaxRange(range) <= _boundary;
+}
+@end
+
 /// Writes, history commands and their departure records; native selection stays immediate.
 @interface GAGlyphOperation : NSObject
 @property (nonatomic) GAGlyphOperationKind kind;
@@ -350,9 +289,10 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) GAGlyphVariant *variant;
 @property (nonatomic, copy) NSArray<NSEvent *> *candidateNavigationEvents;
 @property (nonatomic, strong) GAInputSourceAnchor *candidateSource;
-@property (nonatomic, strong) GAAllGlyphEntry *entry;
+@property (nonatomic, strong) NSNumber *gridGlyphID;
 @property (nonatomic, copy) NSString *pastedText;
 @property (nonatomic) BOOL insert;
+@property (nonatomic, strong) GAGlyphDeletion *deletion;
 @property (nonatomic) BOOL applied;
 @property (nonatomic) NSUInteger selectionRevision;
 @property (nonatomic, copy) dispatch_block_t historyNavigation;
@@ -417,15 +357,27 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @implementation GAHistoryGlyphResolution
 @end
 
-@interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
+/// A duplicate installs its own document and query model. Keep only the state
+/// needed until its first rows are published, never the originating window.
+@interface GADuplicateViewState : NSObject
+@property (nonatomic, strong) GAFontFeatures *features;
+@property (nonatomic, copy) NSString *filterTag;
+@property (nonatomic, copy) NSIndexSet *filterOutputs;
+@property (nonatomic, copy) NSDictionary *sidebarAnchor;
+@property (nonatomic) NSPoint previewOrigin;
+@property (nonatomic) NSRange inputSelection;
+@property (nonatomic) GAViewMode mode;
+@end
+@implementation GADuplicateViewState
+@end
+
+@interface GAMainWindowController () <NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
 // Window components and toolbar
 @property (nonatomic) BOOL didFocusInitialField;
 @property (nonatomic) BOOL opensFullScreen;
-@property (nonatomic) NSSize windowedSize;
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
 @property (nonatomic, strong) NSSplitViewItem *sidebarItem;
 @property (nonatomic) CGFloat sidebarExpandedWidth;
-@property (nonatomic, strong) NSLayoutConstraint *toolbarInputWidthLimit;
 @property (nonatomic) BOOL sidebarTransitionInProgress;
 @property (nonatomic) BOOL sidebarTransitionHides;
 @property (nonatomic, strong) GASidebarViewController *sidebarViewController;
@@ -443,6 +395,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) NSUInteger fontLoadGeneration;
 @property (nonatomic) NSUInteger installedFontGeneration;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingFontInstallation;
+@property (nonatomic, strong, nullable) GAGlyphLayoutRun *openingGlyphHit;
+@property (nonatomic, strong, nullable) GADuplicateViewState *duplicateState;
 // Queues
 @property (nonatomic, strong) dispatch_queue_t fontQueue;
 @property (nonatomic, strong) dispatch_queue_t analysisQueue;
@@ -453,6 +407,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong, nullable) GAGlyphNavigationStep *pendingFilterNavigationStep;
 @property (nonatomic, copy, readwrite, nullable) NSString *allGlyphFeatureTag;
 @property (nonatomic, weak, nullable) GAFontDocument *appliedGlyphFilterDocument;
+@property (nonatomic, copy, nullable) NSIndexSet *appliedGlyphFilterOutputs;
 // Analysis-queue state, independent of the main-thread display document.
 @property(nonatomic, strong, nullable) GATextQueryModel *queryModel;
 @property (nonatomic, strong, nullable) GAFontDocument *workerFontDocument;
@@ -470,6 +425,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) NSUInteger glyphSelectionRevision;
 @property (nonatomic, strong) GAGlyphTarget *pendingLayoutSelection;
 @property (nonatomic, strong) GAGlyphTarget *glyphEditTarget;
+@property (nonatomic, strong) GAGlyphDeletion *repeatingDeletion;
 // Resolution and text settings
 @property (nonatomic, strong, nullable) NSProgress *historyLookup;
 @property(nonatomic, strong, nullable) NSPopover *glyphPopover;
@@ -477,16 +433,13 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property(nonatomic, strong, nullable) NSProgress *glyphPopoverLookup;
 @property(nonatomic) NSUInteger glyphPopoverRequest;
 @property(nonatomic, strong) GAGlyphLayoutRun *glyphPopoverHit;
-@property(nonatomic, strong) GAAllGlyphEntry *glyphPopoverEntry;
+@property(nonatomic, strong) NSNumber *glyphPopoverGridID;
 @property(nonatomic, weak) NSView *glyphPopoverAnchorView;
 @property(nonatomic) NSRect glyphPopoverAnchorRect;
+@property(nonatomic) unsigned short glyphPopoverBlockedArrow;
 @property(nonatomic) BOOL updatingGlyphPopover;
-@property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) BOOL verticalWriting;
 @property(nonatomic, strong) GAFontFeatures *fontFeatures;
-@property(nonatomic) BOOL underlined;
-@property(nonatomic) BOOL struckThrough;
-@property(nonatomic) BOOL outlined;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguageTag;
 // Glyph selection, gallery and navigation
@@ -515,45 +468,60 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 static const NSSize GADefaultWindowSize = {600, 400};
 
-- (instancetype)init {
-    NSRect frame = {NSZeroPoint, GADefaultWindowSize};
-    GADropWindow *window = [[GADropWindow alloc] initWithContentRect:frame
-                                                          styleMask:(NSWindowStyleMaskTitled |
-                                                                     NSWindowStyleMaskClosable |
-                                                                     NSWindowStyleMaskMiniaturizable |
-                                                                     NSWindowStyleMaskResizable |
-                                                                     NSWindowStyleMaskFullSizeContentView)
-                                                            backing:NSBackingStoreBuffered
-                                                              defer:NO];
-    window.autorecalculatesKeyViewLoop = YES;
+- (instancetype)initWithFontName:(NSString *)fontName {
+    NSDictionary *settings = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey];
+    return [self initWithOpeningSettings:settings fontName:fontName];
+}
+
+- (instancetype)initDuplicating:(GAMainWindowController *)source {
+    GAFontChoice *choice = [source fontChoiceForComparison];
+    if (!choice || !source.fontURL) return nil;
+    GADuplicateViewState *state = [GADuplicateViewState new];
+    state.features = source.fontFeatures.copy;
+    state.filterTag = source.allGlyphFeatureTag;
+    state.filterOutputs = source.appliedGlyphFilterOutputs;
+    state.mode = source.viewMode;
+    state.previewOrigin = source.detailViewController.previewScrollOrigin;
+    state.sidebarAnchor = [source.sidebarViewController captureScrollAnchor];
+    state.inputSelection = source.sidebarViewController.inputFocused
+        ? source.inputEditor.committedSelection : NSMakeRange(NSNotFound, 0);
+    self = [self initWithOpeningSettings:[source openingSettingsForSize:source.window.frame.size]
+                                fontName:source.titleFontNameField.stringValue];
+    if (self) {
+        self.duplicateState = state;
+        [self.sidebarViewController seedInputFromSidebar:source.sidebarViewController];
+        [self loadChoice:choice usingInstance:YES];
+    }
+    return self;
+}
+
+- (instancetype)initWithOpeningSettings:(NSDictionary *)settings fontName:(NSString *)fontName {
+    GADropWindow *window = [[GADropWindow alloc] initWithContentSize:GADefaultWindowSize
+                                                     draggedTypes:@[NSPasteboardTypeFileURL]];
     window.restorable = NO;
-    window.tabbingMode = NSWindowTabbingModeDisallowed;
-    window.titleVisibility = NSWindowTitleHidden;
     window.titlebarAppearsTransparent = YES;
     window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
 
     self = [super initWithWindow:window];
     if (self) {
-        NSDictionary *settings = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey];
         _navigation = [GAGlyphNavigationHistory new];
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
         _viewMode = (GAViewMode)[settings[@"viewMode"] integerValue];
         _glyphGalleryOpen = [settings[@"glyphGalleryOpen"] boolValue];
-        _verticalWriting = [settings[@"vertical"] boolValue];
-        _textAlignment = (NSTextAlignment)[settings[@"alignment"] integerValue];
-        _underlined = [settings[@"underlined"] boolValue];
-        _struckThrough = [settings[@"struckThrough"] boolValue];
-        _outlined = [settings[@"outlined"] boolValue];
+        _verticalWriting = GAPreviewVertical(settings, nil);
+        [self loadTextStyle:settings defaults:nil];
         _baseWritingDirection = settings[@"baseWritingDirection"]
             ? [settings[@"baseWritingDirection"] integerValue] : NSWritingDirectionNatural;
         _typesettingLanguageTag = settings[@"typesettingLanguageTag"] ?: @"";
         window.delegate = self;
-        [self configureInterfaceWithWindow:window];
+        BOOL hidden = [settings[@"sidebarHidden"] boolValue];
+        _sidebarExpandedWidth = GAClampedSidebarWidth([settings[@"sidebarWidth"] doubleValue]);
+        [self configureInterfaceWithWindow:window sidebarHidden:hidden];
         [self.detailViewController applyOpeningSettings:settings];
-        [self.detailViewController setUnderlined:_underlined];
-        [self.detailViewController setStruckThrough:_struckThrough];
-        [self.detailViewController setOutlined:_outlined];
-        [self.detailViewController setTextAlignment:_textAlignment];
+        [self.detailViewController setUnderlined:self.underlined];
+        [self.detailViewController setStruckThrough:self.struckThrough];
+        [self.detailViewController setOutlined:self.outlined];
+        [self.detailViewController setTextAlignment:self.textAlignment];
         [self.detailViewController setWritingDirectionVertical:_verticalWriting];
         [self.detailViewController setBaseWritingDirection:_baseWritingDirection];
         [self.detailViewController setTypesettingLanguage:
@@ -561,9 +529,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self setViewMode:_viewMode];
 
         __weak typeof(self) weakSelf = self;
-        window.onFontDrop = ^(NSURL *url) {
+        window.onFontDrop = ^(NSArray<NSURL *> *urls) {
             if (weakSelf.onFontDropRequest != nil) {
-                weakSelf.onFontDropRequest(url);
+                weakSelf.onFontDropRequest(urls);
             }
         };
 
@@ -571,23 +539,19 @@ static const NSSize GADefaultWindowSize = {600, 400};
         windowFrame.size = settings[@"windowSize"]
             ? NSSizeFromString(settings[@"windowSize"]) : GADefaultWindowSize;
         [window setFrame:windowFrame display:NO];
-        CGFloat sidebarWidth = settings[@"sidebarWidth"] ? [settings[@"sidebarWidth"] doubleValue] : 200;
-        [self initializeSidebarWithWidth:sidebarWidth];
-        if ([settings[@"sidebarHidden"] boolValue]) [self toggleSidebar];
+        GALayoutOpeningSidebar(self.splitViewController, self.sidebarExpandedWidth);
+        if (hidden) {
+            self.sidebarViewController.toolbarInputField.placeholderString = fontName;
+            [self updateToolbarClearance];
+            [self.detailViewController setUsesToolbarSafeArea:YES];
+        }
         [self setGlyphNavigationEnabled:[settings[@"glyphNavigation"] boolValue]];
         [window center];
     }
     return self;
 }
 
-- (void)initializeSidebarWithWidth:(CGFloat)width {
-    NSWindow *window = self.window;
-    [self.sidebarViewController prepareInputLayout];
-    [window.contentView.superview layoutSubtreeIfNeeded];
-    [self.splitViewController.splitView setPosition:width ofDividerAtIndex:0];
-}
-
-- (void)configureInterfaceWithWindow:(NSWindow *)window {
+- (void)configureInterfaceWithWindow:(NSWindow *)window sidebarHidden:(BOOL)hidden {
     self.fontQueue = dispatch_queue_create("com.zonz.GlyphAtlas.font", DISPATCH_QUEUE_SERIAL);
     self.analysisQueue = dispatch_queue_create("com.zonz.GlyphAtlas.analysis",
                                                DISPATCH_QUEUE_SERIAL);
@@ -597,29 +561,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController = [[GADetailViewController alloc] init];
     self.detailViewController.viewMode = _viewMode;
 
-    NSSplitViewController *split = [[NSSplitViewController alloc] init];
+    NSSplitViewController *split = GAInputSidebarSplit(self.sidebarViewController, self.detailViewController,
+                                                      hidden, self.sidebarExpandedWidth);
     self.splitViewController = split;
-
-    NSSplitViewItem *sidebarItem =
-        [NSSplitViewItem sidebarWithViewController:self.sidebarViewController];
-    sidebarItem.minimumThickness = 200;
-    sidebarItem.maximumThickness = 1000;
-    sidebarItem.canCollapse = NO;
-    sidebarItem.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+    NSSplitViewItem *sidebarItem = split.splitViewItems.firstObject;
     self.sidebarItem = sidebarItem;
-    [split addSplitViewItem:sidebarItem];
-
-    NSSplitViewItem *detailItem =
-        [NSSplitViewItem splitViewItemWithViewController:self.detailViewController];
-    if (GAUsesMacOS26Layout()) {
-        if (@available(macOS 26.0, *)) detailItem.automaticallyAdjustsSafeAreaInsets = YES;
-    }
-    [split addSplitViewItem:detailItem];
-
     window.contentViewController = split;
 
     self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
-    self.detailViewController.glyphGalleryView.contentView.postsFrameChangedNotifications = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphGalleryGeometryDidChange:)
         name:NSViewFrameDidChangeNotification object:self.detailViewController.glyphGalleryView.contentView];
 
@@ -647,19 +596,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.titleFontNameField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                                      forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    // AppKit synchronizes item changes between toolbars with the same identifier.
-    NSString *toolbarIdentifier = [@"GATitleToolbar." stringByAppendingString:NSUUID.UUID.UUIDString];
-    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:toolbarIdentifier];
-    toolbar.delegate = self;
-    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-    if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
-    window.toolbar = toolbar;
-    window.toolbarStyle = GAUsesMacOS26Layout()
-        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
+    window.toolbarStyle = GAInputToolbarStyle(hidden);
+    [self updateToolbarForHiddenSidebar:hidden];
     if (@available(macOS 26.0, *)) {
         [self.sidebarViewController enableScrollEdgeEffectForSplitViewItem:sidebarItem];
     }
-    [self updateSidebarAccessoryTopInsetForHiddenSidebar:NO];
+    GAUpdateSidebarInsets(split, hidden);
 
     __weak typeof(self) weakSelf = self;
     ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
@@ -693,6 +635,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     };
     self.sidebarViewController.onTextChanged = ^{
         GAMainWindowController *controller = weakSelf;
+        controller.duplicateState.sidebarAnchor = nil;
         if (!controller.applyingGlyphOperation &&
             controller.sidebarViewController.pendingInputSelectionRange.location != NSNotFound) {
             controller.glyphEditTarget = nil;
@@ -709,7 +652,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     };
     self.sidebarViewController.onEditAfterReplay = ^{
         GAMainWindowController *controller = weakSelf;
-        [controller updateNavigationSourcesForText:controller.inputText rebindOnly:YES];
+        [controller updateNavigationSourcesForText:controller.sidebarViewController.text rebindOnly:YES];
     };
     self.sidebarViewController.onWillSelectGlyph = ^(BOOL changed) {
         GAMainWindowController *controller = weakSelf;
@@ -722,17 +665,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
         }
         if (changed) [controller recordNavigation];
     };
-    self.sidebarViewController.onDeleteRequested = ^(GACharacterGroup *group, GAGlyphVariant *variant) {
+    self.sidebarViewController.onDeleteRequested = ^(GACharacterGroup *group, GAGlyphVariant *variant, NSEvent *event) {
         GAMainWindowController *controller = weakSelf;
-        BOOL hasChoice = group && variant;
+        BOOL hasChoice = group && variant && !event.isARepeat;
         if (hasChoice) [controller.sidebarViewController selectGlyphIdentity:variant.glyphIdentity
             textRange:GAExactGlyphSourceRange(variant, group)];
-        [controller requestGlyphEdit:NO insert:NO];
+        [controller requestGlyphDeletionForEvent:event];
         // Finish a ready candidate's delete in its key event, before the next key can reuse that row.
         if (hasChoice && controller.glyphPopover) [controller drainGlyphOperations];
     };
     self.sidebarViewController.onSelectedGlyphActivationRequested = ^(BOOL insert) {
-        [weakSelf requestGlyphEdit:YES insert:insert];
+        [weakSelf requestGlyphActivationInserting:insert];
     };
     self.sidebarViewController.onSelectionChanged = ^(GAGlyphVariant *variant, BOOL quickReveal) {
         GAMainWindowController *controller = weakSelf;
@@ -750,8 +693,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [weakSelf editGlyphVariant:variant inGroup:group insert:insert];
     };
     self.detailViewController.onDismissGlyphPopover = ^{ [weakSelf closeGlyphPopover]; };
-    self.detailViewController.onAllGlyphPressed = ^(GAAllGlyphEntry *entry, NSRect rect, NSView *view) {
-        [weakSelf showGlyphInformationForEntry:entry rect:rect inView:view];
+    self.detailViewController.onAllGlyphPressed = ^(NSNumber *glyphID, NSRect rect, NSView *view) {
+        [weakSelf showGlyphInformationForGlyphID:glyphID rect:rect inView:view];
     };
     self.detailViewController.onMultiGlyphPressed = ^(GAGlyphLayoutRun *hit, NSRect rect, NSView *view) {
         [weakSelf showGlyphChoicesForHit:hit rect:rect inView:view];
@@ -762,8 +705,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(glyphPreviewGeometryChanged:)
                                                   name:name object:nil];
     }
-    self.detailViewController.onAllGlyphDoubleClick = ^(GAAllGlyphEntry *entry) {
-        [weakSelf appendAllGlyphEntry:entry];
+    self.detailViewController.onAllGlyphDoubleClick = ^(NSNumber *glyphID) {
+        [weakSelf appendGridGlyphID:glyphID];
     };
     self.detailViewController.onGlyphSelected = ^(GAGlyphLayoutRun *hit, BOOL doubleClick) {
         [weakSelf selectLayoutGlyphHit:hit doubleClick:doubleClick completion:nil];
@@ -772,14 +715,20 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Input
 
-- (NSString *)inputText {
-    return self.sidebarViewController.text;
+- (BOOL)canUseSavedText { return self.fontURL != nil; }
+
+- (GAGlyphInputEditor *)inputEditor {
+    return self.sidebarViewController.inputEditor;
 }
 
-- (void)replaceInputText:(NSString *)text {
+- (NSString *)inputText {
+    return GAModelStringFromFieldText(self.inputEditor.committedFieldText);
+}
+
+- (void)applyInputText:(NSString *)text append:(BOOL)append {
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
     [self.window makeKeyAndOrderFront:nil];
-    [self.sidebarViewController replaceInputText:text];
+    [self.sidebarViewController applyInputText:text append:append];
 }
 
 #pragma mark - View actions
@@ -798,6 +747,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)revealGlyphForVariant:(GAGlyphVariant *)variant quick:(BOOL)quick {
     if (self.viewMode != GAViewModeAllGlyphs) return;
+    if (self.presentingGlyphState && self.duplicateState.sidebarAnchor && self.duplicateState.mode == self.viewMode) return;
     NSNumber *glyphID = self.navigation.restoredStep.mode == GAViewModeAllGlyphs
         ? self.navigation.restoredStep.glyphIDs.firstObject : nil;
     glyphID = glyphID ?: variant.glyphIDs.firstObject;
@@ -873,6 +823,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self closeGlyphPopover];
     self.allGlyphFeatureTag = tag;
     self.appliedGlyphFilterDocument = tag ? self.fontDocument : nil;
+    self.appliedGlyphFilterOutputs = outputs;
     [self.detailViewController setAllGlyphVisibleIDs:outputs];
 }
 
@@ -907,18 +858,18 @@ static const NSSize GADefaultWindowSize = {600, 400};
 #pragma mark - Preview selection
 
 - (void)bindGlyphTarget:(GAGlyphTarget *)target source:(NSRange)source
-    glyphIDs:(NSArray<NSNumber *> *)glyphIDs identity:(GAGlyphIdentity *)identity automatic:(BOOL)automatic {
+    glyphIDs:(NSArray<NSNumber *> *)glyphIDs identity:(GAGlyphIdentity *)identity match:(GAGlyphMatch)match {
     target.source = [self.sidebarViewController trackInputSourceRange:source];
     target.glyphIDs = glyphIDs;
     target.identity = identity;
-    target.automaticSelection = automatic;
+    target.match = match;
 }
 
 - (GAGlyphTarget *)glyphTargetForIDs:(NSArray<NSNumber *> *)glyphIDs
     identity:(GAGlyphIdentity *)identity range:(NSRange)range {
     GAGlyphTarget *target = [GAGlyphTarget new];
     NSRange source = [self.sidebarViewController currentInputRangeForDisplayedRange:range];
-    [self bindGlyphTarget:target source:source glyphIDs:glyphIDs identity:identity automatic:NO];
+    [self bindGlyphTarget:target source:source glyphIDs:glyphIDs identity:identity match:GAGlyphMatchExact];
     return target;
 }
 
@@ -930,7 +881,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)bindPendingSelectionToTarget:(GAGlyphTarget *)target {
     GASidebarViewController *sidebar = self.sidebarViewController;
     [self bindGlyphTarget:target source:sidebar.pendingGlyphSelectionRange glyphIDs:sidebar.pendingSelectionGlyphIDs
-                 identity:sidebar.pendingSelectionIdentity automatic:YES];
+                 identity:sidebar.pendingSelectionIdentity match:sidebar.pendingSelectionMatch];
 }
 
 - (GAGlyphTarget *)currentGlyphEditTarget {
@@ -1028,7 +979,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (row) {
         // A resolved request becomes a stable row source, not a live layout hit.
         [self bindGlyphTarget:target source:row.group.textRange glyphIDs:row.variant.glyphIDs
-                     identity:row.variant.glyphIdentity automatic:NO];
+                     identity:row.variant.glyphIdentity match:GAGlyphMatchExact];
         target.layoutSelection = NO;
         NSRange editRange = GAExactGlyphSourceRange(row.variant, row.group);
         target.editSource = NSEqualRanges(editRange, row.group.textRange) ? target.source
@@ -1052,7 +1003,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             if (NSIntersectionRange(group.textRange, source).length) { match = group; break; }
     for (GAGlyphVariant *variant in match.variants)
         if (variant.isBase) return [self.sidebarViewController glyphRowForIDs:variant.glyphIDs
-            identity:variant.glyphIdentity range:match.textRange automatic:NO];
+            identity:variant.glyphIdentity range:match.textRange match:GAGlyphMatchExact];
     return nil;
 }
 
@@ -1083,12 +1034,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
         target.layoutGeneration = self.scanSnapshotGeneration;
     }
     GAGlyphListRow *row = [self.sidebarViewController glyphRowForIDs:target.glyphIDs
-        identity:target.identity range:source automatic:target.automaticSelection];
-    if (row || target.automaticSelection) {
+        identity:target.identity range:source match:target.match];
+    if (row || target.match != GAGlyphMatchExact) {
         // Publication can select a complete commit before a pending component target.
         // Keep that departure only while this target still owns the visible intent.
         GAGlyphOperation *active = self.glyphOperations.firstObject;
-        if (target.automaticSelection && self.lastSelectedVariant && !target.navigationOrigin &&
+        if (target.match != GAGlyphMatchExact && self.lastSelectedVariant && !target.navigationOrigin &&
             (target == self.pendingLayoutSelection || (active.kind != GAGlyphOperationHistory &&
                 target == active.target && active.selectionRevision == self.glyphSelectionRevision)))
             target.navigationOrigin = [self captureGlyphNavigationOrigin];
@@ -1112,7 +1063,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                 else if (!target.identity) {
                     if (target.leadingSource && target.leadingSource.range.location != NSNotFound)
                         resolved = [controller.sidebarViewController glyphRowForIDs:target.leadingGlyphIDs identity:nil
-                            range:target.leadingSource.range automatic:NO];
+                            range:target.leadingSource.range match:GAGlyphMatchExact];
                     if (!resolved) resolved = [controller baseGlyphRowInSource:source];
                 }
                 [controller resolveGlyphTarget:target row:resolved resolution:resolution context:context];
@@ -1158,24 +1109,47 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (target.completion) target.completion(target.candidateNavigationEvents);
 }
 
-- (void)requestGlyphEdit:(BOOL)activate insert:(BOOL)insert {
+- (void)requestGlyphDeletionForEvent:(NSEvent *)event {
+    BOOL forward = event.keyCode == GAForwardDeleteKeyCode;
+    GAGlyphDeletion *deletion = self.repeatingDeletion;
+    if (event.isARepeat) {
+        if (!deletion || deletion.forward != forward || deletion.selectionRevision != self.glyphSelectionRevision) return;
+    } else {
+        self.repeatingDeletion = nil;
+        deletion = [GAGlyphDeletion new];
+        deletion.forward = forward;
+        deletion.selectionRevision = self.glyphSelectionRevision;
+        deletion.boundary = NSNotFound;
+    }
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationDelete;
+    operation.deletion = deletion;
+    [self requestGlyphEdit:operation];
+}
+
+- (void)requestGlyphActivationInserting:(BOOL)insert {
+    GAGlyphOperation *operation = [GAGlyphOperation new];
+    operation.kind = GAGlyphOperationActivate;
+    operation.insert = insert;
+    [self requestGlyphEdit:operation];
+}
+
+- (void)requestGlyphEdit:(GAGlyphOperation *)operation {
     GAGlyphTarget *target = [self currentGlyphEditTarget];
     if (!target) return;
-    GAGlyphOperation *operation = [GAGlyphOperation new];
-    operation.kind = activate ? GAGlyphOperationActivate : GAGlyphOperationDelete;
     operation.target = target;
     operation.selection = target;
-    operation.insert = insert;
     if (target == self.pendingLayoutSelection && target.candidateNavigationEvents.count) {
         operation.candidateNavigationEvents = target.candidateNavigationEvents;
         operation.candidateSource = [self.sidebarViewController trackInputSourceRange:
             [self.sidebarViewController currentInputRangeForDisplayedRange:self.glyphPopoverHit.range]];
     }
-    if (insert) operation.result = target;
+    if (operation.insert) operation.result = target;
     [self enqueueGlyphOperation:operation];
 }
 
 - (void)enqueueGlyphOperation:(GAGlyphOperation *)operation {
+    self.repeatingDeletion = operation.deletion;
     if (!self.glyphOperations) self.glyphOperations = [NSMutableArray array];
     if (!operation.result) operation.result = [GAGlyphTarget new];
     if (operation.kind == GAGlyphOperationHistory) operation.target = [self currentGlyphEditTarget];
@@ -1233,6 +1207,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)cancelGlyphOperations {
     [self cancelGlyphLookups];
+    self.repeatingDeletion = nil;
     [self.glyphOperations removeAllObjects];
     self.pendingLayoutSelection = nil;
     self.glyphEditTarget = nil;
@@ -1247,7 +1222,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         operation.result.navigationStep = departure;
     }
     if (!operation.result.source)
-        [self bindGlyphTarget:operation.result source:NSMakeRange(NSNotFound, 0) glyphIDs:@[] identity:nil automatic:NO];
+        [self bindGlyphTarget:operation.result source:NSMakeRange(NSNotFound, 0) glyphIDs:@[] identity:nil match:GAGlyphMatchExact];
     [self.glyphOperations removeObjectAtIndex:0];
     if (self.glyphEditTarget == operation.result &&
         (operation.kind == GAGlyphOperationHistory || operation.target.row || operation.target.navigationStep ||
@@ -1333,6 +1308,16 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (![self prepareGlyphTarget:operation.target]) return;
         [self resolvePopoverCandidateForOperation:operation];
         if (operation.kind != GAGlyphOperationHistory && (!operation.target.row || operation.target.editSource.range.location == NSNotFound)) {
+            if (operation.deletion == self.repeatingDeletion) self.repeatingDeletion = nil;
+            [self finishGlyphOperation:operation];
+            return;
+        }
+        // A fallback selection can lie across the deletion boundary, including
+        // when analysis skipped a source with no glyph row. Keep it for a fresh key.
+        if (operation.deletion && ![operation.deletion allowsRange:operation.target.editSource.range]) {
+            if (self.repeatingDeletion == operation.deletion) self.repeatingDeletion = nil;
+            [self bindGlyphTarget:operation.result source:operation.target.source.range
+                         glyphIDs:operation.target.glyphIDs identity:operation.target.identity match:GAGlyphMatchExact];
             [self finishGlyphOperation:operation];
             return;
         }
@@ -1354,9 +1339,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
          !GAGlyphIdentityFieldsEqual(self.lastSelectedVariant, selected.variant))) {
         [self selectResolvedGlyphWithoutRecording:operation.selection];
     }
+    NSRange successor = NSMakeRange(NSNotFound, 0);
     switch (operation.kind) {
         case GAGlyphOperationDelete:
-            [self.sidebarViewController deleteGlyphSourceRange:editedSource];
+            successor = [self.sidebarViewController deleteGlyphSourceRange:editedSource forward:operation.deletion.forward];
+            operation.deletion.boundary = editedSource.location;
             break;
         case GAGlyphOperationActivate:
             [self applyGlyphVariant:variant sourceRange:editedSource insert:operation.insert];
@@ -1369,7 +1356,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             }
             GAGlyphNavigationStep *departure = operation.departure;
             operation.departure = nil;
-            [self applyAllGlyphEntry:operation.entry navigationOrigin:departure];
+            [self applyGridGlyphID:operation.gridGlyphID navigationOrigin:departure];
             break;
         }
         case GAGlyphOperationHistory:
@@ -1381,8 +1368,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.workerGeneration != generation && operation.kind != GAGlyphOperationHistory) {
         // A queued deletion follows its own source even if another row is now selected.
         if (operation.kind == GAGlyphOperationDelete)
-            [self bindGlyphTarget:operation.result source:GASelectionAfterGlyphDeletion(editedSource)
-                         glyphIDs:@[] identity:nil automatic:YES];
+            [self bindGlyphTarget:operation.result source:successor glyphIDs:@[] identity:nil
+                            match:operation.deletion.forward ? GAGlyphMatchForward : GAGlyphMatchAutomatic];
         else if (!operation.insert)
             [self bindPendingSelectionToTarget:operation.result];
         if (operation.selectionRevision != self.glyphSelectionRevision)
@@ -1417,7 +1404,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)closeGlyphPopover {
     if (!self.glyphPopover && !self.glyphPopoverLookup && !self.glyphPopoverScrollView) return;
     self.glyphPopoverHit = nil;
-    self.glyphPopoverEntry = nil;
+    self.glyphPopoverGridID = nil;
     self.glyphPopoverAnchorView = nil;
     [self cancelGlyphPopoverLookup];
     self.glyphPopoverScrollView = nil;
@@ -1500,9 +1487,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (updating) popover.animates = YES;
 }
 
-- (void)showGlyphInformationForEntry:(GAAllGlyphEntry *)entry rect:(NSRect)rect inView:(NSView *)view {
+- (void)showGlyphInformationForGlyphID:(NSNumber *)glyphID rect:(NSRect)rect inView:(NSView *)view {
     [self prepareGlyphPopoverInView:view];
-    self.glyphPopoverEntry = entry;
+    self.glyphPopoverGridID = glyphID;
     self.glyphPopoverAnchorView = view;
     GAFontDocument *document = self.fontDocument;
     NSUInteger request = self.glyphPopoverRequest;
@@ -1511,7 +1498,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.glyphPopoverScrollView = view.enclosingScrollView;
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.glyphFilterQueue, ^{
-        GAGlyphVariant *variant = [document informationForGlyphID:entry.glyphID
+        GAGlyphVariant *variant = [document informationForGlyphID:glyphID
             cancelled:^BOOL { return progress.cancelled; }];
         dispatch_async(dispatch_get_main_queue(), ^{
             GAMainWindowController *controller = weakSelf;
@@ -1522,7 +1509,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                 (GAGlyphInformationController *)controller.glyphPopover.contentViewController;
             controller.glyphPopover.animates = NO;
             if (!information) information = [GAGlyphInformationController new];
-            [information setVariant:variant];
+            [information setVariant:variant inWindow:view.window];
             [controller showGlyphPopover:information rect:rect inView:view preferredEdge:NSRectEdgeMaxY];
         });
     });
@@ -1535,6 +1522,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     // A native hit can span several source groups even when selection falls back to one.
     NSRange sourceRange = [self.sidebarViewController currentInputRangeForDisplayedRange:hit.range];
     if (sourceRange.location == NSNotFound) return;
+    self.glyphPopoverBlockedArrow = 0;
     self.glyphPopoverHit = hit;
     self.glyphPopoverAnchorRect = rect;
     self.glyphPopoverAnchorView = view;
@@ -1548,7 +1536,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         __block __weak GAGlyphChoicesController *presentedChoices;
         controller.glyphPopover.animates = NO;
         GAGlyphChoicesController *choices = [controller.sidebarViewController glyphChoicesForTextRange:sourceRange
-            maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphChoicesWindowHeightFraction
+            maximumHeight:NSHeight(view.window.contentView.bounds) * GAGlyphPopoverHeightFraction
             updatingController:(GAGlyphChoicesController *)controller.glyphPopover.contentViewController
             onActivate:^(GACharacterGroup *group, GAGlyphVariant *variant, BOOL insert) {
                 GAMainWindowController *owner = weakSelf;
@@ -1571,7 +1559,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)navigateGlyphPopoverForEvent:(NSEvent *)event {
     if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
-        if (self.glyphPopoverHit || self.glyphPopoverEntry) {
+        if (self.glyphPopoverHit || self.glyphPopoverGridID) {
             [self closeGlyphPopover];
             return YES;
         }
@@ -1581,7 +1569,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             return YES;
         }
     }
-    if (!self.glyphPopoverHit && !self.glyphPopoverEntry) return NO;
+    if (!self.glyphPopoverHit && !self.glyphPopoverGridID) return NO;
     GAGlyphTarget *pending = self.pendingLayoutSelection;
     // Route keys to the requested candidates even before the first table appears.
     if (pending.completion) {
@@ -1593,7 +1581,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         BOOL activate = GAIsGlyphActivationKey(event);
         if (activate || GAIsGlyphDeletionKey(event)) {
             // Capture queued navigation before closing cancels the lookup.
-            [self requestGlyphEdit:activate insert:activate && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
+            if (activate) [self requestGlyphActivationInserting:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
+            else [self requestGlyphDeletionForEvent:event];
             [self closeGlyphPopover];
             return YES;
         }
@@ -1604,17 +1593,21 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (!GAModifiersAre(event.modifierFlags, 0) || (self.glyphPopoverHit && !sideways)) return NO;
     NSView *view = self.glyphPopoverAnchorView;
     NSRect rect;
-    GAAllGlyphEntry *entry;
+    NSNumber *glyphID;
     GAGlyphLayoutRun *hit;
-    if (self.glyphPopoverEntry)
-        entry = [self.detailViewController neighborOfAllGlyphEntry:self.glyphPopoverEntry
+    if (self.glyphPopoverGridID)
+        glyphID = [self.detailViewController neighborOfGridGlyphID:self.glyphPopoverGridID
             keyCode:event.keyCode rect:&rect inView:&view];
-    else
+    else {
+        // Holding an arrow at the same anchor can otherwise scan the entire layout on every repeat.
+        if (event.isARepeat && self.glyphPopoverBlockedArrow == event.keyCode) return YES;
         hit = [self.detailViewController neighborOfMultiGlyphHit:self.glyphPopoverHit
             rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
-    if (!entry && !hit) return YES;
+        self.glyphPopoverBlockedArrow = hit ? 0 : event.keyCode;
+    }
+    if (!glyphID && !hit) return YES;
     self.updatingGlyphPopover = YES;
-    if (entry) [self showGlyphInformationForEntry:entry rect:rect inView:view];
+    if (glyphID) [self showGlyphInformationForGlyphID:glyphID rect:rect inView:view];
     else [self showGlyphChoicesForHit:hit rect:rect inView:view];
     self.updatingGlyphPopover = NO;
     return YES;
@@ -1737,7 +1730,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)hasSidebarRowForStep:(GAGlyphNavigationStep *)step {
     return [self.sidebarViewController glyphRowForIDs:step.glyphIDs identity:step.glyphIdentity
-                                               range:step.range automatic:NO] != nil;
+                                               range:step.range match:GAGlyphMatchExact] != nil;
 }
 
 /// Both ready and unresolved glyphs are offered. Only a known failure needs
@@ -1921,7 +1914,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     GAGlyphResolution *known = hasSource ? [self historyResolutionForStep:step].resolution : nil;
     if (needsResolution && known) [self.sidebarViewController showGlyphResolution:known];
     GAGlyphListRow *row = known ? [self glyphRowForResolution:known] : hasSource
-        ? [self.sidebarViewController glyphRowForIDs:step.glyphIDs identity:step.glyphIdentity range:step.range automatic:NO]
+        ? [self.sidebarViewController glyphRowForIDs:step.glyphIDs identity:step.glyphIdentity range:step.range match:GAGlyphMatchExact]
         : history.target.row;
     if (row) [self resolveGlyphTarget:history.result row:row resolution:known context:[self currentGlyphResolutionContext]];
     [self setViewMode:step.mode];
@@ -2070,6 +2063,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController.showsMetrics = !self.showsMetrics;
 }
 
+- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor {
+    return [self.detailViewController canZoom:target by:factor];
+}
+
 - (void)zoomIn {
     [self.detailViewController zoomIn];
 }
@@ -2090,24 +2087,27 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController resetZoom];
 }
 
-- (void)saveOpeningSettings {
-    NSMutableDictionary *settings = [self.detailViewController.currentPreviewSettings mutableCopy];
-    BOOL fullScreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    NSSize windowSize = fullScreen ? self.windowedSize : self.window.frame.size;
+- (NSMutableDictionary *)openingSettingsForSize:(NSSize)size {
+    NSMutableDictionary *settings = [self textSettingsForVertical:self.verticalWriting];
+    [settings addEntriesFromDictionary:self.detailViewController.currentPreviewSettings];
     CGFloat sidebarWidth = self.sidebarHidden ? self.sidebarExpandedWidth
         : NSWidth(self.sidebarViewController.view.frame);
     [settings addEntriesFromDictionary:@{
         @"viewMode":@(self.viewMode),
         @"glyphNavigation":@(self.glyphNavigationEnabled),
-        @"vertical":@(self.verticalWriting), @"alignment":@(self.textAlignment),
-        @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),
-        @"outlined":@(self.outlined), @"baseWritingDirection":@(self.baseWritingDirection),
+        @"baseWritingDirection":@(self.baseWritingDirection),
         @"typesettingLanguageTag":self.typesettingLanguageTag,
-        @"windowSize":NSStringFromSize(windowSize), @"fullScreen":@(fullScreen),
+        @"windowSize":NSStringFromSize(size),
         @"sidebarHidden":@(self.sidebarHidden),
         @"glyphGalleryOpen":@(self.glyphGalleryOpen),
         @"sidebarWidth":@(sidebarWidth),
     }];
+    return settings;
+}
+
+- (void)saveOpeningSettings {
+    NSMutableDictionary *settings = [self openingSettingsForSize:self.windowedSize];
+    settings[@"fullScreen"] = @((self.window.styleMask & NSWindowStyleMaskFullScreen) != 0);
     [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAOpeningSettingsKey];
 }
 
@@ -2116,17 +2116,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)setUnderlined:(BOOL)enabled {
-    _underlined = enabled;
+    super.underlined = enabled;
     [self.detailViewController setUnderlined:enabled];
 }
 
 - (void)setStruckThrough:(BOOL)enabled {
-    _struckThrough = enabled;
+    super.struckThrough = enabled;
     [self.detailViewController setStruckThrough:enabled];
 }
 
 - (void)setOutlined:(BOOL)enabled {
-    _outlined = enabled;
+    super.outlined = enabled;
     [self.detailViewController setOutlined:enabled];
 }
 
@@ -2160,6 +2160,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self.detailViewController adjustLineHeight:steps];
 }
 
+- (BOOL)hasFonts { return self.fontURL != nil; }
+
 - (GAPreviewColors *)previewColors {
     return self.detailViewController.previewColors;
 }
@@ -2173,14 +2175,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController refreshPreviewColors];
 }
 
-- (void)followSystemColors {
-    [self.previewColors followSystem];
-    [self.detailViewController refreshPreviewColors];
-}
-
 - (void)setTextAlignment:(NSTextAlignment)alignment {
     [self closeGlyphPopover];
-    _textAlignment = alignment;
+    super.textAlignment = alignment;
     [self.detailViewController setTextAlignment:alignment];
 }
 
@@ -2197,9 +2194,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController setFeatureSettings:self.fontFeatures.settings ?: @[]];
 }
 
-- (void)appendAllGlyphEntry:(GAAllGlyphEntry *)entry {
+- (void)appendGridGlyphID:(NSNumber *)glyphID {
     GAGlyphOperation *operation = [GAGlyphOperation new];
-    operation.entry = entry;
+    operation.gridGlyphID = glyphID;
     if (self.glyphNavigationEnabled) operation.departure = [self currentNavigationStep];
     [self enqueueAppend:operation];
 }
@@ -2210,17 +2207,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.glyphOperations.firstObject.kind == GAGlyphOperationAppend) [self drainGlyphOperations];
 }
 
-- (void)applyAllGlyphEntry:(GAAllGlyphEntry *)entry navigationOrigin:(GAGlyphNavigationStep *)origin {
-    NSNumber *scalar = GAInputScalarForGlyph(entry.unicodeScalars);
+- (void)applyGridGlyphID:(NSNumber *)glyphID navigationOrigin:(GAGlyphNavigationStep *)origin {
+    NSArray<NSNumber *> *glyphIDs = @[glyphID];
+    NSNumber *scalar = GAInputScalarForGlyph([self.fontDocument unicodeScalarsForGlyphIDs:glyphIDs]);
     BOOL needsSelection = scalar == nil;
     if (needsSelection) {
         // The clicked glyph has no Unicode mapping of its own. Borrow the first
         // mapping from its replacement set and pin the clicked glyph with a run.
-        scalar = [self.fontDocument unicodeScalarForReplacementOfGlyph:entry.glyphID];
+        scalar = [self.fontDocument unicodeScalarForReplacementOfGlyph:glyphID];
     }
     NSString *string = scalar != nil ? GAStringFromUnicodeScalars(@[scalar]) : @"\uFFFD";
     if (!string.length) return;
-    NSArray<NSNumber *> *glyphIDs = @[entry.glyphID];
     GAGlyphSelection *selection;
     if (needsSelection) {
         selection = [[GAGlyphSelection alloc] initWithSourceText:string
@@ -2335,11 +2332,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return YES;
     }
     if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
-    if (GAIsGlyphDeletionKey(event)) [self requestGlyphEdit:NO insert:NO];
+    if (GAIsGlyphDeletionKey(event)) [self requestGlyphDeletionForEvent:event];
     else if (GAIsGlyphActivationKey(event) &&
              (!self.sidebarHidden || self.viewMode == GAViewModeSingleGlyph)) {
         [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
-        [self requestGlyphEdit:YES insert:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
+        [self requestGlyphActivationInserting:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
     } else if (GAIsGlyphNavigationKey(event, YES)) {
         BOOL preview = self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph;
         BOOL verticalPage = preview && self.viewMode == GAViewModeMultiCharacter && self.verticalWriting;
@@ -2369,6 +2366,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.sidebarViewController copy:sender];
 }
 
+- (void)selectAll:(id)sender {
+    [self.sidebarViewController focusInput];
+    if (self.sidebarViewController.inputFocused) [self.inputEditor selectAll:sender];
+}
+
 - (BOOL)canAppendPastedText {
     return self.fontDocument && ![self.window.firstResponder isKindOfClass:NSText.class];
 }
@@ -2396,40 +2398,37 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)keyDown:(NSEvent *)event {
     if ([self.sidebarViewController performGlyphDeletionForEvent:event]) return;
-    if (self.sidebarHidden) {
-        GAPreviewKeyBinding *binding = [GAPreviewKeyBinding new];
-        [binding interpretKeyEvents:@[event]];
-        SEL command = binding.command;
-        if ([self.detailViewController performPreviewScrollCommand:command]) return;
-    }
+    if (self.sidebarHidden && [self.detailViewController performPreviewScrollCommand:GAPreviewCommandForEvent(event)]) return;
     [super keyDown:event];
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
     [self cancelLayoutNavigation];
-    if (notification.object == self.window) {
-        [self invalidateBackToolbarItem];
-        self.sidebarTransitionInProgress = NO;
-        [self cancelGlyphFilterRequest];
-        self.pendingFontInstallation = nil;
-        @synchronized (self) {
-            self.fontLoadGeneration += 1;
-            self.installedFontGeneration = 0;
-        }
-        [self invalidateWorkerQueries];
-        [self cancelGlyphOperations];
-        [self.variationPopover close];
+    [self invalidateBackToolbarItem];
+    self.sidebarTransitionInProgress = NO;
+    [self cancelGlyphFilterRequest];
+    self.pendingFontInstallation = nil;
+    @synchronized (self) {
+        self.fontLoadGeneration += 1;
+        self.installedFontGeneration = 0;
     }
+    [self invalidateWorkerQueries];
+    [self cancelGlyphOperations];
+    [self.variationPopover close];
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
     [self closeGlyphPopover];
-    self.toolbarInputWidthLimit.constant = NSWidth(self.window.frame);
+    [self.sidebarViewController.toolbarInputField limitWidthTo:NSWidth(self.window.frame)];
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
-    self.windowedSize = self.window.frame.size;
     self.opensFullScreen = NO;
+    [super windowWillEnterFullScreen:notification];
+}
+
+- (void)updateToolbarClearance {
+    [self.detailViewController setGlyphTableToolbarClearance:self.layoutHidesSidebar || self.fullScreenLayout];
 }
 
 - (BOOL)windowShouldZoom:(NSWindow *)window toFrame:(NSRect)newFrame {
@@ -2441,17 +2440,19 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
-    if (notification.object != self.window) return;
     [self.sidebarViewController setGlyphListDimmed:NO];
     if (self.didFocusInitialField) {
         return;
     }
     self.didFocusInitialField = YES;
-    [self.sidebarViewController focusInput];
+    if (!self.duplicateState) [self.sidebarViewController focusInput];
+    else if (self.duplicateState.inputSelection.location != NSNotFound)
+        [self.sidebarViewController restoreInputSelection:self.duplicateState.inputSelection];
+    else [self.sidebarViewController focusGlyphList];
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
-    if (notification.object != self.window) return;
+    self.repeatingDeletion = nil;
     if (!self.glyphPopover.shown) [self closeGlyphPopover];
     [self.sidebarViewController setGlyphListDimmed:YES];
 }
@@ -2488,6 +2489,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self.sidebarItem.isCollapsed;
 }
 
+- (BOOL)layoutHidesSidebar {
+    return self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
+}
+
 - (void)pinSidebarTitleAtFrame:(NSRect)frame {
     NSView *sidebar = self.sidebarViewController.view;
     [sidebar addSubview:self.fontTitleView];
@@ -2503,14 +2508,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)unpinSidebarTitle {
+    if (!self.pinnedSidebarTitleConstraints) return;
     [NSLayoutConstraint deactivateConstraints:self.pinnedSidebarTitleConstraints];
     self.pinnedSidebarTitleConstraints = nil;
     [self.fontTitleView removeFromSuperview];
 }
 
 - (BOOL)glyphGalleryAvailable {
-    BOOL hidden = self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
-    return hidden &&
+    return self.layoutHidesSidebar &&
         self.viewMode == GAViewModeSingleGlyph && self.lastSelectedVariant != nil;
 }
 
@@ -2647,7 +2652,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.variationPopover.shown && !self.variationPopover.detached)
         [self.variationPopover close];
 
-    BOOL animate = window.isVisible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     NSRect titleFrame = NSZeroRect;
     if (hidden) {
         [window.contentView.superview layoutSubtreeIfNeeded];
@@ -2656,9 +2660,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                                        fromView:self.fontTitleView];
         [self.sidebarViewController setSidebarContentTopPinned:YES];
     }
-    window.toolbarStyle = hidden || GAUsesMacOS26Layout()
-        ? NSWindowToolbarStyleUnified : NSWindowToolbarStyleUnifiedCompact;
-    [self updateSidebarAccessoryTopInsetForHiddenSidebar:hidden];
+    window.toolbarStyle = GAInputToolbarStyle(hidden);
+    GAUpdateSidebarInsets(self.splitViewController, hidden);
+    [self updateToolbarClearance];
     [self.detailViewController setUsesToolbarSafeArea:hidden];
     if (!hidden) [self unpinSidebarTitle];
     [self updateToolbarForHiddenSidebar:hidden];
@@ -2695,14 +2699,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [currentWindow invalidateCursorRectsForView:controller.titleFontNameField];
         }
     };
-    if (animate) {
-        [NSAnimationContext runAnimationGroup:^(__unused NSAnimationContext *context) {
-            self.sidebarItem.animator.collapsed = hidden;
-        } completionHandler:finish];
-    } else {
-        self.sidebarItem.collapsed = hidden;
-        finish();
-    }
+    GASetSidebarCollapsed(window, self.sidebarItem, hidden, finish);
 }
 
 - (void)updateToolbarForHiddenSidebar:(BOOL)hidden {
@@ -2710,43 +2707,21 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSToolbar *toolbar = window.toolbar;
     [self.sidebarViewController useInputInToolbar:hidden];
     if (hidden) {
-        if (!self.toolbarInputWidthLimit) {
-            self.toolbarInputWidthLimit = [self.sidebarViewController.toolbarInputField.widthAnchor
-                constraintLessThanOrEqualToConstant:NSWidth(window.frame)];
-            self.toolbarInputWidthLimit.active = YES;
-        }
-        self.toolbarInputWidthLimit.constant = NSWidth(window.frame);
-        [self.sidebarViewController setToolbarInputPlaceholder:self.titleFontNameField.stringValue];
+        [self.sidebarViewController.toolbarInputField limitWidthTo:NSWidth(window.frame)];
+        if (self.fontDocument)
+            self.sidebarViewController.toolbarInputField.placeholderString = self.titleFontNameField.stringValue;
     }
-    [self invalidateBackToolbarItem];
-    while (toolbar.items.count > 0) [toolbar removeItemAtIndex:toolbar.items.count - 1];
-    if (hidden) {
-        [toolbar insertItemWithItemIdentifier:GATextInputItem atIndex:0];
-        if (@available(macOS 27.0, *)) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:1];
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:2];
-        } else if (@available(macOS 26.0, *)) {
-            [toolbar insertItemWithItemIdentifier:NSToolbarSpaceItemIdentifier atIndex:1];
-        } else {
-            [toolbar insertItemWithItemIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:1];
-        }
+    if (toolbar) {
+        [self invalidateBackToolbarItem];
+        GAReplaceToolbarItems(toolbar, [self toolbarDefaultItemIdentifiers:toolbar]);
     } else {
-        [toolbar insertItemWithItemIdentifier:GAFontNameItem atIndex:0];
-        [toolbar insertItemWithItemIdentifier:NSToolbarSidebarTrackingSeparatorItemIdentifier atIndex:1];
+        NSString *identifier = [@"GATitleToolbar." stringByAppendingString:NSUUID.UUID.UUIDString];
+        window.toolbar = GAInputToolbar(identifier, self);
     }
     if (self.glyphNavigationEnabled)
         [self updateToolbarButton:GABackItem visible:YES];
     if (hidden) [self updateToolbarVariationItem];
     window.initialFirstResponder = hidden ? self.sidebarViewController.toolbarInputField : nil;
-}
-
-- (void)updateSidebarAccessoryTopInsetForHiddenSidebar:(BOOL)hidden {
-    if (!GAUsesMacOS26Layout()) return;
-    // Move the accessory's safe area, rather than clipping its input above
-    // the accessory. Keep the detail pane's inherited top safe area unchanged.
-    CGFloat offset = hidden ? 0 : GAMacOS26SidebarInputTopOffset;
-    self.splitViewController.view.additionalSafeAreaInsets = NSEdgeInsetsMake(offset, 0, 0, 0);
-    self.detailViewController.view.additionalSafeAreaInsets = NSEdgeInsetsMake(-offset, 0, 0, 0);
 }
 
 - (void)updateToolbarVariationItem {
@@ -2772,13 +2747,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
-    return @[GAFontNameItem, NSToolbarSidebarTrackingSeparatorItemIdentifier];
+    return self.layoutHidesSidebar ? @[GATextInputItem, NSToolbarFlexibleSpaceItemIdentifier]
+                                   : @[GAFontNameItem, NSToolbarSidebarTrackingSeparatorItemIdentifier];
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
     return @[GAFontNameItem, NSToolbarSidebarTrackingSeparatorItemIdentifier,
              GATextInputItem, GAVariationItem, GABackItem,
-             NSToolbarSpaceItemIdentifier, NSToolbarFlexibleSpaceItemIdentifier];
+             NSToolbarFlexibleSpaceItemIdentifier];
 }
 
 - (NSSet<NSToolbarItemIdentifier> *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
@@ -2799,9 +2775,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if ([itemIdentifier isEqualToString:GABackItem]) {
         item.label = NSLocalizedString(@"Back", @"Return to the previous glyph or view");
         NSImage *image = [NSImage imageWithSystemSymbolName:@"chevron.backward" accessibilityDescription:item.label];
+        // The toolbar is rebuilt before the sidebar's collapsed state changes.
+        BOOL sidebarHidden = GAIndexOfToolbarItem(toolbar, GATextInputItem) != NSNotFound;
         if (@available(macOS 27.0, *)) {
-            // The toolbar is rebuilt before the sidebar's collapsed state changes.
-            if (GAIndexOfToolbarItem(toolbar, GATextInputItem) == NSNotFound) {
+            if (!sidebarHidden) {
                 image = [image imageWithSymbolConfiguration:
                     [NSImageSymbolConfiguration configurationWithScale:NSImageSymbolScaleMedium]];
             }
@@ -2810,7 +2787,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         history.autoenablesItems = NO;
         history.delegate = self;
         item.view = [[GABackToolbarHostView alloc] initWithImage:image
-            history:history target:self action:@selector(navigateBack:)];
+            history:history target:self action:@selector(navigateBack:) sidebarHidden:sidebarHidden];
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
         overflow.submenu = history;
         item.menuFormRepresentation = overflow;
@@ -2820,10 +2797,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         return item;
     }
     if ([itemIdentifier isEqualToString:GATextInputItem]) {
-        item.label = NSLocalizedString(@"Enter text", @"Enter text");
-        item.view = self.sidebarViewController.toolbarInputField;
-        if (@available(macOS 26.0, *)) item.bordered = YES;
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
+        GAConfigureInputItem(item, self.sidebarViewController.toolbarInputField);
         return item;
     }
     if ([itemIdentifier isEqualToString:GAVariationItem]) {
@@ -2859,63 +2833,39 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self.fontDocument.fontURL;
 }
 
-- (void)loadFontAtURL:(NSURL *)url {
-    NSURL *fileReference = url.URLByResolvingSymlinksInPath.fileReferenceURL;
-    CFArrayRef array = CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url);
-    NSArray *descriptors = array ? CFBridgingRelease(array) : @[];
-    if (descriptors.count == 0) {
-        [self showErrorWithTitle:NSLocalizedString(@"Cannot Open Font", @"Cannot Open Font")
-                         message:NSLocalizedString(@"This file does not contain a font that CoreText can read.", @"Cannot read font file")];
-        return;
-    }
-    NSArray<GAFontResource *> *resources = [GAFontResource resourcesFromDescriptors:descriptors];
-    // File operations do not depend on choosing a style or constructing its model.
-    _fontFileURL = [url copy];
-    _fontFileReference = fileReference;
-    if (resources.count == 1) {
-        [self loadResource:resources.firstObject url:url];
-        return;
-    }
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = NSLocalizedString(@"Choose Font Style", @"Choose Font Style");
-    alert.informativeText = [NSString localizedStringWithFormat:
-        NSLocalizedString(@"“%@” contains %lu styles.", @"Number of styles in the font collection"),
-        url.lastPathComponent, (unsigned long)resources.count];
-    [alert addButtonWithTitle:NSLocalizedString(@"Open", @"Open")];
-    [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel")];
-    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 290, 26) pullsDown:NO];
-    for (GAFontResource *resource in resources) {
-        NSMenuItem *item = [popup.menu addItemWithTitle:resource.name action:nil keyEquivalent:@""];
-        item.representedObject = resource;
-    }
-    alert.accessoryView = popup;
-    alert.window.preventsApplicationTerminationWhenModal = NO;
-    __weak typeof(self) weakSelf = self;
-    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
-        if (response != NSAlertFirstButtonReturn) {
-            [weakSelf.window close];
-            return;
-        }
-        [weakSelf loadResource:popup.selectedItem.representedObject url:url];
-        // AppKit keeps the toolbar disabled until the sheet completion returns.
-        if (weakSelf.sidebarHidden) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf.sidebarViewController focusInput];
-            });
-        }
-    }];
++ (NSDictionary *)defaultPreviewColorRepresentation {
+    return [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey][@"colors"] ?: @{};
 }
 
-- (void)loadResource:(GAFontResource *)resource url:(NSURL *)url {
+- (GAFontChoice *)fontChoiceForComparison {
+    if (!self.fontFileURL || !self.fontResource) return nil;
+    NSWindow *axes = self.variationPopover.contentViewController.view.window;
+    if ([axes.firstResponder isKindOfClass:NSTextView.class] && ![axes makeFirstResponder:nil]) return nil;
+    return [[GAFontChoice alloc] initWithURL:self.fontFileURL reference:self.fontFileReference
+        resource:self.fontResource instance:[self.fontResource instanceAtCoordinates:self.variationCoordinates]];
+}
+
+- (void)loadChoice:(GAFontChoice *)choice comparisonText:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
+    if (text.length) [self applyInputText:text append:NO];
+    self.openingGlyphHit = hit && [self.sidebarViewController.text isEqualToString:text] ? hit : nil;
+    [self loadChoice:choice usingInstance:text != nil];
+}
+
+- (void)loadChoice:(GAFontChoice *)choice usingInstance:(BOOL)useInstance {
+    GAFontResource *resource = choice.resource;
+    _fontFileURL = choice.currentURL;
+    _fontFileReference = choice.fileReference;
     [self cancelGlyphFilterRequest];
     [self clearNavigationHistory];
     [self updateNavigationButton];
     [self.variationPopover close];
     self.fontResource = resource;
-    self.variationCoordinates = resource.defaultCoordinates;
+    self.variationCoordinates = (useInstance ? choice.instance.coordinates : nil) ?: resource.defaultCoordinates;
     self.variationButton.hidden = resource.axes.count == 0;
     if (self.sidebarHidden) [self updateToolbarVariationItem];
-    [self loadDescriptor:resource.defaultDescriptor url:url preservingSelection:NO];
+    CTFontDescriptorRef descriptor = useInstance ? [choice copyDescriptor] : (CTFontDescriptorRef)CFRetain(resource.defaultDescriptor);
+    [self loadDescriptor:descriptor url:_fontFileURL preservingSelection:NO];
+    CFRelease(descriptor);
 }
 
 - (void)loadDescriptor:(CTFontDescriptorRef)descriptor
@@ -2924,36 +2874,40 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self closeGlyphPopover];
     [self cancelPendingNavigation];
     self.pendingFontInstallation = nil;
-    CTFontDescriptorRef retained = (CTFontDescriptorRef)CFRetain(descriptor);
+    id retained = (__bridge id)descriptor;
     NSUInteger request;
     @synchronized (self) { request = ++self.fontLoadGeneration; }
     GAFontDocument *source = preserve ? self.fontDocument : nil;
+    BOOL prepareGrid = !source && self.viewMode == GAViewModeAllGlyphs;
+    NSString *familyName = self.fontResource.usesFamilyName ? self.fontResource.name : nil;
     __weak typeof(self) weakSelf = self;
     // Serial construction coalesces queued slider events without delaying live previews.
     dispatch_async(self.fontQueue, ^{
         __strong typeof(weakSelf) self = weakSelf;
-        if (self == nil) { CFRelease(retained); return; }
+        if (self == nil) return;
         @synchronized (self) {
-            if (request != self.fontLoadGeneration) { CFRelease(retained); return; }
+            if (request != self.fontLoadGeneration) return;
         }
-        GAFontDocument *document = source != nil ? [source documentWithDescriptor:retained]
-            : [[GAFontDocument alloc] initWithDescriptor:retained URL:url];
-        CFRelease(retained);
+        CTFontDescriptorRef font = (__bridge CTFontDescriptorRef)retained;
+        GAFontDocument *document = source != nil ? [source documentWithDescriptor:font]
+            : [[GAFontDocument alloc] initWithDescriptor:font URL:url];
+        NSString *displayName = familyName ?: document.fullName;
+        // The grid needs the reverse mapping at installation, including before the first double-click.
+        if (prepareGrid) (void)document.glyphInventory;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (request != self.fontLoadGeneration) return;
             if (document == nil) {
-                [self showErrorWithTitle:NSLocalizedString(@"Cannot Read Font", @"Cannot Read Font")
-                                 message:NSLocalizedString(@"CoreText could not create this font.", @"Cannot create font")];
+                [self showFontOpenError:url];
                 return;
             }
             if (![self hasPendingGlyphDeletion]) {
-                [self installFontDocument:document url:url preservingSelection:preserve request:request];
+                [self installFontDocument:document displayName:displayName preservingSelection:preserve request:request];
                 return;
             }
             self.pendingFontInstallation = ^{
                 // Earlier deletions may have recorded new steps in the outgoing font.
                 if (!preserve) [weakSelf clearNavigationHistory];
-                [weakSelf installFontDocument:document url:url preservingSelection:preserve request:request];
+                [weakSelf installFontDocument:document displayName:displayName preservingSelection:preserve request:request];
             };
             [self drainGlyphOperations];
         });
@@ -2975,7 +2929,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return YES;
 }
 
-- (void)installFontDocument:(GAFontDocument *)document url:(NSURL *)url
+- (void)installFontDocument:(GAFontDocument *)document displayName:(NSString *)displayName
         preservingSelection:(BOOL)preserve request:(NSUInteger)request {
     GAGlyphVariant *selected = preserve ? self.lastSelectedVariant : nil;
     [self cancelLayoutNavigation];
@@ -2988,7 +2942,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (![document.typesettingLanguageTags containsObject:languageTag] ||
         !GAIdentifierForOpenTypeLanguage(languageTag)) languageTag = @"";
     [self setTypesettingLanguageTag:languageTag];
-    if (!preserve) self.fontFeatures = [[GAFontFeatures alloc] initWithFont:document.fontBox.font];
+    GADuplicateViewState *duplicate = preserve ? nil : self.duplicateState;
+    if (!preserve) self.fontFeatures = duplicate.features ?: [[GAFontFeatures alloc] initWithFont:document.fontBox.font];
     [self applyFontFeatureChoices];
     [self invalidateWorkerQueries];
     // Swap all model-owned state on its queue after the old batch yields.
@@ -3021,13 +2976,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (filter.length && ![tags containsObject:filter])
             filter = self.allGlyphFeatureTag;
     }
-    if (!preserve || filter || self.allGlyphFeatureTag || self.glyphFilterRequest)
+    if (duplicate) {
+        [self applyGlyphFilter:duplicate.filterTag outputs:duplicate.filterOutputs];
+        // The grid is ready before text analysis. Don't undo a later manual scroll.
+        if (duplicate.sidebarAnchor && duplicate.mode == self.viewMode && self.viewMode == GAViewModeAllGlyphs)
+            self.detailViewController.previewScrollOrigin = duplicate.previewOrigin;
+    } else if (!preserve || filter || self.allGlyphFeatureTag || self.glyphFilterRequest)
         [self filterAllGlyphsByFeature:preserve ? filter : nil recordingNavigation:NO];
-    if (!preserve && self.onFontLoaded != nil) self.onFontLoaded(document.fontURL ?: url);
-    NSString *displayName = self.fontResource.usesFamilyName ? self.fontResource.name : document.fullName;
+    if (!preserve && self.onFontLoaded) self.onFontLoaded(document.fontURL);
     self.window.title = displayName;
     self.window.subtitle = document.fontURL.lastPathComponent ?: @"";
-    [self.sidebarViewController setToolbarInputPlaceholder:displayName];
+    self.sidebarViewController.toolbarInputField.placeholderString = displayName;
     if (![self.titleFontNameField.stringValue isEqualToString:displayName]) {
         self.titleFontNameField.stringValue = displayName;
         [self.titleFontNameField invalidateIntrinsicContentSize];
@@ -3035,7 +2994,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (self.titleFontNameField.window == self.window)
             [self.window invalidateCursorRectsForView:self.titleFontNameField];
     }
-    if (!preserve) [self.sidebarViewController clearGroupsForFontChange:YES];
+    if (!preserve && !duplicate) {
+        [self.sidebarViewController clearGroupsForFontChange:YES];
+        // The font reset clears pending selections. Queue the clicked glyph
+        // afterwards so the first published list selects it directly.
+        GAGlyphLayoutRun *hit = self.openingGlyphHit;
+        self.openingGlyphHit = nil;
+        if (hit) [self.sidebarViewController selectGlyphIDsAfterNextReload:hit.glyphIDs textRange:hit.range];
+    }
     if (selected != nil) {
         GAGlyphVariant *updated = [document rebindVariant:selected content:self.sidebarViewController.selectedGlyphSourceText cancelled:nil];
         [self updateSelectedVariant:updated];
@@ -3143,7 +3109,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)canEditFromScanSnapshot {
     return self.scanSnapshotGeneration == self.workerGeneration &&
-        [self.scanSnapshot.text isEqualToString:self.inputText];
+        [self.scanSnapshot.text isEqualToString:self.sidebarViewController.text];
 }
 
 - (void)editGlyphVariant:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group insert:(BOOL)insert {
@@ -3259,6 +3225,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSString *text = attributedText.string;
 
     if (self.fontDocument == nil) {
+        // Editing during the initial font load supersedes the comparison click.
+        self.openingGlyphHit = nil;
         return;
     }
 
@@ -3287,7 +3255,19 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.historyResolutions = nil;
     [self.sidebarViewController clearGroupsForFontChange:NO];
     [self.detailViewController setVariant:nil];
-    [self.detailViewController setMultiText:@"" groups:@[]];
+    [self.detailViewController setMultiText:@"" sources:@[]];
+    [self restoreDuplicatePosition];
+}
+
+- (void)restoreDuplicatePosition {
+    GADuplicateViewState *state = self.duplicateState;
+    if (!state) return;
+    self.duplicateState = nil;
+    if (!state.sidebarAnchor || state.mode != self.viewMode) return;
+    [self.window.contentView.superview layoutSubtreeIfNeeded];
+    [self.sidebarViewController restoreScrollAnchor:state.sidebarAnchor];
+    if (self.viewMode == GAViewModeMultiCharacter)
+        self.detailViewController.previewScrollOrigin = state.previewOrigin;
 }
 
 #pragma mark - Worker (analysisQueue only)
@@ -3331,12 +3311,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
                              cancelled);
     if (!display)
         return;
-    GAScanDisplaySnapshot *snapshot = GABuildScanDisplaySnapshot(text, display, cancelled);
-    if (!snapshot || cancelled())
-        return;
-    snapshot.selections = selections;
-    snapshot.multiGroups = GAApplyDisplaySelections(snapshot.multiGroups, displaySelections, self.workerFontDocument, cancelled);
-    if (!snapshot.multiGroups) return;
+    GAScanDisplaySnapshot *snapshot = [[GAScanDisplaySnapshot alloc] initWithText:text display:display
+        selections:selections displaySelections:displaySelections cancelled:cancelled];
+    if (!snapshot || cancelled()) return;
 
     dispatch_async(dispatch_get_main_queue(), ^{
         [self applyScanSnapshot:snapshot generation:generation];
@@ -3373,7 +3350,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         }
     }
     if (!candidates.count) return NO;
-    [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+    [self.detailViewController setMultiText:snapshot.text sources:snapshot.multiSources];
     // Native readback cannot select a multi-GID sequence or a missing glyph.
     if (!hasSingleGlyphCandidate) return YES;
     GAGlyphLayoutRun *hit = [self.detailViewController singleMultiGlyphForSuffixOfRange:extent];
@@ -3387,7 +3364,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             GAGlyphOperation *operation = self.glyphOperations.firstObject;
             GAGlyphTarget *target = operation.result.inputSelection ? operation.result : operation.target;
             if (target.inputSelection && operation.selectionRevision == self.glyphSelectionRevision)
-                [self bindGlyphTarget:target source:group.textRange glyphIDs:identity.glyphIDs identity:identity automatic:NO];
+                [self bindGlyphTarget:target source:group.textRange glyphIDs:identity.glyphIDs identity:identity match:GAGlyphMatchExact];
             [self.sidebarViewController selectGlyphIdentityAfterNextReload:identity
                 textRange:group.textRange scroll:GAPendingSelectionScrollGroup];
             return YES;
@@ -3398,7 +3375,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)applyScanSnapshot:(GAScanDisplaySnapshot *)snapshot generation:(NSUInteger)generation {
     if (!self.fontDocument || generation != self.workerGeneration) return;
-    if (![snapshot.text isEqualToString:self.inputText]) {
+    if (![snapshot.text isEqualToString:self.sidebarViewController.text]) {
         GAGlyphInputEditor *editor = (GAGlyphInputEditor *)self.window.firstResponder;
         if ([editor isKindOfClass:GAGlyphInputEditor.class] && editor.hasMarkedText) {
             __weak typeof(self) weakSelf = self;
@@ -3429,7 +3406,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [gallery performSelectionChange:publishRows];
     else publishRows();
     if (!didSetMultiText)
-        [self.detailViewController setMultiText:snapshot.text groups:snapshot.multiGroups];
+        [self.detailViewController setMultiText:snapshot.text sources:snapshot.multiSources];
+    [self restoreDuplicatePosition];
     GAPendingNavigation *pending = self.pendingNavigation;
     self.pendingNavigation = nil;
     if (pending && self.glyphNavigationEnabled) {
@@ -3455,10 +3433,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Errors
 
-- (void)showErrorWithTitle:(NSString *)title message:(NSString *)message {
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = title;
-    alert.informativeText = message;
+- (void)showFontOpenError:(NSURL *)url {
+    NSAlert *alert = GAFontOpenAlert(url);
     [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
     __weak typeof(self) weakSelf = self;
     void (^dismiss)(NSModalResponse) = ^(NSModalResponse response) {

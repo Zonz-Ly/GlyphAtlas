@@ -289,7 +289,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     if (touch.type != NSTouchTypeDirect) return NO;
     _keyboardInformation = NO;
     _touchInput = YES;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    [self cancelDelayedName];
     return YES;
 }
 
@@ -417,6 +417,8 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)mouseExited:(NSEvent *)event {
     [self resumeHoverIfPointerMoved];
+    // Let the pointer enter a scrollable popover. A click outside dismisses it.
+    if (_informationController.isScrollable && self.informationPopoverShown) return;
     if (!_touchInput && !_keyboardInformation) [self closeNamePopover];
 }
 
@@ -439,11 +441,15 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     NSIndexPath *path = [self indexPathForItemAtPoint:point];
     if (!path) return;
     if ([_hoveredIndexPath isEqual:path]) return;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    [self cancelDelayedName];
     _hoveredIndexPath = path;
     if (_namePopover.isShown) [self showHoveredName];
     else [self performSelector:@selector(showHoveredName) withObject:nil afterDelay:GAGlyphGalleryHoverDelay
                       inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)cancelDelayedName {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
 }
 
 - (void)showHoveredName {
@@ -472,7 +478,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     if (!self.informationPopoverShown) _hoveredIndexPath = nil;
     _keyboardInformation = YES;
     _keyboardMouseLocation = NSEvent.mouseLocation;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    [self cancelDelayedName];
 }
 
 - (void)performSelectionChange:(void (^)(void))changes {
@@ -503,7 +509,9 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         _namePopover.contentViewController = _informationController;
         _namePopover.delegate = self;
     }
-    [_informationController setVariant:variant];
+    [_informationController setVariant:variant inWindow:self.window];
+    _namePopover.behavior = _informationController.isScrollable
+        ? NSPopoverBehaviorTransient : NSPopoverBehaviorApplicationDefined;
     _namePopover.contentSize = _informationController.preferredContentSize;
     return _namePopover;
 }
@@ -517,7 +525,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     _keyboardInformation = NO;
     _touchNamePopover = NO;
     if (!_hoveredIndexPath && !_namePopover.isShown) return;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    [self cancelDelayedName];
     _hoveredIndexPath = nil;
     if (_namePopoverClosing || !_namePopover.isShown) return;
     _namePopoverClosing = YES;
@@ -526,12 +534,16 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)popoverDidClose:(NSNotification *)notification {
+    if (!_namePopoverClosing && _informationController.isScrollable) {
+        _hoveredIndexPath = nil;
+        _keyboardInformation = _touchNamePopover = NO;
+    }
     _namePopoverClosing = NO;
     // Only a new pointer or touch request during closing can reopen it.
     // Recheck the live pointer only for pointer input, never queue a native show.
     if (!_hoveredIndexPath) return;
     if (!_touchInput) [self updateHoveredName];
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(showHoveredName) object:nil];
+    [self cancelDelayedName];
     [self showHoveredName];
 }
 
@@ -570,15 +582,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (void)scrollWheel:(NSEvent *)event {
     [(GAGlyphGalleryView *)self.documentView closeNamePopover];
-    BOOL gesture = event.phase != NSEventPhaseNone || event.momentumPhase != NSEventPhaseNone;
-    if (!gesture && GAModifiersAre(event.modifierFlags, 0) &&
-        fabs(event.scrollingDeltaY) > fabs(event.scrollingDeltaX)) {
-        NSRect proposed = self.contentView.bounds;
-        CGFloat unit = event.hasPreciseScrollingDeltas ? 1 : self.horizontalLineScroll;
-        proposed.origin.x -= event.scrollingDeltaY * unit;
-        GAScrollToProposedBounds(self, proposed);
-        return;
-    }
+    if (GAScrollHorizontallyForWheel(self, event, NO)) return;
     BOOL handled = self.onScrollWheel && self.onScrollWheel(event);
     // A zero-delta begin may already have reached NSScrollView. Finish its
     // native gesture even when the drawer consumed the vertical motion.

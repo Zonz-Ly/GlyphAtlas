@@ -29,8 +29,15 @@ static NSColor *GADefaultPreviewColor(GAPreviewColorRole role) {
     return role == GAPreviewColorBoundingBox ? shadow : background;
 }
 
+static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
+    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+        return [glyph colorWithAlphaComponent:GAAppearanceIsDark(appearance) ? dark : light];
+    }];
+}
+
 @implementation GAPreviewColors {
     NSMutableDictionary<NSNumber *, NSColor *> *_overrides;
+    NSColor *_title, *_source, *_separator;
 }
 - (instancetype)init {
     self = [super init];
@@ -51,8 +58,7 @@ static NSColor *GADefaultPreviewColor(GAPreviewColorRole role) {
 }
 - (NSDictionary<NSString *, NSData *> *)representation {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
-    [_overrides enumerateKeysAndObjectsUsingBlock:^(NSNumber *role, NSColor *color, BOOL *stop) {
-        (void)stop;
+    [_overrides enumerateKeysAndObjectsUsingBlock:^(NSNumber *role, NSColor *color, __unused BOOL *stop) {
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:color
             requiringSecureCoding:YES error:NULL];
         if (data) result[role.stringValue] = data;
@@ -72,10 +78,46 @@ static NSColor *GADefaultPreviewColor(GAPreviewColorRole role) {
 - (NSColor *)colorForRole:(GAPreviewColorRole)role {
     return _overrides[@(role)] ?: GADefaultPreviewColor(role);
 }
+// Match the system colors on the default palette. Each fraction is the
+// distance from the background to the target divided by that to the glyph.
+- (NSColor *)comparisonTitleColor {
+    if (!_title) _title = GAGlyphTint([self colorForRole:GAPreviewColorGlyph], 126.0 / 219, 107.0 / 178);
+    return _title;
+}
+- (NSColor *)comparisonSourceColor {
+    if (!_source) _source = GAGlyphTint([self colorForRole:GAPreviewColorGlyph], 65.0 / 219, 48.0 / 178);
+    return _source;
+}
+- (NSColor *)comparisonSeparatorColor {
+    if (!_separator) _separator = GAGlyphTint([self colorForRole:GAPreviewColorGlyph], 26.0 / 219, 24.0 / 178);
+    return _separator;
+}
+- (void)clearGlyphTints {
+    _title = _source = _separator = nil;
+}
 - (void)setColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
     _overrides[@(role)] = role == GAPreviewColorBoundingBox ? color : [color colorWithAlphaComponent:1.0];
+    if (role == GAPreviewColorGlyph) [self clearGlyphTints];
 }
-- (void)followSystem {
-    [_overrides removeAllObjects];
+@end
+
+@implementation GAPreviewBackgroundView
+
+- (void)setPreviewColors:(GAPreviewColors *)colors {
+    _previewColors = colors;
+    self.needsDisplay = YES;
 }
+
+- (void)drawRect:(NSRect)dirtyRect {
+    if (self.previewColors) {
+        [[self.previewColors colorForRole:GAPreviewColorBackground] setFill];
+        NSRectFill(dirtyRect);
+    }
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (self.previewColors) self.needsDisplay = YES;
+}
+
 @end

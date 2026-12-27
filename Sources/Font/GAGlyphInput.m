@@ -44,8 +44,7 @@ NSArray<GAGlyphSelectionRun *> *GAValidatedSelectionRuns(NSMutableAttributedStri
     [text enumerateAttribute:key
                      inRange:NSMakeRange(0, text.length)
                      options:0
-                  usingBlock:^(id value, NSRange range, BOOL *stop) {
-        (void)stop;
+                  usingBlock:^(id value, NSRange range, __unused BOOL *stop) {
         if (!value) return;
         GAGlyphSelection *selection = [value isKindOfClass:GAGlyphSelection.class] ? value : nil;
         NSString *source = selection.sourceText;
@@ -124,28 +123,21 @@ GAGlyphSelection *GAReuseUnchangedGlyphSelection(GAGlyphSelection *selection,
 /// The caller must provide a variable to receive the optional selection.
 NSString *GAActivationPayloadForVariant(GAGlyphVariant *variant, NSString *sourceText,
     GAGlyphSelection **outSelection) {
+    *outSelection = nil;
     NSArray<NSNumber *> *scalars = variant.unicodeScalars;
     // A combining mark can share its GID with a spacing accent.
     uint32_t scalar;
     if (variant.isBase && !variant.isLigature && variant.glyphIDs.count == 1 && sourceText.length &&
         GAUnicodeScalarRangeAtIndex(sourceText, 0, &scalar).length == sourceText.length &&
-        [NSCharacterSet.nonBaseCharacterSet longCharacterIsMember:scalar] && [scalars containsObject:@(scalar)]) {
-        *outSelection = nil;
+        [NSCharacterSet.nonBaseCharacterSet longCharacterIsMember:scalar] && [scalars containsObject:@(scalar)])
         return sourceText;
-    }
     if (variant.glyphIDs.count == 1 && scalars.count > 0) {
         NSString *replacement =
             GAStringFromUnicodeScalars(@[GAInputScalarForGlyph(scalars)]);
-        if (replacement.length == 0) {
-            return nil;
-        }
-        *outSelection = nil;
-        return replacement;
+        return replacement.length ? replacement : nil;
     }
-    if (variant.glyphIDs.count == 0) {
-        *outSelection = nil;
-        return @""; // A multiple-substitution deletion removes its source.
-    }
+    // A multiple-substitution deletion removes its source.
+    if (variant.glyphIDs.count == 0) return @"";
     *outSelection = GAGlyphSelectionForVariant(variant, sourceText);
     return sourceText;
 }

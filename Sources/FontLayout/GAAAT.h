@@ -4,7 +4,7 @@
 
 namespace ga::layout {
 // Apple lookup tables are also shared by kerx and legacy class mappings.
-std::optional<uint64_t> aatLookup(View table, Glyph glyph);
+std::optional<uint64_t> aatLookup(const View &table, Glyph glyph);
 struct AATSelector {
     unsigned type = 0, setting = 0;
     friend bool operator==(AATSelector a, AATSelector b) {
@@ -19,6 +19,10 @@ class AAT {
         View data;
         std::shared_ptr<const AATMachine> program;
         size_t index;
+        // Runs in both directions, or only in the one its vertical bit names.
+        bool runs(bool vertical) const {
+            return (coverage & 0x20000000) || bool(coverage & 0x80000000) == vertical;
+        }
     };
     struct Feature {
         AATSelector selector;
@@ -36,6 +40,8 @@ class AAT {
     std::vector<const Subtable *> schedule(std::optional<AATSelector> selector, bool vertical,
                                            bool verticalOnly,
                                            const std::vector<AATSelector> &overrides) const;
+    // The compiled state machine, or a checked byte reader for one that could not be compiled.
+    std::shared_ptr<const AATMachine> machine(const Subtable &subtable, bool repeated = false) const;
 
   public:
     explicit AAT(View table = {}, bool extended = true);
@@ -56,9 +62,8 @@ class AAT {
     std::string name() const {
         return extended_ ? "morx" : "mort";
     }
-    void substitute(Buffer &buffer, std::optional<AATSelector> selector = {}, bool rtl = false,
-                    bool vertical = false, Trace *trace = nullptr,
-                    bool verticalSubstitutionsOnly = false,
+    void substitute(Buffer &buffer, std::optional<AATSelector> selector, bool rtl, bool vertical,
+                    Trace *trace, bool verticalSubstitutionsOnly,
                     const std::vector<AATSelector> &overrides = {},
                     const Cancellation *cancellation = nullptr) const;
 };

@@ -29,12 +29,6 @@ FOUNDATION_EXPORT NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphIDs);
 @property (nonatomic, readonly) CTFontRef font;
 @end
 
-/// Minimal glyph inventory used by the all-glyphs grid.
-@interface GAAllGlyphEntry : NSObject
-@property (nonatomic, copy) NSNumber *glyphID;
-@property (nonatomic, copy) NSArray<NSNumber *> *unicodeScalars;
-@end
-
 /// Immutable candidate identity; positions and mutable labels are not part of it.
 @interface GAGlyphIdentity : NSObject <NSCopying, GAGlyphIdentityFields>
 @property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
@@ -66,6 +60,9 @@ typedef struct {
 /// missing entries as CGPointZero.
 @property (nonatomic, copy) NSArray<NSValue *> *positions;
 @property (nonatomic) GASequenceMetrics sequenceMetrics;
+/// Original positioning context. Merged glyph selections can change the
+/// source range without changing which text positioned the first match.
+@property (nonatomic, copy, nullable) NSString *positioningText;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *featureSources;
 - (void)addFeatureSources:(NSArray<NSString *> *)sources;
 @property (nonatomic, getter=isBase) BOOL base;

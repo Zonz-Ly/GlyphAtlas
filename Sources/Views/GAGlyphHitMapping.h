@@ -13,8 +13,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Mutates fresh display-space runs into source-space runs. Preserves native
 /// glyph order, atomic sources and exact .notdef component boundaries.
+/// A nil or empty map means that display and source UTF-16 offsets coincide.
 FOUNDATION_EXPORT NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
-    NSArray<GAGlyphLayoutRun *> *hits, NSArray<NSNumber *> *sourceIndices,
+    NSArray<GAGlyphLayoutRun *> *hits, NSArray<NSNumber *> * _Nullable sourceIndices,
     NSArray<NSValue *> *atomicRanges, NSString *sourceText);
+
+/// Source-mapped hits are disjoint and in logical order.
+FOUNDATION_EXPORT NSRange GAGlyphHitIndexes(NSArray<GAGlyphLayoutRun *> *hits, NSRange source);
+FOUNDATION_EXPORT GAGlyphLayoutRun * _Nullable GAUniqueGlyphHit(
+    NSArray<GAGlyphLayoutRun *> *hits, NSRange source);
 
 NS_ASSUME_NONNULL_END

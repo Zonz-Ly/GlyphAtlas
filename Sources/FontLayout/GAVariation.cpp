@@ -18,9 +18,9 @@ std::vector<double> normalizeCoordinates(View fvar, View avar,
         if (minimum > def || def > maximum || !std::isfinite(value))
             throw InvalidTable("invalid variation axis coordinates");
         value = std::clamp(value, minimum, maximum);
-        double norm = value < def ? (def == minimum ? 0 : (value - def) / (def - minimum))
-                                  : (maximum == def ? 0 : (value - def) / (maximum - def));
-        result.push_back(norm);
+        result.push_back(value < def      ? (value - def) / (def - minimum)
+                         : maximum == def ? 0
+                                          : (value - def) / (maximum - def));
     }
     if (avar) {
         // Later major versions can add normalization stages. Do not expose an
@@ -68,8 +68,9 @@ double variationDelta(View store, unsigned outer, unsigned inner,
     if (wordCount > regions)
         throw InvalidTable("variation word count exceeds regions");
     data.array(6, regions, 2);
-    size_t stride = longWords ? size_t(wordCount) * 4 + (regions - wordCount) * 2
-                              : size_t(wordCount) * 2 + regions - wordCount;
+    // A row holds the wide deltas first, each twice as long as the narrow ones after them.
+    const unsigned narrow = longWords ? 2 : 1;
+    size_t stride = size_t(wordCount + regions) * narrow;
     size_t row = 6 + size_t(regions) * 2 + size_t(inner) * stride;
     data.require(row, stride);
     View list = store.offset32(2);
@@ -93,26 +94,11 @@ double variationDelta(View store, unsigned outer, unsigned inner,
             }
             if (value == peak)
                 continue;
-            if (value < peak)
-                scalar *= peak == start ? 1 : (value - start) / (peak - start);
-            else
-                scalar *= end == peak ? 1 : (end - value) / (end - peak);
+            scalar *= value < peak ? (value - start) / (peak - start) : (end - value) / (end - peak);
         }
-        int32_t delta;
-        if (longWords) {
-            if (i < wordCount) {
-                delta = data.s32(row);
-                row += 4;
-            } else {
-                delta = data.s16(row);
-                row += 2;
-            }
-        } else if (i < wordCount) {
-            delta = data.s16(row);
-            row += 2;
-        } else
-            delta = int8_t(data.u8(row++));
-        result += scalar * delta;
+        const unsigned width = i < wordCount ? narrow * 2 : narrow;
+        result += scalar * (width == 4 ? data.s32(row) : width == 2 ? data.s16(row) : int8_t(data.u8(row)));
+        row += width;
     }
     return result;
 }

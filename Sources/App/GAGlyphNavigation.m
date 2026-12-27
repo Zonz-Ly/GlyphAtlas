@@ -74,8 +74,6 @@ static BOOL GAPairedGlyphViews(GAGlyphNavigationStep *first, GAGlyphNavigationSt
     NSMutableArray<GAGlyphNavigationStep *> *_backSteps;
     NSMutableArray<GAGlyphNavigationStep *> *_forwardSteps;
 }
-@synthesize backSteps = _backSteps;
-@synthesize forwardSteps = _forwardSteps;
 
 - (instancetype)init {
     self = [super init];

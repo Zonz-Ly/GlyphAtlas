@@ -1,17 +1,24 @@
-#import <AppKit/AppKit.h>
+#import "GAInputSidebarController.h"
 #import "Font/GAFontEngine.h"
 #import "Font/GAGlyphInput.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class GAGlyphChoicesController, GAGlyphGalleryView, GAGlyphListRow;
+@class GAGlyphChoicesController, GAGlyphGalleryView, GAGlyphListRow, GAGlyphInputEditor;
+
+/// Automatic selection can cross sources without a row, such as line breaks.
+typedef NS_ENUM(NSInteger, GAGlyphMatch) {
+    GAGlyphMatchExact,
+    GAGlyphMatchAutomatic,
+    GAGlyphMatchForward,
+};
 
 typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
     GAPendingSelectionScrollGroup,
     GAPendingSelectionScrollSelectedToTopIfNeeded,
 };
 
-@interface GASidebarViewController : NSViewController <NSUserInterfaceValidations>
+@interface GASidebarViewController : GAInputSidebarController <NSUserInterfaceValidations>
 
 #pragma mark - Callbacks
 
@@ -31,7 +38,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 /// A native/direct selection proceeds immediately. `changed` controls history recording.
 @property (nonatomic, copy, nullable) void (^onWillSelectGlyph)(BOOL changed);
-@property (nonatomic, copy, nullable) void (^onDeleteRequested)(GACharacterGroup * _Nullable, GAGlyphVariant * _Nullable);
+@property (nonatomic, copy, nullable) void (^onDeleteRequested)(GACharacterGroup * _Nullable, GAGlyphVariant * _Nullable, NSEvent *event);
 @property (nonatomic, copy, nullable) void (^onSelectedGlyphActivationRequested)(BOOL insert);
 
 #pragma mark - Input state
@@ -44,9 +51,15 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Validation needs the model string and glyph selections only.
 @property (nonatomic, readonly) NSMutableAttributedString *attributedTextForAnalysis;
 
+/// Seed a new window without copying navigation IDs or registering an edit.
+- (void)seedInputFromSidebar:(GASidebarViewController *)source;
+- (NSDictionary *)captureScrollAnchor;
+- (void)restoreScrollAnchor:(NSDictionary *)anchor;
+
 /// Selected range in the field editor, or NSNotFound when the field is not
 /// being edited.
 @property (nonatomic, readonly) NSRange inputSelectionRange;
+@property (nonatomic, strong, readonly) GAGlyphInputEditor *inputEditor;
 
 /// Whether the sidebar input's field editor is its window's first responder.
 @property (nonatomic, readonly, getter=isInputFocused) BOOL inputFocused;
@@ -76,6 +89,9 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 - (void)cancelPendingGlyphSelection;
 
+/// Match the glyphs within their source group, or pass nil to clear the request.
+- (void)selectGlyphIDsAfterNextReload:(nullable NSArray<NSNumber *> *)glyphIDs textRange:(NSRange)range;
+
 /// Explicit selection with a scroll policy. `Group` keeps the existing
 /// group-centering rules; `SelectedToTopIfNeeded` scrolls only when the
 /// selected row is completely outside the visible area, aligning it to the top.
@@ -90,9 +106,8 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (BOOL)commitGlyphInput:(NSAttributedString *)attributedText
           replacingRange:(NSRange)range actionName:(NSString *)actionName;
 
-/// Replaces the whole input through its native editor, retaining native undo
-/// and the existing plain-text/newline conversion.
-- (void)replaceInputText:(NSString *)text;
+/// Replace the whole input or append at its end as one native edit.
+- (void)applyInputText:(NSString *)text append:(BOOL)append;
 
 /// Appends text with an optional selection run, prepares the requested glyph
 /// selection and requests analysis without changing focus. Returns NO for an
@@ -133,19 +148,21 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Copy the selected glyph's encoding through the shared selection owner.
 - (void)copy:(nullable id)sender;
 
-/// Handles unmodified Backspace outside text editing, deleting the selected
+/// Handles Backspace and Forward Delete outside text editing, deleting the selected
 /// row's surviving source through the retained editor without taking focus.
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
 
 /// Direct navigation over the currently displayed list.
 - (void)navigateGlyphForward:(BOOL)forward byGroup:(BOOL)group toEdge:(BOOL)edge;
-- (void)deleteGlyphSourceRange:(NSRange)range;
+/// Returns the successor in the edited text, even if the visible selection moved.
+- (NSRange)deleteGlyphSourceRange:(NSRange)range forward:(BOOL)forward;
 /// Reads selection metadata without selecting, scrolling or publishing a row.
 /// Automatic requests use the existing post-input exact/base and nearest-source rules.
 - (nullable GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
-    identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range automatic:(BOOL)automatic;
+    identity:(nullable GAGlyphIdentity *)identity range:(NSRange)range match:(GAGlyphMatch)match;
 /// The edit result is already in current input coordinates.
 @property (nonatomic, readonly) NSRange pendingGlyphSelectionRange;
+@property (nonatomic, readonly) GAGlyphMatch pendingSelectionMatch;
 @property (nonatomic, copy, readonly, nullable) NSArray<NSNumber *> *pendingSelectionGlyphIDs;
 @property (nonatomic, copy, readonly, nullable) GAGlyphIdentity *pendingSelectionIdentity;
 /// Only automatic input selections and replay can precede the next command.
@@ -181,20 +198,10 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 @property (nonatomic, strong, readonly, nullable) GAGlyphGalleryView *galleryCollectionView;
 
 /// Created when first selected for use directly in the toolbar item.
-@property (nonatomic, strong, readonly, nullable) NSTextField *toolbarInputField;
+@property (nonatomic, strong, readonly, nullable) GAGlyphInputField *toolbarInputField;
 
 /// Selects the toolbar input, or the sidebar input when NO.
 - (void)useInputInToolbar:(BOOL)toolbar;
-
-/// Shown only while the toolbar input is empty; never becomes query text.
-- (void)setToolbarInputPlaceholder:(NSString *)placeholder;
-
-/// Prepares the input's window-relative constraints after attaching the sidebar.
-- (void)prepareInputLayout;
-
-- (void)setSidebarContentTopPinned:(BOOL)pinned;
-
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
 
 - (void)setGlyphListDimmed:(BOOL)dimmed;
 

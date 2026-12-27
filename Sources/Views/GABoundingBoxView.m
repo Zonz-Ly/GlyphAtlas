@@ -186,9 +186,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 }
 
 - (BOOL)magnificationHitsCanvasAtWindowPoint:(NSPoint)point {
-    NSView *parent = self.superview;
-    NSPoint local = [parent convertPoint:point fromView:nil];
-    return [parent hitTest:[parent convertPoint:local toView:parent.superview]] == self;
+    return GAHitTestAtWindowPoint(self.superview, point) == self;
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {

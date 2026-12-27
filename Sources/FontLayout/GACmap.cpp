@@ -39,7 +39,7 @@ Cmap::Cmap(View table) {
     std::stable_sort(subtables_.begin(), subtables_.end(),
                      [](const Subtable &a, const Subtable &b) { return a.rank > b.rank; });
 }
-static Glyph nominalAt(View data, uint32_t scalar) try {
+static Glyph nominalAt(const View &data, uint32_t scalar) try {
     unsigned format = data.u16(0);
     if (format == 0)
         return scalar < 256 ? data.u8(6 + scalar) : 0;
@@ -63,21 +63,14 @@ static Glyph nominalAt(View data, uint32_t scalar) try {
             return 0;
         unsigned count = data.u16(6) / 2;
         data.array(14, count, 2);
-        size_t lo = 0, hi = count;
-        while (lo < hi) {
-            size_t mid = (lo + hi) / 2;
-            if (data.u16(14 + mid * 2) < scalar)
-                lo = mid + 1;
-            else
-                hi = mid;
-        }
-        if (lo == count)
+        const size_t segment = lowerBound(count, scalar, [&](size_t i) { return data.u16(14 + i * 2); });
+        if (segment == count)
             return 0;
-        unsigned first = data.u16(16 + count * 2 + lo * 2);
+        unsigned first = data.u16(16 + count * 2 + segment * 2);
         if (scalar < first)
             return 0;
-        int delta = data.s16(16 + count * 4 + lo * 2);
-        size_t offsetAt = 16 + count * 6 + lo * 2;
+        int delta = data.s16(16 + count * 4 + segment * 2);
+        size_t offsetAt = 16 + count * 6 + segment * 2;
         unsigned offset = data.u16(offsetAt);
         if (!offset)
             return Glyph(scalar + delta);
@@ -158,31 +151,17 @@ std::optional<Glyph> Cmap::variation(uint32_t scalar, uint32_t selector) const t
     if (!variation_)
         return {};
     unsigned count = variation_.u32(6);
-    size_t lo = 0, hi = count;
-    while (lo < hi) {
-        size_t m = (lo + hi) / 2;
-        if (variation_.u24(10 + m * 11) < selector)
-            lo = m + 1;
-        else
-            hi = m;
-    }
-    if (lo == count || variation_.u24(10 + lo * 11) != selector)
+    const size_t record = lowerBound(count, selector, [&](size_t i) { return variation_.u24(10 + i * 11); });
+    size_t p = 10 + record * 11;
+    if (record == count || variation_.u24(p) != selector)
         return {};
-    size_t p = 10 + lo * 11;
     try {
         if (View mappings = variation_.offset32(p + 7)) {
             unsigned n = mappings.u32(0);
             mappings.array(4, n, 5);
-            size_t a = 0, b = n;
-            while (a < b) {
-                size_t m = (a + b) / 2;
-                if (mappings.u24(4 + m * 5) < scalar)
-                    a = m + 1;
-                else
-                    b = m;
-            }
-            if (a < n && mappings.u24(4 + a * 5) == scalar)
-                return mappings.u16(7 + a * 5);
+            const size_t found = lowerBound(n, scalar, [&](size_t i) { return mappings.u24(4 + i * 5); });
+            if (found < n && mappings.u24(4 + found * 5) == scalar)
+                return mappings.u16(7 + found * 5);
         }
     } catch (const InvalidTable &) {
         // Default mappings for this selector are stored separately.

@@ -2,15 +2,36 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Resolve AppKit key bindings, normalizing equivalent preview scroll commands.
+FOUNDATION_EXPORT SEL _Nullable GAPreviewCommandForEvent(NSEvent *event);
+
+/// Translate plain vertical wheels only. Leave gestures and momentum to AppKit.
+FOUNDATION_EXPORT BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL rightToLeft);
+
+/// Space taken from the clip by a legacy scroller, separate from toolbar insets.
+FOUNDATION_EXPORT NSEdgeInsets GAPreviewScrollerInsets(NSScrollView *scrollView);
+
 NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect proposed) {
     NSClipView *clip = scrollView.contentView;
     [clip scrollToPoint:[clip constrainBoundsRect:proposed].origin];
     [scrollView reflectScrolledClipView:clip];
 }
 
+/// Keep the toolbar clear when its separator is hidden.
+FOUNDATION_EXPORT void GASetToolbarSeparatorStyle(NSWindow * _Nullable window, NSTitlebarSeparatorStyle style);
+
 /// Range of allowed clip view origins, including content insets.
 FOUNDATION_EXPORT NSRect GAScrollPositionLimits(NSScrollView *scrollView);
-FOUNDATION_EXPORT void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom);
+
+/// Compare against the constrained top edge, ignoring elastic overscroll.
+FOUNDATION_EXPORT BOOL GAScrolledPastTop(NSScrollView *scrollView);
+
+/// The first row is at the top. The first column of vertical text is on the right.
+FOUNDATION_EXPORT void GAScrollToReadingEdge(NSScrollView *scrollView, BOOL verticalWriting, BOOL end);
+
+NS_INLINE void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom) {
+    GAScrollToReadingEdge(scrollView, NO, bottom);
+}
 
 /// Applies a geometry change while preserving both scrollbar positions.
 /// A missing scroll view or an axis without a scroll range is treated as centered.

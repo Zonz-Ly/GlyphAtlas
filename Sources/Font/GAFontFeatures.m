@@ -28,6 +28,14 @@ static BOOL GASelectorDefault(NSDictionary *selector) {
     NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, NSNumber *> *> *_choices;
 }
 
+- (instancetype)copyWithZone:(NSZone *)zone {
+    GAFontFeatures *copy = [[GAFontFeatures allocWithZone:zone] init];
+    copy->_groups = _groups;
+    copy->_choices = [NSMutableDictionary dictionary];
+    for (NSString *key in _choices) copy->_choices[key] = _choices[key].mutableCopy;
+    return copy;
+}
+
 - (instancetype)initWithFont:(CTFontRef)font {
     self = [super init];
     if (!self) return nil;

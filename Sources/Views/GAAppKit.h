@@ -1,11 +1,47 @@
 #import <AppKit/AppKit.h>
 
+static const CGFloat GAMinimumPreviewDimension = 300;
+
+/// One native segment with a press-and-hold menu.
+NS_INLINE NSSegmentedControl *GAToolbarMenuButton(NSImage *image, NSMenu *menu, id target, SEL action,
+                                                BOOL sidebarHidden) {
+    NSSegmentedControl *button = [NSSegmentedControl segmentedControlWithImages:@[image]
+        trackingMode:NSSegmentSwitchTrackingMomentary target:target action:action];
+    if (!@available(macOS 26.0, *)) {
+        button.segmentStyle = NSSegmentStyleSeparated;
+        if (sidebarHidden) [button setWidth:20 forSegment:0];
+    }
+    button.accessibilityLabel = image.accessibilityDescription;
+    [button setMenu:menu forSegment:0];
+    [button setShowsMenuIndicator:NO forSegment:0];
+    return button;
+}
+
+NS_INLINE NSAlert *GAFontOpenAlert(NSURL *url) {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = NSLocalizedString(@"Cannot Open Font", @"Open a single font");
+    alert.informativeText = url.lastPathComponent;
+    return alert;
+}
+
+/// AppKit hitTest: takes a point in the superview, or in window coordinates at the root.
+NS_INLINE NSView *GAHitTestAtWindowPoint(NSView *view, NSPoint point) {
+    NSView *parent = view.superview;
+    return [view hitTest:parent ? [parent convertPoint:point fromView:nil] : point];
+}
+
 /// Views that handle primary activation and its navigation cleanup themselves.
 @protocol GAPrimaryClickOwner <NSObject>
 @end
 
 NS_INLINE BOOL GAViewOwnsPrimaryClick(NSView *view) {
     return [view conformsToProtocol:@protocol(GAPrimaryClickOwner)];
+}
+
+static NSPasteboardType const GAComparisonDragType = @"com.zonz.GlyphAtlas.comparison-row";
+
+NS_INLINE BOOL GAIsLocalComparisonDrag(id<NSDraggingInfo> info) {
+    return info.draggingSource && [info.draggingPasteboard.types containsObject:GAComparisonDragType];
 }
 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
@@ -63,6 +99,11 @@ typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
 @end
 #endif
 
+enum {
+    GADeleteKeyCode = 51,
+    GAForwardDeleteKeyCode = 117,
+};
+
 /// YES when the shortcut modifiers in `modifiers` are exactly `expected`.
 /// Caps Lock, the function key, the numeric keypad, Help, and device-dependent
 /// bits do not count.
@@ -72,6 +113,10 @@ NS_INLINE BOOL GAModifiersAre(NSEventModifierFlags modifiers,
         NSEventModifierFlagCommand | NSEventModifierFlagShift |
         NSEventModifierFlagOption | NSEventModifierFlagControl;
     return (modifiers & mask) == expected;
+}
+
+NS_INLINE NSControlStateValue GACheckmark(BOOL selected) {
+    return selected ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 /// Mouse-down events that open a contextual menu.
@@ -84,6 +129,12 @@ typedef NS_ENUM(NSInteger, GAViewMode) {
     GAViewModeAllGlyphs = 0,
     GAViewModeMultiCharacter = 1,
     GAViewModeSingleGlyph = 2
+};
+
+typedef NS_ENUM(NSInteger, GAZoomTarget) {
+    GAZoomPreview,
+    GAZoomBoundingBox,
+    GAZoomLeading,
 };
 
 /// TextKit-only controls are unavailable in the two glyph views.
@@ -115,4 +166,9 @@ NS_INLINE void GASetViewModeMenuItemImage(NSMenuItem *item, GAViewMode mode) {
 /// Tahoe layout adjustments must not change the UI on earlier or later systems.
 NS_INLINE BOOL GAUsesMacOS26Layout(void) {
     return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26;
+}
+
+/// Tahoe extends the detail pane under the sidebar. Only its background belongs there.
+NS_INLINE NSLayoutXAxisAnchor *GAPreviewLeadingAnchor(NSView *pane) {
+    return GAUsesMacOS26Layout() ? pane.safeAreaLayoutGuide.leadingAnchor : pane.leadingAnchor;
 }

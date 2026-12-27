@@ -1,0 +1,40 @@
+#import "GAInput.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+static const CGFloat GAMinimumSidebarWidth = 200, GAMaximumSidebarWidth = 1000;
+
+NS_INLINE CGFloat GAClampedSidebarWidth(CGFloat width) {
+    return MIN(GAMaximumSidebarWidth, MAX(GAMinimumSidebarWidth, width));
+}
+
+FOUNDATION_EXPORT NSToolbar *GAInputToolbar(NSString *identifier, id<NSToolbarDelegate> delegate);
+FOUNDATION_EXPORT NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifier identifier);
+FOUNDATION_EXPORT void GAReplaceToolbarItems(NSToolbar *toolbar, NSArray<NSToolbarItemIdentifier> *identifiers);
+FOUNDATION_EXPORT NSWindowToolbarStyle GAInputToolbarStyle(BOOL sidebarHidden);
+FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _Nullable field);
+
+/// Single-selection views route Select All to their window's text input.
+@interface GAInputSidebarTable : NSTableView
+@end
+@interface GAInputPreviewList : NSCollectionView
+@end
+
+/// Shared sidebar chrome. Subclasses supply the table contents and input delegate.
+@interface GAInputSidebarController : NSViewController <NSTableViewDataSource, NSTableViewDelegate>
+@property (nonatomic, readonly) GASearchField *sidebarInputField;
+@property (nonatomic, readonly) NSTableView *tableView;
+@property (nonatomic, readonly) NSScrollView *scrollView;
+- (void)installTable:(NSTableView *)table inputDelegate:(id<NSSearchFieldDelegate>)delegate;
+- (void)prepareInputLayout;
+- (void)setSidebarContentTopPinned:(BOOL)pinned;
+- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
+@end
+
+FOUNDATION_EXPORT NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar,
+                                                             NSViewController *detail, BOOL hidden, CGFloat width);
+FOUNDATION_EXPORT void GALayoutOpeningSidebar(NSSplitViewController *split, CGFloat width);
+FOUNDATION_EXPORT void GAUpdateSidebarInsets(NSSplitViewController *split, BOOL hidden);
+FOUNDATION_EXPORT void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden,
+                                              dispatch_block_t completion);
+NS_ASSUME_NONNULL_END

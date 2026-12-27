@@ -6,9 +6,6 @@
 
 namespace ga::layout {
 namespace {
-struct Frame {
-    std::vector<size_t> input;
-};
 struct Applied {
     bool matched = false;
     size_t next = 0;
@@ -34,6 +31,8 @@ struct Decisions {
     }
 };
 
+// A ligature or contextual rule can apply in more than one way.
+bool mayBranch(const Subtable &sub) { return sub.type >= 4 && sub.type <= 6; }
 bool startsOn(const Subtable &sub, Glyph glyph) {
     return sub.type <= 3 ? sub.coverage.contains(glyph) : sub.starts.count(glyph) != 0;
 }
@@ -44,7 +43,7 @@ bool startsRule(const Lookup &lookup, Glyph glyph, bool *branches = nullptr) {
         if (!startsOn(sub, glyph))
             continue;
         starts = true;
-        if (branches && sub.type >= 4 && sub.type <= 6) *branches = true;
+        if (branches && mayBranch(sub)) *branches = true;
     }
     return starts;
 }
@@ -103,33 +102,31 @@ class Substitution {
     Decisions *decisions_;
     Budget &budget_;
     Tag activeFeature_ = 0;
-    std::vector<Frame *> frames_;
+    std::vector<std::vector<size_t> *> matches_; // the items of every open contextual rule
     std::vector<std::tuple<unsigned, uint64_t, Glyph>> active_;
     uint64_t nextIdentity_;
     // While runStep follows a reach: receives the source range the rule matched at a position read.
     Span *scope_ = nullptr;
-    Span *matchScope() const { return frames_.empty() ? scope_ : nullptr; }
+    Span *matchScope() const { return matches_.empty() ? scope_ : nullptr; }
 
+    void record(const SubstitutionBuffer &before, const LookupStep &step) {
+        before.recordChanges(buffer_, *trace_, featureLabel(step.feature, step.value));
+    }
+    // Puts `inserted` in the place of one item.
     void splice(size_t at, Buffer inserted) {
-        constexpr size_t removed = 1;
-        if (at > buffer_.size() || removed > buffer_.size() - at)
-            throw InvalidTable("substitution range outside buffer");
-        budget_.growth(buffer_.size() - removed + inserted.size());
-        for (auto *frame : frames_) {
+        budget_.growth(buffer_.size() - 1 + inserted.size());
+        for (auto *positions : matches_) {
             std::vector<size_t> adjusted;
-            bool replaced = false;
-            for (size_t pos : frame->input) {
+            for (size_t pos : *positions) {
                 if (pos < at)
                     adjusted.push_back(pos);
-                else if (pos >= at + removed)
-                    adjusted.push_back(pos - removed + inserted.size());
-                else if (!replaced) {
+                else if (pos > at)
+                    adjusted.push_back(pos - 1 + inserted.size());
+                else
                     for (size_t j = 0; j < inserted.size(); j++)
                         adjusted.push_back(at + j);
-                    replaced = true;
-                }
             }
-            frame->input = std::move(adjusted);
+            *positions = std::move(adjusted);
         }
         buffer_.replace(at, std::move(inserted));
     }
@@ -138,17 +135,15 @@ class Substitution {
         auto input = match(pattern, buffer_, at, gdef_, lookup, matchScope());
         if (!input)
             return {};
-        Frame frame{*input};
-        frames_.push_back(&frame);
+        matches_.push_back(&*input);
         for (auto action : pattern.actions)
-            if (action.sequence < frame.input.size())
-                apply(action.lookup, frame.input[action.sequence], step.value);
-        size_t next = frame.input.empty() ? at : frame.input.back() + 1;
-        frames_.pop_back();
-        return {true, next};
+            if (action.sequence < input->size())
+                apply(action.lookup, (*input)[action.sequence], step.value);
+        matches_.pop_back();
+        return {true, input->empty() ? at : input->back() + 1};
     }
     std::optional<std::vector<size_t>> matchLigature(const Pattern &pattern, const Lookup &lookup,
-                                                     size_t at, Span *scope = nullptr) {
+                                                     size_t at, Span *scope) {
         auto positions = match(pattern, buffer_, at, gdef_, lookup, scope);
         if (!positions)
             return {};
@@ -184,26 +179,21 @@ class Substitution {
         auto positions = matchLigature(pattern, lookup, at, matchScope());
         if (!positions)
             return {};
-        unsigned firstClass = gdef_.glyphClasses.get(buffer_[at].glyph);
-        bool baseLigature = firstClass == 1, markLigature = firstClass == 3;
-        for (size_t i = 1; i < positions->size(); ++i)
-            if (gdef_.glyphClasses.get(buffer_[(*positions)[i]].glyph) != 3) {
-                baseLigature = markLigature = false;
-                break;
-            }
-        Item ligature = buffer_[at];
-        Span merged = buffer_[positions->front()].source;
+        Span merged = buffer_[at].source;
         for (size_t pos : *positions)
             merged = unite(merged, buffer_[pos].source);
-        if (baseLigature || markLigature) {
-            // Consuming marks keeps the first base or mark's existing meaning;
-            // those marks do not introduce new base components or an owner.
-            ligature.glyph = pattern.replacement.front();
-            ligature.source = merged;
+        Item ligature = buffer_[at];
+        ligature.glyph = pattern.replacement;
+        ligature.source = merged;
+        // Consuming marks keeps the first base or mark's existing meaning;
+        // those marks do not introduce new base components or an owner.
+        const unsigned firstClass = gdef_.glyphClasses.get(buffer_[at].glyph);
+        if ((firstClass == 1 || firstClass == 3) &&
+            std::all_of(positions->begin() + 1, positions->end(), [&](size_t pos) {
+                return gdef_.glyphClasses.get(buffer_[pos].glyph) == 3;
+            }))
             return replaceWithLigature(*positions, at, ligature);
-        }
         ligature.ligatureIdentity = nextIdentity_++;
-        ligature.glyph = pattern.replacement.front();
         ligature.components.clear();
         struct ConsumedLigature {
             unsigned componentStart;
@@ -227,7 +217,6 @@ class Substitution {
                 ligature.components.insert(ligature.components.end(), component.components.begin(),
                                            component.components.end());
         }
-        ligature.source = merged;
         // match() returns component positions in increasing buffer order.
         size_t componentIndex = 0;
         unsigned componentStart = 0, componentEnd = 0;
@@ -302,8 +291,6 @@ class Substitution {
     Applied subtable(const Subtable &sub, const Lookup &lookup, size_t at, const LookupStep &step,
                      std::optional<unsigned> onlyPattern = {}) {
         budget_.step();
-        if (at >= buffer_.size())
-            return {};
         if (sub.type <= 3) {
             int ci = sub.coverage.index(buffer_[at].glyph);
             if (ci < 0)
@@ -366,25 +353,15 @@ class Substitution {
         active_.push_back(key);
         LookupStep step{index, value, activeFeature_, true};
         Applied result;
-        if (decisions_) {
+        if (decisions_ || (trace_ && trace_->provenance)) {
             auto choices = rules(step, at);
             if (!choices.empty()) {
-                const auto &rule = choices[decisions_->choose(choices.size())];
-                SubstitutionBuffer before = trace_ ? buffer_ : SubstitutionBuffer{};
+                const auto &rule = choices[decisions_ ? decisions_->choose(choices.size()) : 0];
+                // For provenance, the actions of a contextual rule record their own input and output.
+                const bool records = decisions_ || (rule.subtable->type != 5 && rule.subtable->type != 6);
+                SubstitutionBuffer before = records ? buffer_ : SubstitutionBuffer{};
                 result = subtable(*rule.subtable, lookup, at, step, rule.pattern);
-                if (trace_) {
-                    before.recordChanges(buffer_, *trace_, featureLabel(step.feature, step.value));
-                }
-            }
-        } else if (trace_ && trace_->provenance) {
-            auto choices = rules(step, at);
-            if (!choices.empty()) {
-                const auto &rule = choices.front();
-                bool nested = rule.subtable->type == 5 || rule.subtable->type == 6;
-                SubstitutionBuffer before = nested ? SubstitutionBuffer{} : buffer_;
-                result = subtable(*rule.subtable, lookup, at, step, rule.pattern);
-                // Nested actions record their own actual input/output.
-                if (!nested) before.recordChanges(buffer_, *trace_, featureLabel(step.feature, step.value));
+                if (records) record(before, step);
             }
         } else if (auto choices = coverage ? coverage->candidates(buffer_[at].glyph) : nullptr) {
             for (const auto *sub : *choices) {
@@ -443,9 +420,7 @@ class Substitution {
         active_.push_back({step.lookup, buffer_[at].identity, buffer_[at].glyph});
         SubstitutionBuffer before = buffer_;
         subtable(*rule.subtable, lookups_[step.lookup], at, step, rule.pattern);
-        if (trace_) {
-            before.recordChanges(buffer_, *trace_, featureLabel(step.feature, step.value));
-        }
+        record(before, step);
         active_.pop_back();
     }
     // With a reach, a matched rule joins it when what the rule read touches it: the reach then
@@ -454,7 +429,8 @@ class Substitution {
         activeFeature_ = step.feature;
         bool matched = false;
         const auto &lookup = lookups_[step.lookup];
-        SubstitutionBuffer before = trace_ && !trace_->provenance ? buffer_ : SubstitutionBuffer{};
+        const bool records = trace_ && !trace_->provenance;
+        SubstitutionBuffer before = records ? buffer_ : SubstitutionBuffer{};
         Span scope;
         scope_ = reach ? &scope : nullptr;
         auto follow = [&](Span consumed, size_t first, size_t end) {
@@ -470,8 +446,7 @@ class Substitution {
         };
         if (lookup.reverse) {
             for (size_t i = buffer_.size(); i > 0; i--) {
-                if (budget_.cancellation)
-                    budget_.poll();
+                budget_.poll();
                 const auto &item = buffer_[i - 1];
                 if ((!coverage || ((*coverage)[item.glyph] & LookupCoverage::canApply)) && allowed(item, step)) {
                     const Span own = scope = item.source;
@@ -497,9 +472,7 @@ class Substitution {
                 i = result.matched ? result.next : i + 1;
             }
         scope_ = nullptr;
-        if (trace_ && !trace_->provenance) {
-            before.recordChanges(buffer_, *trace_, featureLabel(step.feature, step.value));
-        }
+        if (records) record(before, step);
         return matched;
     }
     void run(const std::vector<LookupStep> &plan) {
@@ -755,7 +728,7 @@ void discover(const std::vector<Lookup> &lookups, const GDEF &gdef, Buffer &buff
              std::set<std::string>> recorded;
     auto record = [&](const Trace &found, const Origins &origins, const std::vector<Span> *within = nullptr) {
         for (const auto &change : found.changes) {
-            if (cancellation) budget.poll();
+            budget.poll();
             if (within && std::none_of(within->begin(), within->end(),
                                        [&](Span span) { return span.intersects(change.source); })) continue;
             auto &labels = recorded[{change.source, change.glyphs, change.markComponents,
@@ -804,19 +777,16 @@ void discover(const std::vector<Lookup> &lookups, const GDEF &gdef, Buffer &buff
         };
         const auto &lookup = lookups[step.lookup];
         coverage.reset(lookup);
-        const bool branches = std::any_of(lookup.subtables.begin(), lookup.subtables.end(),
-            [](const Subtable &sub) { return sub.type >= 4 && sub.type <= 6; });
+        const bool branches = std::any_of(lookup.subtables.begin(), lookup.subtables.end(), mayBranch);
         // Branches of one stretch carry only that stretch: nothing a rule matches or looks at
         // lies beyond a separator, so the rest of the text cannot change what they find.
         auto branch = [&](SubstitutionBuffer input, const CandidateState &state) {
             Substitution matcher(lookups, gdef, input, nullptr, budget);
             for (size_t at = 0; branches && at < input.size(); ++at) {
-                if (cancellation)
-                    budget.poll();
+                budget.poll();
                 if (!(coverage[input[at].glyph] & LookupCoverage::canBranch)) continue;
                 for (const auto &rule : matcher.rules(step, at, &coverage)) {
-                    unsigned type = rule.subtable->type;
-                    if (type != 4 && type != 5 && type != 6) continue;
+                    if (!mayBranch(*rule.subtable)) continue;
                     // A branch can affect a later rule through its backtrack or
                     // lookahead even when that rule changes a different glyph.
                     if (state.focus && !state.focus->intersects(rule.scope)) continue;
@@ -911,8 +881,6 @@ void discover(const std::vector<Lookup> &lookups, const GDEF &gdef, Buffer &buff
 } // namespace
 void OpenType::substitute(Buffer &buffer, const GDEF &gdef, const Settings &settings, size_t branch,
                           Trace *trace, const Cancellation *cancellation) const {
-    if (positioning_)
-        throw InvalidTable("positioning program used for substitution");
     substituteLookups(buffer, gdef, plan(settings, branch), trace, cancellation);
 }
 bool OpenType::startsRule(unsigned lookup, Glyph glyph) const {
@@ -955,8 +923,6 @@ bool OpenType::alternatePasses(Glyph from, Glyph to, const std::vector<Glyph> &o
 }
 void OpenType::substituteLookups(Buffer &buffer, const GDEF &gdef,
                                  const std::vector<LookupStep> &steps, Trace *trace, const Cancellation *cancellation) const {
-    if (positioning_)
-        throw InvalidTable("positioning program used for substitution");
     checkCancellation(cancellation);
     for (auto step : steps)
         if (step.lookup >= lookups_.size())
