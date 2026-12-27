@@ -576,6 +576,8 @@ static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id ta
                                  : NSLocalizedString(@"Pin", @"Pin reference font");
         NSMenuItem *pin = GAAddRowItem(menu, title, @selector(pinSample:), self.owner, sample);
         if (pinned) pin.identifier = @"UnpinComparisonFont";
+        GAAlwaysShowMenuItemImage(pin);
+        [menu addItem:NSMenuItem.separatorItem];
         GAAddRowItem(menu, NSLocalizedString(@"Copy Font", @"Copy one comparison font"),
             @selector(copyClickedSample:), self, sample);
     }

@@ -1608,7 +1608,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
         if (matches) item.state = NSControlStateValueOn;
         item.image = GAPaletteSwatchImage(palette, appearance);
         item.image.accessibilityDescription = [self accessibilityDescriptionForPalette:palette appearance:appearance];
-        if (@available(macOS 27.0, *)) item.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
+        GAAlwaysShowMenuItemImage(item);
     }
     if (!menu.deleting && hasFont && current.systemState != NSControlStateValueOn && !currentIsSaved) {
         GAAddMenuItem(menu, NSLocalizedString(@"Save Current Palette", @"Save the three current preview colors"),
@@ -2199,6 +2199,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(compareCurrentFont:))
         return self.activeMainWindowController.fontURL != nil;
     if (action == @selector(importCollections:)) return [item.representedObject count] > 0;
+    if (action == @selector(newCollection:)) return [self comparisonForItem:item] != nil;
     if (action == @selector(saveCurrentCollection:))
         return [self comparisonForItem:item].canSaveCollection;
     GAContentWindowController *owner = [self contentForViewMenu:item.menu];
