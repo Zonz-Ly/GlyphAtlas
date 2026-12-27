@@ -301,7 +301,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     fullTop.priority = NSLayoutPriorityDefaultHigh;
     _pinnedScrollTop = [_scroll.topAnchor constraintEqualToAnchor:[window.contentLayoutGuide topAnchor]];
     [NSLayoutConstraint activateConstraints:@[
-        fullTop, [_scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        fullTop, [_scroll.leadingAnchor constraintEqualToAnchor:GAPreviewLeadingAnchor(content)],
         [_scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
         [_scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
     ]];
@@ -1556,7 +1556,9 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         return;
     }
     if (self.vertical) {
-        GASetToolbarSeparatorStyle(self.window, NSTitlebarSeparatorStyleLine);
+        NSTitlebarSeparatorStyle style = NSTitlebarSeparatorStyleNone;
+        if (!@available(macOS 27.0, *)) style = NSTitlebarSeparatorStyleLine;
+        GASetToolbarSeparatorStyle(self.window, style);
         return;
     }
     NSClipView *clip = self.scroll.contentView;

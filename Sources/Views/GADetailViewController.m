@@ -94,10 +94,7 @@
     }
     [self refreshPreviewColors];
 
-    // Tahoe extends this container beneath the sidebar. Only its background
-    // fills that region; glyph geometry stays in the unobscured right pane.
-    NSLayoutXAxisAnchor *contentLeading = GAUsesMacOS26Layout()
-        ? self.view.safeAreaLayoutGuide.leadingAnchor : self.view.leadingAnchor;
+    NSLayoutXAxisAnchor *contentLeading = GAPreviewLeadingAnchor(self.view);
     [NSLayoutConstraint activateConstraints:@[
         [self.view.trailingAnchor constraintGreaterThanOrEqualToAnchor:contentLeading constant:GAMinimumPreviewDimension],
         [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:GAMinimumPreviewDimension],

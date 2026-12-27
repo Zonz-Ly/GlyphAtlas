@@ -167,3 +167,8 @@ NS_INLINE void GASetViewModeMenuItemImage(NSMenuItem *item, GAViewMode mode) {
 NS_INLINE BOOL GAUsesMacOS26Layout(void) {
     return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26;
 }
+
+/// Tahoe extends the detail pane under the sidebar. Only its background belongs there.
+NS_INLINE NSLayoutXAxisAnchor *GAPreviewLeadingAnchor(NSView *pane) {
+    return GAUsesMacOS26Layout() ? pane.safeAreaLayoutGuide.leadingAnchor : pane.leadingAnchor;
+}
