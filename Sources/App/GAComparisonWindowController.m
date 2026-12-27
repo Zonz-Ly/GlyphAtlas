@@ -1549,7 +1549,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     }
     if (self.vertical) {
         NSTitlebarSeparatorStyle style = NSTitlebarSeparatorStyleNone;
-        if (!@available(macOS 27.0, *)) style = NSTitlebarSeparatorStyleLine;
+        if (!@available(macOS 26.0, *)) style = NSTitlebarSeparatorStyleLine;
         GASetToolbarSeparatorStyle(self.window, style);
         return;
     }
