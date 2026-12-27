@@ -22,6 +22,12 @@ typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
 /// Passing nil restores the adaptive system color for this role.
 - (void)setColor:(nullable NSColor *)color forRole:(GAPreviewColorRole)role;
 @end
+
+/// Fill the detail pane behind the preview without tinting the window chrome.
+@interface GAPreviewBackgroundView : NSView
+@property(nonatomic, strong) GAPreviewColors *previewColors;
+@end
+
 @protocol GAPreviewColorTarget <NSObject>
 @property(nonatomic, readonly) BOOL hasFonts;
 @property(nonatomic, readonly) GAPreviewColors *previewColors;

@@ -8,24 +8,11 @@
 #import "App/GAAppDelegate.h"
 #import <math.h>
 
-@interface GADetailContainerView : NSView
+@interface GADetailContainerView : GAPreviewBackgroundView
 @property (nonatomic, copy, nullable) void (^resizeHandler)(void (^changes)(void));
-@property (nonatomic, strong) GAPreviewColors *previewColors;
 @end
 
 @implementation GADetailContainerView
-
-- (void)drawRect:(NSRect)dirtyRect {
-    if (self.previewColors) {
-        [[self.previewColors colorForRole:GAPreviewColorBackground] setFill];
-        NSRectFill(dirtyRect);
-    }
-}
-
-- (void)viewDidChangeEffectiveAppearance {
-    [super viewDidChangeEffectiveAppearance];
-    if (self.previewColors) self.needsDisplay = YES;
-}
 
 - (void)setFrameSize:(NSSize)newSize {
     if (self.resizeHandler == nil || NSEqualSizes(self.frame.size, newSize)) {
@@ -404,7 +391,6 @@
     ((GADetailContainerView *)self.view).previewColors = self.previewColors;
     self.boundingBoxView.previewColors = self.previewColors;
     self.multiView.previewColors = self.previewColors;
-    self.view.needsDisplay = YES;
     self.multiScrollView.backgroundColor =
         [self.previewColors colorForRole:GAPreviewColorBackground];
     [self.boundingBoxView setNeedsDisplay:YES];

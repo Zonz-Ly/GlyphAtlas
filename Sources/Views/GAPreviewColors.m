@@ -100,3 +100,24 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
     if (role == GAPreviewColorGlyph) [self clearGlyphTints];
 }
 @end
+
+@implementation GAPreviewBackgroundView
+
+- (void)setPreviewColors:(GAPreviewColors *)colors {
+    _previewColors = colors;
+    self.needsDisplay = YES;
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    if (self.previewColors) {
+        [[self.previewColors colorForRole:GAPreviewColorBackground] setFill];
+        NSRectFill(dirtyRect);
+    }
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (self.previewColors) self.needsDisplay = YES;
+}
+
+@end

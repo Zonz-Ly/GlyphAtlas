@@ -90,8 +90,9 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic) NSUInteger comparisonIndex;
 
 @property (nonatomic, strong) GAPreviewColors *previewColors;
+@property (nonatomic, strong) GAPreviewBackgroundView *previewContainer;
 @property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
-@property (nonatomic, strong) NSLayoutConstraint *pinnedScrollTop;
+@property (nonatomic, strong) NSLayoutConstraint *scrollAtTop, *scrollBelowToolbar;
 @property (nonatomic, strong) NSTextField *input;
 @property (nonatomic, strong) GAGlyphInputField *toolbarInput;
 @property (nonatomic, strong) NSSplitViewController *split;
@@ -236,7 +237,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     // AppKit uses the sidebar's initial frame for the first expansion from a collapsed state.
     [_sidebar.view setFrameSize:NSMakeSize(width, NSHeight(_sidebar.view.frame))];
     NSViewController *detail = [NSViewController new];
-    detail.view = [[NSView alloc] initWithFrame:window.contentView.bounds];
+    _previewContainer = [[GAPreviewBackgroundView alloc] initWithFrame:window.contentView.bounds];
+    detail.view = _previewContainer;
     _split = GAInputSidebarSplit(_sidebar, detail, hidden);
     NSSplitViewItem *sidebarItem = _split.splitViewItems.firstObject;
     _split.splitViewItems.lastObject.minimumThickness = GAMinimumPreviewDimension;
@@ -268,7 +270,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     _scroll.automaticallyAdjustsContentInsets = hidden;
-    _scroll.drawsBackground = NO;
     GAComparisonFlow *flow = [GAComparisonFlow new];
     flow.owner = self;
     _flow = flow;
@@ -295,15 +296,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         initWithTarget:self action:@selector(magnify:)];
     pinch.allowedTouchTypes = NSTouchTypeMaskDirect;
     [_scroll addGestureRecognizer:pinch];
-    NSView *content = detail.view;
-    [content addSubview:_scroll];
-    NSLayoutConstraint *fullTop = [_scroll.topAnchor constraintEqualToAnchor:content.topAnchor];
-    fullTop.priority = NSLayoutPriorityDefaultHigh;
-    _pinnedScrollTop = [_scroll.topAnchor constraintEqualToAnchor:[window.contentLayoutGuide topAnchor]];
+    [_previewContainer addSubview:_scroll];
+    _scrollAtTop = [_scroll.topAnchor constraintEqualToAnchor:_previewContainer.topAnchor];
+    _scrollBelowToolbar = [_scroll.topAnchor constraintEqualToAnchor:[window.contentLayoutGuide topAnchor]];
     [NSLayoutConstraint activateConstraints:@[
-        fullTop, [_scroll.leadingAnchor constraintEqualToAnchor:GAPreviewLeadingAnchor(content)],
-        [_scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [_scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
+        _scrollAtTop, [_scroll.leadingAnchor constraintEqualToAnchor:GAPreviewLeadingAnchor(_previewContainer)],
+        [_scroll.trailingAnchor constraintEqualToAnchor:_previewContainer.trailingAnchor],
+        [_scroll.bottomAnchor constraintEqualToAnchor:_previewContainer.bottomAnchor]
     ]];
     // Resolve the native toolbar inset before laying out a restored vertical preview.
     [window.contentView.superview layoutSubtreeIfNeeded];
@@ -397,6 +396,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     window.initialFirstResponder = self.input;
 
     GAPreserveScrollPosition(self.scroll, ^{
+        [self updateScrollTop];
         if (hidden && self.vertical) {
             // AppKit validates column height as soon as the toolbar inset returns.
             [window.contentView.superview layoutSubtreeIfNeeded];
@@ -406,7 +406,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         }
         self.scroll.automaticallyAdjustsContentInsets = hidden;
         if (!hidden) self.scroll.contentInsets = NSEdgeInsetsZero;
-        [self setToolbarJoined:self.pinnedSample && !self.vertical];
         [self.scroll tile];
         [window.contentView.superview layoutSubtreeIfNeeded];
     });
@@ -648,7 +647,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 - (void)updatePreviewBackground {
     NSColor *color = [self.previewColors colorForRole:GAPreviewColorBackground];
-    self.window.backgroundColor = color;
+    self.previewContainer.previewColors = self.previewColors;
+    self.scroll.backgroundColor = color;
     self.list.backgroundColors = @[color];
 }
 
@@ -747,7 +747,7 @@ static NSArray *GARowsForDisplay(NSArray *samples, GAComparisonSample *pin) {
     if (!reordered || pathsChanged) [GAComparisonSample updateSourceLabels:self.displaySamples];
     [self updateColumnInset:self.scroll.contentSize.width];
     [self.list reloadData];
-    [self setToolbarJoined:self.pinnedSample && !self.vertical];
+    [self updateScrollTop];
     self.list.backgroundView.needsDisplay = YES;
     if (!reordered) [self fitText];
     [self updateItemSizeForViewport:self.scroll.contentSize];
@@ -1532,12 +1532,19 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self updateToolbarAppearance];
 }
 
-// A pinned row and the toolbar share a stationary background. Keep the
-// scrolling document below the toolbar, including during elastic scrolling.
-- (void)setToolbarJoined:(BOOL)joined {
-    joined = joined && self.sidebarHidden;
-    if (self.pinnedScrollTop.active == joined) return;
-    self.pinnedScrollTop.active = joined;
+// A pinned row shares the toolbar background. With the sidebar open,
+// AppKit covers the top of the detail pane only in full screen.
+- (void)updateScrollTop {
+    BOOL below = self.sidebarHidden ? self.pinnedSample && !self.vertical
+                                    : (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    [self useScrollTop:below ? self.scrollBelowToolbar : self.scrollAtTop];
+}
+
+- (void)useScrollTop:(NSLayoutConstraint *)top {
+    if (top.active) return;
+    // Even an optional second top constraint can pull the entire split view down.
+    (top == self.scrollAtTop ? self.scrollBelowToolbar : self.scrollAtTop).active = NO;
+    top.active = YES;
     [self.window.contentView.superview layoutSubtreeIfNeeded];
     [self updateToolbarAppearance];
 }
@@ -1563,6 +1570,15 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
     self.windowedSize = self.window.frame.size;
+    if (!self.sidebarHidden) [self useScrollTop:self.scrollBelowToolbar];
+}
+
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
+    [self updateScrollTop];
+}
+
+- (void)windowDidExitFullScreen:(NSNotification *)notification {
+    [self updateScrollTop];
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
@@ -1738,7 +1754,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     if (rotate) {
         // Restore the full-height clip while rows still run horizontally. The
         // native top inset settles after the resize, before we size columns.
-        if (!self.vertical) [self setToolbarJoined:NO];
+        if (!self.vertical && self.sidebarHidden) [self useScrollTop:self.scrollAtTop];
         self.vertical = !self.vertical;
         self.currentFit = nil;
     }
@@ -1754,7 +1770,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     self.scroll.hasHorizontalScroller = self.vertical;
     self.scroll.hasVerticalScroller = !self.vertical;
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
-    [self setToolbarJoined:self.pinnedSample && !self.vertical];
+    [self updateScrollTop];
     [self.scroll tile];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
