@@ -187,7 +187,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     BOOL hidden = source ? source.sidebarHidden : choices.count && !collection && ![settings[@"fromPanelButton"] boolValue];
     BOOL fitToFonts = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
     CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
-    width = MIN(GAMaximumSidebarWidth, MAX(GAMinimumSidebarWidth, width));
+    width = GAClampedSidebarWidth(width);
     NSSize size;
     if (source) size = previous.frame.size;
     else if (defaults[@"windowSize"]) size = NSSizeFromString(defaults[@"windowSize"]);
@@ -233,12 +233,10 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
     _sidebar = [GAComparisonSidebar new];
     _sidebar.inputDelegate = self;
-    // AppKit uses the sidebar's initial frame for the first expansion from a collapsed state.
-    [_sidebar.view setFrameSize:NSMakeSize(width, NSHeight(_sidebar.view.frame))];
     NSViewController *detail = [NSViewController new];
     _previewContainer = [[GAPreviewBackgroundView alloc] initWithFrame:window.contentView.bounds];
     detail.view = _previewContainer;
-    _split = GAInputSidebarSplit(_sidebar, detail, hidden);
+    _split = GAInputSidebarSplit(_sidebar, detail, hidden, width);
     NSSplitViewItem *sidebarItem = _split.splitViewItems.firstObject;
     _split.splitViewItems.lastObject.minimumThickness = GAMinimumPreviewDimension;
     window.contentViewController = _split;
@@ -259,11 +257,9 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     window.toolbar = GAInputToolbar(NSUUID.UUID.UUIDString, self);
     if (@available(macOS 26.0, *)) [_sidebar enableScrollEdgeEffectForSplitViewItem:sidebarItem];
     GAUpdateSidebarInsets(_split, hidden);
-    [_sidebar prepareInputLayout];
     _sidebar.sidebarInputField.editable = !hidden;
     _sidebar.sidebarInputField.selectable = !hidden;
-    [window.contentView.superview layoutSubtreeIfNeeded];
-    if (!hidden) [_split.splitView setPosition:width ofDividerAtIndex:0];
+    GALayoutOpeningSidebar(_split, width);
 
     _scroll = [[GAGlyphPreviewScrollView alloc] initWithFrame:window.contentView.bounds];
     _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];

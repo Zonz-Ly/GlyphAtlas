@@ -513,7 +513,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
             ? [settings[@"baseWritingDirection"] integerValue] : NSWritingDirectionNatural;
         _typesettingLanguageTag = settings[@"typesettingLanguageTag"] ?: @"";
         window.delegate = self;
-        [self configureInterfaceWithWindow:window];
+        BOOL hidden = [settings[@"sidebarHidden"] boolValue];
+        _sidebarExpandedWidth = GAClampedSidebarWidth([settings[@"sidebarWidth"] doubleValue]);
+        [self configureInterfaceWithWindow:window sidebarHidden:hidden];
         [self.detailViewController applyOpeningSettings:settings];
         [self.detailViewController setUnderlined:self.underlined];
         [self.detailViewController setStruckThrough:self.struckThrough];
@@ -536,11 +538,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
         windowFrame.size = settings[@"windowSize"]
             ? NSSizeFromString(settings[@"windowSize"]) : GADefaultWindowSize;
         [window setFrame:windowFrame display:NO];
-        CGFloat sidebarWidth = settings[@"sidebarWidth"] ? [settings[@"sidebarWidth"] doubleValue] : GAMinimumSidebarWidth;
-        [self initializeSidebarWithWidth:sidebarWidth];
-        if ([settings[@"sidebarHidden"] boolValue]) {
-            [self toggleSidebar];
+        GALayoutOpeningSidebar(self.splitViewController, self.sidebarExpandedWidth);
+        if (hidden) {
             self.sidebarViewController.toolbarInputField.placeholderString = fontName;
+            [self updateToolbarClearance];
+            [self.detailViewController setUsesToolbarSafeArea:YES];
         }
         [self setGlyphNavigationEnabled:[settings[@"glyphNavigation"] boolValue]];
         [window center];
@@ -548,14 +550,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self;
 }
 
-- (void)initializeSidebarWithWidth:(CGFloat)width {
-    NSWindow *window = self.window;
-    [self.sidebarViewController prepareInputLayout];
-    [window.contentView.superview layoutSubtreeIfNeeded];
-    [self.splitViewController.splitView setPosition:width ofDividerAtIndex:0];
-}
-
-- (void)configureInterfaceWithWindow:(NSWindow *)window {
+- (void)configureInterfaceWithWindow:(NSWindow *)window sidebarHidden:(BOOL)hidden {
     self.fontQueue = dispatch_queue_create("com.zonz.GlyphAtlas.font", DISPATCH_QUEUE_SERIAL);
     self.analysisQueue = dispatch_queue_create("com.zonz.GlyphAtlas.analysis",
                                                DISPATCH_QUEUE_SERIAL);
@@ -565,7 +560,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController = [[GADetailViewController alloc] init];
     self.detailViewController.viewMode = _viewMode;
 
-    NSSplitViewController *split = GAInputSidebarSplit(self.sidebarViewController, self.detailViewController, NO);
+    NSSplitViewController *split = GAInputSidebarSplit(self.sidebarViewController, self.detailViewController,
+                                                      hidden, self.sidebarExpandedWidth);
     self.splitViewController = split;
     NSSplitViewItem *sidebarItem = split.splitViewItems.firstObject;
     self.sidebarItem = sidebarItem;
@@ -599,13 +595,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.titleFontNameField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                                      forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    NSString *toolbarIdentifier = [@"GATitleToolbar." stringByAppendingString:NSUUID.UUID.UUIDString];
-    window.toolbar = GAInputToolbar(toolbarIdentifier, self);
-    window.toolbarStyle = GAInputToolbarStyle(NO);
+    window.toolbarStyle = GAInputToolbarStyle(hidden);
+    [self updateToolbarForHiddenSidebar:hidden];
     if (@available(macOS 26.0, *)) {
         [self.sidebarViewController enableScrollEdgeEffectForSplitViewItem:sidebarItem];
     }
-    GAUpdateSidebarInsets(self.splitViewController, NO);
+    GAUpdateSidebarInsets(split, hidden);
 
     __weak typeof(self) weakSelf = self;
     ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
@@ -2434,8 +2429,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)updateToolbarClearance {
-    BOOL hidden = self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
-    [self.detailViewController setGlyphTableToolbarClearance:hidden || self.fullScreenLayout];
+    [self.detailViewController setGlyphTableToolbarClearance:self.layoutHidesSidebar || self.fullScreenLayout];
 }
 
 - (BOOL)windowShouldZoom:(NSWindow *)window toFrame:(NSRect)newFrame {
@@ -2496,6 +2490,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self.sidebarItem.isCollapsed;
 }
 
+- (BOOL)layoutHidesSidebar {
+    return self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
+}
+
 - (void)pinSidebarTitleAtFrame:(NSRect)frame {
     NSView *sidebar = self.sidebarViewController.view;
     [sidebar addSubview:self.fontTitleView];
@@ -2511,14 +2509,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)unpinSidebarTitle {
+    if (!self.pinnedSidebarTitleConstraints) return;
     [NSLayoutConstraint deactivateConstraints:self.pinnedSidebarTitleConstraints];
     self.pinnedSidebarTitleConstraints = nil;
     [self.fontTitleView removeFromSuperview];
 }
 
 - (BOOL)glyphGalleryAvailable {
-    BOOL hidden = self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
-    return hidden &&
+    return self.layoutHidesSidebar &&
         self.viewMode == GAViewModeSingleGlyph && self.lastSelectedVariant != nil;
 }
 
@@ -2714,9 +2712,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if (self.fontDocument)
             self.sidebarViewController.toolbarInputField.placeholderString = self.titleFontNameField.stringValue;
     }
-    [self invalidateBackToolbarItem];
-    GAReplaceToolbarItems(toolbar, hidden ? @[GATextInputItem, NSToolbarFlexibleSpaceItemIdentifier]
-                                         : [self toolbarDefaultItemIdentifiers:toolbar]);
+    if (toolbar) {
+        [self invalidateBackToolbarItem];
+        GAReplaceToolbarItems(toolbar, [self toolbarDefaultItemIdentifiers:toolbar]);
+    } else {
+        NSString *identifier = [@"GATitleToolbar." stringByAppendingString:NSUUID.UUID.UUIDString];
+        window.toolbar = GAInputToolbar(identifier, self);
+    }
     if (self.glyphNavigationEnabled)
         [self updateToolbarButton:GABackItem visible:YES];
     if (hidden) [self updateToolbarVariationItem];
@@ -2746,7 +2748,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
-    return @[GAFontNameItem, NSToolbarSidebarTrackingSeparatorItemIdentifier];
+    return self.layoutHidesSidebar ? @[GATextInputItem, NSToolbarFlexibleSpaceItemIdentifier]
+                                   : @[GAFontNameItem, NSToolbarSidebarTrackingSeparatorItemIdentifier];
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {

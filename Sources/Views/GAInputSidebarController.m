@@ -38,7 +38,10 @@ void GAConfigureInputItem(NSToolbarItem *item, NSTextField *field) {
     item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
 }
 
-NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar, NSViewController *detail, BOOL hidden) {
+NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar, NSViewController *detail,
+                                          BOOL hidden, CGFloat width) {
+    // AppKit restores this frame on first expansion, even if the window opened narrower.
+    [sidebar.view setFrameSize:NSMakeSize(width, NSHeight(sidebar.view.frame))];
     NSSplitViewController *split = [NSSplitViewController new];
     NSSplitViewItem *item = [NSSplitViewItem sidebarWithViewController:sidebar];
     item.minimumThickness = GAMinimumSidebarWidth;
@@ -53,6 +56,14 @@ NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar, NS
     }
     [split addSplitViewItem:content];
     return split;
+}
+
+void GALayoutOpeningSidebar(NSSplitViewController *split, CGFloat width) {
+    NSSplitViewItem *item = split.splitViewItems.firstObject;
+    GAInputSidebarController *sidebar = (id)item.viewController;
+    [sidebar prepareInputLayout];
+    [split.view.window.contentView.superview layoutSubtreeIfNeeded];
+    if (!item.collapsed) [split.splitView setPosition:width ofDividerAtIndex:0];
 }
 
 void GAUpdateSidebarInsets(NSSplitViewController *split, BOOL hidden) {
