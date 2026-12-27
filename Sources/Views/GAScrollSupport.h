@@ -8,6 +8,9 @@ FOUNDATION_EXPORT SEL _Nullable GAPreviewCommandForEvent(NSEvent *event);
 /// Translate plain vertical wheels only. Leave gestures and momentum to AppKit.
 FOUNDATION_EXPORT BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL rightToLeft);
 
+/// Space taken from the clip by a legacy scroller, separate from toolbar insets.
+FOUNDATION_EXPORT NSEdgeInsets GAPreviewScrollerInsets(NSScrollView *scrollView);
+
 NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect proposed) {
     NSClipView *clip = scrollView.contentView;
     [clip scrollToPoint:[clip constrainBoundsRect:proposed].origin];

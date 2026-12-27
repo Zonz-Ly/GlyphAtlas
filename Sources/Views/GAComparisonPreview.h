@@ -5,6 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class GAPreviewColors;
 
 void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloat pixel);
+void GADrawComparisonToolbarEdge(NSView *view, BOOL vertical, CGFloat pixel);
 
 typedef NS_ENUM(NSInteger, GAComparisonPin) {
     GAComparisonPinNone,
@@ -14,7 +15,7 @@ typedef NS_ENUM(NSInteger, GAComparisonPin) {
 
 @interface GAComparisonItem : NSCollectionViewItem
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
-          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
+          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size centerOffset:(CGFloat)centerOffset
              style:(NSDictionary<NSAttributedStringKey, id> *)style colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin;
 - (void)refreshColors:(GAPreviewColors *)colors;
 - (void)setDragHidden:(BOOL)hidden lifting:(BOOL)lifting;

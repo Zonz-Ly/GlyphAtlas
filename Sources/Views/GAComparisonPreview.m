@@ -9,6 +9,13 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
 }
 
+// The list background and the opaque pinned column meet the same toolbar edge.
+void GADrawComparisonToolbarEdge(NSView *view, BOOL vertical, CGFloat pixel) {
+    if (!vertical || !view.enclosingScrollView.automaticallyAdjustsContentInsets) return;
+    if (!@available(macOS 26.0, *))
+        GADrawComparisonSeparator(view.bounds, NO, YES, pixel);
+}
+
 @interface GAComparisonRow : NSView
 @property (nonatomic, strong) GAPreviewColors *pinnedColors;
 @property (nonatomic) BOOL vertical;
@@ -21,7 +28,9 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [[self.pinnedColors colorForRole:GAPreviewColorBackground] setFill];
     NSRectFill(self.bounds);
     [self.pinnedColors.comparisonSeparatorColor setFill];
-    GADrawComparisonSeparator(self.bounds, self.vertical, NO, 1 / MAX(1, self.window.backingScaleFactor));
+    CGFloat pixel = 1 / MAX(1, self.window.backingScaleFactor);
+    GADrawComparisonToolbarEdge(self, self.vertical, pixel);
+    GADrawComparisonSeparator(self.bounds, self.vertical, NO, pixel);
 }
 // Let the collection locate the row without giving the text view the click.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
@@ -250,7 +259,7 @@ static CGFloat GALabelInset(BOOL vertical) {
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
-          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size
+          vertical:(BOOL)vertical pointSize:(CGFloat)pointSize size:(NSSize)size centerOffset:(CGFloat)centerOffset
              style:(NSDictionary<NSAttributedStringKey, id> *)style colors:(GAPreviewColors *)colors pin:(GAComparisonPin)pin {
     self.representedObject = sample;
     // Reused rows can enter a held comparison before AppKit sets their frame.
@@ -280,7 +289,12 @@ static CGFloat GALabelInset(BOOL vertical) {
     // Align the pin and title as one unit along the reading direction.
     NSParagraphStyle *paragraph = style[NSParagraphStyleAttributeName];
     CGFloat labelLength = _label.textContainer.containerSize.width;
-    CGFloat leading = GAPreviewSide;
+    // Keep the same fitting width for all alignments. Center the title, pin
+    // and preview on the whole pane using the available side padding.
+    CGFloat side = GAPreviewSide;
+    if (paragraph.alignment == NSTextAlignmentCenter)
+        side += MAX(-GAPreviewSide, MIN(GAPreviewSide, centerOffset));
+    CGFloat leading = side;
     if (paragraph.alignment == NSTextAlignmentCenter) leading += (length - labelLength) / 2;
     else if (paragraph.alignment == NSTextAlignmentRight) leading += length - labelLength;
     CGFloat inset = GALabelInset(vertical);
@@ -312,8 +326,8 @@ static CGFloat GALabelInset(BOOL vertical) {
     // Leave room for the native line box even when it exceeds the metric box.
     CGFloat span = MAX(1, across + GAPreviewEnd - offset);
     _preview.frame = vertical
-        ? NSMakeRect(0, GAPreviewSide, span, area.height)
-        : NSMakeRect(GAPreviewSide, GALabelHeight - GAPreviewEnd + offset, area.width, span);
+        ? NSMakeRect(0, side, span, area.height)
+        : NSMakeRect(side, GALabelHeight - GAPreviewEnd + offset, area.width, span);
     _preview.needsDisplay = YES;
 }
 

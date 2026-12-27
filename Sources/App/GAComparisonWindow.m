@@ -213,6 +213,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);
     NSInteger first = [self.owner oppositeIndex:0];
     [self.owner.previewColors.comparisonSeparatorColor setFill];
+    GADrawComparisonToolbarEdge(self, vertical, pixel);
     for (NSCollectionViewLayoutAttributes *item in [self.owner.flow layoutAttributesForElementsInRect:dirtyRect]) {
         if (item.indexPath.item == first) {
             if (self.owner.pinnedSample) continue; // The pinned row draws its own trailing edge.

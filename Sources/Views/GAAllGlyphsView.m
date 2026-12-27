@@ -52,6 +52,8 @@ typedef struct {
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSMutableData *> *pageBlocks;
 @property (nonatomic) CGFloat cellScale;
 @property (nonatomic) NSUInteger columns;
+@property (nonatomic) CGFloat firstColumnX;
+@property (nonatomic) CGFloat columnStride;
 /// Top spacing before the first row.
 @property (nonatomic) CGFloat topInset;
 @property (nonatomic) NSUInteger highlightIndex;
@@ -148,10 +150,19 @@ typedef struct {
     if (width < 1) {
         return;
     }
+    // Lay out across the full pane, keeping the scroll document inside the clip.
+    NSEdgeInsets bar = GAPreviewScrollerInsets(scrollView);
+    CGFloat fullWidth = width + bar.left + bar.right;
     CGFloat cell = self.cellSide;
-    CGFloat usable = MAX(cell, width - 2 * GAAllGlyphsSideMargin);
+    CGFloat usable = MAX(cell, MIN(width, fullWidth - 2 * GAAllGlyphsSideMargin));
     self.columns = MAX(1, (NSUInteger)floor((usable + GAAllGlyphsHorizontalGap) /
                                            (cell + GAAllGlyphsHorizontalGap)));
+    // Extra space gives each outer margin two shares and each gap one.
+    CGFloat used = 2 * GAAllGlyphsSideMargin + self.columns * cell + (self.columns - 1) * GAAllGlyphsHorizontalGap;
+    CGFloat extra = MAX(0, (fullWidth - used) / (self.columns + 3));
+    CGFloat margin = GAAllGlyphsSideMargin + 2 * extra;
+    self.firstColumnX = MAX(0, margin - bar.left - MAX(0, bar.right - margin));
+    self.columnStride = cell + GAAllGlyphsHorizontalGap + extra;
     NSUInteger rows = self.glyphCount == 0
         ? 0
         : (self.glyphCount + self.columns - 1) / self.columns;
@@ -166,18 +177,9 @@ typedef struct {
     [self setNeedsDisplay:YES];
 }
 
-- (CGFloat)horizontalExtraSpacing {
-    // Preserve the base margins and gaps; each outer edge gets two extra shares.
-    CGFloat used = 2 * GAAllGlyphsSideMargin + self.columns * self.cellSide +
-        (self.columns - 1) * GAAllGlyphsHorizontalGap;
-    return MAX(0, (NSWidth(self.bounds) - used) / (self.columns + 3));
-}
-
 - (NSRect)rectForIndex:(NSUInteger)index {
     CGFloat cell = self.cellSide;
-    CGFloat extra = self.horizontalExtraSpacing;
-    return NSMakeRect(GAAllGlyphsSideMargin + 2 * extra +
-                          (index % self.columns) * (cell + GAAllGlyphsHorizontalGap + extra),
+    return NSMakeRect(self.firstColumnX + (index % self.columns) * self.columnStride,
                       self.topInset + (index / self.columns) * GAAllGlyphsRowStride(cell),
                       cell, cell);
 }
@@ -227,10 +229,10 @@ typedef struct {
 
 - (NSInteger)indexAtPoint:(NSPoint)point {
     CGFloat cell = self.cellSide;
-    CGFloat extra = self.horizontalExtraSpacing;
-    CGFloat horizontalStride = cell + GAAllGlyphsHorizontalGap + extra;
+    CGFloat horizontalStride = self.columnStride;
+    if (horizontalStride <= 0) return -1;
     CGFloat verticalStride = GAAllGlyphsRowStride(cell);
-    CGFloat x = point.x - GAAllGlyphsSideMargin - 2 * extra;
+    CGFloat x = point.x - self.firstColumnX;
     CGFloat y = point.y - self.topInset;
     if (x < 0 || y < 0) {
         return -1;

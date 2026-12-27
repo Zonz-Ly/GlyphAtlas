@@ -235,7 +235,9 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 @property(nonatomic) GAMagnificationControl magnificationControl;
 @end
 
-@implementation GAMultiGlyphView
+@implementation GAMultiGlyphView {
+    NSRect _pageViewport;
+}
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
@@ -445,8 +447,15 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 }
 
 - (void)setViewportSize:(NSSize)viewportSize toolbarTopInset:(CGFloat)toolbarTopInset {
-    if (NSEqualSizes(_viewportSize, viewportSize) && _toolbarTopInset == toolbarTopInset) return;
+    // Measure margins from the pane edges. The unflipped document starts
+    // above the horizontal scroller and still fits the actual clip.
+    NSEdgeInsets bar = GAPreviewScrollerInsets(self.enclosingScrollView);
+    NSRect full = NSMakeRect(-bar.left, -bar.bottom, viewportSize.width + bar.left + bar.right,
+                             viewportSize.height + bar.bottom);
+    if (NSEqualSizes(_viewportSize, viewportSize) && _toolbarTopInset == toolbarTopInset &&
+        NSEqualRects(_pageViewport, full)) return;
     NSSize previousPage = self.pageArea.size;
+    _pageViewport = full;
     _viewportSize = viewportSize;
     _toolbarTopInset = toolbarTopInset;
     NSSize page = self.pageArea.size;
@@ -848,14 +857,10 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 #pragma mark - Geometry
 
 - (NSRect)pageArea {
-    NSRect viewport = NSMakeRect(0, 0, self.viewportSize.width, self.viewportSize.height);
-    NSRect area = GAInsetRectByFraction(viewport, self.sideInsetFraction);
-    if (self.vertical) {
-        // Keep the bottom margin, and wrap below any toolbar exceeding the top margin.
-        CGFloat top = MIN(NSMaxY(area), NSHeight(viewport) - self.toolbarTopInset);
-        area.size.height = MAX(0, top - NSMinY(area));
-    }
-    return area;
+    NSRect page = GAInsetRectByFraction(_pageViewport, self.sideInsetFraction);
+    NSRect available = {NSZeroPoint, self.viewportSize};
+    if (self.vertical) available.size.height = MAX(0, available.size.height - self.toolbarTopInset);
+    return NSIntersectionRect(page, available);
 }
 
 - (CGFloat)pageVerticalMargin {
@@ -889,19 +894,19 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     if (page.width <= 0 || page.height <= 0) {
         return NSZeroRect;
     }
-    CGFloat y = inset.y;
-    if (self.toolbarTopInset > 0) {
-        CGFloat topGap = MAX(0, [self pageVerticalMargin] - self.toolbarTopInset);
-        y = NSHeight(self.bounds) - page.height - topGap;
-    } else if (!self.vertical) {
-        y = page.height <= viewport.height ? (NSHeight(self.bounds) - page.height) * 0.5
-                                          : NSHeight(self.bounds) - inset.y - page.height;
-    }
     if (self.vertical) {
         CGFloat x = page.width <= viewport.width
             ? (NSWidth(self.bounds) - page.width) * 0.5
             : NSWidth(self.bounds) - inset.x - page.width;
-        return NSMakeRect(x, y, page.width, page.height);
+        return NSMakeRect(x, inset.y, page.width, page.height);
+    }
+    CGFloat y;
+    if (self.toolbarTopInset > 0) {
+        CGFloat topGap = MAX(0, [self pageVerticalMargin] - self.toolbarTopInset);
+        y = NSHeight(self.bounds) - page.height - topGap;
+    } else {
+        y = page.height <= viewport.height ? (NSHeight(self.bounds) - page.height) * 0.5
+                                          : NSHeight(self.bounds) - inset.y - page.height;
     }
     return NSMakeRect(inset.x, y, page.width, page.height);
 }

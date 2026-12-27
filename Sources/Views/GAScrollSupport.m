@@ -39,6 +39,15 @@ BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL
     return YES;
 }
 
+NSEdgeInsets GAPreviewScrollerInsets(NSScrollView *scrollView) {
+    if (scrollView.scrollerStyle != NSScrollerStyleLegacy) return NSEdgeInsetsZero;
+    NSRect frame = scrollView.contentView.frame, bounds = scrollView.bounds;
+    if (scrollView.hasHorizontalScroller)
+        return NSEdgeInsetsMake(0, 0, MAX(0, NSHeight(bounds) - NSHeight(frame)), 0);
+    return NSEdgeInsetsMake(0, MAX(0, NSMinX(frame) - NSMinX(bounds)), 0,
+                            MAX(0, NSMaxX(bounds) - NSMaxX(frame)));
+}
+
 void GASetToolbarSeparatorStyle(NSWindow *window, NSTitlebarSeparatorStyle style) {
     BOOL transparent = style == NSTitlebarSeparatorStyleNone;
     if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;

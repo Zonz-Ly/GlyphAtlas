@@ -108,6 +108,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic) BOOL fitBeforeShowing;
 @property (nonatomic) CGFloat depth;
 @property (nonatomic) NSSize previewArea;
+@property (nonatomic) CGFloat centerOffset;
 @property (nonatomic) CGFloat pointSize;
 @property (nonatomic) BOOL vertical;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
@@ -1533,17 +1534,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)updateToolbarAppearance {
-    if (!self.sidebarHidden) {
-        GASetToolbarSeparatorStyle(self.window, NSTitlebarSeparatorStyleNone);
-        return;
-    }
-    if (self.vertical) {
-        NSTitlebarSeparatorStyle style = NSTitlebarSeparatorStyleNone;
-        if (!@available(macOS 26.0, *)) style = NSTitlebarSeparatorStyleLine;
-        GASetToolbarSeparatorStyle(self.window, style);
-        return;
-    }
-    BOOL overlap = self.scroll && !self.pinnedSample && GAScrolledPastTop(self.scroll);
+    BOOL overlap = self.sidebarHidden && !self.vertical && !self.pinnedSample &&
+        self.scroll && GAScrolledPastTop(self.scroll);
     GASetToolbarSeparatorStyle(self.window, overlap ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
 }
 
@@ -1752,9 +1744,16 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSSize area = [GAComparisonItem previewAreaForSize:size vertical:self.vertical];
     NSSize old = self.previewArea;
     self.previewArea = area;
+    NSEdgeInsets bar = GAPreviewScrollerInsets(self.scroll);
+    CGFloat previousOffset = self.centerOffset;
+    self.centerOffset = (self.vertical ? bar.bottom : bar.right - bar.left) / 2;
     if (!NSEqualSizes(self.flow.itemSize, size)) self.flow.itemSize = size;
     [self updateColumnInset:viewport.width];
-    if (NSEqualSizes(old, area) && (self.currentFit || !self.displaySamples.count)) return;
+    if (NSEqualSizes(old, area) && (self.currentFit || !self.displaySamples.count)) {
+        if (previousOffset != self.centerOffset && self.textAlignment == NSTextAlignmentCenter)
+            [self updateVisibleItemsRefreshingText:YES];
+        return;
+    }
     [self.flow invalidateLayout];
     self.list.backgroundView.needsDisplay = YES;
     BOOL sameLength = self.vertical ? old.height == area.height : old.width == area.width;
@@ -1883,7 +1882,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     // AppKit can retain a row at its old index after a move across the viewport.
     if (refresh || item.representedObject != sample) {
         [item showSample:sample text:self.inputText vertical:self.vertical pointSize:self.pointSize
-                    size:self.flow.itemSize style:self.sampleStyle colors:self.previewColors pin:[self pinForSample:sample]];
+                    size:self.flow.itemSize centerOffset:self.centerOffset
+                   style:self.sampleStyle colors:self.previewColors pin:[self pinForSample:sample]];
         if (self.comparisonSample) [self showReferenceInItem:item];
     }
     [item setDragHidden:!self.pendingLandings && [self.dragSlots containsIndex:index] lifting:NO];
