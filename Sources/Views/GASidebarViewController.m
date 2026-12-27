@@ -25,7 +25,7 @@ static NSArray<GAGlyphListRow *> *GARowsForGroups(NSArray<GACharacterGroup *> *g
     return rows;
 }
 
-@interface GASidebarTableView : NSTableView
+@interface GASidebarTableView : GAInputSidebarTable
 @end
 
 @implementation GASidebarTableView

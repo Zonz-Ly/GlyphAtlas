@@ -1380,6 +1380,10 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [[self focusInputEditorForAppend:append] insertTextAsSeparateEdit:text append:append];
 }
 
+- (void)selectAll:(id)sender {
+    [[self focusInputEditorForAppend:NO] selectAll:sender];
+}
+
 - (BOOL)canPasteIncludingText:(BOOL)includeText {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     if (GAChoicesOnPasteboard(board)) return YES;

@@ -656,7 +656,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     };
     self.sidebarViewController.onEditAfterReplay = ^{
         GAMainWindowController *controller = weakSelf;
-        [controller updateNavigationSourcesForText:controller.inputText rebindOnly:YES];
+        [controller updateNavigationSourcesForText:controller.sidebarViewController.text rebindOnly:YES];
     };
     self.sidebarViewController.onWillSelectGlyph = ^(BOOL changed) {
         GAMainWindowController *controller = weakSelf;
@@ -726,7 +726,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (NSString *)inputText {
-    return self.sidebarViewController.text;
+    return GAModelStringFromFieldText(self.inputEditor.committedFieldText);
 }
 
 - (void)applyInputText:(NSString *)text append:(BOOL)append {
@@ -2372,6 +2372,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.sidebarViewController copy:sender];
 }
 
+- (void)selectAll:(id)sender {
+    [self.sidebarViewController focusInput];
+    if (self.sidebarViewController.inputFocused) [self.inputEditor selectAll:sender];
+}
+
 - (BOOL)canAppendPastedText {
     return self.fontDocument && ![self.window.firstResponder isKindOfClass:NSText.class];
 }
@@ -2840,7 +2845,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)loadChoice:(GAFontChoice *)choice comparisonText:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
     if (text.length) [self applyInputText:text append:NO];
-    self.openingGlyphHit = hit && [self.inputText isEqualToString:text] ? hit : nil;
+    self.openingGlyphHit = hit && [self.sidebarViewController.text isEqualToString:text] ? hit : nil;
     [self loadChoice:choice usingInstance:text != nil];
 }
 
@@ -3102,7 +3107,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)canEditFromScanSnapshot {
     return self.scanSnapshotGeneration == self.workerGeneration &&
-        [self.scanSnapshot.text isEqualToString:self.inputText];
+        [self.scanSnapshot.text isEqualToString:self.sidebarViewController.text];
 }
 
 - (void)editGlyphVariant:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group insert:(BOOL)insert {
@@ -3368,7 +3373,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)applyScanSnapshot:(GAScanDisplaySnapshot *)snapshot generation:(NSUInteger)generation {
     if (!self.fontDocument || generation != self.workerGeneration) return;
-    if (![snapshot.text isEqualToString:self.inputText]) {
+    if (![snapshot.text isEqualToString:self.sidebarViewController.text]) {
         GAGlyphInputEditor *editor = (GAGlyphInputEditor *)self.window.firstResponder;
         if ([editor isKindOfClass:GAGlyphInputEditor.class] && editor.hasMarkedText) {
             __weak typeof(self) weakSelf = self;

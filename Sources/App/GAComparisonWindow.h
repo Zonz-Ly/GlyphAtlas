@@ -6,7 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 
-@interface GAComparisonList : NSCollectionView <NSGestureRecognizerDelegate>
+@interface GAComparisonList : GAInputPreviewList <NSGestureRecognizerDelegate>
 @property (nonatomic, weak, nullable) GAComparisonSample *repeatDeleteTarget;
 @property (nonatomic, weak, nullable) GAComparisonWindowController *owner;
 - (nullable GAComparisonSample *)sampleAtPath:(nullable NSIndexPath *)path;
@@ -76,7 +76,6 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 - (BOOL)scrollForEvent:(NSEvent *)event fromPreview:(BOOL)preview;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 
-- (nullable GAGlyphInputEditor *)focusInputEditorForAppend:(BOOL)append;
 - (BOOL)focusList;
 - (void)delete:(nullable id)sender;
 - (NSUInteger)latestSwitchIndex;

@@ -10,6 +10,12 @@ FOUNDATION_EXPORT void GAReplaceToolbarItems(NSToolbar *toolbar, NSArray<NSToolb
 FOUNDATION_EXPORT NSWindowToolbarStyle GAInputToolbarStyle(BOOL sidebarHidden);
 FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _Nullable field);
 
+/// Single-selection views route Select All to their window's text input.
+@interface GAInputSidebarTable : NSTableView
+@end
+@interface GAInputPreviewList : NSCollectionView
+@end
+
 /// Shared sidebar chrome. Subclasses supply the table contents and input delegate.
 @interface GAInputSidebarController : NSViewController <NSTableViewDataSource, NSTableViewDelegate>
 @property (nonatomic, readonly) GASearchField *sidebarInputField;

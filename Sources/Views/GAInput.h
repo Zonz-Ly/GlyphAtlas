@@ -16,6 +16,7 @@ FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 @protocol GASavedTextTarget <NSObject>
 @property (nonatomic, readonly) BOOL canUseSavedText;
 @property (nonatomic, readonly) GAGlyphInputEditor *inputEditor;
+/// Application commands read committed text even while the field is composing.
 @property (nonatomic, readonly) NSString *inputText;
 - (void)applyInputText:(NSString *)text append:(BOOL)append;
 @end

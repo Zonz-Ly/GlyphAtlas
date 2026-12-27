@@ -35,7 +35,7 @@
 }
 @end
 
-@interface GACollectionNamesTable : NSTableView
+@interface GACollectionNamesTable : GAInputSidebarTable
 @end
 
 @implementation GACollectionNamesTable
@@ -82,15 +82,6 @@
     else if (event.keyCode == 48 && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))
         [self.window selectPreviousKeyView:self];
     else [super keyDown:event];
-}
-
-- (void)selectAll:(id)sender {
-    GAComparisonSidebar *sidebar = self.target;
-    [sidebar.sidebarInputField selectText:sender];
-}
-
-- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    return item.action == @selector(selectAll:) || [super validateUserInterfaceItem:item];
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {

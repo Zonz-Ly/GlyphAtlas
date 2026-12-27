@@ -74,6 +74,29 @@ void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden,
     }
 }
 
+@implementation GAInputSidebarTable
+- (void)selectAll:(id)sender {
+    GAInputSidebarController *sidebar = self.target;
+    [sidebar.sidebarInputField selectText:sender];
+}
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    return item.action == @selector(selectAll:) || [super validateUserInterfaceItem:item];
+}
+@end
+
+@implementation GAInputPreviewList
+- (void)selectAll:(id)sender {
+    [self.window.windowController tryToPerform:_cmd with:sender];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(selectAll:)) return YES;
+    return ![self respondsToSelector:@selector(validateUserInterfaceItem:)] ||
+        [(id<NSUserInterfaceValidations>)self validateUserInterfaceItem:item];
+}
+@end
+
 @interface GAInputSidebarController ()
 @property (nonatomic, strong) GASearchField *sidebarInputField;
 @property (nonatomic, strong) NSLayoutConstraint *sidebarListTopConstraint;

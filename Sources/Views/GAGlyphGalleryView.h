@@ -1,4 +1,5 @@
 #import "GAGlyphList.h"
+#import "GAInputSidebarController.h"
 
 @class GAPreviewColors;
 
@@ -19,7 +20,7 @@ FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 - (void)refreshAppearance;
 @end
 
-@interface GAGlyphGalleryView : NSCollectionView
+@interface GAGlyphGalleryView : GAInputPreviewList
 @property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 - (void)refreshAppearance;

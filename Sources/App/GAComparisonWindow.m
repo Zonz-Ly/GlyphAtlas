@@ -175,7 +175,11 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
             return;
         }
         GAComparisonList *list = owner.list;
-        if ([list containsPreviewPoint:event.locationInWindow]) {
+        // Transparent toolbar gaps can hit the scroll view itself. Leave its controls to AppKit.
+        NSPoint point = event.locationInWindow;
+        if ([list containsPreviewPoint:point] ||
+            (self.titlebarAppearsTransparent &&
+             GAHitTestAtWindowPoint(self.contentView.superview, point) == list.enclosingScrollView)) {
             [NSMenu popUpContextMenu:[list menuForEvent:event] withEvent:event forView:list];
             return;
         }
@@ -530,14 +534,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         gap = [self.owner insertionAtRow:row + 1 pasteAfter:YES];
     }
     [self.owner pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:gap];
-}
-- (void)selectAll:(id)sender { [[self.owner focusInputEditorForAppend:NO] selectAll:sender]; }
-
-- (BOOL)validateMenuItem:(NSMenuItem *)item {
-    // The collection is single-selection, but Select All targets its text field.
-    if (item.action == @selector(selectAll:)) return YES;
-    return ![self respondsToSelector:@selector(validateUserInterfaceItem:)] ||
-        [(id<NSUserInterfaceValidations>)self validateUserInterfaceItem:item];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
