@@ -1368,16 +1368,16 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 - (BOOL)canUseSavedText { return YES; }
 
-- (GAGlyphInputEditor *)focusInputEditor {
+- (GAGlyphInputEditor *)focusInputEditorForAppend:(BOOL)append {
     if (!GAEndInputEditingOutsideWindow(self.window)) return nil;
     if (!self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
-    if (!self.input.currentEditor && ![self.window makeFirstResponder:self.input]) return nil;
+    if (![self.inputEditor focusField:self.input appending:append]) return nil;
     [self prepareInputEditor];
-    return (GAGlyphInputEditor *)self.input.currentEditor;
+    return self.inputEditor;
 }
 
 - (void)applyInputText:(NSString *)text append:(BOOL)append {
-    [[self focusInputEditor] insertTextAsSeparateEdit:text append:append];
+    [[self focusInputEditorForAppend:append] insertTextAsSeparateEdit:text append:append];
 }
 
 - (BOOL)canPasteIncludingText:(BOOL)includeText {
@@ -1451,7 +1451,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 - (BOOL)appendTextFromPasteboard:(NSPasteboard *)board {
     NSString *text = [board stringForType:NSPasteboardTypeString];
     if (!text.length) return NO;
-    GAGlyphInputEditor *editor = [self focusInputEditor];
+    GAGlyphInputEditor *editor = [self focusInputEditorForAppend:YES];
     if (!editor) return NO;
     [editor insertTextAsSeparateEdit:GANormalizeInputLineBreaks(text) append:YES];
     return YES;

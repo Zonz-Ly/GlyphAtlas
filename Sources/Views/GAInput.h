@@ -46,6 +46,8 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 /// The field before the first marked edit, including replaced text and glyph attributes.
 @property (nonatomic, readonly) NSAttributedString *committedFieldText;
 @property (nonatomic, readonly) NSRange committedSelection;
+/// Start a new append at the end without disturbing an existing editing selection.
+- (BOOL)focusField:(NSTextField *)field appending:(BOOL)append;
 /// Keep an explicit replacement or append separate from surrounding typing.
 - (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append;
 - (void)setSourceID:(NSNumber *)sourceID range:(NSRange)range;

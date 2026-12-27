@@ -463,7 +463,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
 }
 
 - (void)applyInputText:(NSString *)text append:(BOOL)append {
-    if (!self.inputFocused && ![self.inputField.window makeFirstResponder:self.inputField]) return;
+    if (![self.inputEditor focusField:self.inputField appending:append]) return;
     [self prepareFieldEditor];
     [self.inputEditor insertTextAsSeparateEdit:text append:append];
 }

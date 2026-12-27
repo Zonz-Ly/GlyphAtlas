@@ -531,7 +531,14 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     }
     [self.owner pasteFontsFromPasteboard:NSPasteboard.generalPasteboard at:gap];
 }
-- (void)selectAll:(id)sender { [[self.owner focusInputEditor] selectAll:sender]; }
+- (void)selectAll:(id)sender { [[self.owner focusInputEditorForAppend:NO] selectAll:sender]; }
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    // The collection is single-selection, but Select All targets its text field.
+    if (item.action == @selector(selectAll:)) return YES;
+    return ![self respondsToSelector:@selector(validateUserInterfaceItem:)] ||
+        [(id<NSUserInterfaceValidations>)self validateUserInterfaceItem:item];
+}
 
 - (void)scrollWheel:(NSEvent *)event {
     if (NSIsEmptyRect(self.owner.viewport)) return;

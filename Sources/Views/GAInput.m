@@ -523,6 +523,14 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   [super keyDown:event];
 }
 
+- (BOOL)focusField:(NSTextField *)field appending:(BOOL)append {
+  if (field.currentEditor == self && field.window.firstResponder == self) return YES;
+  if (![field.window makeFirstResponder:field] || field.currentEditor != self) return NO;
+  // Otherwise the field's initial Select All survives the append and the next key replaces the prefix.
+  if (append && !self.hasMarkedText) self.selectedRange = NSMakeRange(self.string.length, 0);
+  return YES;
+}
+
 - (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append {
   // The editor can include marked text that hasn't reached the preview yet.
   NSUInteger length = self.string.length;

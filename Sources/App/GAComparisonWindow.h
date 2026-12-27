@@ -76,7 +76,7 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 - (BOOL)scrollForEvent:(NSEvent *)event fromPreview:(BOOL)preview;
 - (NSUInteger)oppositeIndex:(NSUInteger)index;
 
-- (nullable GAGlyphInputEditor *)focusInputEditor;
+- (nullable GAGlyphInputEditor *)focusInputEditorForAppend:(BOOL)append;
 - (BOOL)focusList;
 - (void)delete:(nullable id)sender;
 - (NSUInteger)latestSwitchIndex;
