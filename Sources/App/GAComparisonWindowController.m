@@ -99,6 +99,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) GAComparisonSidebar *sidebar;
 @property (nonatomic) CGFloat sidebarWidth;
 @property (nonatomic) NSSize windowedSize;
+@property (nonatomic) BOOL fullScreenLayout;
 @property (nonatomic) BOOL sidebarTransition;
 @property (nonatomic, copy) dispatch_block_t pendingNaming;
 
@@ -1535,8 +1536,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 // A pinned row shares the toolbar background. With the sidebar open,
 // AppKit covers the top of the detail pane only in full screen.
 - (void)updateScrollTop {
-    BOOL below = self.sidebarHidden ? self.pinnedSample && !self.vertical
-                                    : (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    BOOL below = self.sidebarHidden ? self.pinnedSample && !self.vertical : self.fullScreenLayout;
     [self useScrollTop:below ? self.scrollBelowToolbar : self.scrollAtTop];
 }
 
@@ -1568,17 +1568,28 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     GASetToolbarSeparatorStyle(self.window, overlap ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
 }
 
+// A reload during the animation must use the destination even while
+// the window's style mask still describes the previous state.
+- (void)setFullScreenLayout:(BOOL)fullScreen {
+    _fullScreenLayout = fullScreen;
+    [self updateScrollTop];
+}
+
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
     self.windowedSize = self.window.frame.size;
-    if (!self.sidebarHidden) [self useScrollTop:self.scrollBelowToolbar];
+    self.fullScreenLayout = YES;
+}
+
+- (void)windowWillExitFullScreen:(NSNotification *)notification {
+    self.fullScreenLayout = NO;
 }
 
 - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
-    [self updateScrollTop];
+    self.fullScreenLayout = NO;
 }
 
-- (void)windowDidExitFullScreen:(NSNotification *)notification {
-    [self updateScrollTop];
+- (void)windowDidFailToExitFullScreen:(NSWindow *)window {
+    self.fullScreenLayout = YES;
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
