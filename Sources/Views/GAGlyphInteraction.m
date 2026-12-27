@@ -67,9 +67,15 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (void)setScrollsHorizontally:(BOOL)scrollsHorizontally {
     _scrollsHorizontally = scrollsHorizontally;
-    // Reserve room for the one legacy scroller even when the document fits.
-    self.hasHorizontalScroller = scrollsHorizontally;
-    self.hasVerticalScroller = !scrollsHorizontally;
+    // Install the new scroller first. With neither present, a collection
+    // view can resize its rows to the full width before AppKit reserves space.
+    if (scrollsHorizontally) {
+        self.hasHorizontalScroller = YES;
+        self.hasVerticalScroller = NO;
+    } else {
+        self.hasVerticalScroller = YES;
+        self.hasHorizontalScroller = NO;
+    }
     self.horizontalScrollElasticity = scrollsHorizontally ? NSScrollElasticityAllowed : NSScrollElasticityNone;
     self.verticalScrollElasticity = scrollsHorizontally ? NSScrollElasticityNone : NSScrollElasticityAllowed;
 }

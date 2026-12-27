@@ -204,6 +204,16 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 @end
 
+// This edge belongs to the window, including during elastic overscroll.
+@implementation GAComparisonToolbarLine
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirtyRect {
+    [self.owner.previewColors.comparisonSeparatorColor setFill];
+    GADrawComparisonSeparator(self.bounds, NO, YES, 1 / MAX(1, self.window.backingScaleFactor));
+}
+@end
+
 // Draw separators behind the rows so they stay put during reordering.
 @implementation GAComparisonSeparators
 - (BOOL)isFlipped { return YES; }
@@ -213,7 +223,6 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);
     NSInteger first = [self.owner oppositeIndex:0];
     [self.owner.previewColors.comparisonSeparatorColor setFill];
-    GADrawComparisonToolbarEdge(self, vertical, pixel);
     for (NSCollectionViewLayoutAttributes *item in [self.owner.flow layoutAttributesForElementsInRect:dirtyRect]) {
         if (item.indexPath.item == first) {
             if (self.owner.pinnedSample) continue; // The pinned row draws its own trailing edge.

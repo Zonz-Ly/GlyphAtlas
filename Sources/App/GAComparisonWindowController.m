@@ -92,6 +92,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) GAPreviewBackgroundView *previewContainer;
 @property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
+@property (nonatomic, strong) GAComparisonToolbarLine *toolbarLine;
 @property (nonatomic, strong) NSLayoutConstraint *scrollAtTop, *scrollBelowToolbar;
 @property (nonatomic, strong) NSTextField *input;
 @property (nonatomic, strong) GAGlyphInputField *toolbarInput;
@@ -300,6 +301,18 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         [_scroll.trailingAnchor constraintEqualToAnchor:_previewContainer.trailingAnchor],
         [_scroll.bottomAnchor constraintEqualToAnchor:_previewContainer.bottomAnchor]
     ]];
+    if (!@available(macOS 26.0, *)) {
+        _toolbarLine = [GAComparisonToolbarLine new];
+        _toolbarLine.owner = self;
+        _toolbarLine.translatesAutoresizingMaskIntoConstraints = NO;
+        [_previewContainer addSubview:_toolbarLine];
+        [NSLayoutConstraint activateConstraints:@[
+            [_toolbarLine.topAnchor constraintEqualToAnchor:[window.contentLayoutGuide topAnchor]],
+            [_toolbarLine.leadingAnchor constraintEqualToAnchor:_scroll.leadingAnchor],
+            [_toolbarLine.trailingAnchor constraintEqualToAnchor:_scroll.trailingAnchor],
+            [_toolbarLine.heightAnchor constraintEqualToConstant:1]
+        ]];
+    }
     // Resolve the native toolbar inset before laying out a restored vertical preview.
     [window.contentView.superview layoutSubtreeIfNeeded];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(clipBoundsDidChange:)
@@ -650,6 +663,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (void)refreshColors {
     [self updatePreviewBackground];
     self.list.backgroundView.needsDisplay = YES;
+    self.toolbarLine.needsDisplay = YES;
     for (GAComparisonItem *item in self.list.visibleItems) [item refreshColors:self.previewColors];
 }
 
@@ -1520,6 +1534,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 // A pinned row shares the toolbar background. With the sidebar open,
 // AppKit covers the top of the detail pane only in full screen.
 - (void)updateToolbarClearance {
+    self.toolbarLine.hidden = !self.sidebarHidden || !self.vertical;
     BOOL below = self.sidebarHidden ? self.pinnedSample && !self.vertical : self.fullScreenLayout;
     [self useScrollTop:below ? self.scrollBelowToolbar : self.scrollAtTop];
 }
@@ -1717,8 +1732,11 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)updateDirection {
-    self.scroll.scrollsHorizontally = self.vertical;
+    // Changing a legacy scroller immediately makes AppKit consult the flow
+    // layout. Remove the right-alignment gap before validating horizontal text.
+    if (!self.vertical) [self updateColumnInset:0];
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
+    self.scroll.scrollsHorizontally = self.vertical;
     [self updateToolbarClearance];
     [self.scroll tile];
     [self updateItemSizeForViewport:self.scroll.contentSize];

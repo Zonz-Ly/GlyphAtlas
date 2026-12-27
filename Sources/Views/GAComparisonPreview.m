@@ -9,13 +9,6 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     NSRectFillUsingOperation(line, NSCompositingOperationSourceOver);
 }
 
-// The list background and the opaque pinned column meet the same toolbar edge.
-void GADrawComparisonToolbarEdge(NSView *view, BOOL vertical, CGFloat pixel) {
-    if (!vertical || !view.enclosingScrollView.automaticallyAdjustsContentInsets) return;
-    if (!@available(macOS 26.0, *))
-        GADrawComparisonSeparator(view.bounds, NO, YES, pixel);
-}
-
 @interface GAComparisonRow : NSView
 @property (nonatomic, strong) GAPreviewColors *pinnedColors;
 @property (nonatomic) BOOL vertical;
@@ -28,9 +21,7 @@ void GADrawComparisonToolbarEdge(NSView *view, BOOL vertical, CGFloat pixel) {
     [[self.pinnedColors colorForRole:GAPreviewColorBackground] setFill];
     NSRectFill(self.bounds);
     [self.pinnedColors.comparisonSeparatorColor setFill];
-    CGFloat pixel = 1 / MAX(1, self.window.backingScaleFactor);
-    GADrawComparisonToolbarEdge(self, self.vertical, pixel);
-    GADrawComparisonSeparator(self.bounds, self.vertical, NO, pixel);
+    GADrawComparisonSeparator(self.bounds, self.vertical, NO, 1 / MAX(1, self.window.backingScaleFactor));
 }
 // Let the collection locate the row without giving the text view the click.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }

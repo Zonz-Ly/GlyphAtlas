@@ -28,6 +28,10 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 @property (nonatomic, weak, nullable) GAComparisonWindowController *owner;
 @end
 
+@interface GAComparisonToolbarLine : NSView
+@property (nonatomic, weak, nullable) GAComparisonWindowController *owner;
+@end
+
 @interface GAComparisonInputEditor : GAGlyphInputEditor
 @end
 

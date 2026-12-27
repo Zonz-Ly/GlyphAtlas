@@ -5,7 +5,6 @@ NS_ASSUME_NONNULL_BEGIN
 @class GAPreviewColors;
 
 void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloat pixel);
-void GADrawComparisonToolbarEdge(NSView *view, BOOL vertical, CGFloat pixel);
 
 typedef NS_ENUM(NSInteger, GAComparisonPin) {
     GAComparisonPinNone,
