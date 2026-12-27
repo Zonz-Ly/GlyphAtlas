@@ -162,7 +162,7 @@
 "No Saved Palettes" = "គ្មានក្ដារពណ៌ដែលបានរក្សាទុក";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "ពុម្ពអក្សរអថេរ";
+"Variable" = "អថេរ";
 "Named Instance" = "វ៉ារ្យ៉ង់មានឈ្មោះ";
 "Default" = "លំនាំដើម";
 "Custom" = "ផ្ទាល់ខ្លួន";

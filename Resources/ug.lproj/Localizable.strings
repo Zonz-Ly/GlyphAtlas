@@ -162,7 +162,7 @@
 "No Saved Palettes" = "ساقلانغان رەڭ تاختىسى يوق";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "ئۆزگىرىشچان خەت نۇسخىسى";
+"Variable" = "ئۆزگىرىشچان";
 "Named Instance" = "ناملىق ۋارىيانت";
 "Default" = "كۆڭۈلدىكى";
 "Custom" = "ئىختىيارىي";

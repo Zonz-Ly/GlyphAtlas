@@ -162,7 +162,7 @@
 "No Saved Palettes" = "Neniu konservita paletro";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "Variebla tiparo";
+"Variable" = "Variebla";
 "Named Instance" = "Nomita instanco";
 "Default" = "Apriora";
 "Custom" = "Propra";

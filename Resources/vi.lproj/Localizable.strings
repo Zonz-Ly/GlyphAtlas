@@ -162,7 +162,7 @@
 "No Saved Palettes" = "Không có bảng màu đã lưu";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "Phông chữ biến thiên";
+"Variable" = "Biến thiên";
 "Named Instance" = "Phiên bản có tên";
 "Default" = "Mặc định";
 "Custom" = "Tùy chỉnh";

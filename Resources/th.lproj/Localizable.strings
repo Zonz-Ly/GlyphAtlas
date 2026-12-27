@@ -162,7 +162,7 @@
 "No Saved Palettes" = "ไม่มีชุดสีที่บันทึกไว้";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "แบบอักษรแปรผัน";
+"Variable" = "แปรผัน";
 "Named Instance" = "อินสแตนซ์ที่มีชื่อ";
 "Default" = "ค่าเริ่มต้น";
 "Custom" = "กำหนดเอง";

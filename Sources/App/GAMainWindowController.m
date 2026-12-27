@@ -588,7 +588,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [NSImage imageWithSystemSymbolName:@"slider.horizontal.3" accessibilityDescription:nil]
                                              target:self action:@selector(showVariations:)];
     self.variationButton.bordered = NO;
-    self.variationButton.accessibilityLabel = NSLocalizedString(@"Variable Font", @"Variable font controls");
+    self.variationButton.accessibilityLabel = NSLocalizedString(@"Variable", @"Variable font controls");
     self.variationButton.toolTip = self.variationButton.accessibilityLabel;
     self.fontTitleView = [NSStackView stackViewWithViews:@[self.variationButton, self.titleFontNameField]];
     self.fontTitleView.spacing = 0;

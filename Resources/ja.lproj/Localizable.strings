@@ -162,7 +162,7 @@
 "No Saved Palettes" = "保存した配色はありません";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "可変フォント";
+"Variable" = "可変";
 "Named Instance" = "名前付きインスタンス";
 "Default" = "デフォルト";
 "Custom" = "カスタム";

@@ -162,7 +162,7 @@
 "No Saved Palettes" = "Nulla tabula colorum servata";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "Typus variabilis";
+"Variable" = "Variabilis";
 "Named Instance" = "Exemplar nominatum";
 "Default" = "Praefinitum";
 "Custom" = "Proprium";

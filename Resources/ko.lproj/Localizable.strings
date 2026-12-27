@@ -162,7 +162,7 @@
 "No Saved Palettes" = "저장된 색상 팔레트 없음";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "가변 서체";
+"Variable" = "가변";
 "Named Instance" = "명명된 인스턴스";
 "Default" = "기본값";
 "Custom" = "사용자화";

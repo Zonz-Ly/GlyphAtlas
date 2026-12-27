@@ -162,7 +162,7 @@
 "No Saved Palettes" = "Keine gesicherten Farbpaletten";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "Variable Schrift";
+"Variable" = "Variabel";
 "Named Instance" = "Benannte Instanz";
 "Default" = "Standard";
 "Custom" = "Eigene";

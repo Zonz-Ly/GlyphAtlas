@@ -162,7 +162,7 @@
 "No Saved Palettes" = "कोई सहेजा गया पैलेट नहीं";
 
 /* Variable fonts and defaults. */
-"Variable Font" = "वैरिएबल फ़ॉन्ट";
+"Variable" = "वैरिएबल";
 "Named Instance" = "नामित इंस्टेंस";
 "Default" = "डिफ़ॉल्ट";
 "Custom" = "कस्टम";
