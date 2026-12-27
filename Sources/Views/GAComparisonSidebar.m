@@ -113,7 +113,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     GACollectionNamesTable *table = [GACollectionNamesTable new];
-    [self installTable:table inputDelegate:self.inputDelegate];
+    [self installTable:table inputDelegate:self.delegate];
     table.doubleAction = @selector(renameClickedRow:);
     table.pressureConfiguration = [[NSPressureConfiguration alloc]
         initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
@@ -250,9 +250,9 @@
         if ([names containsObject:self.renamingName]) {
             __weak typeof(self) weakSelf = self;
             self.deferredReload = ^{
-                NSString *selected = weakSelf.selectedName;
                 [weakSelf reloadNames:names counts:counts];
-                [weakSelf selectName:selected];
+                // The File menu can select a collection absent from the old rows.
+                [weakSelf.delegate syncSidebarSelection];
             };
             return;
         }

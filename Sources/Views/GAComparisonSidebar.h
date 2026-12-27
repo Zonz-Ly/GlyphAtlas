@@ -6,8 +6,12 @@ typedef NS_ENUM(NSInteger, GACollectionAction) {
     GACollectionSwitch, GACollectionOpenWindow, GACollectionRename, GACollectionDuplicate, GACollectionDelete
 };
 
+@protocol GAComparisonSidebarDelegate <NSSearchFieldDelegate>
+- (void)syncSidebarSelection;
+@end
+
 @interface GAComparisonSidebar : GAInputSidebarController
-@property (nonatomic, weak) id<NSSearchFieldDelegate> inputDelegate;
+@property (nonatomic, weak) id<GAComparisonSidebarDelegate> delegate;
 @property (nonatomic, copy) void (^renameCollection)(NSString *name, NSString *newName);
 @property (nonatomic, readonly, nullable) NSString *selectedName;
 @property (nonatomic, readonly, nullable) NSString *renamingName;

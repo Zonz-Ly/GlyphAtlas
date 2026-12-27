@@ -75,7 +75,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @end
 
 @interface GAComparisonWindowController () <NSToolbarDelegate,
-    NSSearchFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
+    GAComparisonSidebarDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
 // Committed orders are immutable. Undo and in-flight layout can hold the
 // same array while a drag changes only its private preview.
 @property (nonatomic, copy) NSArray<GAComparisonSample *> *samples;
@@ -234,7 +234,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _fits = [NSMutableDictionary dictionary];
 
     _sidebar = [GAComparisonSidebar new];
-    _sidebar.inputDelegate = self;
+    _sidebar.delegate = self;
     NSViewController *detail = [NSViewController new];
     _previewContainer = [[GAPreviewBackgroundView alloc] initWithFrame:window.contentView.bounds];
     detail.view = _previewContainer;
@@ -436,7 +436,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
             dispatch_block_t begin = self.pendingNaming;
             self.pendingNaming = nil;
             begin();
-            return;
+            // A superseded save leaves normal focus restoration to this transition.
+            if (self.sidebarTransition) return;
         }
         // A click or keyboard command during the transition owns the new focus and selection.
         if (window.firstResponder != window && window.firstResponder != oldList) return;
@@ -2122,10 +2123,19 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self applyReadyLoads];
 }
 
+// A queued switch blocks saving. Undo and redo can replace the collection immediately.
+- (BOOL)canNameCollectionInSession:(NSObject *)session {
+    return self.viewSession == session && !self.savedCollection && self.canSaveCollection;
+}
+
 - (void)beginSavingWithName:(NSString *)name completion:(void (^)(NSString *))save {
     __weak typeof(self) weakSelf = self;
+    NSObject *session = self.viewSession;
     if (self.sidebarTransition) {
-        self.pendingNaming = ^{ [weakSelf beginSavingWithName:name completion:save]; };
+        self.pendingNaming = ^{
+            if ([weakSelf canNameCollectionInSession:session])
+                [weakSelf beginSavingWithName:name completion:save];
+        };
         return;
     }
     if (!GAEndInputEditingOutsideWindow(self.window) || ![self focusList]) return;
@@ -2134,8 +2144,12 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     self.loadDeferrals++;
     dispatch_block_t begin = ^{
         GAComparisonWindowController *owner = weakSelf;
+        if (![owner canNameCollectionInSession:session]) {
+            [owner resumeFontLoads];
+            return;
+        }
         [owner.sidebar beginSavingWithName:name count:owner.samples.count completion:^(NSString *chosen) {
-            if (chosen) save(chosen);
+            if (chosen && [weakSelf canNameCollectionInSession:session]) save(chosen);
             [weakSelf syncSidebarSelection];
             [weakSelf resumeFontLoads];
         }];

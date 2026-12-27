@@ -925,7 +925,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     __weak GAComparisonWindowController *weakOwner = owner;
     [owner beginSavingWithName:owner.window.title completion:^(NSString *name) {
         GAComparisonWindowController *window = weakOwner;
-        if (![self.comparisons containsObject:window] || !window.canSaveCollection || window.savedCollection) return;
+        if (![self.comparisons containsObject:window]) return;
         NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
         NSMutableDictionary *value = [window snapshotForName:name];
         NSString *title = GAAvailableCollectionName(name, value, [self occupiedComparisonNames:collections except:window]);
