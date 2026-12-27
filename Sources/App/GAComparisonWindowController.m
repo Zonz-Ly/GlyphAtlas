@@ -658,12 +658,12 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     self.previewContainer.previewColors = self.previewColors;
     self.scroll.backgroundColor = color;
     self.list.backgroundColors = @[color];
+    self.toolbarLine.needsDisplay = YES;
 }
 
 - (void)refreshColors {
     [self updatePreviewBackground];
     self.list.backgroundView.needsDisplay = YES;
-    self.toolbarLine.needsDisplay = YES;
     for (GAComparisonItem *item in self.list.visibleItems) [item refreshColors:self.previewColors];
 }
 
@@ -1732,10 +1732,11 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)updateDirection {
-    // Changing a legacy scroller immediately makes AppKit consult the flow
-    // layout. Remove the right-alignment gap before validating horizontal text.
+    // Legacy scrollers query the flow synchronously. Give it both new dimensions
+    // before a row's full length can be used as the width of each column.
     if (!self.vertical) [self updateColumnInset:0];
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
+    [self prepareItemSizeForViewport:self.scroll.contentSize];
     self.scroll.scrollsHorizontally = self.vertical;
     [self updateToolbarClearance];
     [self.scroll tile];
@@ -1743,6 +1744,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)updateColumnInset:(CGFloat)width {
+    NSEdgeInsets insets = self.scroll.contentInsets;
+    width -= insets.left + insets.right;
     CGFloat gap = self.vertical ? MAX(0, floor(width) - self.flow.itemSize.width * self.displaySamples.count) : 0;
     if (gap != self.flow.sectionInset.left) {
         self.flow.sectionInset = NSEdgeInsetsMake(0, gap, 0, 0);
@@ -1750,13 +1753,18 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     }
 }
 
-- (void)updateItemSizeForViewport:(NSSize)viewport {
+- (BOOL)prepareItemSizeForViewport:(NSSize)viewport {
     NSEdgeInsets insets = self.scroll.contentInsets;
-    viewport.height -= insets.top + insets.bottom;
-    viewport.width -= insets.left + insets.right;
-    CGFloat length = floor(self.vertical ? viewport.height : viewport.width);
-    if (length < 1) return;
-    NSSize size = [GAComparisonItem itemSizeForLength:length depth:round(self.depth) vertical:self.vertical];
+    CGFloat length = self.vertical ? viewport.height - insets.top - insets.bottom
+                                   : viewport.width - insets.left - insets.right;
+    NSSize size = [GAComparisonItem itemSizeForLength:MAX(1, floor(length)) depth:round(self.depth) vertical:self.vertical];
+    if (!NSEqualSizes(self.flow.itemSize, size)) self.flow.itemSize = size;
+    return length >= 1;
+}
+
+- (void)updateItemSizeForViewport:(NSSize)viewport {
+    if (![self prepareItemSizeForViewport:viewport]) return;
+    NSSize size = self.flow.itemSize;
     // The clip view may have already adjusted the flow's line length before
     // AppKit validates it. Compare against the last area used for type fitting.
     NSSize area = [GAComparisonItem previewAreaForSize:size vertical:self.vertical];
@@ -1765,7 +1773,6 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSEdgeInsets bar = GAPreviewScrollerInsets(self.scroll);
     CGFloat previousOffset = self.centerOffset;
     self.centerOffset = (self.vertical ? bar.bottom : bar.right - bar.left) / 2;
-    if (!NSEqualSizes(self.flow.itemSize, size)) self.flow.itemSize = size;
     [self updateColumnInset:viewport.width];
     if (NSEqualSizes(old, area) && (self.currentFit || !self.displaySamples.count)) {
         if (previousOffset != self.centerOffset && self.textAlignment == NSTextAlignmentCenter)

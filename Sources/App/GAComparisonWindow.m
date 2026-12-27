@@ -49,13 +49,8 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     GAComparisonList *list = self.documentView;
     if (!list || NSEqualSizes(size, self.frame.size)) { [super setFrameSize:size]; return; }
     GAPreserveScrollPosition(self.enclosingScrollView, ^{
-        // Fit the cross axis before AppKit validates it, then reflow at the new size.
-        NSCollectionViewFlowLayout *flow = (id)list.collectionViewLayout;
-        NSSize item = flow.itemSize;
-        NSEdgeInsets insets = self.contentInsets;
-        if (list.owner.vertical) item.height = MAX(1, floor(size.height - insets.top - insets.bottom));
-        else item.width = MAX(1, floor(size.width - insets.left - insets.right));
-        if (!NSEqualSizes(item, flow.itemSize)) flow.itemSize = item;
+        // AppKit validates the flow inside setFrameSize:, before the clip has settled.
+        [list.owner prepareItemSizeForViewport:size];
         [super setFrameSize:size];
         [list.owner updateItemSizeForViewport:size];
     });
@@ -209,8 +204,13 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isFlipped { return YES; }
 - (void)drawRect:(NSRect)dirtyRect {
-    [self.owner.previewColors.comparisonSeparatorColor setFill];
-    GADrawComparisonSeparator(self.bounds, NO, YES, 1 / MAX(1, self.window.backingScaleFactor));
+    GAPreviewColors *colors = self.owner.previewColors;
+    CGFloat pixel = 1 / MAX(1, self.window.backingScaleFactor);
+    // Give the translucent hairline a uniform base where column dividers meet it.
+    [[colors colorForRole:GAPreviewColorBackground] setFill];
+    GADrawComparisonSeparator(self.bounds, NO, YES, pixel);
+    [colors.comparisonSeparatorColor setFill];
+    GADrawComparisonSeparator(self.bounds, NO, YES, pixel);
 }
 @end
 

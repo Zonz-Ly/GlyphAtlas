@@ -65,6 +65,7 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 - (void)updateInsertionLine:(nullable id<NSDraggingInfo>)info;
 - (void)prepareLanding:(id<NSDraggingInfo>)info;
 
+- (BOOL)prepareItemSizeForViewport:(NSSize)viewport;
 - (void)updateItemSizeForViewport:(NSSize)viewport;
 - (nullable NSIndexPath *)previewAtPoint:(NSPoint)point sourceIndex:(NSUInteger * _Nullable)sourceIndex;
 - (nullable GAComparisonSample *)visibleSelection;
