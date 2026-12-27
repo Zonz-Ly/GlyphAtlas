@@ -1,5 +1,4 @@
 #import "GAGlyphViews.h"
-#import "GAInputSidebarController.h"
 #import "Font/GAFontEngine.h"
 #import "GAUnicodeCodesView.h"
 
@@ -252,23 +251,6 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
     [self applyBackgroundStyle:backgroundStyle];
 }
 
-@end
-
-@implementation GASourceListRowView {
-    BOOL _inSidebar;
-}
-
-// Keep sidebar selection emphasized while editing the input. The glyph
-// popover uses the same variant rows with AppKit's usual focus behavior.
-- (void)viewDidMoveToWindow {
-    [super viewDidMoveToWindow];
-    _inSidebar = [self.enclosingScrollView.documentView isKindOfClass:GAInputSidebarTable.class];
-    if (_inSidebar) self.emphasized = self.window.isKeyWindow;
-}
-
-- (BOOL)isEmphasized {
-    return _inSidebar ? self.window.isKeyWindow : [super isEmphasized];
-}
 @end
 
 @implementation GAVariantRowView

@@ -2440,6 +2440,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
+    [self.sidebarViewController setGlyphListDimmed:NO];
     if (self.didFocusInitialField) {
         return;
     }
@@ -2453,6 +2454,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)windowDidResignKey:(NSNotification *)notification {
     self.repeatingDeletion = nil;
     if (!self.glyphPopover.shown) [self closeGlyphPopover];
+    [self.sidebarViewController setGlyphListDimmed:YES];
 }
 
 - (NSText *)windowWillReturnFieldEditor:(NSWindow *)sender toObject:(id)client {

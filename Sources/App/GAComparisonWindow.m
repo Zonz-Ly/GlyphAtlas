@@ -207,6 +207,7 @@ static BOOL GAIsComparisonTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 // Draw separators behind the rows so they stay put during reordering.
 @implementation GAComparisonSeparators
 - (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (void)drawRect:(NSRect)dirtyRect {
     BOOL vertical = self.owner.vertical;
     CGFloat pixel = 1.0 / MAX(1, self.window.backingScaleFactor);

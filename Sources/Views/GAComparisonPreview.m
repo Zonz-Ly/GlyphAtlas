@@ -15,6 +15,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 @end
 @implementation GAComparisonRow
 - (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (void)drawRect:(NSRect)dirtyRect {
     if (!self.pinnedColors) return;
     [[self.pinnedColors colorForRole:GAPreviewColorBackground] setFill];

@@ -20,6 +20,21 @@
 @implementation GACollectionNameCell
 @end
 
+// The named collection stays active while its preview text is being edited.
+// Leave the actual selection, colors and field editor to AppKit.
+@interface GACollectionNameRow : NSTableRowView
+@end
+@implementation GACollectionNameRow
+- (BOOL)isEmphasized {
+    return self.window ? self.window.isKeyWindow : [super isEmphasized];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    self.emphasized = self.window.isKeyWindow;
+}
+@end
+
 @interface GACollectionNamesTable : GAInputSidebarTable
 @end
 
@@ -294,7 +309,7 @@
 - (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
     NSTableRowView *view = [table makeViewWithIdentifier:@"FontCollectionRow" owner:nil];
     if (!view) {
-        view = [GASourceListRowView new];
+        view = [GACollectionNameRow new];
         view.identifier = @"FontCollectionRow";
     }
     return view;
