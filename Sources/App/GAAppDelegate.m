@@ -1362,8 +1362,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
         GAContentWindowController *owner = self.activeContentController;
         [self bindSavedItemsInRoot:menu controller:owner];
         GAMainWindowController *controller = GAFontController(owner);
-        BOOL fontLayout = controller && GAViewModeSupportsTextLayout(controller.viewMode);
-        BOOL previewLayout = fontLayout || GAComparisonController(owner);
+        BOOL previewLayout = GAPreviewSupportsTextLayout(controller, GAComparisonController(owner));
         for (NSMenuItem *item in menu.itemArray) {
             if (item.action == @selector(toggleWritingDirection:) ||
                 [item.identifier isEqualToString:@"TextAlignment"] ||
@@ -1372,7 +1371,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
             } else if ([item.identifier isEqualToString:@"WritingDirection"] ||
                        [item.identifier isEqualToString:@"TypesettingLanguage"] ||
                        [item.identifier isEqualToString:@"FontFeatures"]) {
-                item.enabled = fontLayout;
+                item.enabled = controller && previewLayout;
             }
             if ([item.identifier isEqualToString:@"WritingDirection"])
                 item.hidden = !controller.hasRightToLeftLanguages;
@@ -1901,6 +1900,10 @@ static GAComparisonWindowController *GAComparisonController(NSWindowController *
     return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
 }
 
+static BOOL GAPreviewSupportsTextLayout(GAMainWindowController *font, GAComparisonWindowController *comparison) {
+    return comparison || (font && GAViewModeSupportsTextLayout(font.viewMode));
+}
+
 static GAContentWindowController *GAContentController(NSWindow *window) {
     NSWindowController *controller = window.windowController;
     return GAFontController(controller) ?: (id)GAComparisonController(controller);
@@ -2198,7 +2201,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
                                 : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
         return comparison ? comparison.canCopyFonts : controller.fontURL != nil;
     }
-    BOOL previewLayout = comparison || (controller && GAViewModeSupportsTextLayout(controller.viewMode));
+    BOOL previewLayout = GAPreviewSupportsTextLayout(controller, comparison);
     if (action == @selector(toggleWritingDirection:)) {
         item.state = GACheckmark(comparison ? comparison.vertical : controller.verticalWriting);
         return previewLayout;

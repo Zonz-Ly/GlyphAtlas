@@ -3,9 +3,8 @@
 NS_ASSUME_NONNULL_BEGIN
 @class NSFontCollection;
 
-FOUNDATION_EXPORT BOOL GAIsFontFolder(NSURL *url);
-/// Resolve Finder aliases without prompting or mounting a volume. Other URLs are unchanged.
-FOUNDATION_EXPORT NSURL * _Nullable GAResolveFontInputURL(NSURL *url);
+/// Accept dropped or pasted fonts and folders, resolving Finder aliases first.
+FOUNDATION_EXPORT NSURL * _Nullable GAFontSourceURL(NSURL *url);
 
 /// A file, collection member and, for variable fonts, a fixed set of coordinates.
 @interface GAFontChoice : NSObject

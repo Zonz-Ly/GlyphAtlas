@@ -32,11 +32,6 @@ void GAPlaceFontWindow(NSWindow *window, NSScreen *screen, NSWindow *previous, N
     if (!NSEqualRects(frame, window.frame)) [window setFrame:frame display:NO];
 }
 
-static NSURL *GAFontSourceURL(NSURL *url) {
-    NSURL *source = GAResolveFontInputURL(url);
-    return source && (GAFontURLIsFont(source) || GAIsFontFolder(source)) ? source : nil;
-}
-
 BOOL GACanPasteFontURLs(NSPasteboard *board) {
     static NSDictionary *options;
     static dispatch_once_t once;

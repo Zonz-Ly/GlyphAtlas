@@ -2,7 +2,7 @@
 #import <AppKit/NSFontCollection.h>
 #import <AppKit/NSFontDescriptor.h>
 
-BOOL GAIsFontFolder(NSURL *url) {
+static BOOL GAIsFontFolder(NSURL *url) {
     NSNumber *directory = nil;
     [url getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL];
     return directory.boolValue;
@@ -13,12 +13,23 @@ static NSURL *GAResolveFinderAlias(NSURL *url) {
         options:NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting error:NULL];
 }
 
-NSURL *GAResolveFontInputURL(NSURL *url) {
+static NSURL *GAResolveFontInputURL(NSURL *url, BOOL *isFont) {
     // NSURLIsAliasFileKey also includes Unix symlinks, which keep their existing paths.
     UTType *type;
-    if ([url getResourceValue:&type forKey:NSURLContentTypeKey error:NULL] && [type isEqual:UTTypeAliasFile])
-        return GAResolveFinderAlias(url);
+    BOOL known = [url getResourceValue:&type forKey:NSURLContentTypeKey error:NULL];
+    if (known && [type isEqual:UTTypeAliasFile]) {
+        url = GAResolveFinderAlias(url);
+        if (isFont) *isFont = url && GAFontURLIsFont(url);
+    } else if (isFont) {
+        *isFont = known && GAIsFontContentType(type);
+    }
     return url;
+}
+
+NSURL *GAFontSourceURL(NSURL *url) {
+    BOOL isFont;
+    NSURL *source = GAResolveFontInputURL(url, &isFont);
+    return source && (isFont || GAIsFontFolder(source)) ? source : nil;
 }
 
 static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NSNumber *, NSNumber *> *coordinates) {
@@ -63,7 +74,7 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
     NSMutableArray *files = [NSMutableArray array];
     for (NSURL *input in urls) {
         if (progress.cancelled) return nil;
-        NSURL *url = GAResolveFontInputURL(input).URLByStandardizingPath;
+        NSURL *url = GAResolveFontInputURL(input, NULL).URLByStandardizingPath;
         if (!url) {
             _failure = urls.count == 1 ? GAFontBatchSingleFileFailure : GAFontBatchLoadFailure;
             continue;
