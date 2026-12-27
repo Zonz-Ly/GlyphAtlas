@@ -162,7 +162,7 @@
 "No Saved Palettes" = "ཉར་བའི་ཚོན་སྡེབ་མེད";
 
 /* Variable fonts and defaults. */
-"Variable" = "འགྱུར་རུང";
+"Variable Font" = "འགྱུར་རུང་ཡིག་གཟུགས";
 "Named Instance" = "མིང་ཅན་གྱི་རྣམ་པ";
 "Default" = "སྔོན་སྒྲིག";
 "Custom" = "རང་སྒྲིག";

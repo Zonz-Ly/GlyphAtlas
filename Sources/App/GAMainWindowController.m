@@ -588,7 +588,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [NSImage imageWithSystemSymbolName:@"slider.horizontal.3" accessibilityDescription:nil]
                                              target:self action:@selector(showVariations:)];
     self.variationButton.bordered = NO;
-    self.variationButton.accessibilityLabel = NSLocalizedString(@"Variable", @"Variable font controls");
+    self.variationButton.accessibilityLabel = NSLocalizedString(@"Variable Font", @"Variable font controls");
+    self.variationButton.toolTip = self.variationButton.accessibilityLabel;
     self.fontTitleView = [NSStackView stackViewWithViews:@[self.variationButton, self.titleFontNameField]];
     self.fontTitleView.spacing = 0;
     [self.fontTitleView setCustomSpacing:5 afterView:self.variationButton];
@@ -2788,6 +2789,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         history.delegate = self;
         item.view = [[GABackToolbarHostView alloc] initWithImage:image
             history:history target:self action:@selector(navigateBack:) sidebarHidden:sidebarHidden];
+        item.toolTip = item.label;
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
         overflow.submenu = history;
         item.menuFormRepresentation = overflow;
@@ -2806,11 +2808,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
         item.target = self;
         item.action = @selector(showVariations:);
         item.bordered = YES;
-        if (@available(macOS 14.0, *)) return item;
-        NSButton *button = [NSButton buttonWithImage:item.image target:self action:item.action];
-        button.bezelStyle = NSBezelStyleToolbar;
-        button.accessibilityLabel = item.label;
-        item.view = button;
+        if (!@available(macOS 14.0, *)) {
+            NSButton *button = [NSButton buttonWithImage:item.image target:self action:item.action];
+            button.bezelStyle = NSBezelStyleToolbar;
+            button.accessibilityLabel = item.label;
+            item.view = button;
+        }
+        item.toolTip = item.label;
         return item;
     }
     if (![itemIdentifier isEqualToString:GAFontNameItem]) return nil;

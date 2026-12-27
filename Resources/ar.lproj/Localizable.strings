@@ -162,7 +162,7 @@
 "No Saved Palettes" = "لا توجد لوحات ألوان محفوظة";
 
 /* Variable fonts and defaults. */
-"Variable" = "متغير";
+"Variable Font" = "خط متغير";
 "Named Instance" = "مثيل مسمّى";
 "Default" = "افتراضي";
 "Custom" = "مخصص";

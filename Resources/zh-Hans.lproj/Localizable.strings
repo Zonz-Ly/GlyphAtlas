@@ -163,7 +163,7 @@
 "No Saved Palettes" = "没有已保存的配色";
 
 /* Variable fonts and defaults. */
-"Variable" = "可变";
+"Variable Font" = "可变字体";
 "Named Instance" = "具名实例";
 "Default" = "默认";
 "Custom" = "自定义";

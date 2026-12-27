@@ -162,7 +162,7 @@
 "No Saved Palettes" = "Tiada Palet Disimpan";
 
 /* Variable fonts and defaults. */
-"Variable" = "Boleh Ubah";
+"Variable Font" = "Fon Boleh Ubah";
 "Named Instance" = "Tika Bernama";
 "Default" = "Lalai";
 "Custom" = "Tersuai";

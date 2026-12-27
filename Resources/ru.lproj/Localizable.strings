@@ -162,7 +162,7 @@
 "No Saved Palettes" = "Нет сохранённых палитр";
 
 /* Variable fonts and defaults. */
-"Variable" = "Вариативный";
+"Variable Font" = "Вариативный шрифт";
 "Named Instance" = "Именованный экземпляр";
 "Default" = "По умолчанию";
 "Custom" = "Свои";

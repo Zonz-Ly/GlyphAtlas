@@ -363,6 +363,11 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSUInteger pending = self.latestSwitchIndex;
     GAFontCollection *collection = pending == NSNotFound ? self.savedCollection : self.loads[pending].savedCollection;
     [self.sidebar selectName:collection.deleted ? nil : collection.name];
+    if (!self.sidebarHidden) {
+        NSToolbar *toolbar = self.window.toolbar;
+        NSUInteger index = GAIndexOfToolbarItem(toolbar, GAComparisonAdd);
+        if (index != NSNotFound) [self updateSidebarAddItem:toolbar.items[index]];
+    }
 }
 
 - (NSView *)activeList {
@@ -460,22 +465,21 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     willBeInsertedIntoToolbar:(BOOL)insert {
     NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
     if ([identifier isEqual:GAComparisonAdd]) {
-        NSString *addFonts = NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison");
-        item.label = self.sidebarHidden ? addFonts : NSLocalizedString(@"New Collection", @"Create an empty collection");
-        NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:item.label];
         if (!self.sidebarHidden) {
-            NSButton *button = [NSButton buttonWithImage:image target:self action:@selector(newCollection:)];
+            NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:nil];
+            NSButton *button = [NSButton buttonWithImage:image target:NSApp.delegate action:NULL];
             button.bordered = NO;
-            button.accessibilityLabel = item.label;
-            button.toolTip = item.label;
             button.menu = self.collectionsMenu;
             NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc]
                 initWithTarget:self action:@selector(showAddMenu:)];
             press.delaysPrimaryMouseButtonEvents = YES;
             [button addGestureRecognizer:press];
             item.view = button;
+            [self updateSidebarAddItem:item];
             return item;
         }
+        item.label = NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison");
+        NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:item.label];
         NSSegmentedControl *add = GAToolbarMenuButton(image, self.collectionsMenu, self, @selector(chooseFonts:), self.sidebarHidden);
         add.toolTip = item.label;
         item.view = add;
@@ -485,9 +489,16 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return item;
 }
 
-- (void)newCollection:(NSButton *)sender {
-    if (!GAEndInputEditingOutsideWindow(self.window) || ![self.window makeFirstResponder:self.sidebar.tableView]) return;
-    self.createCollection(@{@"fonts":@[]});
+- (void)updateSidebarAddItem:(NSToolbarItem *)item {
+    NSButton *button = (NSButton *)item.view;
+    BOOL save = !self.savedCollection && self.samples.count;
+    SEL action = save ? @selector(saveCurrentCollection:) : @selector(newCollection:);
+    if (button.action == action) return;
+    button.action = action;
+    item.label = save ? NSLocalizedString(@"Save Collection…", @"Name a temporary collection")
+                      : NSLocalizedString(@"New Collection", @"Create an empty collection");
+    button.accessibilityLabel = item.label;
+    button.toolTip = item.label;
 }
 
 - (void)showAddMenu:(NSPressGestureRecognizer *)press {

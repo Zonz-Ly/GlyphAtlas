@@ -494,9 +494,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self.comparisons addObject:controller];
     __weak typeof(self) weakSelf = self;
     __weak GAComparisonWindowController *weakController = controller;
-    controller.createCollection = ^(NSDictionary *snapshot) {
-        [weakSelf createCollectionWithSnapshot:snapshot inComparison:weakController];
-    };
     controller.sidebar.renameCollection = ^(NSString *name, NSString *newName) {
         [weakSelf renameCollection:name to:newName];
     };
@@ -616,7 +613,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         [buttons addObject:button];
     }
     NSStackView *row = [[NSStackView alloc] initWithFrame:NSZeroRect];
-    [row setViews:buttons inGravity:adding ? NSStackViewGravityCenter : NSStackViewGravityLeading];
+    [row setViews:buttons inGravity:NSStackViewGravityLeading];
     if (!adding) {
         NSButton *create = [NSButton buttonWithTitle:NSLocalizedString(@"Open Collection Window", @"Open panel button")
             target:self action:@selector(openCollectionWindow:)];
@@ -800,6 +797,15 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         [window reloadCollectionNames:names counts:counts];
 }
 
+- (void)addPlusMenuCommand:(GACollectionMenu *)menu newCollection:(BOOL)create {
+    if (create)
+        GAAddMenuItem(menu, NSLocalizedString(@"New Collection", @"Create an empty collection"),
+            @selector(newCollection:), @"", self);
+    else
+        GAAddMenuItem(menu, NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison"),
+            @selector(chooseFonts:), @"", menu.owner);
+}
+
 - (void)populateCollectionMenu:(GACollectionMenu *)menu {
     [menu removeAllItems];
     if (menu.importing) {
@@ -813,26 +819,24 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     }
     // Only the two versions of the toolbar plus menu have a window owner.
     BOOL sidebar = menu.owner && !menu.owner.sidebarHidden;
-    if (sidebar) {
-        GAAddMenuItem(menu, NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison"),
-            @selector(chooseFonts:), @"", menu.owner);
-    }
+    if (menu.owner) [self addPlusMenuCommand:menu newCollection:sidebar];
     GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
     NSDictionary *snapshots = self.collectionSnapshots;
     NSArray *names = [self orderedCollectionNames:snapshots];
     if (menu.deleting) {
         if (names.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Collections", @"Delete all collections"),
             @selector(clearCollections:), @"", self);
-    } else if (owner && !sidebar) {
+    } else if (owner) {
         NSString *title = owner.savedCollection ? NSLocalizedString(@"Save Collection", @"Save this collection’s preview settings")
                                                 : NSLocalizedString(@"Save Collection…", @"Name a temporary collection");
         GAAddMenuItem(menu, title, @selector(saveCurrentCollection:), @"s", self);
-    } else if (!owner && self.activeMainWindowController) {
+    } else if (self.activeMainWindowController) {
         NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
             @selector(compareCurrentFont:), @"n", self);
         current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     }
     if (menu.owner) {
+        [self addPlusMenuCommand:menu newCollection:!sidebar];
         GACollectionMenu *submenu = [[GACollectionMenu alloc]
             initWithTitle:NSLocalizedString(@"Import from Font Book", @"Import Font Book collections")];
         submenu.importing = YES;
@@ -870,9 +874,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     else GACopyComparisonChoice([GAFontController(owner) fontChoiceForComparison]);
 }
 
-- (GAComparisonWindowController *)comparisonForItem:(NSMenuItem *)item {
-    GACollectionMenu *menu = [item.menu isKindOfClass:GACollectionMenu.class] ? (id)item.menu : nil;
-    return menu.owner ?: self.activeComparison;
+- (GAComparisonWindowController *)comparisonForItem:(id)sender {
+    // The sidebar button and its menu items share the same window-owned menu.
+    GACollectionMenu *menu = (id)[sender menu];
+    if ([menu isKindOfClass:GACollectionMenu.class] && menu.owner) return menu.owner;
+    return self.activeComparison;
 }
 
 - (NSMutableSet<NSString *> *)occupiedComparisonNames:(NSDictionary *)snapshots except:(GAComparisonWindowController *)owner {
@@ -908,7 +914,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     [self showComparison:copy menu:menu];
 }
 
-- (void)saveCurrentCollection:(NSMenuItem *)sender {
+- (void)saveCurrentCollection:(id)sender {
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
     BOOL naming = owner.sidebar.namingNewCollection;
     if (!owner.canSaveCollection || ![owner.sidebar commitRenamingForSave] || naming) return;
@@ -966,11 +972,16 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     [self.liveCollections addObject:collection];
 }
 
-- (void)createCollectionWithSnapshot:(NSDictionary *)snapshot inComparison:(GAComparisonWindowController *)owner {
-    if (!owner) return;
+- (void)newCollection:(id)sender {
+    GAComparisonWindowController *owner = [self comparisonForItem:sender];
+    if (owner.sidebarHidden) {
+        [self openComparison:@[] settings:nil colors:nil onScreen:owner.window.screen];
+        return;
+    }
+    if (!GAEndInputEditingOutsideWindow(owner.window) || ![owner.window makeFirstResponder:owner.sidebar.tableView]) return;
     NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
     NSString *base = NSLocalizedString(@"Untitled Collection", @"Default name for an empty collection");
-    NSMutableDictionary *value = snapshot.mutableCopy;
+    NSMutableDictionary *value = [@{@"fonts":@[]} mutableCopy];
     NSString *name = GAAvailableCollectionName(base, value, [self occupiedComparisonNames:collections except:nil]);
     collections[name] = value;
     [self storeCollections:collections newest:name];

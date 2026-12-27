@@ -16,7 +16,6 @@ NS_ASSUME_NONNULL_BEGIN
                  avoidingNames:(NSSet<NSString *> *)names;
 + (NSString *)nextTitle:(NSString *)title numbered:(BOOL)numbered avoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, readonly) GAComparisonSidebar *sidebar;
-@property (nonatomic, copy) void (^createCollection)(NSDictionary *snapshot);
 - (void)chooseFonts:(nullable id)sender;
 - (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
