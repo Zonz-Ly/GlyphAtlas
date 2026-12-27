@@ -974,10 +974,8 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 
 - (void)newCollection:(id)sender {
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
-    if (owner.sidebarHidden) {
-        [self openComparison:@[] settings:nil colors:nil onScreen:owner.window.screen];
-        return;
-    }
+    if (owner.sidebarHidden)
+        owner = [self openComparison:@[] settings:nil colors:nil onScreen:owner.window.screen];
     if (!GAEndInputEditingOutsideWindow(owner.window) || ![owner.window makeFirstResponder:owner.sidebar.tableView]) return;
     NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
     NSString *base = NSLocalizedString(@"Untitled Collection", @"Default name for an empty collection");
