@@ -19,7 +19,13 @@ FOUNDATION_EXPORT void GASetToolbarSeparatorStyle(NSWindow * _Nullable window, N
 
 /// Range of allowed clip view origins, including content insets.
 FOUNDATION_EXPORT NSRect GAScrollPositionLimits(NSScrollView *scrollView);
-FOUNDATION_EXPORT void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom);
+
+/// The first row is at the top. The first column of vertical text is on the right.
+FOUNDATION_EXPORT void GAScrollToReadingEdge(NSScrollView *scrollView, BOOL verticalWriting, BOOL end);
+
+NS_INLINE void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom) {
+    GAScrollToReadingEdge(scrollView, NO, bottom);
+}
 
 /// Applies a geometry change while preserving both scrollbar positions.
 /// A missing scroll view or an axis without a scroll range is treated as centered.

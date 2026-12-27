@@ -198,14 +198,15 @@
     if (!(beginning || end || page || up || down || sideways)) return NO;
 
     [scrollView layoutSubtreeIfNeeded];
+    BOOL verticalWriting = !grid && self.multiView.vertical;
     if (beginning || end) {
-        GAScrollToVerticalEdge(scrollView, end);
+        GAScrollToReadingEdge(scrollView, verticalWriting, end);
         return YES;
     }
 
     NSClipView *clip = scrollView.contentView;
     NSRect bounds = clip.bounds;
-    BOOL horizontal = sideways || (page && !grid && self.multiView.vertical);
+    BOOL horizontal = sideways || (page && verticalWriting);
     CGFloat line = grid ? self.allGlyphsView.rowStride :
         (horizontal && !self.multiView.vertical ? 0 : self.multiView.lineStride);
     if (line <= 0) line = horizontal ? scrollView.horizontalLineScroll : scrollView.verticalLineScroll;

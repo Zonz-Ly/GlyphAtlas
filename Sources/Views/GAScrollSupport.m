@@ -60,11 +60,12 @@ NSRect GAScrollPositionLimits(NSScrollView *scrollView) {
                        MAX(0, maximum.y - minimum.y));
 }
 
-void GAScrollToVerticalEdge(NSScrollView *scrollView, BOOL bottom) {
+void GAScrollToReadingEdge(NSScrollView *scrollView, BOOL verticalWriting, BOOL end) {
     NSClipView *clip = scrollView.contentView;
     NSRect limits = GAScrollPositionLimits(scrollView);
     NSRect bounds = clip.bounds;
-    bounds.origin.y = clip.isFlipped != bottom ? NSMinY(limits) : NSMaxY(limits);
+    if (verticalWriting) bounds.origin.x = end ? NSMinX(limits) : NSMaxX(limits);
+    else bounds.origin.y = clip.isFlipped != end ? NSMinY(limits) : NSMaxY(limits);
     GAScrollToProposedBounds(scrollView, bounds);
 }
 

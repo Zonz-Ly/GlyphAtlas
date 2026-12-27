@@ -1281,21 +1281,16 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     if (group) {
         BOOL forward = verticalKey ? event.keyCode == 125 : event.keyCode == (self.vertical ? 123 : 124);
         [self scrollToSourceForward:forward];
-        [self noteScrollFromOrigin:origin];
-        return YES;
-    }
-    if (start || end) {
-        NSRect limits = GAScrollPositionLimits(self.scroll);
-        if (self.vertical) bounds.origin.x = start ? NSMaxX(limits) : NSMinX(limits);
-        else bounds.origin.y = start ? NSMinY(limits) : NSMaxY(limits);
+    } else if (start || end) {
+        GAScrollToReadingEdge(self.scroll, self.vertical, end);
     } else {
         CGFloat step = self.rowStep;
         if (page) step *= MAX(1, self.fullyVisibleSamples.count);
         BOOL forward = command == @selector(moveDown:) || command == @selector(moveLeft:) || command == @selector(pageDown:);
         if (self.vertical) bounds.origin.x += forward ? -step : step;
         else bounds.origin.y += forward ? step : -step;
+        GAScrollToProposedBounds(self.scroll, bounds);
     }
-    GAScrollToProposedBounds(self.scroll, bounds);
     [self noteScrollFromOrigin:origin];
     return YES;
 }
