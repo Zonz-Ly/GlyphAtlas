@@ -20,6 +20,9 @@ FOUNDATION_EXPORT void GASetToolbarSeparatorStyle(NSWindow * _Nullable window, N
 /// Range of allowed clip view origins, including content insets.
 FOUNDATION_EXPORT NSRect GAScrollPositionLimits(NSScrollView *scrollView);
 
+/// Compare against the constrained top edge, ignoring elastic overscroll.
+FOUNDATION_EXPORT BOOL GAScrolledPastTop(NSScrollView *scrollView);
+
 /// The first row is at the top. The first column of vertical text is on the right.
 FOUNDATION_EXPORT void GAScrollToReadingEdge(NSScrollView *scrollView, BOOL verticalWriting, BOOL end);
 

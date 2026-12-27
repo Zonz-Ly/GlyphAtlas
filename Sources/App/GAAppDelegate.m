@@ -12,8 +12,6 @@
 #import "Views/GABoundingBoxView.h"
 #include <math.h>
 
-typedef NSWindowController<GAWindowContent> GAContentWindowController;
-
 static NSString *const GARecentFontPathsKey = @"GAPersistentRecentFontPaths";
 static NSString *const GASavedPalettesKey = @"GASavedPalettes";
 

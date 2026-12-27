@@ -60,6 +60,13 @@ NSRect GAScrollPositionLimits(NSScrollView *scrollView) {
                        MAX(0, maximum.y - minimum.y));
 }
 
+BOOL GAScrolledPastTop(NSScrollView *scrollView) {
+    NSClipView *clip = scrollView.contentView;
+    NSRect limits = GAScrollPositionLimits(scrollView);
+    CGFloat y = NSMinY([clip constrainBoundsRect:clip.bounds]);
+    return (clip.isFlipped ? y - NSMinY(limits) : NSMaxY(limits) - y) > 0.5;
+}
+
 void GAScrollToReadingEdge(NSScrollView *scrollView, BOOL verticalWriting, BOOL end) {
     NSClipView *clip = scrollView.contentView;
     NSRect limits = GAScrollPositionLimits(scrollView);

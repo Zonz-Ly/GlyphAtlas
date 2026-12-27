@@ -371,11 +371,10 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @implementation GADuplicateViewState
 @end
 
-@interface GAMainWindowController () <NSWindowDelegate, NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
+@interface GAMainWindowController () <NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
 // Window components and toolbar
 @property (nonatomic) BOOL didFocusInitialField;
 @property (nonatomic) BOOL opensFullScreen;
-@property (nonatomic) NSSize windowedSize;
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
 @property (nonatomic, strong) NSSplitViewItem *sidebarItem;
 @property (nonatomic) CGFloat sidebarExpandedWidth;
@@ -466,7 +465,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @implementation GAMainWindowController {
     _Atomic(NSUInteger) _workerGeneration;
 }
-@synthesize textAlignment = _textAlignment, underlined = _underlined, struckThrough = _struckThrough, outlined = _outlined;
 
 static const NSSize GADefaultWindowSize = {600, 400};
 
@@ -478,9 +476,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (instancetype)initDuplicating:(GAMainWindowController *)source {
     GAFontChoice *choice = [source fontChoiceForComparison];
     if (!choice || !source.fontURL) return nil;
-    GAGlyphInputEditor *editor = (GAGlyphInputEditor *)source.window.firstResponder;
-    if ([editor isKindOfClass:GAGlyphInputEditor.class] && editor.hasMarkedText &&
-        ![source.window makeFirstResponder:nil]) return nil;
     GADuplicateViewState *state = [GADuplicateViewState new];
     state.features = source.fontFeatures.copy;
     state.filterTag = source.allGlyphFeatureTag;
@@ -488,7 +483,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     state.mode = source.viewMode;
     state.previewOrigin = source.detailViewController.previewScrollOrigin;
     state.sidebarAnchor = [source.sidebarViewController captureScrollAnchor];
-    state.inputSelection = source.sidebarViewController.inputSelectionRange;
+    state.inputSelection = source.sidebarViewController.inputFocused
+        ? source.inputEditor.committedSelection : NSMakeRange(NSNotFound, 0);
     self = [self initWithOpeningSettings:source.currentOpeningSettings fontName:source.titleFontNameField.stringValue];
     if (self) {
         self.duplicateState = state;
@@ -511,21 +507,18 @@ static const NSSize GADefaultWindowSize = {600, 400};
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
         _viewMode = (GAViewMode)[settings[@"viewMode"] integerValue];
         _glyphGalleryOpen = [settings[@"glyphGalleryOpen"] boolValue];
-        _verticalWriting = [settings[@"vertical"] boolValue];
-        _textAlignment = (NSTextAlignment)[settings[@"alignment"] integerValue];
-        _underlined = [settings[@"underlined"] boolValue];
-        _struckThrough = [settings[@"struckThrough"] boolValue];
-        _outlined = [settings[@"outlined"] boolValue];
+        _verticalWriting = GAPreviewVertical(settings, nil);
+        [self loadTextStyle:settings defaults:nil];
         _baseWritingDirection = settings[@"baseWritingDirection"]
             ? [settings[@"baseWritingDirection"] integerValue] : NSWritingDirectionNatural;
         _typesettingLanguageTag = settings[@"typesettingLanguageTag"] ?: @"";
         window.delegate = self;
         [self configureInterfaceWithWindow:window];
         [self.detailViewController applyOpeningSettings:settings];
-        [self.detailViewController setUnderlined:_underlined];
-        [self.detailViewController setStruckThrough:_struckThrough];
-        [self.detailViewController setOutlined:_outlined];
-        [self.detailViewController setTextAlignment:_textAlignment];
+        [self.detailViewController setUnderlined:self.underlined];
+        [self.detailViewController setStruckThrough:self.struckThrough];
+        [self.detailViewController setOutlined:self.outlined];
+        [self.detailViewController setTextAlignment:self.textAlignment];
         [self.detailViewController setWritingDirectionVertical:_verticalWriting];
         [self.detailViewController setBaseWritingDirection:_baseWritingDirection];
         [self.detailViewController setTypesettingLanguage:
@@ -2099,15 +2092,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (NSMutableDictionary *)currentOpeningSettings {
-    NSMutableDictionary *settings = [self.detailViewController.currentPreviewSettings mutableCopy];
+    NSMutableDictionary *settings = [self textSettingsForVertical:self.verticalWriting];
+    [settings addEntriesFromDictionary:self.detailViewController.currentPreviewSettings];
     CGFloat sidebarWidth = self.sidebarHidden ? self.sidebarExpandedWidth
         : NSWidth(self.sidebarViewController.view.frame);
     [settings addEntriesFromDictionary:@{
         @"viewMode":@(self.viewMode),
         @"glyphNavigation":@(self.glyphNavigationEnabled),
-        @"vertical":@(self.verticalWriting), @"alignment":@(self.textAlignment),
-        @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),
-        @"outlined":@(self.outlined), @"baseWritingDirection":@(self.baseWritingDirection),
+        @"baseWritingDirection":@(self.baseWritingDirection),
         @"typesettingLanguageTag":self.typesettingLanguageTag,
         @"windowSize":NSStringFromSize(self.window.frame.size),
         @"sidebarHidden":@(self.sidebarHidden),
@@ -2130,17 +2122,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)setUnderlined:(BOOL)enabled {
-    _underlined = enabled;
+    super.underlined = enabled;
     [self.detailViewController setUnderlined:enabled];
 }
 
 - (void)setStruckThrough:(BOOL)enabled {
-    _struckThrough = enabled;
+    super.struckThrough = enabled;
     [self.detailViewController setStruckThrough:enabled];
 }
 
 - (void)setOutlined:(BOOL)enabled {
-    _outlined = enabled;
+    super.outlined = enabled;
     [self.detailViewController setOutlined:enabled];
 }
 
@@ -2191,7 +2183,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)setTextAlignment:(NSTextAlignment)alignment {
     [self closeGlyphPopover];
-    _textAlignment = alignment;
+    super.textAlignment = alignment;
     [self.detailViewController setTextAlignment:alignment];
 }
 
@@ -2432,8 +2424,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
-    self.windowedSize = self.window.frame.size;
     self.opensFullScreen = NO;
+    [super windowWillEnterFullScreen:notification];
+}
+
+- (void)updateToolbarClearance {
+    BOOL hidden = self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
+    [self.detailViewController setGlyphTableToolbarClearance:hidden || self.fullScreenLayout];
 }
 
 - (BOOL)windowShouldZoom:(NSWindow *)window toFrame:(NSRect)newFrame {
@@ -2663,6 +2660,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     }
     window.toolbarStyle = GAInputToolbarStyle(hidden);
     GAUpdateSidebarInsets(self.splitViewController, hidden);
+    [self updateToolbarClearance];
     [self.detailViewController setUsesToolbarSafeArea:hidden];
     if (!hidden) [self unpinSidebarTitle];
     [self updateToolbarForHiddenSidebar:hidden];

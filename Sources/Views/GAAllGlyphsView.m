@@ -550,6 +550,7 @@ typedef struct {
 }
 
 - (void)setScrollsUnderToolbar:(BOOL)enabled {
+    if (_scrollsUnderToolbar == enabled) return;
     GAPreserveScrollPosition(self.scrollView, ^{
         self->_scrollsUnderToolbar = enabled;
         self.needsLayout = YES;
@@ -558,8 +559,7 @@ typedef struct {
 }
 
 - (void)layout {
-    BOOL usesToolbarClearance = self.scrollsUnderToolbar ||
-        (self.window.styleMask & NSWindowStyleMaskFullScreen);
+    BOOL usesToolbarClearance = self.scrollsUnderToolbar;
     if (self.scrollView.automaticallyAdjustsContentInsets != usesToolbarClearance) {
         self.scrollView.automaticallyAdjustsContentInsets = usesToolbarClearance;
         if (!usesToolbarClearance) self.scrollView.contentInsets = NSEdgeInsetsZero;

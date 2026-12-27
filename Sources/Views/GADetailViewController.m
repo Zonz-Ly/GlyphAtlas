@@ -223,28 +223,29 @@
 - (void)updateToolbarAppearance {
     NSScrollView *scrollView = [self activePreviewScrollView];
     BOOL overlapsToolbar = NO;
-    if (scrollView.automaticallyAdjustsContentInsets) {
-        NSClipView *clip = scrollView.contentView;
-        NSRect limits = GAScrollPositionLimits(scrollView);
-        BOOL scrollsVertically = scrollView.hasVerticalScroller && NSHeight(limits) > 0.5;
-        if (scrollsVertically) {
-            CGFloat currentY = NSMinY([clip constrainBoundsRect:clip.bounds]);
-            CGFloat distance = clip.isFlipped ? currentY - NSMinY(limits) : NSMaxY(limits) - currentY;
-            if (scrollView == self.multiScrollView) {
-                CGFloat visibleHeight = self.multiView.viewportSize.height - self.multiView.toolbarTopInset;
-                distance = NSMaxY(self.multiView.pageRect) - currentY - visibleHeight;
-            }
-            overlapsToolbar = distance > 0.5;
+    if (scrollView.automaticallyAdjustsContentInsets && scrollView.hasVerticalScroller) {
+        if (scrollView != self.multiScrollView) {
+            overlapsToolbar = GAScrolledPastTop(scrollView);
+        } else if (NSHeight(GAScrollPositionLimits(scrollView)) > 0.5) {
+            // The multi-character page can start below the scroll view's top margin.
+            NSClipView *clip = scrollView.contentView;
+            CGFloat y = NSMinY([clip constrainBoundsRect:clip.bounds]);
+            CGFloat height = self.multiView.viewportSize.height - self.multiView.toolbarTopInset;
+            overlapsToolbar = NSMaxY(self.multiView.pageRect) - y - height > 0.5;
         }
     }
     GASetToolbarSeparatorStyle(self.view.window, overlapsToolbar
         ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
 }
 
+- (void)setGlyphTableToolbarClearance:(BOOL)enabled {
+    [self.allGlyphsView setScrollsUnderToolbar:enabled];
+    if (self.viewMode == GAViewModeAllGlyphs) [self updateToolbarAppearance];
+}
+
 - (void)setUsesToolbarSafeArea:(BOOL)enabled {
     [self.multiView setAllowsGlyphInspection:enabled];
     self.boundingBoxView.constrainsPageAtToolbar = enabled;
-    [self.allGlyphsView setScrollsUnderToolbar:enabled];
     GAPreserveScrollPosition(self.multiScrollView, ^{
         self.multiScrollView.automaticallyAdjustsContentInsets = enabled;
         if (!enabled) self.multiScrollView.contentInsets = NSEdgeInsetsZero;

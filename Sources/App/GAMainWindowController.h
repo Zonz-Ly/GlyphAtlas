@@ -7,7 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class GAFontChoice, GAGlyphLayoutRun;
 
-@interface GAMainWindowController : NSWindowController <GAWindowContent>
+@interface GAMainWindowController : GAPreviewWindowController <GAWindowContent>
 
 #pragma mark - Font and loading
 

@@ -7,7 +7,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class GAFontBookCopy, GAComparisonInsertion, GAGlyphLayoutRun;
-@interface GAComparisonWindowController : NSWindowController <GAWindowContent>
+@interface GAComparisonWindowController : GAPreviewWindowController <GAWindowContent>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
                            menu:(NSMenu *)menu

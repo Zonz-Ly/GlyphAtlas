@@ -5,7 +5,7 @@
 
 NSString *const GASavedTextsKey = @"GASavedTexts";
 
-NSString *GANextSavedText(NSString *currentText, BOOL backwards) {
+static NSString *GANextSavedText(NSString *currentText, BOOL backwards) {
     NSArray<NSString *> *texts = [NSUserDefaults.standardUserDefaults arrayForKey:GASavedTextsKey];
     if (!texts.count) {
         NSBeep();
@@ -343,7 +343,8 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 @implementation GAGlyphInputEditor {
   // AppKit reloads the untagged cell on focus. Keep the missing runs until then.
   NSMutableDictionary<NSValue *, NSNumber *> *_pendingSourceIDs;
-  NSString *_textBeforeComposition;
+  NSAttributedString *_textBeforeComposition;
+  NSRange _selectionBeforeComposition;
   // Paste may call readSelection and insertText. Only the outer operation sets the range.
   NSUInteger _inputCommitDepth;
 }
@@ -417,6 +418,30 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   prepare();
 }
 
+- (BOOL)handleInputCommand:(SEL)command finish:(void (^)(BOOL))finish {
+  if (self.hasMarkedText) return NO;
+  if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
+    NSString *next = GANextSavedText(GAModelStringFromFieldText(self.textStorage), command == @selector(insertBacktab:));
+    if (next) [self insertTextAsSeparateEdit:next append:NO];
+    return YES;
+  }
+  if (command == @selector(insertNewlineIgnoringFieldEditor:)) {
+    [self insertText:@"\n" replacementRange:self.selectedRange];
+    return YES;
+  }
+  if (command != @selector(insertNewline:) && command != @selector(cancelOperation:)) return NO;
+  finish(command == @selector(cancelOperation:));
+  return YES;
+}
+
+- (NSAttributedString *)committedFieldText {
+  return self.hasMarkedText && _textBeforeComposition ? _textBeforeComposition : self.textStorage;
+}
+
+- (NSRange)committedSelection {
+  return self.hasMarkedText && _textBeforeComposition ? _selectionBeforeComposition : self.selectedRange;
+}
+
 - (void)unmarkText {
   // AppKit can clear the mark before committing the same text.
   _discardMarkedEditsOnCancel = nil;
@@ -444,12 +469,13 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   if (!self.hasMarkedText) {
     // An IME can start at the caret and extend the replacement into existing text later.
     [self prepareForEditAfterReplay];
-    _textBeforeComposition = [self.string copy];
+    _selectionBeforeComposition = self.selectedRange;
+    _textBeforeComposition = [self.textStorage copy];
   }
   [super setMarkedText:string selectedRange:selection replacementRange:replacement];
   // Clearing marked text may delete the original selection without a change notification.
   if (!_textBeforeComposition || self.hasMarkedText) return;
-  if ([_textBeforeComposition isEqualToString:self.string]) [self finishCompositionCancelled:YES];
+  if ([_textBeforeComposition.string isEqualToString:self.string]) [self finishCompositionCancelled:YES];
   else [self didChangeText];
 }
 

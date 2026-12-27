@@ -74,7 +74,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @implementation GACollectionSwitchFit
 @end
 
-@interface GAComparisonWindowController () <NSWindowDelegate, NSToolbarDelegate,
+@interface GAComparisonWindowController () <NSToolbarDelegate,
     NSSearchFieldDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
 // Committed orders are immutable. Undo and in-flight layout can hold the
 // same array while a drag changes only its private preview.
@@ -98,8 +98,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) NSSplitViewController *split;
 @property (nonatomic, strong) GAComparisonSidebar *sidebar;
 @property (nonatomic) CGFloat sidebarWidth;
-@property (nonatomic) NSSize windowedSize;
-@property (nonatomic) BOOL fullScreenLayout;
 @property (nonatomic) BOOL sidebarTransition;
 @property (nonatomic, copy) dispatch_block_t pendingNaming;
 
@@ -139,7 +137,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 @implementation GAComparisonWindowController
 @synthesize sidebarHidden = _sidebarHidden;
-@synthesize textAlignment = _textAlignment, underlined = _underlined, struckThrough = _struckThrough, outlined = _outlined;
 
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
                            menu:(NSMenu *)menu onScreen:(NSScreen *)screen {
@@ -183,7 +180,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
     GAFontCollection *collection = settings[@"savedCollection"];
     NSDictionary *preview = collection.snapshot ?: settings;
-    BOOL vertical = [(preview[@"vertical"] ?: defaults[@"vertical"]) boolValue];
+    BOOL vertical = GAPreviewVertical(preview, defaults);
     NSWindow *previous = source.window ?: GAFrontComparisonWindow(display);
     // Open saved collections and blank windows with the sidebar. A file batch
     // may resolve to just one face, so its count cannot identify Current Font.
@@ -230,7 +227,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _inputText = preview[@"text"] ?: @"";
     _pointSize = 36;
     _measure = [[GAComparisonTextView alloc] initWithTextKit2];
-    [self readTextStyle:preview defaults:defaults];
+    [self loadTextStyle:preview defaults:defaults];
+    [self updateTextStyle];
     _fits = [NSMutableDictionary dictionary];
 
     _sidebar = [GAComparisonSidebar new];
@@ -397,7 +395,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     window.initialFirstResponder = self.input;
 
     GAPreserveScrollPosition(self.scroll, ^{
-        [self updateScrollTop];
+        [self updateToolbarClearance];
         if (hidden && self.vertical) {
             // AppKit validates column height as soon as the toolbar inset returns.
             [window.contentView.superview layoutSubtreeIfNeeded];
@@ -609,9 +607,9 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 }
 
 - (NSMutableDictionary *)layoutSettings {
-    return [@{@"vertical":@(self.vertical), @"depth":@(self.depth), @"alignment":@(self.textAlignment),
-              @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),
-              @"outlined":@(self.outlined)} mutableCopy];
+    NSMutableDictionary *settings = [self textSettingsForVertical:self.vertical];
+    settings[@"depth"] = @(self.depth);
+    return settings;
 }
 
 - (NSMutableDictionary *)previewSettings {
@@ -748,7 +746,7 @@ static NSArray *GARowsForDisplay(NSArray *samples, GAComparisonSample *pin) {
     if (!reordered || pathsChanged) [GAComparisonSample updateSourceLabels:self.displaySamples];
     [self updateColumnInset:self.scroll.contentSize.width];
     [self.list reloadData];
-    [self updateScrollTop];
+    [self updateToolbarClearance];
     self.list.backgroundView.needsDisplay = YES;
     if (!reordered) [self fitText];
     [self updateItemSizeForViewport:self.scroll.contentSize];
@@ -1107,7 +1105,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 - (NSRect)contentRectAtPath:(NSIndexPath *)path {
     NSCollectionViewLayoutAttributes *item = [self.flow layoutAttributesForItemAtIndexPath:path];
-    return item ? [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical alignment:self.textAlignment] : NSZeroRect;
+    return item ? [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical] : NSZeroRect;
 }
 
 - (GAComparisonSample *)visibleSelection {
@@ -1204,7 +1202,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     NSRect rect = self.viewport;
     NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
     for (NSCollectionViewLayoutAttributes *item in [self.flow layoutAttributesForElementsInRect:rect]) {
-        NSRect content = [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical alignment:self.textAlignment];
+        NSRect content = [GAComparisonItem contentRectForFrame:item.frame vertical:self.vertical];
         if (NSContainsRect(rect, content)) [rows addIndex:[self oppositeIndex:item.indexPath.item]];
     }
     return rows;
@@ -1488,19 +1486,10 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
-    if (textView.hasMarkedText) return NO;
-    if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
-        NSString *next = GANextSavedText(self.inputText, command == @selector(insertBacktab:));
-        if (next) [self applyInputText:next append:NO];
-        return YES;
-    }
-    if (command == @selector(insertNewlineIgnoringFieldEditor:)) {
-        [textView insertText:@"\n" replacementRange:textView.selectedRange];
-        return YES;
-    }
-    if (command != @selector(insertNewline:) && command != @selector(cancelOperation:)) return NO;
-    if ([self focusList] && self.sidebarHidden && command != @selector(cancelOperation:)) [self selectVisibleSample];
-    return YES;
+    if (textView != self.inputEditor) return NO;
+    return [self.inputEditor handleInputCommand:command finish:^(BOOL cancelled) {
+        if ([self focusList] && self.sidebarHidden && !cancelled) [self selectVisibleSample];
+    }];
 }
 
 #pragma mark - Preview layout
@@ -1530,7 +1519,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 
 // A pinned row shares the toolbar background. With the sidebar open,
 // AppKit covers the top of the detail pane only in full screen.
-- (void)updateScrollTop {
+- (void)updateToolbarClearance {
     BOOL below = self.sidebarHidden ? self.pinnedSample && !self.vertical : self.fullScreenLayout;
     [self useScrollTop:below ? self.scrollBelowToolbar : self.scrollAtTop];
 }
@@ -1555,36 +1544,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         GASetToolbarSeparatorStyle(self.window, style);
         return;
     }
-    NSClipView *clip = self.scroll.contentView;
-    // The preview list is flipped. Use the same constrained top edge as
-    // the glyph table, so elastic scrolling cannot trigger the separator.
-    BOOL overlap = clip && !self.pinnedSample &&
-        NSMinY([clip constrainBoundsRect:clip.bounds]) - NSMinY(GAScrollPositionLimits(self.scroll)) > 0.5;
+    BOOL overlap = self.scroll && !self.pinnedSample && GAScrolledPastTop(self.scroll);
     GASetToolbarSeparatorStyle(self.window, overlap ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
-}
-
-// A reload during the animation must use the destination even while
-// the window's style mask still describes the previous state.
-- (void)setFullScreenLayout:(BOOL)fullScreen {
-    _fullScreenLayout = fullScreen;
-    [self updateScrollTop];
-}
-
-- (void)windowWillEnterFullScreen:(NSNotification *)notification {
-    self.windowedSize = self.window.frame.size;
-    self.fullScreenLayout = YES;
-}
-
-- (void)windowWillExitFullScreen:(NSNotification *)notification {
-    self.fullScreenLayout = NO;
-}
-
-- (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
-    self.fullScreenLayout = NO;
-}
-
-- (void)windowDidFailToExitFullScreen:(NSWindow *)window {
-    self.fullScreenLayout = YES;
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
@@ -1624,14 +1585,6 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     return self.depth * 0.6;
 }
 
-- (BOOL)readTextStyle:(NSDictionary *)preview defaults:(NSDictionary *)defaults {
-    _textAlignment = [(preview[@"alignment"] ?: defaults[@"alignment"]) integerValue];
-    _underlined = [(preview[@"underlined"] ?: defaults[@"underlined"]) boolValue];
-    _struckThrough = [(preview[@"struckThrough"] ?: defaults[@"struckThrough"]) boolValue];
-    _outlined = [(preview[@"outlined"] ?: defaults[@"outlined"]) boolValue];
-    return [self updateTextStyle];
-}
-
 // Return whether the shared point size needs to be measured again.
 - (BOOL)updateTextStyle {
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
@@ -1659,37 +1612,38 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)setTextAlignment:(NSTextAlignment)alignment {
-    if (_textAlignment == alignment) return;
-    _textAlignment = alignment;
+    if (self.textAlignment == alignment) return;
+    super.textAlignment = alignment;
     [self refreshTextStyle];
 }
 
 - (void)setUnderlined:(BOOL)enabled {
-    if (_underlined == enabled) return;
-    _underlined = enabled;
+    if (self.underlined == enabled) return;
+    super.underlined = enabled;
     [self refreshTextStyle];
 }
 
 - (void)setStruckThrough:(BOOL)enabled {
-    if (_struckThrough == enabled) return;
-    _struckThrough = enabled;
+    if (self.struckThrough == enabled) return;
+    super.struckThrough = enabled;
     [self refreshTextStyle];
 }
 
 - (void)setOutlined:(BOOL)enabled {
-    if (_outlined == enabled) return;
-    _outlined = enabled;
+    if (self.outlined == enabled) return;
+    super.outlined = enabled;
     [self refreshTextStyle];
 }
 
 - (void)applySavedPreview:(NSDictionary *)preview pin:(GAComparisonSample *)pin {
     NSString *text = preview[@"text"];
     BOOL replaceText = !self.inputEditor.hasMarkedText && ![self.inputText isEqual:text];
-    BOOL rotate = self.vertical != [preview[@"vertical"] boolValue];
+    BOOL rotate = self.vertical != GAPreviewVertical(preview, nil);
     BOOL repin = self.pinnedSample != pin;
     CGFloat depth = GAComparisonDepth([preview[@"depth"] doubleValue]);
     NSDictionary *previousStyle = self.sampleStyle;
-    BOOL refit = [self readTextStyle:preview defaults:nil];
+    [self loadTextStyle:preview defaults:nil];
+    BOOL refit = [self updateTextStyle];
     if (!replaceText && !rotate && !repin && (!refit || self.depth == depth)) {
         // A style-only save can require a redraw even when the size stays the same.
         BOOL sameFrame = round(self.depth) == round(depth);
@@ -1776,7 +1730,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     self.scroll.hasHorizontalScroller = self.vertical;
     self.scroll.hasVerticalScroller = !self.vertical;
     self.flow.scrollDirection = self.vertical ? NSCollectionViewScrollDirectionHorizontal : NSCollectionViewScrollDirectionVertical;
-    [self updateScrollTop];
+    [self updateToolbarClearance];
     [self.scroll tile];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }

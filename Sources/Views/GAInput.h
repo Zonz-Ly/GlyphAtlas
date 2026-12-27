@@ -20,7 +20,6 @@ FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 - (void)applyInputText:(NSString *)text append:(BOOL)append;
 @end
 
-FOUNDATION_EXPORT NSString * _Nullable GANextSavedText(NSString *currentText, BOOL backwards);
 FOUNDATION_EXPORT NSString *GAInputPlaceholder(void);
 
 /// Let AppKit validate and end field editing outside the clicked window.
@@ -42,6 +41,11 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @end
 
 @interface GAGlyphInputEditor : GATextKit2View
+/// Let the input method handle commands until its marked text is resolved.
+- (BOOL)handleInputCommand:(SEL)command finish:(void (^)(BOOL cancelled))finish;
+/// The field before the first marked edit, including replaced text and glyph attributes.
+@property (nonatomic, readonly) NSAttributedString *committedFieldText;
+@property (nonatomic, readonly) NSRange committedSelection;
 /// Keep an explicit replacement or append separate from surrounding typing.
 - (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append;
 - (void)setSourceID:(NSNumber *)sourceID range:(NSRange)range;

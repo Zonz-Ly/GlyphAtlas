@@ -223,10 +223,15 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)seedInputFromSidebar:(GASidebarViewController *)source {
     self.inputEditor.textStorage.attributedString =
-        GANormalizedSidebarInput(source.inputEditor.textStorage, self.inputFont, self.inputTextColor, NO);
+        GANormalizedSidebarInput(source.inputEditor.committedFieldText, self.inputFont, self.inputTextColor, NO);
     [self syncDetachedInput];
     GAUndoGlyphSelection *selection = source.currentUndoSelection;
     if (!selection.glyphIDs) return;
+    if (source.inputEditor.hasMarkedText && !source.pendingSelectionGlyphIDs && !source.pendingReplaySelection) {
+        // The live edit map includes the composition, while the duplicate does not.
+        selection.range = GARemapSourceRange(source.selectedGlyphTextRange,
+                                              GASourceEditBetween(source.displayedText, self.text));
+    }
     [self prepareGlyphSelection:selection.glyphIDs textRange:selection.range
                          scroll:GAPendingSelectionScrollGroup replay:selection];
 }
@@ -921,26 +926,11 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     self.handlingNativeInputEdit = NO;
 }
 
-- (BOOL)control:(NSControl *)control
-    textView:(NSTextView *)textView
-    doCommandBySelector:(SEL)commandSelector {
-    BOOL backwards = commandSelector == @selector(insertBacktab:);
-    if (control == self.inputField && (commandSelector == @selector(insertTab:) || backwards)) {
-        if (textView.hasMarkedText) return NO;
-        NSString *next = GANextSavedText(self.text, backwards);
-        if (next) [self applyInputText:next append:NO];
-        return YES;
-    }
-    if (commandSelector == @selector(cancelOperation:) ||
-        commandSelector == @selector(insertNewline:)) {
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
+    if (textView != self.inputEditor) return NO;
+    return [self.inputEditor handleInputCommand:command finish:^(__unused BOOL cancelled) {
         [self focusGlyphList];
-        return YES;
-    }
-    if (commandSelector == @selector(insertNewlineIgnoringFieldEditor:)) {
-        [textView insertText:@"\n" replacementRange:textView.selectedRange];
-        return YES;
-    }
-    return NO;
+    }];
 }
 
 #pragma mark - Row lookup

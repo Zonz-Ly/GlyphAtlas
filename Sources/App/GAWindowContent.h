@@ -6,10 +6,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// Actions shared by font and comparison windows in the application menus.
 @protocol GAWindowContent <GASavedTextTarget, GAPreviewColorTarget>
 @property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
-@property (nonatomic) NSTextAlignment textAlignment;
-@property (nonatomic) BOOL underlined;
-@property (nonatomic) BOOL struckThrough;
-@property (nonatomic) BOOL outlined;
 - (void)toggleSidebar;
 - (void)zoomIn;
 - (void)zoomOut;
@@ -17,5 +13,25 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;
 @end
+
+/// Both previews follow the destination layout throughout a full-screen transition.
+@interface GAPreviewWindowController : NSWindowController <NSWindowDelegate>
+@property (nonatomic, readonly) NSSize windowedSize;
+@property (nonatomic, readonly) BOOL fullScreenLayout;
+- (void)updateToolbarClearance;
+
+@property (nonatomic) NSTextAlignment textAlignment;
+@property (nonatomic) BOOL underlined;
+@property (nonatomic) BOOL struckThrough;
+@property (nonatomic) BOOL outlined;
+/// Load all attributes together, before the subclass lays out the text.
+- (void)loadTextStyle:(nullable NSDictionary *)settings defaults:(nullable NSDictionary *)defaults;
+- (NSMutableDictionary *)textSettingsForVertical:(BOOL)vertical;
+@end
+
+/// Direction is needed before creating a collection window and before rotating its rows.
+FOUNDATION_EXPORT BOOL GAPreviewVertical(NSDictionary * _Nullable settings, NSDictionary * _Nullable defaults);
+
+typedef GAPreviewWindowController<GAWindowContent> GAContentWindowController;
 
 NS_ASSUME_NONNULL_END

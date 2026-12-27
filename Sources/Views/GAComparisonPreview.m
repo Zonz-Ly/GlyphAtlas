@@ -35,6 +35,7 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     GAComparisonTextView *_reference;
     __weak GAComparisonSample *_referenceSample;
     NSString *_fullLabel;
+    CGFloat _availableLabelLength;
     NSString *_compactSource;
     NSString *_compactAxes;
     NSUInteger _sourceSuffixLength;
@@ -143,9 +144,10 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     if (_label.glyphColor == colors.comparisonTitleColor && [_fullLabel isEqual:title] &&
         (_compactAxes == sample.compactAxes || [_compactAxes isEqual:sample.compactAxes]) &&
         (_compactSource == sample.compactSourceLabel || [_compactSource isEqual:sample.compactSourceLabel]) &&
-        _label.textContainer.containerSize.width == length &&
+        _availableLabelLength == length &&
         (_label.layoutOrientation == NSTextLayoutOrientationVertical) == vertical) return;
     _fullLabel = title;
+    _availableLabelLength = length;
     _compactSource = sample.compactSourceLabel;
     _compactAxes = sample.compactAxes;
     _label.glyphColor = colors.comparisonTitleColor;
@@ -188,7 +190,9 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
             [self shortenLabel:label range:NSMakeRange(1, styleLength) middle:NO length:length];
         }
     }
-    [_label setVertical:vertical length:length];
+    // The last fit measured the final title, including any shortened source or axes.
+    CGFloat used = ceil(NSWidth(_label.textLayoutManager.usageBoundsForTextContainer));
+    [_label setVertical:vertical length:MIN(length, MAX(1, used))];
 }
 
 - (void)refreshColors:(GAPreviewColors *)colors {
@@ -216,9 +220,7 @@ static const CGFloat GALabelHeight = 32, GALabelLineHeight = 14, GAPreviewSide =
 static const CGFloat GAPinSize = 10, GAPinGap = 4;
 
 // The preview overlaps the title band by exactly the amount left at the far edge.
-static CGFloat GAPreviewEnd(NSTextAlignment alignment) {
-    return alignment == NSTextAlignmentCenter || alignment == NSTextAlignmentRight ? 16 : 14;
-}
+static const CGFloat GAPreviewEnd = 14;
 
 static CGFloat GALabelInset(BOOL vertical) {
     // Optical correction for the vertical title on the right.
@@ -235,15 +237,15 @@ static CGFloat GALabelInset(BOOL vertical) {
     return NSMakeSize(MAX(1, size.width - padding.width), MAX(1, size.height - padding.height));
 }
 
-+ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical alignment:(NSTextAlignment)alignment {
++ (NSRect)contentRectForFrame:(NSRect)frame vertical:(BOOL)vertical {
     // Count both the title and the preview when checking visibility.
-    CGFloat start = GALabelInset(vertical), end = GAPreviewEnd(alignment);
+    CGFloat start = GALabelInset(vertical);
     if (vertical) {
-        return NSMakeRect(NSMinX(frame) + end, NSMinY(frame) + GAPreviewSide,
-                          NSWidth(frame) - end - start, NSHeight(frame) - 2 * GAPreviewSide);
+        return NSMakeRect(NSMinX(frame) + GAPreviewEnd, NSMinY(frame) + GAPreviewSide,
+                          NSWidth(frame) - GAPreviewEnd - start, NSHeight(frame) - 2 * GAPreviewSide);
     }
     return NSMakeRect(NSMinX(frame) + GAPreviewSide, NSMinY(frame) + start,
-                      NSWidth(frame) - 2 * GAPreviewSide, NSHeight(frame) - start - end);
+                      NSWidth(frame) - 2 * GAPreviewSide, NSHeight(frame) - start - GAPreviewEnd);
 }
 
 - (void)showSample:(GAComparisonSample *)sample text:(NSString *)text
@@ -274,10 +276,16 @@ static CGFloat GALabelInset(BOOL vertical) {
     CGFloat prefix = pinned ? GAPinSize + GAPinGap : 0;
     CGFloat length = MAX(1, (vertical ? area.height : area.width) - prefix);
     [self showLabelForSample:sample vertical:vertical length:length colors:colors];
+    // Align the pin and title as one unit along the reading direction.
+    NSParagraphStyle *paragraph = style[NSParagraphStyleAttributeName];
+    CGFloat labelLength = _label.textContainer.containerSize.width;
+    CGFloat leading = GAPreviewSide;
+    if (paragraph.alignment == NSTextAlignmentCenter) leading += (length - labelLength) / 2;
+    else if (paragraph.alignment == NSTextAlignmentRight) leading += length - labelLength;
     CGFloat inset = GALabelInset(vertical);
     _label.frame = vertical
-        ? NSMakeRect(size.width - inset - GALabelLineHeight, GAPreviewSide + prefix, GALabelLineHeight, length)
-        : NSMakeRect(GAPreviewSide + prefix, inset, length, GALabelLineHeight);
+        ? NSMakeRect(size.width - inset - GALabelLineHeight, leading + prefix, GALabelLineHeight, labelLength)
+        : NSMakeRect(leading + prefix, inset, labelLength, GALabelLineHeight);
     if (pinned) {
         if (!_pin) {
             _pin = [[NSImageView alloc] initWithFrame:NSZeroRect];
@@ -293,20 +301,18 @@ static CGFloat GALabelInset(BOOL vertical) {
         }
         _pin.contentTintColor = colors.comparisonTitleColor;
         _pin.frame = vertical
-            ? NSMakeRect(NSMidX(_label.frame) - GAPinSize / 2, GAPreviewSide, GAPinSize, GAPinSize)
-            : NSMakeRect(GAPreviewSide, NSMidY(_label.frame) - GAPinSize / 2, GAPinSize, GAPinSize);
+            ? NSMakeRect(NSMidX(_label.frame) - GAPinSize / 2, leading, GAPinSize, GAPinSize)
+            : NSMakeRect(leading, NSMidY(_label.frame) - GAPinSize / 2, GAPinSize, GAPinSize);
     }
     _pin.hidden = !pinned;
     CGFloat extent = [_preview layoutSample:sample text:text vertical:vertical area:area pointSize:pointSize];
     CGFloat across = vertical ? area.width : area.height;
     CGFloat offset = MAX(0, (across - extent) / 2) - _preview.metricStart;
     // Leave room for the native line box even when it exceeds the metric box.
-    NSParagraphStyle *paragraph = style[NSParagraphStyleAttributeName];
-    CGFloat end = GAPreviewEnd(paragraph.alignment);
-    CGFloat span = MAX(1, across + end - offset);
+    CGFloat span = MAX(1, across + GAPreviewEnd - offset);
     _preview.frame = vertical
         ? NSMakeRect(0, GAPreviewSide, span, area.height)
-        : NSMakeRect(GAPreviewSide, GALabelHeight - end + offset, area.width, span);
+        : NSMakeRect(GAPreviewSide, GALabelHeight - GAPreviewEnd + offset, area.width, span);
     _preview.needsDisplay = YES;
 }
 
