@@ -572,8 +572,13 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 
 - (void)newWindow:(id)sender {
     // Only a focused Open or Add panel changes the meaning of Command-N.
-    if (self.openPanel.isKeyWindow) [self openCollectionFromPanelWithURLs:@[]];
-    else [self openFont:sender];
+    if (!self.openPanel.isKeyWindow) {
+        [self openFont:sender];
+        return;
+    }
+    NSScreen *screen = self.openPanel.screen;
+    [self dismissOpenPanel];
+    [self createCollectionOnScreen:screen];
 }
 
 - (void)dismissOpenPanel {
@@ -589,11 +594,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     // such as Recents may have neither a selection nor a directory URL.
     NSArray<NSURL *> *urls = panel.URLs;
     if (!urls.count && panel.directoryURL.isFileURL) urls = @[panel.directoryURL];
-    [self openCollectionFromPanelWithURLs:urls];
-}
-
-- (void)openCollectionFromPanelWithURLs:(NSArray<NSURL *> *)urls {
-    NSScreen *screen = self.openPanel.screen;
+    NSScreen *screen = panel.screen;
     if (urls.count)
         [self readURLs:urls savedCollection:nil addingTo:nil at:nil onScreen:screen colors:nil fromPanelButton:YES];
     [self dismissOpenPanel];
@@ -994,8 +995,17 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 
 - (void)newCollection:(id)sender {
     GAComparisonWindowController *owner = [self comparisonForItem:sender];
-    if (owner.sidebarHidden)
-        owner = [self openComparison:@[] settings:nil colors:nil onScreen:owner.window.screen];
+    if (!owner) return;
+    if (owner.sidebarHidden) [self createCollectionOnScreen:owner.window.screen];
+    else [self createCollectionInWindow:owner];
+}
+
+- (void)createCollectionOnScreen:(NSScreen *)screen {
+    GAComparisonWindowController *owner = [self openComparison:@[] settings:nil colors:nil onScreen:screen];
+    [self createCollectionInWindow:owner];
+}
+
+- (void)createCollectionInWindow:(GAComparisonWindowController *)owner {
     if (!GAEndInputEditingOutsideWindow(owner.window) || ![owner.window makeFirstResponder:owner.sidebar.tableView]) return;
     NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
     NSString *base = NSLocalizedString(@"Untitled Collection", @"Default name for an empty collection");
