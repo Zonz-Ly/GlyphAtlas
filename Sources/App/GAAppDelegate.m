@@ -459,10 +459,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
                     [self openChoice:first text:nil hit:nil colors:nil onScreen:display recordRecent:singleFile];
                 }
             }
-            if (destination && singleFile) {
-                NSURL *source = first.trackedURL;
-                if (source && GAFontURLIsFont(source)) [self noteRecentFontURL:source];
-            }
+            if (destination && singleFile) [self noteRecentFontURL:first.trackedURL];
         }
         if (batch.failure == GAFontBatchNoFailure || emptyFolder) return;
         NSAlert *alert = GAFontBatchAlert(batch, urls.count == 1 ? urls.firstObject : nil, collection,
@@ -704,8 +701,13 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 
 #pragma mark - Recent files
 
+// Inspect the target, but keep the opened link for both the menu and macOS.
+static BOOL GAIsRecentFontURL(NSURL *url) {
+    return url && GAFontURLIsFont(url.URLByResolvingSymlinksInPath);
+}
+
 - (void)noteRecentFontURL:(NSURL *)url {
-    if (url.path.length == 0) return;
+    if (!GAIsRecentFontURL(url)) return;
     NSMutableArray *paths = [[self.preferences arrayForKey:GARecentFontPathsKey] mutableCopy] ?: [NSMutableArray array];
     [paths removeObject:url.path];
     [paths insertObject:url.path atIndex:0];
@@ -720,10 +722,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     NSMutableArray<NSURL *> *urls = [NSMutableArray array];
     for (NSString *path in [self.preferences arrayForKey:GARecentFontPathsKey]) {
         NSURL *url = [NSURL fileURLWithPath:path];
-        if ([[NSFileManager defaultManager] fileExistsAtPath:url.path] &&
-            GAFontURLIsFont(url)) {
-            [urls addObject:url];
-        }
+        if (GAIsRecentFontURL(url)) [urls addObject:url];
     }
     return urls;
 }
