@@ -144,7 +144,7 @@ static const CGFloat GASidebarInputSpacing = 9;
     field.controlSize = NSControlSizeLarge;
     field.font = [NSFont systemFontOfSize:0];
     field.allowsEditingTextAttributes = YES;
-    field.accessibilityLabel = field.placeholderString;
+    GASetControlAccessibilityLabel(field, field.placeholderString);
     return field;
 }
 

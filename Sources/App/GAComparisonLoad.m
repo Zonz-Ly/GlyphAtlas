@@ -97,14 +97,20 @@
 
 // An append and Paste After can share a slot. Anchor to collection occurrences so a
 // different viewer can refresh or undo without invalidating the original gap.
-- (NSArray *)insertingInto:(NSArray<GAComparisonSample *> *)samples pinned:(GAFontCollectionMember *)pin
-                   pending:(NSArray<GAComparisonLoad *> *)pending {
+- (NSArray *)insertingInto:(NSArray<GAComparisonSample *> *)samples pending:(NSArray<GAComparisonLoad *> *)pending
+         currentCollection:(GAFontCollection *)current pinned:(GAFontCollectionMember *)pin {
+    GAFontCollection *target = _destination ?: current;
+    GAFontCollectionMember *targetPin = _destination ? _destinationPin : pin;
     NSArray *members = _insertion ? [samples valueForKey:@"member"] : nil;
-    NSUInteger index = _insertion ? [_insertion indexInMembers:members pinned:pin] : samples.count;
+    NSUInteger index = _insertion ? [_insertion indexInMembers:members pinned:targetPin] : samples.count;
     for (GAComparisonLoad *load in pending) {
-        if (!load.insertion || load.destination != _destination) continue;
+        // A pending switch ends the current view's insertion points.
+        if (load.savedCollection && !load.destination) break;
+        // After A → B → A, both visits target A but their pins can differ.
+        if (!load.insertion || (load.destination ?: current) != target) continue;
         if (!members) members = [samples valueForKey:@"member"];
-        if ([load.insertion indexInMembers:members pinned:pin] == index)
+        GAFontCollectionMember *nextPin = load.destination ? load.destinationPin : pin;
+        if ([load.insertion indexInMembers:members pinned:nextPin] == index)
             [load.insertion noteEarlierRows:_samples];
     }
     NSMutableArray *rows = samples.mutableCopy;

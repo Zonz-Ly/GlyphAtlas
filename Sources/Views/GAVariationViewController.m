@@ -1,5 +1,6 @@
 #import "GAVariationViewController.h"
 #import "Font/GAFontResource.h"
+#import "GAAppKit.h"
 #import "GAInput.h"
 #import <math.h>
 
@@ -57,7 +58,7 @@
     self.instancePopup.translatesAutoresizingMaskIntoConstraints = NO;
     self.instancePopup.target = self;
     self.instancePopup.action = @selector(selectInstance:);
-    self.instancePopup.accessibilityLabel = NSLocalizedString(@"Named Instance", @"Variable font preset menu");
+    GASetControlAccessibilityLabel(self.instancePopup, NSLocalizedString(@"Named Instance", @"Variable font preset menu"));
     [self.instancePopup addItemWithTitle:NSLocalizedString(@"Custom", @"Custom variation coordinates")];
     self.instancePopup.itemArray.firstObject.enabled = NO;
     self.instancePopup.autoenablesItems = NO;
@@ -102,7 +103,7 @@
         slider.translatesAutoresizingMaskIntoConstraints = NO;
         slider.tag = (NSInteger)i;
         slider.enabled = maximum > minimum;
-        slider.accessibilityLabel = name;
+        GASetControlAccessibilityLabel(slider, name);
         [row addSubview:slider];
         [self.sliders addObject:slider];
         NSTextField *value = [[GAInputTextField alloc] initWithFrame:NSZeroRect];
@@ -113,7 +114,7 @@
         value.delegate = self;
         value.cell.sendsActionOnEndEditing = YES;
         value.alignment = NSTextAlignmentRight;
-        value.accessibilityLabel = name;
+        GASetControlAccessibilityLabel(value, name);
         NSNumberFormatter *formatter = GANewAxisValueFormatter();
         formatter.minimum = @(minimum);
         formatter.maximum = @(maximum);

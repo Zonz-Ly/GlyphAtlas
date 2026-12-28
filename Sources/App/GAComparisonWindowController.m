@@ -498,6 +498,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     button.action = command.action;
     item.label = command.title;
     button.accessibilityLabel = item.label;
+    button.image.accessibilityDescription = item.label;
     button.toolTip = item.label;
 }
 
@@ -1086,8 +1087,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     GAFontCollection *collection = load.destination ?: self.collection;
     BOOL adopt = load.change == GAComparisonAddFonts;
     NSArray *rows = load.destination ? [collection rowsReusing:nil] : self.samples;
-    GAFontCollectionMember *pin = load.destination ? load.destinationPin : self.pinnedSample.member;
-    NSArray *samples = [load insertingInto:rows pinned:pin pending:self.loads];
+    NSArray *samples = [load insertingInto:rows pending:self.loads
+                         currentCollection:self.collection pinned:self.pinnedSample.member];
     [collection recordChange:load.change action:GAComparisonActionName(load.change) inSession:load.destination ? nil : self.viewSession];
     if (load.destination) {
         // The user may already be back on this collection. Refresh it like any

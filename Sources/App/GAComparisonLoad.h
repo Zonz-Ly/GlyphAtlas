@@ -38,8 +38,9 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 @property (nonatomic, strong, nullable) GAComparisonHistory *pendingReturn;
 @property (nonatomic, readonly) BOOL failed;
 - (NSArray<GAComparisonSample *> *)insertingInto:(NSArray<GAComparisonSample *> *)samples
-                                         pinned:(nullable GAFontCollectionMember *)pin
-                                        pending:(NSArray<GAComparisonLoad *> *)pending;
+                                        pending:(NSArray<GAComparisonLoad *> *)pending
+                              currentCollection:(GAFontCollection *)current
+                                         pinned:(nullable GAFontCollectionMember *)pin;
 - (void)startWithCompletion:(dispatch_block_t)ready;
 - (void)cancel;
 - (void)finishReportingErrors:(BOOL)report;

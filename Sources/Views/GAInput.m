@@ -800,7 +800,7 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
   // Keep separator markers through editing. The field editor accepts plain text.
   field.allowsEditingTextAttributes = YES;
   field.delegate = delegate;
-  field.accessibilityLabel = GAInputPlaceholder();
+  GASetControlAccessibilityLabel(field, GAInputPlaceholder());
   [field setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression
                    forOrientation:NSLayoutConstraintOrientationHorizontal];
   [field.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;

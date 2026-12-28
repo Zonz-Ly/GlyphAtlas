@@ -2,6 +2,12 @@
 
 static const CGFloat GAMinimumPreviewDimension = 300;
 
+// AppKit can expose the cell as the focused element and skip its control.
+NS_INLINE void GASetControlAccessibilityLabel(NSControl *control, NSString *label) {
+    control.accessibilityLabel = label;
+    [control.cell setAccessibilityLabel:label];
+}
+
 /// One native segment with a press-and-hold menu.
 NS_INLINE NSSegmentedControl *GAToolbarMenuButton(NSImage *image, NSMenu *menu, id target, SEL action,
                                                 BOOL sidebarHidden) {
