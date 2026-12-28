@@ -346,7 +346,7 @@ static NSArray<NSNumber *> *GACollectionCounts(NSArray<NSString *> *names, NSDic
     if (self.pendingFontURLs.count > 0) {
         NSArray<NSURL *> *urls = [self.pendingFontURLs copy];
         [self.pendingFontURLs removeAllObjects];
-        [self readURLs:urls savedCollection:nil addingTo:nil at:nil from:nil];
+        [self readURLs:urls addingTo:nil at:nil onScreen:nil];
         return;
     }
 
@@ -417,21 +417,17 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     return alert;
 }
 
-- (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
-        addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
-            from:(GAContentWindowController *)source {
-    [self readURLs:urls savedCollection:collection addingTo:target at:insertion from:source collectionPanel:nil];
+- (void)readURLs:(NSArray<NSURL *> *)urls addingTo:(GAComparisonWindowController *)target
+              at:(GAComparisonInsertion *)insertion onScreen:(NSScreen *)screen {
+    [self readURLs:urls savedCollection:nil addingTo:target at:insertion
+          onScreen:screen colors:nil fromPanelButton:NO];
 }
 
 - (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
-            from:(GAContentWindowController *)source collectionPanel:(NSOpenPanel *)panel {
+        onScreen:(NSScreen *)screen colors:(GAPreviewColorRepresentation *)colors fromPanelButton:(BOOL)fromPanelButton {
     BOOL reuseWindow = target != nil;
     // Keep the reader independent of windows and of renames on the main thread.
-    BOOL fromPanelButton = panel != nil;
-    NSScreen *screen = panel.screen ?: source.window.screen;
-    // File opens use the shared defaults even when dropped on a particular display.
-    GAPreviewColorRepresentation *colors = collection ? source.previewColors.representation : nil;
     GACollectionReferenceReader references = collection.referenceReader;
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
@@ -514,7 +510,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     NSArray *names = [self orderedCollectionNames:snapshots];
     [controller reloadCollectionNames:names counts:GACollectionCounts(names, snapshots)];
     controller.addFonts = ^(NSArray<NSURL *> *urls, GAComparisonInsertion *insertion) {
-        if (urls.count) [weakSelf readURLs:urls savedCollection:nil addingTo:weakController at:insertion from:nil];
+        if (urls.count) [weakSelf readURLs:urls addingTo:weakController at:insertion onScreen:nil];
         else [weakSelf showFontOpenPanelAddingTo:weakController directory:nil restoringFrame:nil];
     };
     controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
@@ -551,7 +547,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     GAFontDropWindow *window = (GAFontDropWindow *)controller.window;
     window.onFontDrop = ^(NSArray<NSURL *> *urls) {
         GAMainWindowController *source = weakController;
-        if (source) [weakSelf readURLs:urls savedCollection:nil addingTo:nil at:nil from:source];
+        if (source) [weakSelf readURLs:urls addingTo:nil at:nil onScreen:source.window.screen];
     };
 
     [window placeOnScreen:screen duplicating:sourceWindow];
@@ -568,10 +564,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         [self.windowControllers removeObject:window.windowController];
         return;
     }
-    if (self.panelDestination == comparison) {
-        self.pendingOpenPanelDirectory = nil;
-        [self.openPanel cancel:nil];
-    }
+    if (self.panelDestination == comparison) [self dismissOpenPanel];
     [self.comparisons removeObject:comparison];
     if (!self.comparisons.count) self.editedCollections = nil;
 }
@@ -580,6 +573,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 
 - (void)openFont:(id)sender {
     [self showFontOpenPanelAddingTo:nil directory:nil restoringFrame:nil];
+}
+
+- (void)dismissOpenPanel {
+    // A pending folder shortcut must not reopen a panel we no longer need.
+    self.pendingOpenPanelDirectory = nil;
+    [self.openPanel cancel:nil];
 }
 
 - (void)openCollectionWindow:(NSButton *)sender {
@@ -591,17 +590,17 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     if (!urls.count && panel.directoryURL.isFileURL) urls = @[panel.directoryURL];
     NSScreen *screen = panel.screen;
     if (urls.count)
-        [self readURLs:urls savedCollection:nil addingTo:nil at:nil from:nil collectionPanel:panel];
-    [panel cancel:nil];
+        [self readURLs:urls savedCollection:nil addingTo:nil at:nil onScreen:screen colors:nil fromPanelButton:YES];
+    [self dismissOpenPanel];
     if (!urls.count) [self openComparison:@[] settings:nil colors:nil onScreen:screen];
 }
 
 // App Exposé and the File menu can supply the selection instead of the panel.
 - (void)acceptPanelURLs:(NSArray<NSURL *> *)urls {
     GAComparisonWindowController *destination = self.panelDestination;
-    self.pendingOpenPanelDirectory = nil;
-    [self.openPanel cancel:nil];
-    [self readURLs:urls savedCollection:nil addingTo:destination at:nil from:nil];
+    NSScreen *screen = self.openPanel.screen;
+    [self dismissOpenPanel];
+    [self readURLs:urls addingTo:destination at:nil onScreen:screen];
 }
 
 - (NSView *)fontPanelAccessoryForAdding:(BOOL)adding {
@@ -695,7 +694,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         GAComparisonWindowController *destination = self.panelDestination;
         self.panelDestination = nil;
         if (result == NSModalResponseOK)
-            [self readURLs:[panel.URLs copy] savedCollection:nil addingTo:destination at:nil from:nil];
+            [self readURLs:[panel.URLs copy] addingTo:destination at:nil onScreen:panel.screen];
     }];
 }
 
@@ -1046,9 +1045,13 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
         source = owner;
         owner = nil;
     }
-    if (!self.panelDestination) [self.openPanel cancel:nil];
+    // A saved collection can replace the Open panel without a source document.
+    NSOpenPanel *panel = self.panelDestination ? nil : self.openPanel;
+    NSScreen *screen = (source.window ?: panel).screen;
+    if (panel) [self dismissOpenPanel];
     GAFontCollection *collection = [self liveCollectionNamed:name snapshot:snapshot];
-    [self readURLs:nil savedCollection:collection addingTo:owner at:nil from:source];
+    [self readURLs:nil savedCollection:collection addingTo:owner at:nil
+          onScreen:screen colors:source.previewColors.representation fromPanelButton:NO];
 }
 
 - (void)openCollection:(NSMenuItem *)sender {
