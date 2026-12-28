@@ -570,6 +570,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self showFontOpenPanelAddingTo:nil directory:nil restoringFrame:nil];
 }
 
+- (void)newWindow:(id)sender {
+    // Only a focused Open or Add panel changes the meaning of Command-N.
+    if (self.openPanel.isKeyWindow) [self openCollectionFromPanelWithURLs:@[]];
+    else [self openFont:sender];
+}
+
 - (void)dismissOpenPanel {
     // A pending folder shortcut must not reopen a panel we no longer need.
     self.pendingOpenPanelDirectory = nil;
@@ -583,7 +589,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     // such as Recents may have neither a selection nor a directory URL.
     NSArray<NSURL *> *urls = panel.URLs;
     if (!urls.count && panel.directoryURL.isFileURL) urls = @[panel.directoryURL];
-    NSScreen *screen = panel.screen;
+    [self openCollectionFromPanelWithURLs:urls];
+}
+
+- (void)openCollectionFromPanelWithURLs:(NSArray<NSURL *> *)urls {
+    NSScreen *screen = self.openPanel.screen;
     if (urls.count)
         [self readURLs:urls savedCollection:nil addingTo:nil at:nil onScreen:screen colors:nil fromPanelButton:YES];
     [self dismissOpenPanel];
@@ -1469,7 +1479,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 
     NSMenuItem *open = GAAddMenuItem(fileMenu, NSLocalizedString(@"Open…", @"Open font"),
         @selector(openFont:), @"o", self);
-    GAAddHiddenShortcut(open, @"n");
+    GAAddHiddenShortcut(open, @"n").action = @selector(newWindow:);
 
     NSMenu *recentMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Open Recent", @"Open Recent")];
     recentMenu.delegate = self;
@@ -2177,7 +2187,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
     // Application-level commands do not require an open font window.
-    if (action == @selector(showHelp:) || action == @selector(openFont:) ||
+    if (action == @selector(showHelp:) || action == @selector(openFont:) || action == @selector(newWindow:) ||
         action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:) ||
         action == @selector(openCollection:) || action == @selector(deleteCollection:) ||
         action == @selector(clearCollections:)) return YES;
