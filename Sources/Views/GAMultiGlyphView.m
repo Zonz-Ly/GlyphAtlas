@@ -4,6 +4,7 @@
 #import "GAGlyphInteraction.h"
 #import "GAScrollSupport.h"
 #import "GABoundingBoxView.h"
+#import "GAPreviewZoom.h"
 #import "Font/GAFontFeatures.h"
 #import "Font/GATextQueryModel.h"
 #import <CoreText/CoreText.h>
@@ -452,14 +453,6 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
         if (self.onContentSizeChanged) self.onContentSizeChanged();
         [self positionTextView];
     }
-}
-
-- (void)zoomTextIn {
-    self.textScale *= GAGlyphZoomStep;
-}
-
-- (void)zoomTextOut {
-    self.textScale /= GAGlyphZoomStep;
 }
 
 - (void)viewDidMoveToSuperview {

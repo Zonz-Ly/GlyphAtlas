@@ -438,7 +438,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property(nonatomic) NSRect glyphPopoverAnchorRect;
 @property(nonatomic) unsigned short glyphPopoverBlockedArrow;
 @property(nonatomic) BOOL updatingGlyphPopover;
-@property (nonatomic) BOOL verticalWriting;
 @property(nonatomic, strong) GAFontFeatures *fontFeatures;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguageTag;
@@ -465,6 +464,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @implementation GAMainWindowController {
     _Atomic(NSUInteger) _workerGeneration;
 }
+
+@synthesize vertical = _vertical;
 
 static const NSSize GADefaultWindowSize = {600, 400};
 
@@ -509,7 +510,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
         _viewMode = (GAViewMode)[settings[@"viewMode"] integerValue];
         _glyphGalleryOpen = [settings[@"glyphGalleryOpen"] boolValue];
-        _verticalWriting = GAPreviewVertical(settings, nil);
+        _vertical = GAPreviewVertical(settings, nil);
         [self loadTextStyle:settings defaults:nil];
         _baseWritingDirection = settings[@"baseWritingDirection"]
             ? [settings[@"baseWritingDirection"] integerValue] : NSWritingDirectionNatural;
@@ -520,7 +521,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self configureInterfaceWithWindow:window sidebarHidden:hidden];
         [self.detailViewController applyOpeningSettings:settings];
         [self textStyleDidChange];
-        [self.detailViewController setWritingDirectionVertical:_verticalWriting];
+        [self.detailViewController setWritingDirectionVertical:_vertical];
         [self.detailViewController setBaseWritingDirection:_baseWritingDirection];
         [self.detailViewController setTypesettingLanguage:
             GAIdentifierForOpenTypeLanguage(_typesettingLanguageTag) ?: @""];
@@ -1706,7 +1707,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (GAGlyphResolutionContext *)currentGlyphResolutionContext {
     if (!self.fontDocument || !self.scanSnapshot) return nil;
     return [[GAGlyphResolutionContext alloc] initWithDocument:self.fontDocument snapshot:self.scanSnapshot
-        vertical:self.verticalWriting direction:self.baseWritingDirection language:self.typesettingLanguageTag
+        vertical:self.vertical direction:self.baseWritingDirection language:self.typesettingLanguageTag
         features:self.fontFeatures.replaySettings ?: @[]];
 }
 
@@ -2063,24 +2064,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController.showsMetrics = !self.showsMetrics;
 }
 
-- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor {
-    return [self.detailViewController canZoom:target by:factor];
+- (BOOL)canZoom:(GAZoomTarget)target increasing:(BOOL)increasing {
+    return [self.detailViewController stepZoom:target increasing:increasing apply:NO];
 }
 
-- (void)zoomIn {
-    [self.detailViewController zoomIn];
-}
-
-- (void)zoomOut {
-    [self.detailViewController zoomOut];
-}
-
-- (void)zoomMetricsIn {
-    [self.detailViewController zoomBoundingBoxIn];
-}
-
-- (void)zoomMetricsOut {
-    [self.detailViewController zoomBoundingBoxOut];
+- (void)zoom:(GAZoomTarget)target increasing:(BOOL)increasing {
+    if (target == GAZoomLeading) [self closeGlyphPopover];
+    [self.detailViewController stepZoom:target increasing:increasing apply:YES];
 }
 
 - (void)resetZoom {
@@ -2088,7 +2078,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (NSMutableDictionary *)openingSettingsForSize:(NSSize)size {
-    NSMutableDictionary *settings = [self textSettingsForVertical:self.verticalWriting];
+    NSMutableDictionary *settings = [self textSettingsForVertical:self.vertical];
     [settings addEntriesFromDictionary:self.detailViewController.currentPreviewSettings];
     CGFloat sidebarWidth = self.sidebarHidden ? self.sidebarExpandedWidth
         : NSWidth(self.sidebarViewController.view.frame);
@@ -2143,10 +2133,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController setTypesettingLanguage:identifier ?: @""];
 }
 
-- (void)adjustLineHeight:(NSInteger)steps {
-    [self closeGlyphPopover];
-    if (GAViewModeSupportsTextLayout(self.viewMode))
-        [self.detailViewController adjustLineHeight:steps];
+- (BOOL)supportsTextLayout {
+    return GAViewModeSupportsTextLayout(self.viewMode);
 }
 
 - (BOOL)hasFonts { return self.fontURL != nil; }
@@ -2160,11 +2148,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
     super.textAlignment = alignment;
 }
 
-- (void)setVerticalWriting:(BOOL)vertical {
+- (void)toggleWritingDirection:(id)sender {
     [self closeGlyphPopover];
     [self cancelLayoutNavigation];
-    _verticalWriting = vertical;
-    [self.detailViewController setWritingDirectionVertical:vertical];
+    _vertical = !_vertical;
+    [self.detailViewController setWritingDirectionVertical:_vertical];
 }
 
 - (void)applyFontFeatureChoices {
@@ -2318,7 +2306,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self requestGlyphActivationInserting:GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)];
     } else if (GAIsGlyphNavigationKey(event, YES)) {
         BOOL preview = self.sidebarHidden && self.viewMode != GAViewModeSingleGlyph;
-        BOOL verticalPage = preview && self.viewMode == GAViewModeMultiCharacter && self.verticalWriting;
+        BOOL verticalPage = preview && self.viewMode == GAViewModeMultiCharacter && self.vertical;
         if (preview && (command || (verticalPage ? sideways : vertical))) return NO;
         BOOL gallery = self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph && self.glyphGalleryOpen;
         [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];

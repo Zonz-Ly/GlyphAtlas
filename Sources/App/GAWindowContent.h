@@ -1,6 +1,7 @@
 #import "Views/GAGlyphTextLayout.h"
 #import "Views/GAInput.h"
 #import "Views/GAPreviewColors.h"
+#import "Views/GAPreviewZoom.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -9,8 +10,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL hasFonts;
 @property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
 - (void)toggleSidebar;
-- (void)zoomIn;
-- (void)zoomOut;
+@property (nonatomic, readonly) BOOL supportsTextLayout;
+@property (nonatomic, readonly) BOOL vertical;
+- (void)toggleWritingDirection:(nullable id)sender;
+- (BOOL)canZoom:(GAZoomTarget)target increasing:(BOOL)increasing;
+- (void)zoom:(GAZoomTarget)target increasing:(BOOL)increasing;
 - (void)resetZoom;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;

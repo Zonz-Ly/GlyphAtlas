@@ -1,7 +1,7 @@
 #import "GAAllGlyphsView.h"
 #import "GAGlyphInteraction.h"
 #import "GAScrollSupport.h"
-#import "GABoundingBoxView.h"
+#import "GAPreviewZoom.h"
 #import "GAAppKit.h"
 
 static const CGFloat GAAllGlyphsSideMargin = 16.0;
@@ -617,18 +617,6 @@ typedef struct {
         self.grid.cellScale = clamped;
         [self.grid updateGridLayout];
     });
-}
-
-- (void)zoomIn {
-    self.cellScale = self.cellScale * GAGlyphZoomStep;
-}
-
-- (void)zoomOut {
-    self.cellScale = self.cellScale / GAGlyphZoomStep;
-}
-
-- (void)resetZoom {
-    self.cellScale = 1.0;
 }
 
 @end

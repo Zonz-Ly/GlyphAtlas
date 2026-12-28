@@ -29,7 +29,6 @@ typedef struct {
 - (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
-@property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, readonly, nullable) GAFontCollection *savedCollection;
 /// Includes a pin from this collection, but not one carried over from another.
 @property (nonatomic, readonly) NSUInteger loadedMemberCount;
@@ -52,7 +51,5 @@ typedef struct {
 - (void)enqueueFontRead:(GAFontBatch * _Nullable (^)(NSProgress *progress))read
         savedCollection:(nullable GAFontCollection *)collection at:(nullable GAComparisonInsertion *)insertion
              completion:(void (^)(GAFontBatch *batch))completion;
-- (BOOL)canZoomBy:(CGFloat)factor;
-- (void)toggleWritingDirection:(nullable id)sender;
 @end
 NS_ASSUME_NONNULL_END

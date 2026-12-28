@@ -131,12 +131,6 @@ typedef NS_ENUM(NSInteger, GAViewMode) {
     GAViewModeSingleGlyph = 2
 };
 
-typedef NS_ENUM(NSInteger, GAZoomTarget) {
-    GAZoomPreview,
-    GAZoomBoundingBox,
-    GAZoomLeading,
-};
-
 /// TextKit-only controls are unavailable in the two glyph views.
 NS_INLINE BOOL GAViewModeSupportsTextLayout(GAViewMode mode) {
     return mode == GAViewModeMultiCharacter;

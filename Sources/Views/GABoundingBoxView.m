@@ -1,28 +1,15 @@
 #import "GABoundingBoxView.h"
 #import "GAAppKit.h"
 #import "GAGlyphInteraction.h"
+#import "GAPreviewZoom.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface GABoundingBoxView () <NSGestureRecognizerDelegate, GAPrimaryClickOwner>
 @end
 
-// Ten steps either side of 1: r^10 / r^-10 = 10, so r = 10^(1/20), rounded to 1.122.
-const CGFloat GAGlyphZoomStep = 1.122;
-const CGFloat GAGlyphZoomStep10 =
-    (GAGlyphZoomStep * GAGlyphZoomStep) *
-    (GAGlyphZoomStep * GAGlyphZoomStep) *
-    (GAGlyphZoomStep * GAGlyphZoomStep) *
-    (GAGlyphZoomStep * GAGlyphZoomStep) *
-    (GAGlyphZoomStep * GAGlyphZoomStep);
-/// The default page is two zoom-outs from a full page. The maximum inset is
-/// the page after twenty more zoom-outs: `0.5 * (1 - 1 / GAGlyphZoomStep^22)`.
-static const CGFloat GABoundingBoxMaxInsetFraction =
-    0.5 * (1.0 - 1.0 /
-        (GAGlyphZoomStep10 * GAGlyphZoomStep10 *
-         GAGlyphZoomStep * GAGlyphZoomStep));
-/// Two zoom-outs from a bounding box that fills the viewport.
-const CGFloat GABoundingBoxDefaultSideInsetFraction =
-    0.5 * (1.0 - 1.0 / (GAGlyphZoomStep * GAGlyphZoomStep));
+// A full page shrinks twice to reach the default, then up to twenty more times.
+const CGFloat GABoundingBoxDefaultSideInsetFraction = 0.5 * (1.0 - 1.0 / GAGlyphZoomStep2);
+static const CGFloat GABoundingBoxMaxInsetFraction = 0.5 * (1.0 - 1.0 / (GAGlyphZoomStep2 * GAGlyphZoomStep20));
 static const CGFloat GABoundingBoxBoundaryMargin = 1.0;
 static const CGFloat GABoundingBoxScaleEpsilon = 0.999999;
 

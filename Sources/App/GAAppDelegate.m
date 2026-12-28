@@ -9,7 +9,6 @@
 #import "Font/GAFontFeatures.h"
 #import "Views/GAAppKit.h"
 #import "Views/GAInput.h"
-#import "Views/GABoundingBoxView.h"
 #include <math.h>
 
 static NSString *const GARecentFontPathsKey = @"GAPersistentRecentFontPaths";
@@ -926,6 +925,8 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
         [owner savePreview];
         return;
     }
+    // End existing edits at command time. A later sidebar animation must not end a new one.
+    if (!GAEndInputEditingOutsideWindow(owner.window)) return;
     __weak GAComparisonWindowController *weakOwner = owner;
     [owner beginSavingWithName:owner.window.title completion:^(NSString *name) {
         GAComparisonWindowController *window = weakOwner;
@@ -1381,7 +1382,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
         GAContentWindowController *owner = self.activeContentController;
         [self bindSavedItemsInRoot:menu controller:owner];
         GAMainWindowController *controller = GAFontController(owner);
-        BOOL previewLayout = GAPreviewSupportsTextLayout(controller, GAComparisonController(owner));
+        BOOL previewLayout = owner.supportsTextLayout;
         for (NSMenuItem *item in menu.itemArray) {
             if (item.action == @selector(toggleWritingDirection:) ||
                 [item.identifier isEqualToString:@"TextAlignment"] ||
@@ -1410,7 +1411,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
                         item.action == @selector(toggleWritingDirection:) ||
                         [item.identifier isEqualToString:@"TextAlignment"];
         item.hidden =
-            (textOnly && !GAViewModeSupportsTextLayout(mode)) ||
+            (textOnly && !controller.supportsTextLayout) ||
             (item.action == @selector(toggleShowMetrics:) && !GAViewModeSupportsMetrics(mode));
         if ([item.identifier isEqualToString:@"GlyphFeatureFilter"]) {
             item.hidden = !controller || mode != GAViewModeAllGlyphs;
@@ -1919,10 +1920,6 @@ static GAComparisonWindowController *GAComparisonController(NSWindowController *
     return [owner isKindOfClass:GAComparisonWindowController.class] ? (id)owner : nil;
 }
 
-static BOOL GAPreviewSupportsTextLayout(GAMainWindowController *font, GAComparisonWindowController *comparison) {
-    return comparison || (font && GAViewModeSupportsTextLayout(font.viewMode));
-}
-
 static GAContentWindowController *GAContentController(NSWindow *window) {
     NSWindowController *controller = window.windowController;
     return GAFontController(controller) ?: (id)GAComparisonController(controller);
@@ -2012,27 +2009,27 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)zoomIn:(id)sender {
-    [self.activeContentController zoomIn];
+    [self.activeContentController zoom:GAZoomPreview increasing:YES];
 }
 
 - (void)zoomOut:(id)sender {
-    [self.activeContentController zoomOut];
+    [self.activeContentController zoom:GAZoomPreview increasing:NO];
 }
 
 - (void)zoomMetricsIn:(id)sender {
-    [self.activeMainWindowController zoomMetricsIn];
+    [self.activeContentController zoom:GAZoomBoundingBox increasing:YES];
 }
 
 - (void)zoomMetricsOut:(id)sender {
-    [self.activeMainWindowController zoomMetricsOut];
+    [self.activeContentController zoom:GAZoomBoundingBox increasing:NO];
 }
 
 - (void)increaseLineHeight:(id)sender {
-    [self.activeMainWindowController adjustLineHeight:1];
+    [self.activeContentController zoom:GAZoomLeading increasing:YES];
 }
 
 - (void)decreaseLineHeight:(id)sender {
-    [self.activeMainWindowController adjustLineHeight:-1];
+    [self.activeContentController zoom:GAZoomLeading increasing:NO];
 }
 
 - (void)saveCurrentPalette:(NSMenuItem *)sender {
@@ -2179,10 +2176,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)toggleWritingDirection:(NSMenuItem *)sender {
-    GAContentWindowController *owner = [self contentForViewMenu:sender.menu];
-    GAMainWindowController *font = GAFontController(owner);
-    if (font) [font setVerticalWriting:!font.verticalWriting];
-    else [GAComparisonController(owner) toggleWritingDirection:sender];
+    [[self contentForViewMenu:sender.menu] toggleWritingDirection:sender];
 }
 
 #pragma mark - Menu validation
@@ -2203,41 +2197,41 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(saveCurrentCollection:))
         return [self comparisonForItem:item].canSaveCollection;
     GAContentWindowController *owner = [self contentForViewMenu:item.menu];
-    GAMainWindowController *controller = GAFontController(owner);
-    GAComparisonWindowController *comparison = GAComparisonController(owner);
     if (action == @selector(duplicateWindow:)) return owner.hasFonts;
-    if (action == @selector(copyFontsForComparison:)) {
-        item.title = comparison ? NSLocalizedString(@"Copy Fonts in Collection", @"Copy the fonts in the collection")
-                                : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
-        return comparison ? comparison.canCopyFonts : controller.fontURL != nil;
-    }
-    BOOL previewLayout = GAPreviewSupportsTextLayout(controller, comparison);
     if (action == @selector(toggleWritingDirection:)) {
-        item.state = GACheckmark(comparison ? comparison.vertical : controller.verticalWriting);
-        return previewLayout;
+        item.state = GACheckmark(owner.vertical);
+        return owner.supportsTextLayout;
     }
     if (action == @selector(setTextAlignment:)) {
         item.state = GACheckmark(owner && owner.textAlignment == (NSTextAlignment)item.tag);
-        item.title = [self alignmentTitle:item.tag vertical:comparison ? comparison.vertical : controller.verticalWriting];
+        item.title = [self alignmentTitle:item.tag vertical:owner.vertical];
         if (@available(macOS 26.0, *))
             item.image = GATextAlignmentMenuItemImage(item, item.tag);
-        return previewLayout;
+        return owner.supportsTextLayout;
     }
     if (action == @selector(togglePreviewDecoration:)) {
         item.state = GACheckmark((owner.textDecorations & item.tag) != 0);
-        return previewLayout;
+        return owner.supportsTextLayout;
     }
-    if (action == @selector(zoomIn:) || action == @selector(zoomOut:)) {
-        CGFloat factor = action == @selector(zoomIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep;
-        return comparison ? [comparison canZoomBy:factor]
-                          : [controller canZoom:GAZoomPreview by:factor];
-    }
+    if (action == @selector(zoomIn:) || action == @selector(zoomOut:))
+        return [owner canZoom:GAZoomPreview increasing:action == @selector(zoomIn:)];
+    if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:))
+        return [owner canZoom:GAZoomLeading increasing:action == @selector(increaseLineHeight:)];
+    if (action == @selector(zoomMetricsIn:) || action == @selector(zoomMetricsOut:))
+        return [owner canZoom:GAZoomBoundingBox increasing:action == @selector(zoomMetricsIn:)];
     if (action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:)) return owner != nil;
     if (action == @selector(toggleSidebar:)) {
         item.title = owner.isSidebarHidden
             ? NSLocalizedString(@"Show Sidebar", @"Show the glyph sidebar")
             : NSLocalizedString(@"Hide Sidebar", @"Hide the glyph sidebar");
         return owner != nil;
+    }
+    GAMainWindowController *controller = GAFontController(owner);
+    if (action == @selector(copyFontsForComparison:)) {
+        GAComparisonWindowController *comparison = GAComparisonController(owner);
+        item.title = comparison ? NSLocalizedString(@"Copy Fonts in Collection", @"Copy the fonts in the collection")
+                                : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
+        return comparison ? comparison.canCopyFonts : controller.fontURL != nil;
     }
     if (action == @selector(toggleGlyphNavigation:)) {
         item.state = GACheckmark(controller.glyphNavigationEnabled);
@@ -2255,10 +2249,6 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
             [(NSTextView *)responder isFieldEditor]) return NO;
         return action == @selector(navigateBack:) ? controller.canNavigateBack : controller.canNavigateForward;
     }
-    if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:))
-        return [controller canZoom:GAZoomLeading by:action == @selector(increaseLineHeight:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep];
-    if (action == @selector(zoomMetricsIn:) || action == @selector(zoomMetricsOut:))
-        return [controller canZoom:GAZoomBoundingBox by:action == @selector(zoomMetricsIn:) ? GAGlyphZoomStep : 1 / GAGlyphZoomStep];
     if (action == @selector(switchViewMode:)) {
         item.state = GACheckmark(controller.viewMode == (GAViewMode)item.tag);
         return YES;
@@ -2267,17 +2257,17 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
         GAMainWindowController *owner = ((GAFontFeaturesMenu *)item.menu).controller;
         NSDictionary *choice = item.representedObject;
         item.state = GACheckmark([owner.fontFeatures isSelectorSelected:choice[@"selector"] inGroup:choice[@"group"]]);
-        return GAViewModeSupportsTextLayout(owner.viewMode);
+        return owner.supportsTextLayout;
     }
     if (action == @selector(setBaseWritingDirection:)) {
         item.state = GACheckmark(controller.baseWritingDirection == item.tag);
-        return controller.hasRightToLeftLanguages && GAViewModeSupportsTextLayout(controller.viewMode);
+        return controller.hasRightToLeftLanguages && controller.supportsTextLayout;
     }
     if (action == @selector(setTypesettingLanguage:)) {
         GAMainWindowController *owner = ((GALoclLanguageMenu *)item.menu).controller;
         NSString *tag = item.representedObject;
         item.state = GACheckmark([owner.typesettingLanguageTag isEqualToString:tag]);
-        return owner != nil && GAViewModeSupportsTextLayout(owner.viewMode) &&
+        return owner.supportsTextLayout &&
             (!tag.length || GAIdentifierForOpenTypeLanguage(tag) != nil);
     }
     if (action == @selector(toggleShowMetrics:)) {

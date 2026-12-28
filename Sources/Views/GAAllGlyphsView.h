@@ -17,9 +17,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
 @property(nonatomic, copy, nullable) void (^onGlyphPressed)(NSNumber *glyphID, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
-- (void)zoomIn;
-- (void)zoomOut;
-- (void)resetZoom;
 - (BOOL)containsGlyphAtWindowPoint:(NSPoint)point;
 - (nullable NSNumber *)neighborOfGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                         rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;

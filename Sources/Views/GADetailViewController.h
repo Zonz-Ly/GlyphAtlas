@@ -3,6 +3,7 @@
 #import "GAAppKit.h"
 #import "GAGlyphTextLayout.h"
 #import "GAPreviewColors.h"
+#import "GAPreviewZoom.h"
 
 @class GAGlyphLayoutRun, GAMultiGlyphSource;
 
@@ -11,7 +12,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface GADetailViewController : NSViewController
 @property(nonatomic, strong) GAPreviewColors *previewColors;
-- (void)adjustLineHeight:(NSInteger)steps;
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
 @property (nonatomic) NSPoint previewScrollOrigin;
@@ -38,12 +38,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setVariant:(nullable GAGlyphVariant *)variant;
 - (void)setFontDocument:(nullable GAFontDocument *)document;
 @property (nonatomic) BOOL showsMetrics;
-- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor;
-- (void)zoomIn;
-- (void)zoomOut;
+/// Returns whether the step changes the preview. Menu validation passes NO for apply.
+- (BOOL)stepZoom:(GAZoomTarget)target increasing:(BOOL)increasing apply:(BOOL)apply;
 - (void)resetZoom;
-- (void)zoomBoundingBoxIn;
-- (void)zoomBoundingBoxOut;
 - (void)revealAllGlyphID:(NSNumber *)glyphID quick:(BOOL)quick;
 - (void)setAllGlyphVisibleIDs:(nullable NSIndexSet *)glyphIDs;
 - (BOOL)containsAllGlyphAtWindowPoint:(NSPoint)point;

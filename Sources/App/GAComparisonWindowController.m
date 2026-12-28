@@ -5,7 +5,6 @@
 #import "GAComparisonWindow.h"
 #import "GAAppDelegate.h"
 #import "Views/GAAppKit.h"
-#import "Views/GABoundingBoxView.h"
 #import "Views/GAGlyphInteraction.h"
 #import "Views/GAGlyphList.h"
 #import "Views/GAScrollSupport.h"
@@ -97,7 +96,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) GAComparisonSidebar *sidebar;
 @property (nonatomic) CGFloat sidebarWidth;
 @property (nonatomic) BOOL sidebarTransition;
-@property (nonatomic, copy) dispatch_block_t pendingNaming;
+@property (nonatomic, copy) void (^pendingNaming)(BOOL proceed);
 
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
 
@@ -108,7 +107,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic) NSSize previewArea;
 @property (nonatomic) CGFloat centerOffset;
 @property (nonatomic) CGFloat pointSize;
-@property (nonatomic) BOOL vertical;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, GAComparisonFit *> *fits;
 @property (nonatomic, strong) GAComparisonFit *currentFit;
 @property (nonatomic, strong) GAComparisonFit *otherDirectionFit;
@@ -136,6 +134,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 @implementation GAComparisonWindowController
 @synthesize sidebarHidden = _sidebarHidden;
+@synthesize vertical = _vertical;
 
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
                          colors:(GAPreviewColorRepresentation *)colors menu:(NSMenu *)menu onScreen:(NSScreen *)screen {
@@ -416,6 +415,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     });
     [self updateToolbarAppearance];
     void (^finish)(void) = ^{
+        if (!self.sidebarTransition) return;
         if (!hidden) {
             [self.sidebar prepareInputLayout];
             NSInteger row = self.sidebar.tableView.selectedRow;
@@ -423,13 +423,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         }
         self.sidebarTransition = NO;
         [window.contentView.superview layoutSubtreeIfNeeded];
-        if (self.pendingNaming) {
-            dispatch_block_t begin = self.pendingNaming;
-            self.pendingNaming = nil;
-            begin();
-            // A superseded save leaves normal focus restoration to this transition.
-            if (self.sidebarTransition) return;
-        }
+        [self finishPendingNaming:![window.firstResponder isKindOfClass:NSText.class]];
+        if (self.sidebarTransition) return;
         // A click or keyboard command during the transition owns the new focus and selection.
         if (window.firstResponder != window && window.firstResponder != oldList) return;
         if (editing && [window makeFirstResponder:self.sidebar.inputField]) {
@@ -1555,9 +1550,11 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self endComparison];
 }
 - (void)windowWillClose:(NSNotification *)notification {
+    self.sidebarTransition = NO;
     [self.collection.windows removeObject:self];
     for (GAComparisonLoad *load in self.loads) [load cancel];
     [self.loads removeAllObjects];
+    [self finishPendingNaming:NO];
     self.switchFit = nil;
     [self endComparison];
     self.currentFit = nil;
@@ -1597,17 +1594,20 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self.sidebar.toolbarInputField limitWidthTo:NSWidth(self.window.frame)];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
-- (void)zoomIn { [self resizeToDepth:self.depth * GAGlyphZoomStep]; }
-- (void)zoomOut { [self resizeToDepth:self.depth / GAGlyphZoomStep]; }
+
+- (BOOL)canZoom:(GAZoomTarget)target increasing:(BOOL)increasing {
+    return target == GAZoomPreview && fabs(GAComparisonDepth(GASteppedZoom(self.depth, increasing)) - self.depth) >= 1e-9;
+}
+
+- (void)zoom:(GAZoomTarget)target increasing:(BOOL)increasing {
+    if (target == GAZoomPreview) [self resizeToDepth:GASteppedZoom(self.depth, increasing)];
+}
+
 - (void)resetZoom { [self resizeToDepth:GADefaultPreviewDepth]; }
 
 - (void)magnify:(GAMagnificationGestureRecognizer *)pinch {
     if (pinch.state != NSGestureRecognizerStateBegan && pinch.state != NSGestureRecognizerStateChanged) return;
     [self resizeToDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8]];
-}
-
-- (BOOL)canZoomBy:(CGFloat)factor {
-    return fabs(GAComparisonDepth(self.depth * factor) - self.depth) >= 1e-9;
 }
 
 - (void)resizeToDepth:(CGFloat)depth {
@@ -1714,15 +1714,13 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self updateToolbarAppearance];
 }
 
+- (BOOL)supportsTextLayout { return YES; }
+
 - (void)toggleWritingDirection:(id)sender {
     if (self.displaySamples.count) [self noteBrowsing];
     [self endComparison];
     GAComparisonAnchor anchor = self.readingAnchor;
-    id clicked = [sender isKindOfClass:NSMenuItem.class] ? [sender representedObject] : nil;
-    NSUInteger row = clicked && clicked != self.pinnedSample ? [self.displaySamples indexOfObjectIdenticalTo:clicked] : NSNotFound;
     [self relayoutRowsRotating:YES countChanged:NO selected:self.selectedSample];
-    // Only a context click on a scrolling row requests its midpoint.
-    if (row != NSNotFound && !NSIsEmptyRect(self.viewport)) anchor = (GAComparisonAnchor){row + 0.5, 0.5};
     [self restoreReadingPosition:anchor.position atFraction:anchor.fraction];
     [self updateToolbarAppearance];
 }
@@ -1736,7 +1734,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         // Restore the full-height clip while rows still run horizontally. The
         // native top inset settles after the resize, before we size columns.
         if (!self.vertical && self.sidebarHidden) [self useScrollTop:self.scrollAtTop];
-        self.vertical = !self.vertical;
+        _vertical = !_vertical;
         self.currentFit = nil;
     }
     [self updateDirection];
@@ -2141,23 +2139,31 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     return self.viewSession == session && !self.savedCollection && self.canSaveCollection;
 }
 
+- (void)finishPendingNaming:(BOOL)proceed {
+    void (^pending)(BOOL) = self.pendingNaming;
+    if (!pending) return;
+    self.pendingNaming = nil;
+    pending(proceed);
+}
+
 - (void)beginSavingWithName:(NSString *)name completion:(void (^)(NSString *))save {
     __weak typeof(self) weakSelf = self;
     NSObject *session = self.viewSession;
     if (self.sidebarTransition) {
-        self.pendingNaming = ^{
-            if ([weakSelf canNameCollectionInSession:session])
+        if (self.sidebar.inputField.currentEditor && ![self.window makeFirstResponder:nil]) return;
+        self.pendingNaming = ^(BOOL proceed) {
+            if (proceed && [weakSelf canNameCollectionInSession:session])
                 [weakSelf beginSavingWithName:name completion:save];
         };
         return;
     }
-    if (!GAEndInputEditingOutsideWindow(self.window) || ![self focusList]) return;
+    if (![self focusList]) return;
     if (self.sidebarHidden) [self toggleSidebar];
     if (self.sidebarHidden) return;
     self.loadDeferrals++;
-    dispatch_block_t begin = ^{
+    void (^begin)(BOOL) = ^(BOOL proceed) {
         GAComparisonWindowController *owner = weakSelf;
-        if (![owner canNameCollectionInSession:session]) {
+        if (!proceed || ![owner canNameCollectionInSession:session]) {
             [owner resumeFontLoads];
             return;
         }
@@ -2168,7 +2174,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         }];
     };
     if (self.sidebarTransition) self.pendingNaming = begin;
-    else begin();
+    else begin(YES);
 }
 
 #pragma mark - Reordering

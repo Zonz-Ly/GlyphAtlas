@@ -58,23 +58,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// Nil shows the full grid. An empty tag shows glyphs without feature outputs.
 - (void)filterAllGlyphsByFeature:(nullable NSString *)tag;
 
-#pragma mark - Zoom and metrics
+#pragma mark - Metrics
 
 @property (nonatomic, readonly) BOOL showsMetrics;
 
 - (void)toggleShowsMetrics;
 
-- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor;
-
-- (void)zoomMetricsIn;
-
-- (void)zoomMetricsOut;
-
 #pragma mark - Text layout
-
-@property (nonatomic, readonly) BOOL verticalWriting;
-
-- (void)setVerticalWriting:(BOOL)vertical;
 
 @property(nonatomic, readonly) NSWritingDirection baseWritingDirection;
 
@@ -91,8 +81,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, strong, readonly, nullable) GAFontFeatures *fontFeatures;
 
 - (void)applyFontFeatureChoices;
-
-- (void)adjustLineHeight:(NSInteger)steps;
 
 #pragma mark - Callbacks
 

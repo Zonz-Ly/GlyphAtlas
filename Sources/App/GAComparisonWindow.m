@@ -596,9 +596,7 @@ static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id ta
             @selector(revealSample:), self, sample);
     }
     if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
-    NSMenuItem *vertical = GAAddVerticalLayoutItem(menu, self.owner);
-    vertical.representedObject = sample;
-    vertical.state = GACheckmark(self.owner.vertical);
+    GAAddVerticalLayoutItem(menu, self.owner).state = GACheckmark(self.owner.vertical);
     [(GAAppDelegate *)NSApp.delegate addTextAlignmentToMenu:menu forView:self];
     GAApplyMenuItemImages(menu);
     return menu;

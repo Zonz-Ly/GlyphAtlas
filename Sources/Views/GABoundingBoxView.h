@@ -14,21 +14,6 @@ FOUNDATION_EXPORT NSRect GAInsetRectByFraction(NSRect rect, CGFloat fraction);
 
 /// Default page inset. Two zoom-outs from a full page.
 FOUNDATION_EXPORT const CGFloat GABoundingBoxDefaultSideInsetFraction;
-/// Multiplicative step: `10^(1/20)` rounded to 1.122; ±10-step limits span about 10×.
-FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep;
-/// Ten zoom steps: `GAGlyphZoomStep^10`. Used for ten- and twenty-step limits.
-FOUNDATION_EXPORT const CGFloat GAGlyphZoomStep10;
-
-/// The glyph grid and line height share the same range.
-NS_INLINE CGFloat GAClampTenStepZoom(CGFloat value) {
-    return MIN(GAGlyphZoomStep10, MAX(1.0 / GAGlyphZoomStep10, value));
-}
-
-/// Twenty steps either side of the built-in size for text and comparison previews.
-NS_INLINE CGFloat GAClampTextZoom(CGFloat value, CGFloat base) {
-    CGFloat limit = GAGlyphZoomStep10 * GAGlyphZoomStep10;
-    return MIN(base * limit, MAX(base / limit, value));
-}
 
 /// Clamps a page inset to the range the bounding box supports.
 CGFloat GAClampSideInsetFraction(CGFloat fraction);

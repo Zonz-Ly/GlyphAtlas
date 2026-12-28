@@ -398,10 +398,6 @@
     [gallery refreshAppearance];
 }
 
-- (void)adjustLineHeight:(NSInteger)steps {
-    self.multiView.lineHeightMultiple *= pow(GAGlyphZoomStep, steps * 0.5);
-}
-
 - (void)setVariant:(GAGlyphVariant *)variant {
     self.boundingBoxView.variant = variant;
 }
@@ -438,65 +434,39 @@
     else self.boundingBoxView.showsMetrics = showsMetrics;
 }
 
-#pragma mark - Page zoom
-
-- (void)scaleBoundingBoxBy:(CGFloat)factor {
-    if (self.viewMode == GAViewModeMultiCharacter)
-        self.multiView.sideInsetFraction = GAScaledSideInsetFraction(self.multiView.sideInsetFraction, factor);
-    else
-        self.boundingBoxView.sideInsetFraction = GAScaledSideInsetFraction(self.boundingBoxView.sideInsetFraction, factor);
-}
-
-- (void)zoomBoundingBoxIn {
-    [self scaleBoundingBoxBy:GAGlyphZoomStep];
-}
-
-- (void)zoomBoundingBoxOut {
-    [self scaleBoundingBoxBy:1.0 / GAGlyphZoomStep];
-}
-
 #pragma mark - Active view zoom
 
-- (BOOL)canZoom:(GAZoomTarget)target by:(CGFloat)factor {
+- (BOOL)stepZoom:(GAZoomTarget)target increasing:(BOOL)increasing apply:(BOOL)apply {
     if (target != GAZoomPreview && !GAViewModeSupportsTextLayout(self.viewMode)) return NO;
     CGFloat current, next;
     if (target == GAZoomLeading) {
         current = self.multiView.lineHeightMultiple;
-        next = GAClampTenStepZoom(current * sqrt(factor));
+        next = GAClampTenStepZoom(current * pow(GAGlyphZoomStep, increasing ? 0.5 : -0.5));
+        if (apply) self.multiView.lineHeightMultiple = next;
     } else if (target == GAZoomBoundingBox || self.viewMode == GAViewModeSingleGlyph) {
-        current = self.viewMode == GAViewModeSingleGlyph ? self.boundingBoxView.sideInsetFraction
-                                                         : self.multiView.sideInsetFraction;
-        next = GAClampSideInsetFraction(GAScaledSideInsetFraction(current, factor));
+        BOOL single = self.viewMode == GAViewModeSingleGlyph;
+        current = single ? self.boundingBoxView.sideInsetFraction : self.multiView.sideInsetFraction;
+        next = GAClampSideInsetFraction(GAScaledSideInsetFraction(current, GASteppedZoom(1, increasing)));
+        if (apply) {
+            if (single) self.boundingBoxView.sideInsetFraction = next;
+            else self.multiView.sideInsetFraction = next;
+        }
     } else if (self.viewMode == GAViewModeAllGlyphs) {
         current = self.allGlyphsView.cellScale;
-        next = GAClampTenStepZoom(current * factor);
+        next = GAClampTenStepZoom(GASteppedZoom(current, increasing));
+        if (apply) self.allGlyphsView.cellScale = next;
     } else {
         current = self.multiView.textScale;
-        next = GAClampTextZoom(current * factor, 1);
+        next = GAClampTextZoom(GASteppedZoom(current, increasing), 1);
+        if (apply) self.multiView.textScale = next;
     }
     return fabs(next - current) >= 1e-9;
-}
-
-- (void)zoomIn {
-    switch (self.viewMode) {
-        case GAViewModeAllGlyphs: [self.allGlyphsView zoomIn]; break;
-        case GAViewModeSingleGlyph: [self zoomBoundingBoxIn]; break;
-        case GAViewModeMultiCharacter: [self.multiView zoomTextIn]; break;
-    }
-}
-
-- (void)zoomOut {
-    switch (self.viewMode) {
-        case GAViewModeAllGlyphs: [self.allGlyphsView zoomOut]; break;
-        case GAViewModeSingleGlyph: [self zoomBoundingBoxOut]; break;
-        case GAViewModeMultiCharacter: [self.multiView zoomTextOut]; break;
-    }
 }
 
 - (void)resetZoom {
     switch (self.viewMode) {
         case GAViewModeAllGlyphs:
-            [self.allGlyphsView resetZoom];
+            self.allGlyphsView.cellScale = 1.0;
             break;
         case GAViewModeSingleGlyph:
             self.boundingBoxView.sideInsetFraction = GABoundingBoxDefaultSideInsetFraction;
