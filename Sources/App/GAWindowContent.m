@@ -1,7 +1,49 @@
 #import "GAWindowContent.h"
 
+static NSString *const GAPreviewColorDefaultsKey = @"GAPreviewColorDefaults";
+
 @implementation GAPreviewWindowController {
     NSSize _sizeBeforeFullScreen;
+}
+
+- (instancetype)initWithWindow:(NSWindow *)window colors:(GAPreviewColorRepresentation *)colors {
+    self = [super initWithWindow:window];
+    if (self) {
+        if (!colors) colors = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAPreviewColorDefaultsKey];
+        _previewColors = [[GAPreviewColors alloc] initWithRepresentation:colors];
+    }
+    return self;
+}
+
+- (void)saveOpeningLayout:(NSDictionary *)layout forKey:(NSString *)key {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setObject:layout forKey:key];
+    [defaults setObject:self.previewColors.representation forKey:GAPreviewColorDefaultsKey];
+}
+
++ (void)restoreOpeningLayoutForKey:(NSString *)key {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults removeObjectForKey:key];
+    [defaults removeObjectForKey:GAPreviewColorDefaultsKey];
+}
+
+- (void)applyPreviewColorRepresentation:(GAPreviewColorRepresentation *)representation {
+    _previewColors = [[GAPreviewColors alloc] initWithRepresentation:representation];
+    [self previewColorsDidChange];
+}
+
+- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
+    [self.previewColors setColor:color forRole:role];
+    if (role == GAPreviewColorBackground) [self previewBackgroundDidChange];
+    else [self previewColorsDidChange];
+}
+
+- (void)previewColorsDidChange {
+    // Each preview updates its own views.
+}
+
+- (void)previewBackgroundDidChange {
+    [self previewColorsDidChange];
 }
 
 - (NSSize)windowedSize {

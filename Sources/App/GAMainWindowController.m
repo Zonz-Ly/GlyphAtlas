@@ -468,9 +468,9 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 static const NSSize GADefaultWindowSize = {600, 400};
 
-- (instancetype)initWithFontName:(NSString *)fontName {
+- (instancetype)initWithFontName:(NSString *)fontName colors:(GAPreviewColorRepresentation *)colors {
     NSDictionary *settings = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey];
-    return [self initWithOpeningSettings:settings fontName:fontName];
+    return [self initWithOpeningSettings:settings fontName:fontName colors:colors];
 }
 
 - (instancetype)initDuplicating:(GAMainWindowController *)source {
@@ -486,7 +486,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     state.inputSelection = source.sidebarViewController.inputFocused
         ? source.inputEditor.committedSelection : NSMakeRange(NSNotFound, 0);
     self = [self initWithOpeningSettings:[source openingSettingsForSize:source.window.frame.size]
-                                fontName:source.titleFontNameField.stringValue];
+                                fontName:source.titleFontNameField.stringValue colors:source.previewColors.representation];
     if (self) {
         self.duplicateState = state;
         [self.sidebarViewController seedInputFromSidebar:source.sidebarViewController];
@@ -495,14 +495,15 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self;
 }
 
-- (instancetype)initWithOpeningSettings:(NSDictionary *)settings fontName:(NSString *)fontName {
+- (instancetype)initWithOpeningSettings:(NSDictionary *)settings fontName:(NSString *)fontName
+                                 colors:(GAPreviewColorRepresentation *)colors {
     GADropWindow *window = [[GADropWindow alloc] initWithContentSize:GADefaultWindowSize
                                                      draggedTypes:@[NSPasteboardTypeFileURL]];
     window.restorable = NO;
     window.titlebarAppearsTransparent = YES;
     window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
 
-    self = [super initWithWindow:window];
+    self = [super initWithWindow:window colors:colors];
     if (self) {
         _navigation = [GAGlyphNavigationHistory new];
         _opensFullScreen = [settings[@"fullScreen"] boolValue];
@@ -556,6 +557,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
     self.sidebarViewController = [[GASidebarViewController alloc] init];
     self.detailViewController = [[GADetailViewController alloc] init];
+    self.detailViewController.previewColors = self.previewColors;
     self.detailViewController.viewMode = _viewMode;
 
     NSSplitViewController *split = GAInputSidebarSplit(self.sidebarViewController, self.detailViewController,
@@ -2106,11 +2108,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)saveOpeningSettings {
     NSMutableDictionary *settings = [self openingSettingsForSize:self.windowedSize];
     settings[@"fullScreen"] = @((self.window.styleMask & NSWindowStyleMaskFullScreen) != 0);
-    [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAOpeningSettingsKey];
+    [self saveOpeningLayout:settings forKey:GAOpeningSettingsKey];
 }
 
 + (void)restoreOpeningSettings {
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:GAOpeningSettingsKey];
+    [self restoreOpeningLayoutForKey:GAOpeningSettingsKey];
 }
 
 - (void)textStyleDidChange {
@@ -2149,17 +2151,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)hasFonts { return self.fontURL != nil; }
 
-- (GAPreviewColors *)previewColors {
-    return self.detailViewController.previewColors;
-}
-
-- (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation {
-    [self.detailViewController applyPreviewColorRepresentation:representation];
-}
-
-- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
-    [self.previewColors setColor:color forRole:role];
-    [self.detailViewController refreshPreviewColors];
+- (void)previewColorsDidChange {
+    self.detailViewController.previewColors = self.previewColors;
 }
 
 - (void)setTextAlignment:(NSTextAlignment)alignment {
@@ -2815,10 +2808,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (NSURL *)fontURL {
     return self.fontDocument.fontURL;
-}
-
-+ (NSDictionary *)defaultPreviewColorRepresentation {
-    return [NSUserDefaults.standardUserDefaults dictionaryForKey:GAOpeningSettingsKey][@"colors"] ?: @{};
 }
 
 - (GAFontChoice *)fontChoiceForComparison {

@@ -29,7 +29,6 @@
 @end
 
 @interface GADetailViewController ()
-@property(nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) GABoundingBoxView *boundingBoxView;
 @property (nonatomic, strong) GAAllGlyphsView *allGlyphsView;
 @property (nonatomic, strong) GAMultiGlyphView *multiView;
@@ -52,7 +51,6 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.previewColors = [[GAPreviewColors alloc] init];
 
     self.boundingBoxView = [[GABoundingBoxView alloc] initWithFrame:NSZeroRect];
     self.boundingBoxView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -381,9 +379,9 @@
 
 #pragma mark - Shared display state
 
-- (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation {
-    self.previewColors = [[GAPreviewColors alloc] initWithRepresentation:representation];
-    [self refreshPreviewColors];
+- (void)setPreviewColors:(GAPreviewColors *)colors {
+    _previewColors = colors;
+    if (self.isViewLoaded) [self refreshPreviewColors];
 }
 
 - (void)refreshPreviewColors {
@@ -561,8 +559,7 @@
 - (void)setTypesettingLanguage:(NSString *)language { self.multiView.typesettingLanguage = language; }
 
 - (NSDictionary *)currentPreviewSettings {
-    return @{@"colors":self.previewColors.representation,
-        @"showsMetrics":@(self.boundingBoxView.showsMetrics),
+    return @{@"showsMetrics":@(self.boundingBoxView.showsMetrics),
         @"boxInset":@(self.boundingBoxView.sideInsetFraction),
         @"showsPage":@(self.multiView.showsMetrics),
         @"pageInset":@(self.multiView.sideInsetFraction),
@@ -573,7 +570,6 @@
 
 - (void)applyOpeningSettings:(NSDictionary *)settings {
     [self view];
-    if ([settings[@"colors"] count]) [self applyPreviewColorRepresentation:settings[@"colors"]];
     if (settings[@"showsMetrics"]) self.boundingBoxView.showsMetrics = [settings[@"showsMetrics"] boolValue];
     if (settings[@"boxInset"]) self.boundingBoxView.sideInsetFraction = [settings[@"boxInset"] doubleValue];
     if (settings[@"showsPage"]) self.multiView.showsMetrics = [settings[@"showsPage"] boolValue];

@@ -321,7 +321,7 @@ static NSArray<NSNumber *> *GACollectionCounts(NSArray<NSString *> *names, NSDic
 @property(nonatomic, strong) NSMenuItem *deletePalettesItem;
 @property(nonatomic, weak, nullable) NSMenu *trackedSavedItemsRootMenu;
 @property(nonatomic, strong) NSUserDefaults *preferences;
-@property(nonatomic, weak) NSWindowController<GAPreviewColorTarget> *colorOwner;
+@property(nonatomic, weak) GAContentWindowController *colorOwner;
 @property(nonatomic) GAPreviewColorRole editingColorRole;
 @property (nonatomic) BOOL launched;
 @property (nonatomic) BOOL handlingOpenFiles;
@@ -421,18 +421,19 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 
 - (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
-            from:(NSWindowController<GAPreviewColorTarget> *)source {
+            from:(GAContentWindowController *)source {
     [self readURLs:urls savedCollection:collection addingTo:target at:insertion from:source collectionPanel:nil];
 }
 
 - (void)readURLs:(NSArray<NSURL *> *)urls savedCollection:(GAFontCollection *)collection
         addingTo:(GAComparisonWindowController *)target at:(GAComparisonInsertion *)insertion
-            from:(NSWindowController<GAPreviewColorTarget> *)source collectionPanel:(NSOpenPanel *)panel {
+            from:(GAContentWindowController *)source collectionPanel:(NSOpenPanel *)panel {
     BOOL reuseWindow = target != nil;
     // Keep the reader independent of windows and of renames on the main thread.
     BOOL fromPanelButton = panel != nil;
     NSScreen *screen = panel.screen ?: source.window.screen;
-    NSDictionary *colors = reuseWindow ? nil : (source ?: self.activeMainWindowController).previewColors.representation;
+    GAPreviewColorRepresentation *colors = reuseWindow ? nil
+        : (source ?: self.activeMainWindowController).previewColors.representation;
     GACollectionReferenceReader references = collection.referenceReader;
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
@@ -461,7 +462,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
                     if (fromPanelButton) settings[@"fromPanelButton"] = @YES;
                     destination = [self openComparison:batch.choices settings:settings colors:colors onScreen:display];
                 } else {
-                    [self openChoice:first text:nil hit:nil comparisonColors:nil onScreen:display recordRecent:singleFile];
+                    [self openChoice:first text:nil hit:nil colors:nil onScreen:display recordRecent:singleFile];
                 }
             }
             if (destination && singleFile) {
@@ -490,13 +491,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 }
 
 - (GAComparisonWindowController *)openComparison:(NSArray<GAFontChoice *> *)choices
-                                       settings:(NSDictionary *)settings colors:(NSDictionary *)colors
+                                       settings:(NSDictionary *)settings colors:(GAPreviewColorRepresentation *)colors
                                        onScreen:(NSScreen *)screen {
-    NSMutableDictionary *initial = settings.mutableCopy ?: [NSMutableDictionary dictionary];
-    initial[@"colors"] = colors ?: GAMainWindowController.defaultPreviewColorRepresentation;
     GACollectionMenu *menu = [GACollectionMenu new];
     GAComparisonWindowController *controller = [[GAComparisonWindowController alloc]
-        initWithChoices:choices settings:initial menu:menu onScreen:screen];
+        initWithChoices:choices settings:settings colors:colors menu:menu onScreen:screen];
     return [self showComparison:controller menu:menu];
 }
 
@@ -521,7 +520,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         else [weakSelf showFontOpenPanelAddingTo:weakController directory:nil restoringFrame:nil];
     };
     controller.openChoice = ^(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun *hit) {
-        [weakSelf openChoice:choice text:text hit:hit comparisonColors:weakController.previewColors
+        [weakSelf openChoice:choice text:text hit:hit colors:weakController.previewColors.representation
                     onScreen:weakController.window.screen recordRecent:YES];
     };
     [self presentWindowOf:controller];
@@ -535,9 +534,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
 }
 
 - (void)openChoice:(GAFontChoice *)choice text:(NSString *)text hit:(GAGlyphLayoutRun *)hit
-  comparisonColors:(GAPreviewColors *)colors onScreen:(NSScreen *)screen recordRecent:(BOOL)recordRecent {
-    GAMainWindowController *controller = [[GAMainWindowController alloc] initWithFontName:choice.resource.name];
-    if (colors) [controller applyPreviewColorRepresentation:colors.representation];
+            colors:(GAPreviewColorRepresentation *)colors onScreen:(NSScreen *)screen recordRecent:(BOOL)recordRecent {
+    GAMainWindowController *controller = [[GAMainWindowController alloc] initWithFontName:choice.resource.name colors:colors];
     if (recordRecent) {
         __weak typeof(self) weakSelf = self;
         controller.onFontLoaded = ^(NSURL *loadedURL) {
@@ -1044,7 +1042,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
         [self storeCollections:collections newest:nil];
         return;
     }
-    NSWindowController<GAPreviewColorTarget> *source = owner ? nil : self.activeMainWindowController;
+    GAContentWindowController *source = owner ? nil : self.activeMainWindowController;
     if (action == GACollectionOpenWindow) {
         source = owner;
         owner = nil;
@@ -2038,7 +2036,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)saveCurrentPalette:(NSMenuItem *)sender {
-    NSWindowController<GAPreviewColorTarget> *controller = ((GASavedItemsMenu *)sender.menu).controller;
+    GAContentWindowController *controller = ((GASavedItemsMenu *)sender.menu).controller;
     if (!controller.hasFonts) return;
     GAPreviewColors *current = controller.previewColors;
     NSDictionary *representation = current.representation;
@@ -2072,7 +2070,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     [self syncColorPanelFor:menu.controller opening:YES];
 }
 
-- (void)syncColorPanelFor:(NSWindowController<GAPreviewColorTarget> *)controller opening:(BOOL)opening {
+- (void)syncColorPanelFor:(GAContentWindowController *)controller opening:(BOOL)opening {
     if (!controller || controller != self.colorOwner) return;
     NSColorPanel *panel = NSColorPanel.sharedColorPanel;
     if (!opening && !panel.visible) return;

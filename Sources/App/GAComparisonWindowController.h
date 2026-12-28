@@ -18,6 +18,7 @@ typedef struct {
 @interface GAComparisonWindowController : GAPreviewWindowController <GAWindowContent>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
+                         colors:(nullable GAPreviewColorRepresentation *)colors
                            menu:(NSMenu *)menu
                        onScreen:(nullable NSScreen *)screen;
 - (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu

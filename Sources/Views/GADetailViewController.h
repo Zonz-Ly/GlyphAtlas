@@ -10,9 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class GABoundingBoxView;
 
 @interface GADetailViewController : NSViewController
-@property(nonatomic, strong, readonly) GAPreviewColors *previewColors;
-- (void)applyPreviewColorRepresentation:(NSDictionary<NSString *, NSData *> *)representation;
-- (void)refreshPreviewColors;
+@property(nonatomic, strong) GAPreviewColors *previewColors;
 - (void)adjustLineHeight:(NSInteger)steps;
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;

@@ -89,7 +89,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic) BOOL needsSavedPreview;
 @property (nonatomic) NSUInteger comparisonIndex;
 
-@property (nonatomic, strong) GAPreviewColors *previewColors;
 @property (nonatomic, strong) GAPreviewBackgroundView *previewContainer;
 @property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
 @property (nonatomic, strong) GAComparisonToolbarLine *toolbarLine;
@@ -139,8 +138,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 @synthesize sidebarHidden = _sidebarHidden;
 
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
-                           menu:(NSMenu *)menu onScreen:(NSScreen *)screen {
-    return [self initWithChoices:choices settings:settings menu:menu onScreen:screen duplicating:nil];
+                         colors:(GAPreviewColorRepresentation *)colors menu:(NSMenu *)menu onScreen:(NSScreen *)screen {
+    return [self initWithChoices:choices settings:settings colors:colors menu:menu onScreen:screen duplicating:nil];
 }
 
 // Only advance a number we assigned. A font or collection name can itself end in digits.
@@ -170,13 +169,14 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (instancetype)initDuplicating:(GAComparisonWindowController *)source menu:(NSMenu *)menu
                  avoidingNames:(NSSet<NSString *> *)names {
     NSMutableDictionary *settings = [source previewSettings];
-    settings[@"colors"] = source.previewColors.representation;
     settings[@"duplicateTitle"] = [source nextTitleAvoidingNames:names];
-    return [self initWithChoices:nil settings:settings menu:menu onScreen:source.window.screen duplicating:source];
+    return [self initWithChoices:nil settings:settings colors:source.previewColors.representation
+                            menu:menu onScreen:source.window.screen duplicating:source];
 }
 
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices settings:(NSDictionary *)settings
-                           menu:(NSMenu *)menu onScreen:(NSScreen *)display duplicating:(GAComparisonWindowController *)source {
+                         colors:(GAPreviewColorRepresentation *)colors menu:(NSMenu *)menu
+                       onScreen:(NSScreen *)display duplicating:(GAComparisonWindowController *)source {
     NSDictionary *defaults = [NSUserDefaults.standardUserDefaults dictionaryForKey:GAComparisonDefaults];
     GAFontCollection *collection = settings[@"savedCollection"];
     NSDictionary *preview = collection.snapshot ?: settings;
@@ -208,7 +208,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSRect frame = {NSZeroPoint, size};
     GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentSize:size
         draggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType, NSPasteboardTypeString]];
-    if (!(self = [super initWithWindow:window])) return nil;
+    if (!(self = [super initWithWindow:window colors:colors])) return nil;
     __weak typeof(self) weakSelf = self;
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
@@ -223,7 +223,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _depth = GAComparisonDepth([(preview[@"depth"] ?: defaults[@"depth"]) doubleValue] ?: GADefaultPreviewDepth);
     _vertical = vertical;
     [self updateToolbarAppearance];
-    _previewColors = [[GAPreviewColors alloc] initWithRepresentation:settings[@"colors"]];
     _inputText = preview[@"text"] ?: @"";
     _pointSize = 36;
     _measure = [[GAComparisonTextView alloc] initWithTextKit2];
@@ -673,11 +672,11 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     NSMutableDictionary *settings = [self layoutSettings];
     settings[@"windowSize"] = NSStringFromSize(self.windowedSize);
     settings[@"sidebarWidth"] = @(self.currentSidebarWidth);
-    [NSUserDefaults.standardUserDefaults setObject:settings forKey:GAComparisonDefaults];
+    [self saveOpeningLayout:settings forKey:GAComparisonDefaults];
 }
 
 + (void)restoreOpeningSettings {
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:GAComparisonDefaults];
+    [self restoreOpeningLayoutForKey:GAComparisonDefaults];
 }
 
 #pragma mark - Preview colors
@@ -690,23 +689,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     self.toolbarLine.needsDisplay = YES;
 }
 
-- (void)refreshColors {
+- (void)previewColorsDidChange {
     [self updatePreviewBackground];
     self.list.backgroundView.needsDisplay = YES;
     for (GAComparisonItem *item in self.list.visibleItems) [item refreshColors:self.previewColors];
 }
 
-- (void)applyPreviewColorRepresentation:(NSDictionary *)representation {
-    self.previewColors = [[GAPreviewColors alloc] initWithRepresentation:representation];
-    [self refreshColors];
-}
-
-- (void)setPreviewColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
-    [self.previewColors setColor:color forRole:role];
-    if (role != GAPreviewColorBackground) {
-        [self refreshColors];
-        return;
-    }
+- (void)previewBackgroundDidChange {
     [self updatePreviewBackground];
     // Only the reference paints an opaque background over the scrolling rows.
     if (self.pinnedSample) {

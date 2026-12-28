@@ -12,7 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma mark - Font and loading
 
 - (instancetype)init NS_UNAVAILABLE;
-- (instancetype)initWithFontName:(NSString *)fontName;
+- (instancetype)initWithFontName:(NSString *)fontName colors:(nullable GAPreviewColorRepresentation *)colors;
 - (nullable instancetype)initDuplicating:(GAMainWindowController *)source;
 
 @property (nonatomic, readonly, nullable) NSURL *fontURL;
@@ -25,7 +25,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Commit an active VF value editor before capturing the fixed coordinates.
 - (nullable GAFontChoice *)fontChoiceForComparison;
-+ (NSDictionary *)defaultPreviewColorRepresentation;
 /// A comparison passes its text (possibly empty) to retain the chosen instance.
 - (void)loadChoice:(GAFontChoice *)choice comparisonText:(nullable NSString *)text
                hit:(nullable GAGlyphLayoutRun *)hit;

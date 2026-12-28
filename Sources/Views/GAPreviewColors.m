@@ -44,7 +44,7 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
     if (self) _overrides = [NSMutableDictionary dictionary];
     return self;
 }
-- (instancetype)initWithRepresentation:(NSDictionary<NSString *, NSData *> *)representation {
+- (instancetype)initWithRepresentation:(GAPreviewColorRepresentation *)representation {
     self = [self init];
     if (self) {
         for (NSInteger role = GAPreviewColorGlyph; role <= GAPreviewColorBoundingBox; role++) {
@@ -56,7 +56,7 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
     }
     return self;
 }
-- (NSDictionary<NSString *, NSData *> *)representation {
+- (GAPreviewColorRepresentation *)representation {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     [_overrides enumerateKeysAndObjectsUsingBlock:^(NSNumber *role, NSColor *color, __unused BOOL *stop) {
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:color

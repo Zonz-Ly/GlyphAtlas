@@ -5,7 +5,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Actions shared by font and comparison windows in the application menus.
-@protocol GAWindowContent <GASavedTextTarget, GAPreviewColorTarget>
+@protocol GAWindowContent <GASavedTextTarget>
+@property (nonatomic, readonly) BOOL hasFonts;
 @property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
 - (void)toggleSidebar;
 - (void)zoomIn;
@@ -15,8 +16,20 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)restoreOpeningSettings;
 @end
 
-/// Both previews follow the destination layout throughout a full-screen transition.
+/// Owns the preview state shared by both kinds of window.
 @interface GAPreviewWindowController : NSWindowController <NSWindowDelegate>
+/// A nil source uses the shared defaults. An empty source explicitly follows the system.
+- (instancetype)initWithWindow:(NSWindow *)window colors:(nullable GAPreviewColorRepresentation *)colors;
+@property (nonatomic, readonly) GAPreviewColors *previewColors;
+- (void)applyPreviewColorRepresentation:(GAPreviewColorRepresentation *)representation;
+- (void)setPreviewColor:(nullable NSColor *)color forRole:(GAPreviewColorRole)role;
+- (void)previewColorsDidChange;
+- (void)previewBackgroundDidChange;
+
+/// Save or reset this window type's layout together with the shared palette.
+- (void)saveOpeningLayout:(NSDictionary *)layout forKey:(NSString *)key;
++ (void)restoreOpeningLayoutForKey:(NSString *)key;
+
 /// Size to save as the opening default, including when the window is full screen.
 @property (nonatomic, readonly) NSSize windowedSize;
 @property (nonatomic, readonly) BOOL fullScreenLayout;
