@@ -55,11 +55,16 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
     return self;
 }
 
-- (NSURL *)currentURL {
+- (NSURL *)trackedURL {
     if (!_fileReference || [_fileReference.filePathURL.path isEqual:_url.path]) return _url;
     NSError *error = nil;
     NSURL *moved = GAResolveFontFileReference(_fileReference, _url, &error).URLByStandardizingPath;
-    return moved && ![moved.path isEqual:_url.URLByResolvingSymlinksInPath.path] ? moved : _url;
+    if (!moved) return nil;
+    return [moved.path isEqual:_url.URLByResolvingSymlinksInPath.path] ? _url : moved;
+}
+
+- (NSURL *)currentURL {
+    return self.trackedURL ?: _url;
 }
 
 - (NSURL *)currentURLUsingCache:(NSMutableDictionary *)locations {

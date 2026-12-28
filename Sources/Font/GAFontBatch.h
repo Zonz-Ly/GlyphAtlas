@@ -11,7 +11,9 @@ FOUNDATION_EXPORT NSURL * _Nullable GAFontSourceURL(NSURL *url);
 - (instancetype)initWithURL:(NSURL *)url reference:(nullable NSURL *)fileReference
                    resource:(GAFontResource *)resource instance:(nullable GAFontInstance *)instance;
 @property (nonatomic, readonly) NSURL *url;
-/// Resolve moves while preserving the original path for working links and unavailable files.
+/// Follow moves and preserve working links. A lost file reference has no current destination.
+@property (nonatomic, readonly, nullable) NSURL *trackedURL;
+/// Previews and saved collections also keep a path for unavailable files.
 @property (nonatomic, readonly) NSURL *currentURL;
 /// Share resolutions for one batch without merging distinct working symlinks.
 - (NSURL *)currentURLUsingCache:(NSMutableDictionary *)locations;

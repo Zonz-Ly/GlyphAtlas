@@ -460,8 +460,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
                 }
             }
             if (destination && singleFile) {
-                NSURL *source = first.currentURL;
-                if (GAFontURLIsFont(source)) [self noteRecentFontURL:source];
+                NSURL *source = first.trackedURL;
+                if (source && GAFontURLIsFont(source)) [self noteRecentFontURL:source];
             }
         }
         if (batch.failure == GAFontBatchNoFailure || emptyFolder) return;
@@ -532,9 +532,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     GAMainWindowController *controller = [[GAMainWindowController alloc] initWithFontName:choice.resource.name colors:colors];
     if (recordRecent) {
         __weak typeof(self) weakSelf = self;
-        controller.onFontLoaded = ^(NSURL *loadedURL) {
-            [weakSelf noteRecentFontURL:loadedURL];
-        };
+        controller.onFontLoaded = ^{ [weakSelf noteRecentFontURL:choice.trackedURL]; };
     }
     [self showFontWindow:controller onScreen:screen duplicating:nil];
     [controller loadChoice:choice comparisonText:text hit:hit];

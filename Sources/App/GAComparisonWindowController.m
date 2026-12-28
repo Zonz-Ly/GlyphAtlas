@@ -14,6 +14,7 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
 static const CGFloat GADefaultPreviewDepth = 72;
+static const CGFloat GAOpeningStackLimit = 1000;
 // Preserve the opening budget of one synchronous fit per 59 pt of available
 // stack space, independent of zoom and the preview's margins.
 static const CGFloat GAOpeningFitPointsPerSample = 59;
@@ -175,25 +176,23 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     // may resolve to just one face, so its count cannot identify Current Font.
     BOOL hidden = source ? source.sidebarHidden : choices.count && !collection && ![settings[@"fromPanelButton"] boolValue];
     BOOL fitToFonts = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
-    CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
-    width = GAClampedSidebarWidth(width);
+    CGFloat sidebarWidth = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
+    sidebarWidth = GAClampedSidebarWidth(sidebarWidth);
     NSSize size;
     if (source) size = source.window.frame.size;
     else if (defaults[@"windowSize"]) size = NSSizeFromString(defaults[@"windowSize"]);
     else size = vertical ? NSMakeSize(600, 750) : NSMakeSize(750, 500);
-    // Keep the saved dimension along the text and fit only the stacking axis.
+    // Start at the preview limit. AppKit resolves the sidebar during layout.
     if (fitToFonts) {
-        if (vertical) size.width = 1000 + (hidden ? 0 : width + 1);
-        else size.height = 1000;
+        if (vertical) size.width = GAOpeningStackLimit + (hidden ? 0 : sidebarWidth);
+        else size.height = GAOpeningStackLimit;
     }
-    if (!hidden) size.width = MAX(size.width, GAMinimumSidebarWidth + 1 + GAMinimumPreviewDimension);
     display = display ?: NSScreen.mainScreen;
     NSRect screen = display.visibleFrame;
     if (!NSIsEmptyRect(screen)) {
         size.width = MIN(size.width, NSWidth(screen));
         size.height = MIN(size.height, NSHeight(screen));
     }
-    if (!hidden) width = MIN(width, MAX(GAMinimumSidebarWidth, size.width - 1 - GAMinimumPreviewDimension));
     NSRect frame = {NSZeroPoint, size};
     GAComparisonWindow *window = [[GAComparisonWindow alloc] initWithContentSize:size
         draggedTypes:@[NSPasteboardTypeFileURL, GAComparisonDragType, NSPasteboardTypeString]];
@@ -202,7 +201,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
     _sidebarHidden = hidden;
-    _sidebarWidth = width;
+    _sidebarWidth = sidebarWidth;
     window.toolbarStyle = GAInputToolbarStyle(hidden);
     _loads = [NSMutableArray array];
     _collectionsMenu = menu;
@@ -224,7 +223,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     NSViewController *detail = [NSViewController new];
     _previewContainer = [[GAPreviewBackgroundView alloc] initWithFrame:window.contentView.bounds];
     detail.view = _previewContainer;
-    _split = GAInputSidebarSplit(_sidebar, detail, hidden, width);
+    _split = GAInputSidebarSplit(_sidebar, detail, hidden, sidebarWidth);
     _split.splitViewItems.lastObject.minimumThickness = GAMinimumPreviewDimension;
     window.contentViewController = _split;
     [window setFrame:frame display:NO];
@@ -242,7 +241,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
             name:name object:window.undoManager];
     window.toolbar = GAInputToolbar(self);
     [_sidebar prepareForOpeningInSplitView:_split hidden:hidden];
-    GALayoutOpeningSidebar(_split, width);
+    GALayoutOpeningSidebar(_split, sidebarWidth);
 
     _scroll = [[GAGlyphPreviewScrollView alloc] initWithFrame:window.contentView.bounds];
     _scroll.contentView = [[GAComparisonClipView alloc] initWithFrame:_scroll.bounds];
@@ -301,20 +300,24 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didLiveScroll:)
         name:NSScrollViewDidLiveScrollNotification object:_scroll];
     [self updateDirection];
+    // A narrow preset saved with the sidebar hidden may not fit both panes.
+    frame.size.width = NSWidth(_split.view.frame);
     if (fitToFonts) {
+        // A divider can overlap the panes. Count only space outside the laid-out preview.
+        CGFloat sidebarSpace = vertical && !hidden ? NSWidth(frame) - NSWidth(_scroll.frame) : 0;
+        CGFloat limit = GAOpeningStackLimit;
+        if (!NSIsEmptyRect(screen)) limit = MIN(limit, vertical ? NSWidth(screen) - sidebarSpace : NSHeight(screen));
         // Balance the toolbar with equal space below the rows at opening only.
-        CGFloat sidebar = vertical && !hidden ? width + 1 : 0;
         CGFloat margins = !vertical && hidden ? 2 * (NSHeight(window.frame) - NSHeight(window.contentLayoutRect)) : 0;
-        CGFloat limit = vertical ? size.width : size.height;
-        _fitBeforeShowing = GAOpeningFitPointsPerSample * choices.count + margins + sidebar < limit;
+        _fitBeforeShowing = GAOpeningFitPointsPerSample * choices.count + margins < limit;
         // Zoom fixes the actual row height or column width before text fitting.
-        CGFloat stack = MAX(GAMinimumPreviewDimension, self.rowStep * choices.count + margins) + sidebar;
-        if (stack < limit) {
-            if (vertical) frame.size.width = stack;
-            else frame.size.height = stack;
-            [window setFrame:frame display:NO];
-            [window.contentView.superview layoutSubtreeIfNeeded];
-        }
+        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, self.rowStep * choices.count + margins));
+        if (vertical) frame.size.width = stack + sidebarSpace;
+        else frame.size.height = stack;
+    }
+    if (!NSEqualSizes(frame.size, size)) {
+        [window setFrame:frame display:NO];
+        [window.contentView.superview layoutSubtreeIfNeeded];
     }
     if (source) [self duplicateRowsFrom:source];
     else [self openSamples:[GAComparisonSample samplesForChoices:choices] savedCollection:collection restorePin:YES];

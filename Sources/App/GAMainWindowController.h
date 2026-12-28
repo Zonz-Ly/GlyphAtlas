@@ -15,7 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithFontName:(NSString *)fontName colors:(nullable GAPreviewColorRepresentation *)colors;
 - (nullable instancetype)initDuplicating:(GAMainWindowController *)source;
 
-@property (nonatomic, copy, nullable) void (^onFontLoaded)(NSURL *url);
+@property (nonatomic, copy, nullable) dispatch_block_t onFontLoaded;
 
 /// Commit an active VF value editor before capturing the fixed coordinates.
 - (nullable GAFontChoice *)fontChoiceForComparison;
