@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
-@class GAFontCollectionMember, GAComparisonSample, GAFontBatch, GAFontChoice, GAFontCollection;
+@class GAFontCollectionMember, GAComparisonSample, GAFontBatch, GAFontChoice, GAFontCollection, GAComparisonHistory;
 
 typedef NS_ENUM(NSInteger, GAComparisonChange) {
     GAComparisonAddFonts,
@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, GAComparisonChange) {
 /// A successful switch leaves outstanding work attached to its original collection.
 @property (nonatomic, strong, nullable) GAFontCollection *destination;
 @property (nonatomic, strong, nullable) GAFontCollectionMember *destinationPin;
+@property (nonatomic, strong, nullable) GAComparisonHistory *pendingReturn;
 @property (nonatomic, readonly) BOOL failed;
 - (NSArray<GAComparisonSample *> *)insertingInto:(NSArray<GAComparisonSample *> *)samples
                                          pinned:(nullable GAFontCollectionMember *)pin

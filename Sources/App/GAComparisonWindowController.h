@@ -7,6 +7,14 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class GAFontBookCopy, GAComparisonInsertion, GAGlyphLayoutRun;
+
+/// The toolbar and its menus use the same target, action and localized title.
+typedef struct {
+    NSString *title;
+    SEL action;
+    id target;
+} GACollectionCommand;
+
 @interface GAComparisonWindowController : GAPreviewWindowController <GAWindowContent>
 - (instancetype)initWithChoices:(NSArray<GAFontChoice *> *)choices
                        settings:(nullable NSDictionary *)settings
@@ -16,7 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
                  avoidingNames:(NSSet<NSString *> *)names;
 + (NSString *)nextTitle:(NSString *)title numbered:(BOOL)numbered avoidingNames:(NSSet<NSString *> *)names;
 @property (nonatomic, readonly) GAComparisonSidebar *sidebar;
-- (void)chooseFonts:(nullable id)sender;
+@property (nonatomic, readonly) GACollectionCommand addFontsCommand, createCollectionCommand, saveCollectionCommand;
 - (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
 @property (nonatomic, copy) void (^openChoice)(GAFontChoice *choice, NSString *text, GAGlyphLayoutRun * _Nullable hit);
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);

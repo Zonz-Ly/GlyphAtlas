@@ -12,6 +12,7 @@
 #import "Views/GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
+static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 static NSString *const GAComparisonInput = @"GAComparisonInput";
 static NSString *const GAComparisonDefaults = @"GAComparisonDefaults";
 static const CGFloat GADefaultPreviewDepth = 72;
@@ -359,15 +360,16 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [self syncSidebarSelection];
 }
 
-- (void)syncSidebarSelection {
+- (GAFontCollection *)sidebarCollection {
     NSUInteger pending = self.latestSwitchIndex;
     GAFontCollection *collection = pending == NSNotFound ? self.savedCollection : self.loads[pending].savedCollection;
-    [self.sidebar selectName:collection.deleted ? nil : collection.name];
-    if (!self.sidebarHidden) {
-        NSToolbar *toolbar = self.window.toolbar;
-        NSUInteger index = GAIndexOfToolbarItem(toolbar, GAComparisonAdd);
-        if (index != NSNotFound) [self updateSidebarAddItem:toolbar.items[index]];
-    }
+    return collection.deleted ? nil : collection;
+}
+
+- (void)syncSidebarSelection {
+    GAFontCollection *collection = self.sidebarCollection;
+    [self.sidebar selectName:collection.name];
+    if (!self.sidebarHidden) [self updateSidebarAddItem:self.addToolbarItem collection:collection];
 }
 
 - (NSView *)activeList {
@@ -450,6 +452,28 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 
 #pragma mark - Toolbar
 
+- (GACollectionCommand)addFontsCommand {
+    return (GACollectionCommand){NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison"),
+                                 @selector(chooseFonts:), self};
+}
+
+- (GACollectionCommand)createCollectionCommand {
+    return (GACollectionCommand){NSLocalizedString(@"New Collection", @"Create an empty collection"),
+                                 @selector(newCollection:), NSApp.delegate};
+}
+
+- (GACollectionCommand)saveCollectionCommand {
+    NSString *title = self.savedCollection ? NSLocalizedString(@"Save Collection", @"Save this collection’s preview settings")
+                                           : NSLocalizedString(@"Save Collection…", @"Name a temporary collection");
+    return (GACollectionCommand){title, @selector(saveCurrentCollection:), NSApp.delegate};
+}
+
+- (NSToolbarItem *)addToolbarItem {
+    NSToolbar *toolbar = self.window.toolbar;
+    NSUInteger index = GAIndexOfToolbarItem(toolbar, GAComparisonAdd);
+    return index == NSNotFound ? nil : toolbar.items[index];
+}
+
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
     return self.sidebarHidden ? @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier]
         : @[NSToolbarFlexibleSpaceItemIdentifier, GAComparisonAdd, NSToolbarSidebarTrackingSeparatorItemIdentifier];
@@ -468,7 +492,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     if ([identifier isEqual:GAComparisonAdd]) {
         if (!self.sidebarHidden) {
             NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:nil];
-            NSButton *button = [NSButton buttonWithImage:image target:NSApp.delegate action:NULL];
+            NSButton *button = [NSButton buttonWithImage:image target:nil action:NULL];
             button.bordered = NO;
             button.menu = self.collectionsMenu;
             NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc]
@@ -476,12 +500,13 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
             press.delaysPrimaryMouseButtonEvents = YES;
             [button addGestureRecognizer:press];
             item.view = button;
-            [self updateSidebarAddItem:item];
+            [self updateSidebarAddItem:item collection:self.sidebarCollection];
             return item;
         }
-        item.label = NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison");
+        GACollectionCommand command = self.addFontsCommand;
+        item.label = command.title;
         NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:item.label];
-        NSSegmentedControl *add = GAToolbarMenuButton(image, self.collectionsMenu, self, @selector(chooseFonts:), self.sidebarHidden);
+        NSSegmentedControl *add = GAToolbarMenuButton(image, self.collectionsMenu, command.target, command.action, self.sidebarHidden);
         add.toolTip = item.label;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {
@@ -490,14 +515,15 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return item;
 }
 
-- (void)updateSidebarAddItem:(NSToolbarItem *)item {
+- (void)updateSidebarAddItem:(NSToolbarItem *)item collection:(GAFontCollection *)collection {
+    if (!item) return;
     NSButton *button = (NSButton *)item.view;
-    BOOL save = !self.savedCollection && self.samples.count;
-    SEL action = save ? @selector(saveCurrentCollection:) : @selector(newCollection:);
-    if (button.action == action) return;
-    button.action = action;
-    item.label = save ? NSLocalizedString(@"Save Collection…", @"Name a temporary collection")
-                      : NSLocalizedString(@"New Collection", @"Create an empty collection");
+    GACollectionCommand command = !collection && self.samples.count
+        ? self.saveCollectionCommand : self.createCollectionCommand;
+    if (button.action == command.action) return;
+    button.target = command.target;
+    button.action = command.action;
+    item.label = command.title;
     button.accessibilityLabel = item.label;
     button.toolTip = item.label;
 }
@@ -1028,13 +1054,28 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)recordCollectionChange:(GAComparisonChange)change {
-    if (change == GAComparisonUnpin) [self recordViewChange:change target:self.viewSession];
+    if (change == GAComparisonUnpin) [self recordViewChange:change target:self.viewSession inHistory:self.history];
     else [self.collection recordChange:change action:GAComparisonActionName(change) inSession:self.viewSession];
 }
 
 // Navigation is not a collection edit. Keep one way back to a temporary comparison
 // that has no sidebar entry. Its inverse captures the then-current destination.
-- (void)recordViewChange:(GAComparisonChange)change target:(id)undoTarget {
+- (void)recordTemporaryDeparture {
+    if (self.savedCollection) return;
+    GAComparisonHistory *history = self.history;
+    if (!self.samples.count) {
+        // An earlier return to this collection may still have a redo to the old destination.
+        [history removeAllActionsWithTarget:self.collection];
+        GAComparisonLoad *first = [self firstAdditionTo:self.collection];
+        if (!first) return;
+        // Reserve the departure order without changing either live undo stack.
+        history = [GAComparisonHistory new];
+        first.pendingReturn = history;
+    }
+    [self recordViewChange:GAComparisonSwitchCollection target:self.collection inHistory:history];
+}
+
+- (void)recordViewChange:(GAComparisonChange)change target:(id)undoTarget inHistory:(GAComparisonHistory *)history {
     BOOL switching = change == GAComparisonSwitchCollection;
     GAFontCollection *collection = switching ? self.collection : nil;
     NSArray *rows = self.samples;
@@ -1044,10 +1085,11 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     CGFloat position = [self readingPositionAtFraction:0.5];
     [self.inputEditor breakUndoCoalescing];
     __weak typeof(self) weakSelf = self;
-    [self.history recordAction:GAComparisonActionName(change) target:undoTarget handler:^(id sender) {
+    __weak GAComparisonHistory *weakHistory = history;
+    [history recordAction:GAComparisonActionName(change) target:undoTarget handler:^(id sender) {
         GAComparisonWindowController *target = weakSelf;
         [target noteBrowsing];
-        [target recordViewChange:change target:sender];
+        [target recordViewChange:change target:sender inHistory:weakHistory];
         if (switching) {
             [target leaveLoadsBeforeIndex:target.loads.count];
             [target useSavedCollection:collection rows:rows];
@@ -2003,6 +2045,12 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     return NO;
 }
 
+- (GAComparisonLoad *)firstAdditionTo:(GAFontCollection *)collection {
+    for (GAComparisonLoad *load in self.loads)
+        if (load.destination == collection && !load.savedCollection) return load;
+    return nil;
+}
+
 // Bind unfinished additions only when navigation succeeds. Until then a failed
 // switch can leave the original queue intact. A -> B, add, -> C still targets B.
 - (void)leaveLoadsBeforeIndex:(NSUInteger)index {
@@ -2071,9 +2119,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         } else {
             if (![self prepareSwitch:load]) break;
             [self.loads removeObjectAtIndex:index];
-            if (!self.savedCollection && self.samples.count)
-                [self recordViewChange:GAComparisonSwitchCollection target:self.collection];
             [self leaveLoadsBeforeIndex:index];
+            [self recordTemporaryDeparture];
             [self openSamples:load.samples savedCollection:load.savedCollection restorePin:NO];
             self.switchFit = nil;
         }
@@ -2108,7 +2155,12 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
             [collection loadIfNeeded:load.samples];
             continue;
         }
-        if (!load.failed) [self insertLoadedSamples:load];
+        if (!load.failed) {
+            [self insertLoadedSamples:load];
+            if (load.pendingReturn) [self.history insertReturnStep:load.pendingReturn];
+        } else if (load.pendingReturn) {
+            [self firstAdditionTo:collection].pendingReturn = load.pendingReturn;
+        }
         [load finishReportingErrors:collection == self.collection];
     }
 }
@@ -2403,7 +2455,8 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [samples insertObject:row atIndex:index];
     [self noteBrowsing];
     // Putting a pinned occurrence back in its original slot only unpins it here.
-    if (!copy && [samples isEqual:self.samples]) [self recordViewChange:GAComparisonPlacePin target:self.viewSession];
+    if (!copy && [samples isEqual:self.samples])
+        [self recordViewChange:GAComparisonPlacePin target:self.viewSession inHistory:self.history];
     else [self recordCollectionChange:copy ? GAComparisonCopyFont : GAComparisonPlacePin];
     [self updateInsertionLine:nil];
     [self finishReordering:YES];

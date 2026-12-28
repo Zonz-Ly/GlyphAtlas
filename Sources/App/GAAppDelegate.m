@@ -797,13 +797,9 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         [window reloadCollectionNames:names counts:counts];
 }
 
-- (void)addPlusMenuCommand:(GACollectionMenu *)menu newCollection:(BOOL)create {
-    if (create)
-        GAAddMenuItem(menu, NSLocalizedString(@"New Collection", @"Create an empty collection"),
-            @selector(newCollection:), @"", self);
-    else
-        GAAddMenuItem(menu, NSLocalizedString(@"Add Fonts…", @"Add fonts to comparison"),
-            @selector(chooseFonts:), @"", menu.owner);
+static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
+    NSString *key = command.action == @selector(saveCurrentCollection:) ? @"s" : @"";
+    GAAddMenuItem(menu, command.title, command.action, key, command.target);
 }
 
 - (void)populateCollectionMenu:(GACollectionMenu *)menu {
@@ -817,38 +813,35 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
             @selector(importCollections:), @"", self).representedObject = collections;
         return;
     }
-    // Only the two versions of the toolbar plus menu have a window owner.
-    BOOL sidebar = menu.owner && !menu.owner.sidebarHidden;
-    if (menu.owner) [self addPlusMenuCommand:menu newCollection:sidebar];
     GAComparisonWindowController *owner = menu.owner ?: self.activeComparison;
-    NSDictionary *snapshots = self.collectionSnapshots;
-    NSArray *names = [self orderedCollectionNames:snapshots];
-    if (menu.deleting) {
-        if (names.count) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Collections", @"Delete all collections"),
-            @selector(clearCollections:), @"", self);
-    } else if (owner) {
-        NSString *title = owner.savedCollection ? NSLocalizedString(@"Save Collection", @"Save this collection’s preview settings")
-                                                : NSLocalizedString(@"Save Collection…", @"Name a temporary collection");
-        GAAddMenuItem(menu, title, @selector(saveCurrentCollection:), @"s", self);
-    } else if (self.activeMainWindowController) {
-        NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
-            @selector(compareCurrentFont:), @"n", self);
-        current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
-    }
+    // Only the toolbar plus menu has a window owner.
     if (menu.owner) {
-        [self addPlusMenuCommand:menu newCollection:!sidebar];
+        BOOL sidebar = !owner.sidebarHidden;
+        GAAddCollectionCommand(menu, sidebar ? owner.createCollectionCommand : owner.addFontsCommand);
+        GAAddCollectionCommand(menu, owner.saveCollectionCommand);
+        GAAddCollectionCommand(menu, sidebar ? owner.addFontsCommand : owner.createCollectionCommand);
         GACollectionMenu *submenu = [[GACollectionMenu alloc]
             initWithTitle:NSLocalizedString(@"Import from Font Book", @"Import Font Book collections")];
         submenu.importing = YES;
         submenu.delegate = self;
-        submenu.owner = menu.owner;
+        submenu.owner = owner;
         GAAddSubmenu(menu, submenu);
         if (sidebar) return;
+    } else if (!menu.deleting) {
+        if (owner) GAAddCollectionCommand(menu, owner.saveCollectionCommand);
+        else if (self.activeMainWindowController) {
+            NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Compare the current font"),
+                @selector(compareCurrentFont:), @"n", self);
+            current.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+        }
     }
+    NSArray *names = [self orderedCollectionNames:self.collectionSnapshots];
     if (!names.count) {
         if (!menu.numberOfItems) GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Saved Collections", @"No saved collections"));
         return;
     }
+    if (menu.deleting) GAAddMenuItem(menu, NSLocalizedString(@"Clear All Collections", @"Delete all collections"),
+        @selector(clearCollections:), @"", self);
     if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
     NSString *source = menu.deleting ? nil : owner.savedCollection.name;
     for (NSString *name in names) {

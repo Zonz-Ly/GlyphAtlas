@@ -1,10 +1,11 @@
 #import "GAComparisonHistory.h"
 
 // NSUndoManager owns all actions, invocation targets and inverse operations.
-// Only the ordering of nonempty top-level groups needs to cross managers.
+// Only the order of nonempty top-level groups is shared between managers.
 @interface GAHistoryGroup : NSObject
 @property (nonatomic) NSUInteger order;
 @property (nonatomic, strong) NSHashTable *targets;
+@property (nonatomic, strong) GAComparisonHistory *returnStep;
 @end
 @implementation GAHistoryGroup
 @end
@@ -132,32 +133,62 @@
     }
 }
 
-- (GAComparisonHistory *)newerSharedUndo {
+// Foundation can only append a group, which would also clear unrelated redo.
+// Keep this one operation in its own manager and merge it at its original order.
+- (void)insertReturnStep:(GAComparisonHistory *)step {
+    GAHistoryGroup *action = step->_past.lastObject;
+    if (!action) return;
+    GAHistoryGroup *group = [GAHistoryGroup new];
+    group.returnStep = step;
+    group.targets = action.targets;
+    group.order = action.order;
+    NSUInteger index = _past.count;
+    while (index && _past[index - 1].order > group.order) index--;
+    [_past insertObject:group atIndex:index];
+}
+
+- (GAComparisonHistory *)externalUndoHistory {
     return self.sharedHistory && self.sharedHistory->_past.lastObject.order > _past.lastObject.order
-        ? self.sharedHistory : nil;
+        ? self.sharedHistory : _past.lastObject.returnStep;
 }
 
-- (GAComparisonHistory *)newerSharedRedo {
+- (GAComparisonHistory *)externalRedoHistory {
     return self.sharedHistory && self.sharedHistory->_future.lastObject.order > _future.lastObject.order
-        ? self.sharedHistory : nil;
+        ? self.sharedHistory : _future.lastObject.returnStep;
 }
 
-- (BOOL)canUndo { return super.canUndo || self.sharedHistory.canUndo; }
-- (BOOL)canRedo { return super.canRedo || self.sharedHistory.canRedo; }
-- (NSString *)undoActionName { return self.newerSharedUndo.undoActionName ?: super.undoActionName; }
-- (NSString *)redoActionName { return self.newerSharedRedo.redoActionName ?: super.redoActionName; }
-- (NSString *)undoMenuItemTitle { return self.newerSharedUndo.undoMenuItemTitle ?: super.undoMenuItemTitle; }
-- (NSString *)redoMenuItemTitle { return self.newerSharedRedo.redoMenuItemTitle ?: super.redoMenuItemTitle; }
+- (BOOL)canUndo { return super.canUndo || self.externalUndoHistory.canUndo; }
+- (BOOL)canRedo { return super.canRedo || self.externalRedoHistory.canRedo; }
+- (NSString *)undoActionName { return self.externalUndoHistory.undoActionName ?: super.undoActionName; }
+- (NSString *)redoActionName { return self.externalRedoHistory.redoActionName ?: super.redoActionName; }
+- (NSString *)undoMenuItemTitle { return self.externalUndoHistory.undoMenuItemTitle ?: super.undoMenuItemTitle; }
+- (NSString *)redoMenuItemTitle { return self.externalRedoHistory.redoMenuItemTitle ?: super.redoMenuItemTitle; }
+
+// An isolated step stays in the window’s ordering through both directions of replay.
+- (void)replayReturnStep:(GAComparisonHistory *)step undo:(BOOL)undo {
+    NSMutableArray<GAHistoryGroup *> *from = undo ? _past : _future;
+    NSMutableArray<GAHistoryGroup *> *to = undo ? _future : _past;
+    GAHistoryGroup *group = from.lastObject;
+    [from removeLastObject];
+    if (undo) [step undo];
+    else [step redo];
+    GAHistoryGroup *inverse = (undo ? step->_future : step->_past).lastObject;
+    group.order = inverse.order;
+    group.targets = inverse.targets;
+    [to addObject:group];
+}
 
 - (void)undo {
-    GAComparisonHistory *history = self.newerSharedUndo;
-    if (history) [history undo];
-    else [super undo];
+    GAComparisonHistory *history = self.externalUndoHistory;
+    if (!history) [super undo];
+    else if (history == self.sharedHistory) [history undo];
+    else [self replayReturnStep:history undo:YES];
 }
 
 - (void)redo {
-    GAComparisonHistory *history = self.newerSharedRedo;
-    if (history) [history redo];
-    else [super redo];
+    GAComparisonHistory *history = self.externalRedoHistory;
+    if (!history) [super redo];
+    else if (history == self.sharedHistory) [history redo];
+    else [self replayReturnStep:history undo:NO];
 }
 @end

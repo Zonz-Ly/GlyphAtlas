@@ -4,8 +4,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-static NSString *const GAComparisonAdd = @"GAComparisonAdd";
-
 @interface GAComparisonList : GAInputPreviewList <NSGestureRecognizerDelegate>
 @property (nonatomic, weak, nullable) GAComparisonSample *repeatDeleteTarget;
 @property (nonatomic, weak, nullable) GAComparisonWindowController *owner;
@@ -43,6 +41,7 @@ static NSString *const GAComparisonAdd = @"GAComparisonAdd";
 @property (nonatomic, strong) GAComparisonList *list;
 @property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
 @property (nonatomic, strong) NSMenu *collectionsMenu;
+@property (nonatomic, readonly, nullable) NSToolbarItem *addToolbarItem;
 @property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, copy, nullable) NSIndexSet *dragSources;

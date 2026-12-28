@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface GAComparisonHistory : NSUndoManager
 @property (nonatomic, strong, nullable) GAComparisonHistory *sharedHistory;
 - (void)recordAction:(NSString *)name target:(id)target handler:(void (^)(id))handler;
+/// A first background addition can make an earlier departure undoable.
+- (void)insertReturnStep:(GAComparisonHistory *)step;
 @end
 
 NS_ASSUME_NONNULL_END
