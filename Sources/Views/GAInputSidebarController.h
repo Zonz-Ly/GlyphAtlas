@@ -8,7 +8,7 @@ NS_INLINE CGFloat GAClampedSidebarWidth(CGFloat width) {
     return MIN(GAMaximumSidebarWidth, MAX(GAMinimumSidebarWidth, width));
 }
 
-FOUNDATION_EXPORT NSToolbar *GAInputToolbar(NSString *identifier, id<NSToolbarDelegate> delegate);
+FOUNDATION_EXPORT NSToolbar *GAInputToolbar(id<NSToolbarDelegate> delegate);
 FOUNDATION_EXPORT NSUInteger GAIndexOfToolbarItem(NSToolbar *toolbar, NSToolbarItemIdentifier identifier);
 FOUNDATION_EXPORT void GAReplaceToolbarItems(NSToolbar *toolbar, NSArray<NSToolbarItemIdentifier> *identifiers);
 FOUNDATION_EXPORT NSWindowToolbarStyle GAInputToolbarStyle(BOOL sidebarHidden);
@@ -31,9 +31,10 @@ FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _
 @property (nonatomic, readonly) NSScrollView *scrollView;
 - (void)installTable:(NSTableView *)table inputDelegate:(id<NSSearchFieldDelegate>)delegate;
 - (void)useInputInToolbar:(BOOL)toolbar windowWidth:(CGFloat)width;
+/// Call once after installing the window's toolbar.
+- (void)prepareForOpeningInSplitView:(NSSplitViewController *)split hidden:(BOOL)hidden;
 - (void)prepareInputLayout;
 - (void)setSidebarContentTopPinned:(BOOL)pinned;
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
 @end
 
 FOUNDATION_EXPORT NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar,

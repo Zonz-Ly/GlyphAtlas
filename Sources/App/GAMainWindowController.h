@@ -15,7 +15,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithFontName:(NSString *)fontName colors:(nullable GAPreviewColorRepresentation *)colors;
 - (nullable instancetype)initDuplicating:(GAMainWindowController *)source;
 
-@property (nonatomic, readonly, nullable) NSURL *fontURL;
 @property (nonatomic, copy, nullable) void (^onFontLoaded)(NSURL *url);
 
 /// Commit an active VF value editor before capturing the fixed coordinates.
@@ -46,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - All-glyph filtering
 
+@property (nonatomic, readonly) BOOL canFilterAllGlyphs;
 @property (nonatomic, copy, readonly) NSArray<NSString *> *allGlyphFeatureTags;
 
 @property (nonatomic, copy, readonly, nullable) NSString *allGlyphFeatureTag;

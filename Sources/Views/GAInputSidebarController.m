@@ -3,8 +3,8 @@
 #import "GAGlyphList.h"
 
 // Each window needs its own identifier so AppKit keeps toolbar changes local.
-NSToolbar *GAInputToolbar(NSString *identifier, id<NSToolbarDelegate> delegate) {
-    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:identifier];
+NSToolbar *GAInputToolbar(id<NSToolbarDelegate> delegate) {
+    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:NSUUID.UUID.UUIDString];
     toolbar.delegate = delegate;
     toolbar.displayMode = NSToolbarDisplayModeIconOnly;
     if (@available(macOS 15.0, *)) toolbar.allowsDisplayModeCustomization = NO;
@@ -120,6 +120,7 @@ void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden,
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSViewController *inputAccessory;
 @property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
+- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
 @end
 
 static const CGFloat GASidebarInputSpacing = 9;
@@ -218,6 +219,11 @@ static const CGFloat GASidebarInputSpacing = 9;
 - (void)viewDidAppear {
     [super viewDidAppear];
     [self prepareInputLayout];
+}
+
+- (void)prepareForOpeningInSplitView:(NSSplitViewController *)split hidden:(BOOL)hidden {
+    if (@available(macOS 26.0, *)) [self enableScrollEdgeEffectForSplitViewItem:split.splitViewItems.firstObject];
+    GAUpdateSidebarInsets(split, hidden);
 }
 
 - (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item {

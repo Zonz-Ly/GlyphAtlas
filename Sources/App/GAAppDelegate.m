@@ -430,7 +430,9 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     // Keep the reader independent of windows and of renames on the main thread.
     BOOL fromPanelButton = panel != nil;
     NSScreen *screen = panel.screen ?: source.window.screen;
-    GAPreviewColorRepresentation *colors = reuseWindow ? nil
+    // Dropped files use the receiving font window's screen and the default palette.
+    BOOL fileDrop = source && urls.count;
+    GAPreviewColorRepresentation *colors = reuseWindow || fileDrop ? nil
         : (source ?: self.activeMainWindowController).previewColors.representation;
     GACollectionReferenceReader references = collection.referenceReader;
     __weak GAComparisonWindowController *weakTarget = target;
@@ -540,17 +542,11 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
             [weakSelf noteRecentFontURL:loadedURL];
         };
     }
-    NSWindow *previous = nil;
-    for (GAMainWindowController *candidate in self.windowControllers.reverseObjectEnumerator) {
-        if (screen && !GACanCascadeFromWindow(candidate.window, screen)) continue;
-        previous = candidate.window;
-        break;
-    }
-    [self showFontWindow:controller onScreen:screen afterWindow:previous];
+    [self showFontWindow:controller onScreen:screen duplicating:nil];
     [controller loadChoice:choice comparisonText:text hit:hit];
 }
 
-- (void)showFontWindow:(GAMainWindowController *)controller onScreen:(NSScreen *)screen afterWindow:(NSWindow *)previous {
+- (void)showFontWindow:(GAMainWindowController *)controller onScreen:(NSScreen *)screen duplicating:(NSWindow *)sourceWindow {
     [self.windowControllers addObject:controller];
     __weak typeof(self) weakSelf = self;
     __weak GAMainWindowController *weakController = controller;
@@ -560,7 +556,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         if (source) [weakSelf readURLs:urls savedCollection:nil addingTo:nil at:nil from:source];
     };
 
-    GAPlaceFontWindow(window, screen, previous, NSMinYEdge);
+    [window placeOnScreen:screen duplicating:sourceWindow];
     [self presentWindowOf:controller];
 }
 
@@ -904,7 +900,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     GAMainWindowController *font = GAFontController(owner);
     if (font) {
         GAMainWindowController *copy = [[GAMainWindowController alloc] initDuplicating:font];
-        if (copy) [self showFontWindow:copy onScreen:font.window.screen afterWindow:font.window];
+        if (copy) [self showFontWindow:copy onScreen:font.window.screen duplicating:font.window];
         return;
     }
     GAComparisonWindowController *source = GAComparisonController(owner);
@@ -1393,10 +1389,8 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
             }
             if ([item.identifier isEqualToString:@"WritingDirection"])
                 item.hidden = !controller.hasRightToLeftLanguages;
-            if ([item.identifier isEqualToString:@"GlyphFeatureFilter"]) {
-                BOOL allGlyphs = controller && controller.viewMode == GAViewModeAllGlyphs;
-                item.enabled = allGlyphs && controller.fontURL != nil;
-            }
+            if ([item.identifier isEqualToString:@"GlyphFeatureFilter"])
+                item.enabled = controller.canFilterAllGlyphs;
         }
         return;
     }
@@ -1413,7 +1407,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
             (item.action == @selector(toggleShowMetrics:) && !GAViewModeSupportsMetrics(mode));
         if ([item.identifier isEqualToString:@"GlyphFeatureFilter"]) {
             item.hidden = !controller || mode != GAViewModeAllGlyphs;
-            item.enabled = !item.hidden && controller.fontURL != nil;
+            item.enabled = controller.canFilterAllGlyphs;
         }
     }
     NSMenuItem *separator;
@@ -1834,8 +1828,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     GAMainWindowController *controller = [self controllerForViewMenu:menu];
     menu.controller = controller;
     [menu removeAllItems];
-    if (!controller.fontURL || controller.viewMode != GAViewModeAllGlyphs)
-        return;
+    if (!controller.canFilterAllGlyphs) return;
     NSArray<NSString *> *tags = controller.allGlyphFeatureTags;
     if (!tags.count) {
         GAAddDisabledMenuItem(menu, NSLocalizedString(@"No Features to Filter", @"Empty glyph filter menu"));
@@ -1852,7 +1845,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 
 - (void)chooseGlyphFeatureFilter:(NSMenuItem *)sender {
     GAMainWindowController *controller = ((GAGlyphFeatureFilterMenu *)sender.menu).controller;
-    if (controller.viewMode == GAViewModeAllGlyphs)
+    if (controller.canFilterAllGlyphs)
         [controller filterAllGlyphsByFeature:sender.representedObject];
 }
 
@@ -2186,8 +2179,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
         action == @selector(clearCollections:)) return YES;
     if (action == @selector(restoreOpeningSettings:)) return self.openingSettingsClass != Nil;
     if (action == @selector(copyToFontBook:)) return self.fontCopyWindowController != nil;
-    if (action == @selector(compareCurrentFont:))
-        return self.activeMainWindowController.fontURL != nil;
+    if (action == @selector(compareCurrentFont:)) return self.activeMainWindowController.hasFonts;
     if (action == @selector(importCollections:)) return [item.representedObject count] > 0;
     if (action == @selector(newCollection:)) return [self comparisonForItem:item] != nil;
     if (action == @selector(saveCurrentCollection:))
@@ -2231,7 +2223,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     GAMainWindowController *controller = GAFontController(owner);
     if (action == @selector(toggleGlyphNavigation:)) {
         item.state = GACheckmark(controller.glyphNavigationEnabled);
-        return controller.fontURL != nil;
+        return controller.hasFonts;
     }
     if (controller == nil) {
         return NO;

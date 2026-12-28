@@ -46,6 +46,10 @@ static NSString *const GAPreviewColorDefaultsKey = @"GAPreviewColorDefaults";
     [self previewColorsDidChange];
 }
 
+- (NSSet<NSToolbarItemIdentifier> *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
+    return [NSSet setWithArray:[self toolbarAllowedItemIdentifiers:toolbar]];
+}
+
 - (NSSize)windowedSize {
     return self.window.styleMask & NSWindowStyleMaskFullScreen ? _sizeBeforeFullScreen : self.window.frame.size;
 }

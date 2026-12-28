@@ -373,7 +373,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @implementation GADuplicateViewState
 @end
 
-@interface GAMainWindowController () <NSToolbarDelegate, NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
+@interface GAMainWindowController () <NSPopoverDelegate, NSMenuDelegate, NSGestureRecognizerDelegate>
 // Window components and toolbar
 @property (nonatomic) BOOL didFocusInitialField;
 @property (nonatomic) BOOL opensFullScreen;
@@ -480,7 +480,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (instancetype)initDuplicating:(GAMainWindowController *)source {
     GAFontChoice *choice = [source fontChoiceForComparison];
-    if (!choice || !source.fontURL) return nil;
+    if (!choice || !source.hasFonts) return nil;
     GADuplicateViewState *state = [GADuplicateViewState new];
     state.features = source.fontFeatures.copy;
     state.filterTag = source.allGlyphFeatureTag;
@@ -504,7 +504,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                  colors:(GAPreviewColorRepresentation *)colors {
     GADropWindow *window = [[GADropWindow alloc] initWithContentSize:GADefaultWindowSize
                                                      draggedTypes:@[NSPasteboardTypeFileURL]];
-    window.restorable = NO;
     window.titlebarAppearsTransparent = YES;
     window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
 
@@ -542,7 +541,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [self.detailViewController setUsesToolbarSafeArea:YES];
         }
         [self setGlyphNavigationEnabled:[settings[@"glyphNavigation"] boolValue]];
-        [window center];
     }
     return self;
 }
@@ -561,8 +559,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSSplitViewController *split = GAInputSidebarSplit(self.sidebarViewController, self.detailViewController,
                                                       hidden, self.sidebarExpandedWidth);
     self.splitViewController = split;
-    NSSplitViewItem *sidebarItem = split.splitViewItems.firstObject;
-    self.sidebarItem = sidebarItem;
+    self.sidebarItem = split.splitViewItems.firstObject;
     window.contentViewController = split;
 
     self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
@@ -596,10 +593,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
     window.toolbarStyle = GAInputToolbarStyle(hidden);
     [self updateToolbarForHiddenSidebar:hidden];
-    if (@available(macOS 26.0, *)) {
-        [self.sidebarViewController enableScrollEdgeEffectForSplitViewItem:sidebarItem];
-    }
-    GAUpdateSidebarInsets(split, hidden);
+    [self.sidebarViewController prepareForOpeningInSplitView:split hidden:hidden];
 
     __weak typeof(self) weakSelf = self;
     ((GADropWindow *)window).onGlyphKey = ^BOOL(NSEvent *event) {
@@ -713,7 +707,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Input
 
-- (BOOL)canUseSavedText { return self.fontURL != nil; }
+- (BOOL)canUseSavedText { return self.hasFonts; }
 
 - (GAGlyphInputEditor *)inputEditor {
     return self.sidebarViewController.inputEditor;
@@ -768,6 +762,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 #pragma mark - All-glyph filtering
+
+- (BOOL)canFilterAllGlyphs {
+    return self.viewMode == GAViewModeAllGlyphs && self.hasFonts;
+}
 
 - (NSArray<NSString *> *)allGlyphFeatureTags {
     return self.fontDocument.glyphFeatureTags ?: @[];
@@ -2134,8 +2132,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return GAViewModeSupportsTextLayout(self.viewMode);
 }
 
-- (BOOL)hasFonts { return self.fontURL != nil; }
-
 - (void)previewColorsDidChange {
     self.detailViewController.previewColors = self.previewColors;
 }
@@ -2674,8 +2670,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self invalidateBackToolbarItem];
         GAReplaceToolbarItems(toolbar, [self toolbarDefaultItemIdentifiers:toolbar]);
     } else {
-        NSString *identifier = [@"GATitleToolbar." stringByAppendingString:NSUUID.UUID.UUIDString];
-        window.toolbar = GAInputToolbar(identifier, self);
+        window.toolbar = GAInputToolbar(self);
     }
     if (self.glyphNavigationEnabled)
         [self updateToolbarButton:GABackItem visible:YES];
@@ -2714,10 +2709,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return @[GAFontNameItem, NSToolbarSidebarTrackingSeparatorItemIdentifier,
              GATextInputItem, GAVariationItem, GABackItem,
              NSToolbarFlexibleSpaceItemIdentifier];
-}
-
-- (NSSet<NSToolbarItemIdentifier> *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
-    return [NSSet setWithArray:[self toolbarAllowedItemIdentifiers:toolbar]];
 }
 
 - (NSToolbarItem *)toolbar:(NSToolbar *)toolbar
@@ -2784,10 +2775,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Font loading
 
-- (NSURL *)fontURL {
-    return self.fontDocument.fontURL;
-}
-
+- (BOOL)hasFonts { return self.fontDocument.fontURL != nil; }
 - (BOOL)canCopyFonts { return self.hasFonts; }
 - (BOOL)canCopyToFontBook { return self.fontFileURL != nil; }
 
@@ -2998,7 +2986,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         if ([self.variationCoordinates isEqualToDictionary:coordinates]) return;
         self.variationCoordinates = coordinates;
         CTFontDescriptorRef descriptor = [self.fontResource copyDescriptorWithCoordinates:coordinates];
-        [self loadDescriptor:descriptor url:self.fontURL preservingSelection:YES];
+        [self loadDescriptor:descriptor url:self.fontDocument.fontURL preservingSelection:YES];
         CFRelease(descriptor);
     };
     self.variationPopover = [[NSPopover alloc] init];

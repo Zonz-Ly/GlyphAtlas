@@ -48,6 +48,12 @@ NSEdgeInsets GAPreviewScrollerInsets(NSScrollView *scrollView) {
                             MAX(0, NSMaxX(bounds) - NSMaxX(frame)));
 }
 
+void GASetAutomaticScrollInsets(NSScrollView *scrollView, BOOL enabled) {
+    scrollView.automaticallyAdjustsContentInsets = enabled;
+    if (!enabled) scrollView.contentInsets = NSEdgeInsetsZero;
+    [scrollView tile];
+}
+
 void GASetToolbarSeparatorStyle(NSWindow *window, NSTitlebarSeparatorStyle style) {
     BOOL transparent = style == NSTitlebarSeparatorStyleNone;
     if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;

@@ -562,11 +562,8 @@ typedef struct {
 
 - (void)layout {
     BOOL usesToolbarClearance = self.scrollsUnderToolbar;
-    if (self.scrollView.automaticallyAdjustsContentInsets != usesToolbarClearance) {
-        self.scrollView.automaticallyAdjustsContentInsets = usesToolbarClearance;
-        if (!usesToolbarClearance) self.scrollView.contentInsets = NSEdgeInsetsZero;
-        [self.scrollView tile];
-    }
+    if (self.scrollView.automaticallyAdjustsContentInsets != usesToolbarClearance)
+        GASetAutomaticScrollInsets(self.scrollView, usesToolbarClearance);
     [super layout];
     self.grid.topInset = usesToolbarClearance ? 0 : GAAllGlyphsVerticalMargin;
     [self.grid updateGridLayout];

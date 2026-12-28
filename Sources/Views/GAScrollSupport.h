@@ -11,6 +11,9 @@ FOUNDATION_EXPORT BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NS
 /// Space taken from the clip by a legacy scroller, separate from toolbar insets.
 FOUNDATION_EXPORT NSEdgeInsets GAPreviewScrollerInsets(NSScrollView *scrollView);
 
+/// Clear any old toolbar inset when disabling automatic adjustment, then retile.
+FOUNDATION_EXPORT void GASetAutomaticScrollInsets(NSScrollView *scrollView, BOOL enabled);
+
 NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect proposed) {
     NSClipView *clip = scrollView.contentView;
     [clip scrollToPoint:[clip constrainBoundsRect:proposed].origin];

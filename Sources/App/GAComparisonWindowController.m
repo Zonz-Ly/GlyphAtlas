@@ -73,8 +73,8 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @implementation GACollectionSwitchFit
 @end
 
-@interface GAComparisonWindowController () <NSToolbarDelegate,
-    GAComparisonSidebarDelegate, NSCollectionViewDelegate, NSCollectionViewDataSource>
+@interface GAComparisonWindowController () <GAComparisonSidebarDelegate, NSCollectionViewDelegate,
+    NSCollectionViewDataSource>
 // Committed orders are immutable. Undo and in-flight layout can hold the
 // same array while a drag changes only its private preview.
 @property (nonatomic, copy) NSArray<GAComparisonSample *> *samples;
@@ -124,14 +124,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 @end
 
-static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
-    for (NSWindow *candidate in NSApp.orderedWindows) {
-        if ([candidate isKindOfClass:GAComparisonWindow.class] && GACanCascadeFromWindow(candidate, screen))
-            return candidate;
-    }
-    return nil;
-}
-
 @implementation GAComparisonWindowController
 @synthesize sidebarHidden = _sidebarHidden;
 @synthesize vertical = _vertical;
@@ -180,7 +172,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     GAFontCollection *collection = settings[@"savedCollection"];
     NSDictionary *preview = collection.snapshot ?: settings;
     BOOL vertical = GAPreviewVertical(preview, defaults);
-    NSWindow *previous = source.window ?: GAFrontComparisonWindow(display);
     // Open saved collections and blank windows with the sidebar. A file batch
     // may resolve to just one face, so its count cannot identify Current Font.
     BOOL hidden = source ? source.sidebarHidden : choices.count && !collection && ![settings[@"fromPanelButton"] boolValue];
@@ -188,7 +179,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     CGFloat width = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
     width = GAClampedSidebarWidth(width);
     NSSize size;
-    if (source) size = previous.frame.size;
+    if (source) size = source.window.frame.size;
     else if (defaults[@"windowSize"]) size = NSSizeFromString(defaults[@"windowSize"]);
     else size = vertical ? NSMakeSize(600, 750) : NSMakeSize(750, 500);
     // Keep the saved dimension along the text and fit only the stacking axis.
@@ -197,7 +188,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         else size.height = 1000;
     }
     if (!hidden) size.width = MAX(size.width, GAMinimumSidebarWidth + 1 + GAMinimumPreviewDimension);
-    display = display ?: previous.screen ?: NSScreen.mainScreen;
+    display = display ?: NSScreen.mainScreen;
     NSRect screen = display.visibleFrame;
     if (!NSIsEmptyRect(screen)) {
         size.width = MIN(size.width, NSWidth(screen));
@@ -235,7 +226,6 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _previewContainer = [[GAPreviewBackgroundView alloc] initWithFrame:window.contentView.bounds];
     detail.view = _previewContainer;
     _split = GAInputSidebarSplit(_sidebar, detail, hidden, width);
-    NSSplitViewItem *sidebarItem = _split.splitViewItems.firstObject;
     _split.splitViewItems.lastObject.minimumThickness = GAMinimumPreviewDimension;
     window.contentViewController = _split;
     [window setFrame:frame display:NO];
@@ -251,9 +241,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     for (NSNotificationName name in @[NSUndoManagerDidUndoChangeNotification, NSUndoManagerDidRedoChangeNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(undoDidChange:)
             name:name object:window.undoManager];
-    window.toolbar = GAInputToolbar(NSUUID.UUID.UUIDString, self);
-    if (@available(macOS 26.0, *)) [_sidebar enableScrollEdgeEffectForSplitViewItem:sidebarItem];
-    GAUpdateSidebarInsets(_split, hidden);
+    window.toolbar = GAInputToolbar(self);
+    [_sidebar prepareForOpeningInSplitView:_split hidden:hidden];
     GALayoutOpeningSidebar(_split, width);
 
     _scroll = [[GAGlyphPreviewScrollView alloc] initWithFrame:window.contentView.bounds];
@@ -333,8 +322,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _fitBeforeShowing = NO;
     [self updateToolbarAppearance];
     window.initialFirstResponder = input;
-    if (!previous) [window center];
-    GAPlaceFontWindow(window, display, previous, NSMaxYEdge);
+    [window placeOnScreen:display duplicating:source.window];
     return self;
 }
 
@@ -408,9 +396,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
             CGFloat height = NSHeight(NSIntersectionRect(self.scroll.contentView.frame, content));
             self.flow.itemSize = NSMakeSize(self.flow.itemSize.width, MAX(1, floor(height)));
         }
-        self.scroll.automaticallyAdjustsContentInsets = hidden;
-        if (!hidden) self.scroll.contentInsets = NSEdgeInsetsZero;
-        [self.scroll tile];
+        GASetAutomaticScrollInsets(self.scroll, hidden);
         [window.contentView.superview layoutSubtreeIfNeeded];
     });
     [self updateToolbarAppearance];
@@ -458,14 +444,12 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     return index == NSNotFound ? nil : toolbar.items[index];
 }
 
-- (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
+- (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
     return self.sidebarHidden ? @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier]
         : @[NSToolbarFlexibleSpaceItemIdentifier, GAComparisonAdd, NSToolbarSidebarTrackingSeparatorItemIdentifier];
 }
-- (NSSet *)toolbarImmovableItemIdentifiers:(NSToolbar *)toolbar {
-    return [NSSet setWithArray:[self toolbarAllowedItemIdentifiers:toolbar]];
-}
-- (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
+
+- (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
     return @[GAComparisonAdd, GAComparisonInput, NSToolbarFlexibleSpaceItemIdentifier,
              NSToolbarSidebarTrackingSeparatorItemIdentifier];
 }

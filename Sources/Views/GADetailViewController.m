@@ -32,7 +32,7 @@
 @property (nonatomic, strong) GABoundingBoxView *boundingBoxView;
 @property (nonatomic, strong) GAAllGlyphsView *allGlyphsView;
 @property (nonatomic, strong) GAMultiGlyphView *multiView;
-@property (nonatomic, strong) NSScrollView *multiScrollView;
+@property (nonatomic, strong) GAGlyphPreviewScrollView *multiScrollView;
 @property (nonatomic) BOOL updatingMultiLayout;
 @property (nonatomic, strong) NSLayoutConstraint *galleryHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *galleryBottomConstraint;
@@ -242,9 +242,7 @@
     [self.multiView setAllowsGlyphInspection:enabled];
     self.boundingBoxView.constrainsPageAtToolbar = enabled;
     GAPreserveScrollPosition(self.multiScrollView, ^{
-        self.multiScrollView.automaticallyAdjustsContentInsets = enabled;
-        if (!enabled) self.multiScrollView.contentInsets = NSEdgeInsetsZero;
-        [self.multiScrollView tile];
+        GASetAutomaticScrollInsets(self.multiScrollView, enabled);
         [self updateMultiLayout];
     });
     [self updateToolbarAppearance];
@@ -516,7 +514,7 @@
 }
 
 - (void)setWritingDirectionVertical:(BOOL)vertical {
-    ((GAGlyphPreviewScrollView *)self.multiScrollView).scrollsHorizontally = vertical;
+    self.multiScrollView.scrollsHorizontally = vertical;
     self.multiView.vertical = vertical;
     [self updateMultiLayout];
 }

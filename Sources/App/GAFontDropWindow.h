@@ -1,8 +1,5 @@
 #import <AppKit/AppKit.h>
 
-FOUNDATION_EXPORT BOOL GACanCascadeFromWindow(NSWindow * _Nonnull window, NSScreen * _Nullable screen);
-FOUNDATION_EXPORT void GAPlaceFontWindow(NSWindow * _Nonnull window, NSScreen * _Nullable screen,
-                                         NSWindow * _Nullable previous, NSRectEdge edge);
 FOUNDATION_EXPORT BOOL GACanPasteFontURLs(NSPasteboard * _Nonnull board);
 FOUNDATION_EXPORT NSArray<NSURL *> * _Nonnull GAFontURLsFromPasteboard(NSPasteboard * _Nonnull board);
 
@@ -10,5 +7,7 @@ FOUNDATION_EXPORT NSArray<NSURL *> * _Nonnull GAFontURLsFromPasteboard(NSPastebo
 @interface GAFontDropWindow : NSWindow <NSDraggingDestination>
 - (nonnull instancetype)initWithContentSize:(NSSize)size
                               draggedTypes:(NSArray<NSPasteboardType> * _Nonnull)types;
+/// Place the sized window after the last one created on this display, or after its original for ⌘D.
+- (void)placeOnScreen:(nullable NSScreen *)screen duplicating:(nullable NSWindow *)source;
 @property (nonatomic, copy, nullable) void (^onFontDrop)(NSArray<NSURL *> * _Nonnull urls);
 @end

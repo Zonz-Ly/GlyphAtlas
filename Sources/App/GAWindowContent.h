@@ -28,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 /// Owns the preview state shared by both kinds of window.
-@interface GAPreviewWindowController : NSWindowController <NSWindowDelegate>
+@interface GAPreviewWindowController : NSWindowController <NSWindowDelegate, NSToolbarDelegate>
 /// A nil source uses the shared defaults. An empty source explicitly follows the system.
 - (instancetype)initWithWindow:(NSWindow *)window colors:(nullable GAPreviewColorRepresentation *)colors;
 @property (nonatomic, readonly) GAPreviewColors *previewColors;
