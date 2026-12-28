@@ -524,8 +524,11 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 }
 
 - (BOOL)focusField:(NSTextField *)field appending:(BOOL)append {
-  if (field.currentEditor == self && field.window.firstResponder == self) return YES;
-  if (![field.window makeFirstResponder:field] || field.currentEditor != self) return NO;
+  NSWindow *window = field.window;
+  if (!window || !GAEndInputEditingOutsideWindow(window)) return NO;
+  if (!window.isKeyWindow) [window makeKeyAndOrderFront:nil];
+  if (field.currentEditor == self && window.firstResponder == self) return YES;
+  if (![window makeFirstResponder:field] || field.currentEditor != self) return NO;
   // Otherwise the field's initial Select All survives the append and the next key replaces the prefix.
   if (append && !self.hasMarkedText) self.selectedRange = NSMakeRange(self.string.length, 0);
   return YES;

@@ -5,7 +5,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class GAFontBookCopy;
+@class GAFontBookCopy, GAPreviewWindowController;
+typedef void (^GAPreviewWindowAction)(__kindof GAPreviewWindowController *owner);
 
 /// Actions shared by font and comparison windows in the application menus.
 @protocol GAWindowContent <GASavedTextTarget>
@@ -38,13 +39,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)previewBackgroundDidChange;
 
 /// Save or reset this window type's layout together with the shared palette.
-- (void)saveOpeningLayout:(NSDictionary *)layout forKey:(NSString *)key;
+- (void)saveOpeningLayoutForKey:(NSString *)key
+                      snapshot:(NSDictionary *(^)(__kindof GAPreviewWindowController *owner))snapshot;
 + (void)restoreOpeningLayoutForKey:(NSString *)key;
 
 /// Size to save as the opening default, including when the window is full screen.
 @property (nonatomic, readonly) NSSize windowedSize;
 @property (nonatomic, readonly) BOOL fullScreenLayout;
 - (void)updateToolbarClearance;
+
+/// AppKit can resize the whole window while the sidebar moves.
+@property (nonatomic, readonly) BOOL sidebarTransition;
+- (void)beginSidebarTransition;
+- (void)finishSidebarTransition:(dispatch_block_t)restoreFocus;
+- (void)afterSidebarTransition:(GAPreviewWindowAction)action;
 
 @property (nonatomic) NSTextAlignment textAlignment;
 @property (nonatomic) GATextDecorations textDecorations;

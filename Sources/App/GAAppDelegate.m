@@ -430,10 +430,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     // Keep the reader independent of windows and of renames on the main thread.
     BOOL fromPanelButton = panel != nil;
     NSScreen *screen = panel.screen ?: source.window.screen;
-    // Dropped files use the receiving font window's screen and the default palette.
-    BOOL fileDrop = source && urls.count;
-    GAPreviewColorRepresentation *colors = reuseWindow || fileDrop ? nil
-        : (source ?: self.activeMainWindowController).previewColors.representation;
+    // File opens use the shared defaults even when dropped on a particular display.
+    GAPreviewColorRepresentation *colors = collection ? source.previewColors.representation : nil;
     GACollectionReferenceReader references = collection.referenceReader;
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
@@ -895,7 +893,13 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 }
 
 - (void)duplicateWindow:(NSMenuItem *)sender {
-    GAContentWindowController *owner = self.activeContentController;
+    __weak typeof(self) weakSelf = self;
+    [self.activeContentController afterSidebarTransition:^(GAContentWindowController *owner) {
+        [weakSelf duplicateContentWindow:owner];
+    }];
+}
+
+- (void)duplicateContentWindow:(GAContentWindowController *)owner {
     if (!owner.hasFonts) return;
     GAMainWindowController *font = GAFontController(owner);
     if (font) {

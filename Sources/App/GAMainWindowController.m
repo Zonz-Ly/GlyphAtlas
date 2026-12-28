@@ -380,7 +380,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
 @property (nonatomic, strong) NSSplitViewItem *sidebarItem;
 @property (nonatomic) CGFloat sidebarExpandedWidth;
-@property (nonatomic) BOOL sidebarTransitionInProgress;
 @property (nonatomic) BOOL sidebarTransitionHides;
 @property (nonatomic, strong) GASidebarViewController *sidebarViewController;
 @property (nonatomic, strong) GADetailViewController *detailViewController;
@@ -718,8 +717,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)applyInputText:(NSString *)text append:(BOOL)append {
-    if (!GAEndInputEditingOutsideWindow(self.window)) return;
-    [self.window makeKeyAndOrderFront:nil];
     [self.sidebarViewController applyInputText:text append:append];
 }
 
@@ -2091,9 +2088,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)saveOpeningSettings {
-    NSMutableDictionary *settings = [self openingSettingsForSize:self.windowedSize];
-    settings[@"fullScreen"] = @((self.window.styleMask & NSWindowStyleMaskFullScreen) != 0);
-    [self saveOpeningLayout:settings forKey:GAOpeningSettingsKey];
+    [self saveOpeningLayoutForKey:GAOpeningSettingsKey snapshot:^(GAMainWindowController *owner) {
+        NSMutableDictionary *settings = [owner openingSettingsForSize:owner.windowedSize];
+        settings[@"fullScreen"] = @((owner.window.styleMask & NSWindowStyleMaskFullScreen) != 0);
+        return settings;
+    }];
 }
 
 + (void)restoreOpeningSettings {
@@ -2223,7 +2222,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (gesture == self.galleryTouchPan) {
         NSView *canvas = self.detailViewController.view;
         NSPoint point = [touch locationInView:canvas];
-        return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
+        return !self.sidebarTransition && self.glyphGalleryAvailable &&
             NSPointInRect(point, canvas.bounds);
     }
     GATouchClickObserver *click = (GATouchClickObserver *)gesture;
@@ -2264,7 +2263,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (gesture != self.galleryTouchPan) return YES;
     NSPoint movement = [self.galleryTouchPan translationInView:self.detailViewController.view];
     if (self.detailViewController.view.flipped) movement.y = -movement.y;
-    return !self.sidebarTransitionInProgress && self.glyphGalleryAvailable &&
+    return !self.sidebarTransition && self.glyphGalleryAvailable &&
         GAModifiersAre(GAGestureModifierFlags(gesture), 0) && fabs(movement.y) > fabs(movement.x) &&
         (self.glyphGalleryOpen ? movement.y < 0 : movement.y > 0);
 }
@@ -2365,7 +2364,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)windowWillClose:(NSNotification *)notification {
     [self cancelLayoutNavigation];
     [self invalidateBackToolbarItem];
-    self.sidebarTransitionInProgress = NO;
+    [super windowWillClose:notification];
     [self cancelGlyphFilterRequest];
     self.pendingFontInstallation = nil;
     @synchronized (self) {
@@ -2450,7 +2449,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (BOOL)layoutHidesSidebar {
-    return self.sidebarTransitionInProgress ? self.sidebarTransitionHides : self.sidebarHidden;
+    return self.sidebarTransition ? self.sidebarTransitionHides : self.sidebarHidden;
 }
 
 - (void)pinSidebarTitleAtFrame:(NSRect)frame {
@@ -2540,7 +2539,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (BOOL)handleGlyphGalleryScroll:(NSEvent *)event {
-    if (self.sidebarTransitionInProgress || !self.glyphGalleryAvailable) return NO;
+    if (self.sidebarTransition || !self.glyphGalleryAvailable) return NO;
     if (!GAModifiersAre(event.modifierFlags, 0)) {
         if (self.galleryGestureTracking) [self endGlyphGalleryGestureCancelled:YES];
         return NO;
@@ -2590,7 +2589,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.detailViewController setShowsGlyphGallery:shows animated:animated];
     if (shows && changed) {
         [self.sidebarViewController revealGlyphListSelection];
-        if (!self.sidebarTransitionInProgress && !self.sidebarViewController.inputFocused)
+        if (!self.sidebarTransition && !self.sidebarViewController.inputFocused)
             [self.sidebarViewController focusGlyphList];
     }
     if (!shows && hadFocus) [self.window makeFirstResponder:nil];
@@ -2598,7 +2597,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)toggleSidebar {
     [self closeGlyphPopover];
-    if (self.sidebarTransitionInProgress) return;
+    if (self.sidebarTransition) return;
     BOOL hidden = !self.sidebarHidden;
     NSWindow *window = self.window;
     NSRange selection = self.sidebarViewController.inputFocused
@@ -2608,7 +2607,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if ((selection.location != NSNotFound || focusInSidebar) && ![window makeFirstResponder:nil]) return;
 
     self.sidebarTransitionHides = hidden;
-    self.sidebarTransitionInProgress = YES;
+    [self beginSidebarTransition];
     if (self.variationPopover.shown && !self.variationPopover.detached)
         [self.variationPopover close];
 
@@ -2633,7 +2632,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     __weak typeof(self) weakSelf = self;
     void (^finish)(void) = ^{
         GAMainWindowController *controller = weakSelf;
-        if (!controller.sidebarTransitionInProgress) return;
+        if (!controller.sidebarTransition) return;
         NSWindow *currentWindow = controller.window;
         NSRange restoreSelection = selection;
         if (!hidden) {
@@ -2643,21 +2642,22 @@ static const NSSize GADefaultWindowSize = {600, 400};
             }
             [controller.sidebarViewController setSidebarContentTopPinned:NO];
         }
-        controller.sidebarTransitionInProgress = NO;
-        NSResponder *responder = currentWindow.firstResponder;
-        BOOL focusInHiddenSidebar = hidden && GAResponderIsInView(responder, controller.sidebarViewController.view);
-        if (responder == currentWindow || focusInHiddenSidebar) {
-            if (restoreSelection.location != NSNotFound) {
-                [currentWindow.contentView.superview layoutSubtreeIfNeeded];
-                [controller.sidebarViewController restoreInputSelection:restoreSelection];
-            } else {
-                [controller.sidebarViewController focusGlyphList];
+        [controller finishSidebarTransition:^{
+            NSResponder *responder = currentWindow.firstResponder;
+            BOOL focusInHiddenSidebar = hidden && GAResponderIsInView(responder, controller.sidebarViewController.view);
+            if (responder == currentWindow || focusInHiddenSidebar) {
+                if (restoreSelection.location != NSNotFound) {
+                    [currentWindow.contentView.superview layoutSubtreeIfNeeded];
+                    [controller.sidebarViewController restoreInputSelection:restoreSelection];
+                } else {
+                    [controller.sidebarViewController focusGlyphList];
+                }
             }
-        }
-        [controller updateGlyphGallery];
-        if (!hidden) {
-            [currentWindow invalidateCursorRectsForView:controller.titleFontNameField];
-        }
+            [controller updateGlyphGallery];
+            if (!hidden) {
+                [currentWindow invalidateCursorRectsForView:controller.titleFontNameField];
+            }
+        }];
     };
     GASetSidebarCollapsed(window, self.sidebarItem, hidden, finish);
 }
@@ -3051,7 +3051,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (notification.object != self.variationPopover) return;
     if ([notification.userInfo[NSPopoverCloseReasonKey]
             isEqual:NSPopoverCloseReasonDetachToWindow]) return;
-    if (self.sidebarTransitionInProgress || self.sidebarViewController.inputFocused) return;
+    if (self.sidebarTransition || self.sidebarViewController.inputFocused) return;
     [self.sidebarViewController focusGlyphList];
 }
 

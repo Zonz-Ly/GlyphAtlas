@@ -95,7 +95,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) NSSplitViewController *split;
 @property (nonatomic, strong) GAComparisonSidebar *sidebar;
 @property (nonatomic) CGFloat sidebarWidth;
-@property (nonatomic) BOOL sidebarTransition;
 @property (nonatomic, copy) void (^pendingNaming)(BOOL proceed);
 
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
@@ -376,7 +375,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
         self.sidebarWidth = self.currentSidebarWidth;
         [self.sidebar setSidebarContentTopPinned:YES];
     }
-    self.sidebarTransition = YES;
+    [self beginSidebarTransition];
     _sidebarHidden = hidden;
     [self.sidebar useInputInToolbar:hidden windowWidth:NSWidth(window.frame)];
     [self syncDetachedInput];
@@ -407,15 +406,16 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
             NSInteger row = self.sidebar.tableView.selectedRow;
             if (row >= 0) [self.sidebar.tableView scrollRowToVisible:row];
         }
-        self.sidebarTransition = NO;
-        [window.contentView.superview layoutSubtreeIfNeeded];
-        [self finishPendingNaming:![window.firstResponder isKindOfClass:NSText.class]];
-        if (self.sidebarTransition) return;
-        // A click or keyboard command during the transition owns the new focus and selection.
-        if (window.firstResponder != window && window.firstResponder != oldList) return;
-        if (editing && [window makeFirstResponder:self.sidebar.inputField]) {
-            self.inputEditor.selectedRange = GAClampedInputSelection(range, self.inputEditor.string.length);
-        } else if (!hidden || leavingList || window.firstResponder == oldList) [self focusList];
+        [self finishSidebarTransition:^{
+            [window.contentView.superview layoutSubtreeIfNeeded];
+            [self finishPendingNaming:![window.firstResponder isKindOfClass:NSText.class]];
+            if (self.sidebarTransition) return;
+            // A click or keyboard command during the transition owns the new focus and selection.
+            if (window.firstResponder != window && window.firstResponder != oldList) return;
+            if (editing && [window makeFirstResponder:self.sidebar.inputField]) {
+                self.inputEditor.selectedRange = GAClampedInputSelection(range, self.inputEditor.string.length);
+            } else if (!hidden || leavingList || window.firstResponder == oldList) [self focusList];
+        }];
     };
     GASetSidebarCollapsed(window, item, hidden, finish);
 }
@@ -649,10 +649,12 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 }
 
 - (void)saveOpeningSettings {
-    NSMutableDictionary *settings = [self layoutSettings];
-    settings[@"windowSize"] = NSStringFromSize(self.windowedSize);
-    settings[@"sidebarWidth"] = @(self.currentSidebarWidth);
-    [self saveOpeningLayout:settings forKey:GAComparisonDefaults];
+    [self saveOpeningLayoutForKey:GAComparisonDefaults snapshot:^(GAComparisonWindowController *owner) {
+        NSMutableDictionary *settings = [owner layoutSettings];
+        settings[@"windowSize"] = NSStringFromSize(owner.windowedSize);
+        settings[@"sidebarWidth"] = @(owner.currentSidebarWidth);
+        return settings;
+    }];
 }
 
 + (void)restoreOpeningSettings {
@@ -1393,8 +1395,6 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 - (BOOL)canUseSavedText { return YES; }
 
 - (GAGlyphInputEditor *)focusInputEditorForAppend:(BOOL)append {
-    if (!GAEndInputEditingOutsideWindow(self.window)) return nil;
-    if (!self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
     if (![self.inputEditor focusField:self.sidebar.inputField appending:append]) return nil;
     [self prepareInputEditor];
     return self.inputEditor;
@@ -1535,7 +1535,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     [self endComparison];
 }
 - (void)windowWillClose:(NSNotification *)notification {
-    self.sidebarTransition = NO;
+    [super windowWillClose:notification];
     [self.collection.windows removeObject:self];
     for (GAComparisonLoad *load in self.loads) [load cancel];
     [self.loads removeAllObjects];
