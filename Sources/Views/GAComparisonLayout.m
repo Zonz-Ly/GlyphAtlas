@@ -91,25 +91,14 @@ typedef struct {
     return samples.copy;
 }
 
-// Resolve each source once per refresh, including collections and variable fonts.
 + (BOOL)refreshFileLocations:(NSArray<GAComparisonSample *> *)samples {
-    // A single file can have several working links. Keep each opening URL
-    // separate without using pairs of URLs as equal-length array keys.
     NSMutableDictionary *locations = [NSMutableDictionary dictionary];
     BOOL changed = NO;
     for (GAComparisonSample *sample in samples) {
         GAFontChoice *choice = sample.choice;
-        NSURL *reference = choice.fileReference;
-        if (!reference) continue;
-        NSMutableDictionary *paths = locations[reference];
-        if (!paths) locations[reference] = paths = [NSMutableDictionary dictionary];
-        NSURL *source = paths[choice.url];
-        if (!source) {
-            source = choice.currentURL;
-            paths[choice.url] = source;
-        }
+        NSURL *source = [choice currentURLUsingCache:locations];
         if (source == choice.url || [choice.url.path isEqual:source.path]) continue;
-        sample.member.choice = [[GAFontChoice alloc] initWithURL:source reference:reference
+        sample.member.choice = [[GAFontChoice alloc] initWithURL:source reference:choice.fileReference
                                                resource:choice.resource instance:choice.instance];
         changed = YES;
     }

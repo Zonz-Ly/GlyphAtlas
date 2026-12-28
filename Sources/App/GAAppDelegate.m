@@ -395,7 +395,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         alert.messageText = NSLocalizedString(@"Cannot Open Some Fonts", @"Partial font load");
         if (collection) alert.informativeText = [NSString localizedStringWithFormat:
             NSLocalizedString(@"Loaded %lu of %lu items.", @"Loaded and saved collection counts"),
-            (unsigned long)batch.choices.count, (unsigned long)[collection.snapshot[@"fonts"] count]];
+            (unsigned long)batch.choices.count, (unsigned long)batch.referenceCount];
     } else if (collection) {
         alert.messageText = NSLocalizedString(@"Cannot Open Collection", @"No saved font could be loaded");
         NSString *name = collection.name;
@@ -422,11 +422,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     BOOL fromPanelButton = panel != nil;
     NSScreen *screen = panel.screen ?: source.window.screen;
     NSDictionary *colors = reuseWindow ? nil : (source ?: self.activeMainWindowController).previewColors.representation;
-    NSArray *references = collection.snapshot[@"fonts"];
+    GACollectionReferenceReader references = collection.referenceReader;
     __weak GAComparisonWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
-        return references ? [GAFontBatch restoreReferences:references progress:progress]
-                          : [GAFontBatch readURLs:urls progress:progress];
+        if (!references) return [GAFontBatch readURLs:urls progress:progress];
+        NSArray *fonts = references(progress);
+        return fonts ? [GAFontBatch restoreReferences:fonts progress:progress] : nil;
     };
     void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
         GAComparisonWindowController *destination = weakTarget;
@@ -930,9 +931,20 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 
 // All users of a collection share its identity, including outstanding reads.
 // Deleting a collection retires it even when its name is immediately reused.
-- (GAFontCollection *)liveCollectionNamed:(NSString *)name snapshot:(NSDictionary *)snapshot {
+- (GAFontCollection *)liveCollectionNamed:(NSString *)name {
     for (GAFontCollection *collection in self.liveCollections)
         if (!collection.deleted && [collection.name isEqual:name]) return collection;
+    return nil;
+}
+
+- (NSArray<NSDictionary *> *)currentFontsForName:(NSString *)name snapshot:(NSDictionary *)snapshot {
+    GACollectionReferenceReader references = [self liveCollectionNamed:name].referenceReader;
+    return references ? references(nil) : snapshot[@"fonts"];
+}
+
+- (GAFontCollection *)liveCollectionNamed:(NSString *)name snapshot:(NSDictionary *)snapshot {
+    GAFontCollection *live = [self liveCollectionNamed:name];
+    if (live) return live;
     GAFontCollection *collection = [[GAFontCollection alloc] initWithName:name snapshot:snapshot];
     [self registerCollection:collection];
     return collection;
@@ -1007,6 +1019,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     if (!snapshot) return;
     if (action == GACollectionDuplicate) {
         NSMutableDictionary *value = snapshot.mutableCopy, *collections = snapshots.mutableCopy;
+        value[@"fonts"] = [self currentFontsForName:name snapshot:snapshot];
         [value removeObjectForKey:@"fontBookSource"];
         NSString *copy = GAAvailableCollectionName(name, value, [self occupiedComparisonNames:snapshots except:nil]);
         collections[copy] = value;
@@ -1135,7 +1148,8 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
             value = [collections[name] mutableCopy];
             NSNumber *pin = value[@"pinnedIndex"];
             if (pin) {
-                NSUInteger next = GACollectionReplacementIndex(value[@"fonts"], pin.unsignedIntegerValue, fonts,
+                NSArray *previous = [self currentFontsForName:name snapshot:value];
+                NSUInteger next = GACollectionReplacementIndex(previous, pin.unsignedIntegerValue, fonts,
                                                                ^BOOL(id a, id b) { return [a isEqual:b]; });
                 value[@"pinnedIndex"] = next == NSNotFound ? nil : @(next);
             }

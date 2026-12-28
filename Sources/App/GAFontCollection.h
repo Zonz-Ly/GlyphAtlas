@@ -5,6 +5,8 @@
 NS_ASSUME_NONNULL_BEGIN
 @class GAComparisonWindowController, GAFontCollectionMember;
 
+typedef NSArray<NSDictionary *> * _Nullable (^GACollectionReferenceReader)(NSProgress * _Nullable progress);
+
 /// Find the same occurrence after a replacement, including repeated fonts.
 FOUNDATION_EXPORT NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArray *after,
                                                           BOOL (^same)(id, id));
@@ -17,6 +19,8 @@ FOUNDATION_EXPORT NSUInteger GACollectionReplacementIndex(NSArray *before, NSUIn
 - (instancetype)initWithName:(NSString *)name snapshot:(NSDictionary *)snapshot;
 @property (nonatomic, copy, readonly, nullable) NSString *name;
 @property (nonatomic, copy, readonly) NSDictionary *snapshot;
+/// Capture the saved order now and resolve live file locations on the reading queue.
+- (GACollectionReferenceReader)referenceReader;
 @property (nonatomic, readonly, getter=isEmpty) BOOL empty;
 @property (nonatomic, readonly, getter=isDeleted) BOOL deleted;
 @property (nonatomic, readonly) GAComparisonHistory *history;

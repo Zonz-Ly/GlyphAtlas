@@ -62,6 +62,15 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
     return moved && ![moved.path isEqual:_url.URLByResolvingSymlinksInPath.path] ? moved : _url;
 }
 
+- (NSURL *)currentURLUsingCache:(NSMutableDictionary *)locations {
+    if (!_fileReference) return _url;
+    NSMutableDictionary *paths = locations[_fileReference];
+    if (!paths) locations[_fileReference] = paths = [NSMutableDictionary dictionary];
+    NSURL *source = paths[_url];
+    if (!source) paths[_url] = source = self.currentURL;
+    return source;
+}
+
 - (CTFontDescriptorRef)copyDescriptor {
     return _instance ? [_resource copyDescriptorWithCoordinates:_instance.coordinates]
                      : (CTFontDescriptorRef)CFRetain(_resource.defaultDescriptor);
@@ -251,6 +260,12 @@ static CFHashCode GAFontReferenceHash(const void *key) {
     return hash;
 }
 
+NSMutableDictionary<NSDictionary *, GAFontChoice *> *GAFontChoiceIndex(void) {
+    CFDictionaryKeyCallBacks keys = kCFTypeDictionaryKeyCallBacks;
+    keys.hash = GAFontReferenceHash;
+    return CFBridgingRelease(CFDictionaryCreateMutable(NULL, 0, &keys, &kCFTypeDictionaryValueCallBacks));
+}
+
 + (instancetype)restoreReferences:(NSArray<NSDictionary *> *)references progress:(NSProgress *)progress {
     NSMutableOrderedSet<NSString *> *paths = [NSMutableOrderedSet orderedSet];
     for (NSDictionary *ref in references) {
@@ -266,10 +281,7 @@ static CFHashCode GAFontReferenceHash(const void *key) {
     }
     GAFontBatch *batch = [[self new] readFiles:urls progress:progress];
     if (!batch) return nil;
-    CFDictionaryKeyCallBacks keys = kCFTypeDictionaryKeyCallBacks;
-    keys.hash = GAFontReferenceHash;
-    NSMutableDictionary<NSDictionary *, GAFontChoice *> *byID = CFBridgingRelease(
-        CFDictionaryCreateMutable(NULL, 0, &keys, &kCFTypeDictionaryValueCallBacks));
+    NSMutableDictionary<NSDictionary *, GAFontChoice *> *byID = GAFontChoiceIndex();
     NSMutableDictionary<NSString *, NSMutableDictionary *> *facesByFile = [NSMutableDictionary dictionary];
     for (GAFontChoice *choice in batch.choices) {
         if (progress.cancelled) return nil;
@@ -295,6 +307,7 @@ static CFHashCode GAFontReferenceHash(const void *key) {
     if (progress.cancelled) return nil;
     // Count occurrences, including duplicates and multiple instances of one file.
     batch->_choices = ordered.copy;
+    batch->_referenceCount = references.count;
     batch->_failure = ordered.count == references.count ? GAFontBatchNoFailure : GAFontBatchLoadFailure;
     batch->_compare = YES;
     return batch;

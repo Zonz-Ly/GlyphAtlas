@@ -57,6 +57,29 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 
 - (BOOL)isEmpty { return [self.snapshot[@"fonts"] count] == 0; }
 
+- (GACollectionReferenceReader)referenceReader {
+    NSArray<NSDictionary *> *saved = _snapshot[@"fonts"];
+    // Capture immutable choices before another window can edit the order.
+    // Missing occurrences keep their slots as NSNull.
+    NSArray *choices = [_members valueForKey:@"choice"];
+    return ^NSArray *(NSProgress *progress) {
+        if (!choices.count) return saved;
+        NSMutableDictionary *locations = [NSMutableDictionary dictionary];
+        NSMutableArray<NSDictionary *> *updated = nil;
+        for (NSUInteger i = 0; i < choices.count; i++) {
+            if (progress.cancelled) return nil;
+            if (choices[i] == NSNull.null) continue;
+            NSString *path = [[choices[i] currentURLUsingCache:locations] path];
+            if ([path isEqual:saved[i][@"file"]]) continue;
+            if (!updated) updated = saved.mutableCopy;
+            NSMutableDictionary *ref = saved[i].mutableCopy;
+            ref[@"file"] = path;
+            updated[i] = ref;
+        }
+        return updated ?: saved;
+    };
+}
+
 - (void)forgetImport {
     _importSource = nil;
     _importedMembers = nil;
@@ -84,20 +107,19 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 // either all resolve or all fail. Keep missing slots out of the visible samples.
 - (void)loadIfNeeded:(NSArray<GAComparisonSample *> *)samples {
     if (_members && _hasMissing) {
-        // Another opening may make a formerly missing file available. Reuse
-        // its occurrence so that pins and history continue to refer to it.
+        // A file may have moved or another window edited the order during
+        // the read. Resolve only missing occurrences, keeping their identities.
+        NSMutableDictionary<NSDictionary *, GAFontChoice *> *choices = GAFontChoiceIndex();
+        for (GAComparisonSample *sample in samples) choices[sample.choice.reference] = sample.choice;
         BOOL recovered = NO;
         _hasMissing = NO;
-        NSUInteger index = 0;
         for (GAFontCollectionMember *member in _members) {
-            if (index < samples.count && [member.reference isEqual:samples[index].choice.reference]) {
-                if (!member.choice) {
-                    [member resolveWithChoice:samples[index].choice];
-                    recovered = YES;
-                }
-                index++;
-            }
-            if (!member.choice) _hasMissing = YES;
+            if (member.choice) continue;
+            GAFontChoice *choice = choices[member.reference];
+            if (choice) {
+                [member resolveWithChoice:choice];
+                recovered = YES;
+            } else _hasMissing = YES;
         }
         if (recovered) for (GAComparisonWindowController *window in self.windows)
             [window refreshCollectionMembersAdopting:NO];

@@ -13,6 +13,8 @@ FOUNDATION_EXPORT NSURL * _Nullable GAFontSourceURL(NSURL *url);
 @property (nonatomic, readonly) NSURL *url;
 /// Resolve moves while preserving the original path for working links and unavailable files.
 @property (nonatomic, readonly) NSURL *currentURL;
+/// Share resolutions for one batch without merging distinct working symlinks.
+- (NSURL *)currentURLUsingCache:(NSMutableDictionary *)locations;
 @property (nonatomic, readonly, nullable) NSURL *fileReference;
 @property (nonatomic, readonly) GAFontResource *resource;
 @property (nonatomic, readonly, nullable) GAFontInstance *instance;
@@ -20,6 +22,9 @@ FOUNDATION_EXPORT NSURL * _Nullable GAFontSourceURL(NSURL *url);
 @property (nonatomic, readonly) NSDictionary *reference;
 - (CTFontDescriptorRef)copyDescriptor CF_RETURNS_RETAINED;
 @end
+
+/// Index choices by the complete file, face and variation reference.
+FOUNDATION_EXPORT NSMutableDictionary<NSDictionary *, GAFontChoice *> *GAFontChoiceIndex(void);
 
 typedef NS_ENUM(NSInteger, GAFontBatchFailure) {
     GAFontBatchNoFailure,
@@ -30,6 +35,8 @@ typedef NS_ENUM(NSInteger, GAFontBatchFailure) {
 
 @interface GAFontBatch : NSObject
 @property (nonatomic, readonly) NSArray<GAFontChoice *> *choices;
+/// Original number of requested occurrences when restoring a collection.
+@property (nonatomic, readonly) NSUInteger referenceCount;
 /// The single requested file or folder, after resolving a Finder alias.
 @property (nonatomic, readonly, nullable) NSURL *sourceURL;
 @property (nonatomic, readonly) GAFontBatchFailure failure;
