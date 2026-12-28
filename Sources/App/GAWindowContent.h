@@ -1,3 +1,4 @@
+#import "Views/GAGlyphTextLayout.h"
 #import "Views/GAInput.h"
 #import "Views/GAPreviewColors.h"
 
@@ -22,9 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)updateToolbarClearance;
 
 @property (nonatomic) NSTextAlignment textAlignment;
-@property (nonatomic) BOOL underlined;
-@property (nonatomic) BOOL struckThrough;
-@property (nonatomic) BOOL outlined;
+@property (nonatomic) GATextDecorations textDecorations;
+/// Interactive changes refresh the preview once. Bulk loads defer to the caller's layout.
+- (void)textStyleDidChange;
 /// Load all attributes together, before the subclass lays out the text.
 - (void)loadTextStyle:(nullable NSDictionary *)settings defaults:(nullable NSDictionary *)defaults;
 - (NSMutableDictionary *)textSettingsForVertical:(BOOL)vertical;

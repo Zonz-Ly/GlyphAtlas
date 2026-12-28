@@ -147,9 +147,32 @@ static const CGFloat GASidebarInputSpacing = 9;
     return field;
 }
 
+- (void)setToolbarInputPlaceholder:(NSString *)placeholder {
+    _toolbarInputPlaceholder = [placeholder copy];
+    self.toolbarInputField.placeholderString = placeholder;
+}
+
+- (void)useInputInToolbar:(BOOL)toolbar windowWidth:(CGFloat)width {
+    if (toolbar) {
+        if (!_toolbarInputField) {
+            _toolbarInputField = [GAGlyphInputField toolbarInputWithDelegate:self.sidebarInputField.delegate];
+            _toolbarInputField.placeholderString = self.toolbarInputPlaceholder;
+        }
+        [_toolbarInputField limitWidthTo:width];
+    }
+    NSTextField *input = toolbar ? self.toolbarInputField : self.sidebarInputField;
+    if (input == _inputField) return;
+    // Both controls share one editor and undo history, one at a time.
+    _inputField.editable = NO;
+    _inputField.selectable = NO;
+    _inputField = input;
+    _inputField.editable = YES;
+}
+
 - (void)installTable:(NSTableView *)table inputDelegate:(id<NSSearchFieldDelegate>)delegate {
     self.sidebarInputField = [self newSidebarInputField];
     self.sidebarInputField.delegate = delegate;
+    _inputField = self.sidebarInputField;
     self.tableView = table;
     GAConfigureGlyphTable(table, self);
     self.scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];

@@ -5,10 +5,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_OPTIONS(NSUInteger, GATextDecorations) {
+    GATextDecorationUnderline = 1 << 0,
+    GATextDecorationStrikethrough = 1 << 1,
+    GATextDecorationOutline = 1 << 2,
+};
+
 /// Both previews use the same native TextKit 2 runs, including repaired .notdef glyphs.
 FOUNDATION_EXPORT void GAConfigureGlyphTextView(NSTextView *view);
 FOUNDATION_EXPORT NSMutableDictionary<NSAttributedStringKey, id> *GAPreviewTextStyle(
-    NSParagraphStyle *paragraph, BOOL underlined, BOOL struckThrough, BOOL outlined);
+    NSParagraphStyle *paragraph, GATextDecorations decorations);
 FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 
 /// Look up a line with a fragment-relative UTF-16 offset, excluding a trailing empty line.

@@ -631,11 +631,11 @@ NSArray<GAGlyphLayoutRun *> *GALayoutGlyphRuns(NSTextView *view, NSMutableAttrib
 }
 
 NSMutableDictionary<NSAttributedStringKey, id> *GAPreviewTextStyle(
-    NSParagraphStyle *paragraph, BOOL underlined, BOOL struckThrough, BOOL outlined) {
+    NSParagraphStyle *paragraph, GATextDecorations decorations) {
     NSMutableDictionary *style = [NSMutableDictionary dictionaryWithObject:paragraph forKey:NSParagraphStyleAttributeName];
-    if (underlined) style[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
-    if (struckThrough) style[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
-    if (outlined) style[NSStrokeWidthAttributeName] = @3;
+    if (decorations & GATextDecorationUnderline) style[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
+    if (decorations & GATextDecorationStrikethrough) style[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+    if (decorations & GATextDecorationOutline) style[NSStrokeWidthAttributeName] = @3;
     return style;
 }
 

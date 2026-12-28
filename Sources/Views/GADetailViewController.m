@@ -543,8 +543,8 @@
     return hit;
 }
 
-- (void)setTextAlignment:(NSTextAlignment)alignment {
-    self.multiView.textAlignment = alignment;
+- (void)setTextAlignment:(NSTextAlignment)alignment decorations:(GATextDecorations)decorations {
+    [self.multiView setTextAlignment:alignment decorations:decorations];
 }
 
 - (void)setWritingDirectionVertical:(BOOL)vertical {
@@ -557,9 +557,6 @@
     self.multiView.featureSettings = settings;
 }
 
-- (void)setUnderlined:(BOOL)enabled { self.multiView.underlined = enabled; }
-- (void)setStruckThrough:(BOOL)enabled { self.multiView.struckThrough = enabled; }
-- (void)setOutlined:(BOOL)enabled { self.multiView.outlined = enabled; }
 - (void)setBaseWritingDirection:(NSWritingDirection)direction { self.multiView.baseWritingDirection = direction; }
 - (void)setTypesettingLanguage:(NSString *)language { self.multiView.typesettingLanguage = language; }
 

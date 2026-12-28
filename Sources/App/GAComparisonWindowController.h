@@ -30,6 +30,8 @@ typedef struct {
 @property (nonatomic, copy) void (^addFonts)(NSArray<NSURL *> * _Nullable urls, GAComparisonInsertion * _Nullable insertion);
 @property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, readonly, nullable) GAFontCollection *savedCollection;
+/// Includes a pin from this collection, but not one carried over from another.
+@property (nonatomic, readonly) NSUInteger loadedMemberCount;
 @property (nonatomic, readonly) NSObject *viewSession;
 - (void)detachSavedCollection;
 - (void)refreshCollectionMembersAdopting:(BOOL)adopt;

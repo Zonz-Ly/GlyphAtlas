@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import "Font/GAFontEngine.h"
 #import "GAAppKit.h"
+#import "GAGlyphTextLayout.h"
 #import "GAPreviewColors.h"
 
 @class GAGlyphLayoutRun, GAMultiGlyphSource;
@@ -56,14 +57,11 @@ NS_ASSUME_NONNULL_BEGIN
                                              forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;
 - (nullable NSNumber *)neighborOfGridGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                                rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;
-- (void)setTextAlignment:(NSTextAlignment)alignment;
+- (void)setTextAlignment:(NSTextAlignment)alignment decorations:(GATextDecorations)decorations;
 - (void)setBaseWritingDirection:(NSWritingDirection)direction;
 - (void)setTypesettingLanguage:(NSString *)language;
 - (void)setWritingDirectionVertical:(BOOL)vertical;
 - (void)setFeatureSettings:(NSArray<NSDictionary *> *)settings;
-- (void)setUnderlined:(BOOL)enabled;
-- (void)setStruckThrough:(BOOL)enabled;
-- (void)setOutlined:(BOOL)enabled;
 @end
 
 NS_ASSUME_NONNULL_END

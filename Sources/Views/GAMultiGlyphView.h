@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "Font/GAFontEngine.h"
+#import "GAGlyphTextLayout.h"
 #import "GAPreviewColors.h"
 
 @class GAGlyphLayoutRun, GAMultiGlyphSource;
@@ -28,14 +29,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) CGFloat sideInsetFraction;
 /// Whether the definition page and its shadow are drawn. Default NO.
 @property (nonatomic) BOOL showsMetrics;
-@property (nonatomic) NSTextAlignment textAlignment;
+- (void)setTextAlignment:(NSTextAlignment)alignment decorations:(GATextDecorations)decorations;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguage;
 @property (nonatomic) BOOL vertical;
 @property(nonatomic, copy) NSArray<NSDictionary *> *featureSettings;
-@property(nonatomic) BOOL underlined;
-@property(nonatomic) BOOL struckThrough;
-@property(nonatomic) BOOL outlined;
 - (void)resetLayoutScale;
 /// Viewport including the area beneath the toolbar; drives wrapping and margins.
 @property (nonatomic, readonly) NSSize viewportSize;

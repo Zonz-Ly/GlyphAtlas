@@ -518,10 +518,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         _sidebarExpandedWidth = GAClampedSidebarWidth([settings[@"sidebarWidth"] doubleValue]);
         [self configureInterfaceWithWindow:window sidebarHidden:hidden];
         [self.detailViewController applyOpeningSettings:settings];
-        [self.detailViewController setUnderlined:self.underlined];
-        [self.detailViewController setStruckThrough:self.struckThrough];
-        [self.detailViewController setOutlined:self.outlined];
-        [self.detailViewController setTextAlignment:self.textAlignment];
+        [self textStyleDidChange];
         [self.detailViewController setWritingDirectionVertical:_verticalWriting];
         [self.detailViewController setBaseWritingDirection:_baseWritingDirection];
         [self.detailViewController setTypesettingLanguage:
@@ -541,7 +538,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [window setFrame:windowFrame display:NO];
         GALayoutOpeningSidebar(self.splitViewController, self.sidebarExpandedWidth);
         if (hidden) {
-            self.sidebarViewController.toolbarInputField.placeholderString = fontName;
+            self.sidebarViewController.toolbarInputPlaceholder = fontName;
             [self updateToolbarClearance];
             [self.detailViewController setUsesToolbarSafeArea:YES];
         }
@@ -2116,19 +2113,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [NSUserDefaults.standardUserDefaults removeObjectForKey:GAOpeningSettingsKey];
 }
 
-- (void)setUnderlined:(BOOL)enabled {
-    super.underlined = enabled;
-    [self.detailViewController setUnderlined:enabled];
-}
-
-- (void)setStruckThrough:(BOOL)enabled {
-    super.struckThrough = enabled;
-    [self.detailViewController setStruckThrough:enabled];
-}
-
-- (void)setOutlined:(BOOL)enabled {
-    super.outlined = enabled;
-    [self.detailViewController setOutlined:enabled];
+- (void)textStyleDidChange {
+    [self.detailViewController setTextAlignment:self.textAlignment decorations:self.textDecorations];
 }
 
 - (void)setBaseWritingDirection:(NSWritingDirection)direction {
@@ -2179,7 +2165,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)setTextAlignment:(NSTextAlignment)alignment {
     [self closeGlyphPopover];
     super.textAlignment = alignment;
-    [self.detailViewController setTextAlignment:alignment];
 }
 
 - (void)setVerticalWriting:(BOOL)vertical {
@@ -2706,12 +2691,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)updateToolbarForHiddenSidebar:(BOOL)hidden {
     NSWindow *window = self.window;
     NSToolbar *toolbar = window.toolbar;
-    [self.sidebarViewController useInputInToolbar:hidden];
-    if (hidden) {
-        [self.sidebarViewController.toolbarInputField limitWidthTo:NSWidth(window.frame)];
-        if (self.fontDocument)
-            self.sidebarViewController.toolbarInputField.placeholderString = self.titleFontNameField.stringValue;
-    }
+    [self.sidebarViewController useInputInToolbar:hidden windowWidth:NSWidth(window.frame)];
     if (toolbar) {
         [self invalidateBackToolbarItem];
         GAReplaceToolbarItems(toolbar, [self toolbarDefaultItemIdentifiers:toolbar]);
@@ -2990,7 +2970,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (!preserve && self.onFontLoaded) self.onFontLoaded(document.fontURL);
     self.window.title = displayName;
     self.window.subtitle = document.fontURL.lastPathComponent ?: @"";
-    self.sidebarViewController.toolbarInputField.placeholderString = displayName;
+    self.sidebarViewController.toolbarInputPlaceholder = displayName;
     if (![self.titleFontNameField.stringValue isEqualToString:displayName]) {
         self.titleFontNameField.stringValue = displayName;
         [self.titleFontNameField invalidateIntrinsicContentSize];

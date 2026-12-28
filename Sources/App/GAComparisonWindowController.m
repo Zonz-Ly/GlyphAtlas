@@ -8,7 +8,6 @@
 #import "Views/GABoundingBoxView.h"
 #import "Views/GAGlyphInteraction.h"
 #import "Views/GAGlyphList.h"
-#import "Views/GAGlyphTextLayout.h"
 #import "Views/GAScrollSupport.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -95,8 +94,6 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 @property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
 @property (nonatomic, strong) GAComparisonToolbarLine *toolbarLine;
 @property (nonatomic, strong) NSLayoutConstraint *scrollAtTop, *scrollBelowToolbar;
-@property (nonatomic, strong) NSTextField *input;
-@property (nonatomic, strong) GAGlyphInputField *toolbarInput;
 @property (nonatomic, strong) NSSplitViewController *split;
 @property (nonatomic, strong) GAComparisonSidebar *sidebar;
 @property (nonatomic) CGFloat sidebarWidth;
@@ -244,24 +241,21 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     _split.splitViewItems.lastObject.minimumThickness = GAMinimumPreviewDimension;
     window.contentViewController = _split;
     [window setFrame:frame display:NO];
-    _toolbarInput = [GAGlyphInputField toolbarInputWithDelegate:self];
-    _input = hidden ? _toolbarInput : _sidebar.sidebarInputField;
-    [_toolbarInput limitWidthTo:NSWidth(window.frame)];
+    [_sidebar useInputInToolbar:hidden windowWidth:NSWidth(window.frame)];
+    NSTextField *input = _sidebar.inputField;
     _inputEditor = [[GAComparisonInputEditor alloc] initWithTextKit2];
     _history = [GAComparisonHistory new];
     window.delegate = self;
     _inputEditor.inputUndoManager = _history;
-    _input.attributedStringValue = GAFieldTextFromModelText([[NSAttributedString alloc] initWithString:_inputText],
-        _input.font, NSColor.controlTextColor);
-    _inputEditor.textStorage.attributedString = _input.attributedStringValue;
+    input.attributedStringValue = GAFieldTextFromModelText([[NSAttributedString alloc] initWithString:_inputText],
+        input.font, NSColor.controlTextColor);
+    _inputEditor.textStorage.attributedString = input.attributedStringValue;
     for (NSNotificationName name in @[NSUndoManagerDidUndoChangeNotification, NSUndoManagerDidRedoChangeNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(undoDidChange:)
             name:name object:window.undoManager];
     window.toolbar = GAInputToolbar(NSUUID.UUID.UUIDString, self);
     if (@available(macOS 26.0, *)) [_sidebar enableScrollEdgeEffectForSplitViewItem:sidebarItem];
     GAUpdateSidebarInsets(_split, hidden);
-    _sidebar.sidebarInputField.editable = !hidden;
-    _sidebar.sidebarInputField.selectable = !hidden;
     GALayoutOpeningSidebar(_split, width);
 
     _scroll = [[GAGlyphPreviewScrollView alloc] initWithFrame:window.contentView.bounds];
@@ -340,7 +334,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     else [self openSamples:[GAComparisonSample samplesForChoices:choices] savedCollection:collection restorePin:YES];
     _fitBeforeShowing = NO;
     [self updateToolbarAppearance];
-    window.initialFirstResponder = _input;
+    window.initialFirstResponder = input;
     if (!previous) [window center];
     GAPlaceFontWindow(window, display, previous, NSMaxYEdge);
     return self;
@@ -384,7 +378,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     if (self.sidebarTransition || self.dragSources) return;
     NSWindow *window = self.window;
     BOOL hidden = !self.sidebarHidden;
-    BOOL editing = self.input.currentEditor != nil;
+    BOOL editing = self.sidebar.inputField.currentEditor != nil;
     NSRange range = editing ? self.inputEditor.selectedRange : NSMakeRange(NSNotFound, 0);
     NSView *oldList = self.activeList;
     BOOL leavingList = window.firstResponder == oldList ||
@@ -398,18 +392,14 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     }
     self.sidebarTransition = YES;
     _sidebarHidden = hidden;
-    self.input.editable = NO;
-    self.input.selectable = NO;
-    self.input = hidden ? self.toolbarInput : self.sidebar.sidebarInputField;
-    self.input.editable = YES;
-    self.input.selectable = YES;
-    self.input.attributedStringValue = self.inputEditor.textStorage;
+    [self.sidebar useInputInToolbar:hidden windowWidth:NSWidth(window.frame)];
+    [self syncDetachedInput];
     window.toolbarStyle = GAInputToolbarStyle(hidden);
     GAUpdateSidebarInsets(self.split, hidden);
     if (!hidden) [self.sidebar setSidebarContentTopPinned:NO];
     NSToolbar *toolbar = window.toolbar;
     GAReplaceToolbarItems(toolbar, [self toolbarDefaultItemIdentifiers:toolbar]);
-    window.initialFirstResponder = self.input;
+    window.initialFirstResponder = self.sidebar.inputField;
 
     GAPreserveScrollPosition(self.scroll, ^{
         [self updateToolbarClearance];
@@ -443,7 +433,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         }
         // A click or keyboard command during the transition owns the new focus and selection.
         if (window.firstResponder != window && window.firstResponder != oldList) return;
-        if (editing && [window makeFirstResponder:self.input]) {
+        if (editing && [window makeFirstResponder:self.sidebar.inputField]) {
             self.inputEditor.selectedRange = GAClampedInputSelection(range, self.inputEditor.string.length);
         } else if (!hidden || leavingList || window.firstResponder == oldList) [self focusList];
     };
@@ -510,7 +500,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
         add.toolTip = item.label;
         item.view = add;
     } else if ([identifier isEqual:GAComparisonInput]) {
-        GAConfigureInputItem(item, self.toolbarInput);
+        GAConfigureInputItem(item, self.sidebar.toolbarInputField);
     } else return nil;
     return item;
 }
@@ -539,7 +529,8 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (void)addURLs:(NSArray<NSURL *> *)urls { if (self.addFonts) self.addFonts(urls, urls ? self.dropInsertion : nil); }
 
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
-- (BOOL)canCopyFonts { return self.samples.count > 0 && !self.hasPendingLoads; }
+- (NSUInteger)loadedMemberCount { return self.samples.count; }
+- (BOOL)canCopyFonts { return self.loadedMemberCount > 0 && !self.hasPendingLoads; }
 
 - (void)copyFontsToPasteboard {
     if (!self.canCopyFonts) return;
@@ -586,7 +577,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
     [self attachCollection:collection rows:samples];
     // A family or folder is only a suggested name, never a save destination.
     NSString *title = self.collection.name ?: self.sourceName;
-    self.toolbarInput.placeholderString = title ?: GAInputPlaceholder();
+    self.sidebar.toolbarInputPlaceholder = title ?: GAInputPlaceholder();
     if (!title) title = self.duplicateTitle;
     if (!title && samples.count) {
         title = [NSString localizedStringWithFormat:
@@ -610,7 +601,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (void)detachSavedCollection {
     // Preserve the title and rows as this window starts a private collection history.
     [self attachCollection:nil rows:self.samples];
-    self.toolbarInput.placeholderString = GAInputPlaceholder();
+    self.sidebar.toolbarInputPlaceholder = GAInputPlaceholder();
     [self syncSidebarSelection];
 }
 
@@ -1427,7 +1418,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 #pragma mark - Input
 
 - (NSText *)windowWillReturnFieldEditor:(NSWindow *)sender toObject:(id)client {
-    return client == self.input ? self.inputEditor : nil;
+    return client == self.sidebar.inputField ? self.inputEditor : nil;
 }
 
 - (BOOL)canUseSavedText { return YES; }
@@ -1435,7 +1426,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 - (GAGlyphInputEditor *)focusInputEditorForAppend:(BOOL)append {
     if (!GAEndInputEditingOutsideWindow(self.window)) return nil;
     if (!self.window.isKeyWindow) [self.window makeKeyAndOrderFront:nil];
-    if (![self.inputEditor focusField:self.input appending:append]) return nil;
+    if (![self.inputEditor focusField:self.sidebar.inputField appending:append]) return nil;
     [self prepareInputEditor];
     return self.inputEditor;
 }
@@ -1526,15 +1517,20 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)prepareInputEditor {
-    GAPrepareInputEditor(self.inputEditor, self.input.font, NSColor.controlTextColor);
+    GAPrepareInputEditor(self.inputEditor, self.sidebar.inputField.font, NSColor.controlTextColor);
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)notification {
     [self prepareInputEditor];
 }
 
+- (void)syncDetachedInput {
+    NSTextField *input = self.sidebar.inputField;
+    if (!input.currentEditor) input.attributedStringValue = self.inputEditor.textStorage;
+}
+
 - (void)undoDidChange:(NSNotification *)notification {
-    if (!self.input.currentEditor) self.input.attributedStringValue = self.inputEditor.textStorage;
+    [self syncDetachedInput];
     [self updateInputText];
     [self applyReadyLoads];
 }
@@ -1609,7 +1605,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
-    [self.toolbarInput limitWidthTo:NSWidth(self.window.frame)];
+    [self.sidebar.toolbarInputField limitWidthTo:NSWidth(self.window.frame)];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 - (void)zoomIn { [self resizeToDepth:self.depth * GAGlyphZoomStep]; }
@@ -1649,7 +1645,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 - (BOOL)updateTextStyle {
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
     paragraph.alignment = self.textAlignment;
-    NSDictionary *style = GAPreviewTextStyle(paragraph, self.underlined, self.struckThrough, self.outlined);
+    NSDictionary *style = GAPreviewTextStyle(paragraph, self.textDecorations);
     if ([style isEqualToDictionary:self.sampleStyle]) return NO;
     self.sampleStyle = style;
 
@@ -1657,42 +1653,18 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
     // Justification can wrap differently. Legacy .notdef attachments also measure the stroke.
     NSMutableParagraphStyle *fitParagraph = [NSMutableParagraphStyle new];
     fitParagraph.alignment = self.textAlignment == NSTextAlignmentJustified ? NSTextAlignmentJustified : NSTextAlignmentLeft;
-    BOOL measureStroke = NO;
-    if (!@available(macOS 15.0, *)) measureStroke = self.outlined;
-    NSDictionary *fitStyle = GAPreviewTextStyle(fitParagraph, NO, NO, measureStroke);
+    GATextDecorations fitDecorations = 0;
+    if (!@available(macOS 15.0, *)) fitDecorations = self.textDecorations & GATextDecorationOutline;
+    NSDictionary *fitStyle = GAPreviewTextStyle(fitParagraph, fitDecorations);
     if ([fitStyle isEqualToDictionary:self.measure.sampleStyle]) return NO;
     self.measure.sampleStyle = fitStyle;
     self.switchFit.measurement = nil;
     return YES;
 }
 
-- (void)refreshTextStyle {
+- (void)textStyleDidChange {
     if ([self updateTextStyle]) [self fitText];
     else [self updateVisibleItemsRefreshingText:YES];
-}
-
-- (void)setTextAlignment:(NSTextAlignment)alignment {
-    if (self.textAlignment == alignment) return;
-    super.textAlignment = alignment;
-    [self refreshTextStyle];
-}
-
-- (void)setUnderlined:(BOOL)enabled {
-    if (self.underlined == enabled) return;
-    super.underlined = enabled;
-    [self refreshTextStyle];
-}
-
-- (void)setStruckThrough:(BOOL)enabled {
-    if (self.struckThrough == enabled) return;
-    super.struckThrough = enabled;
-    [self refreshTextStyle];
-}
-
-- (void)setOutlined:(BOOL)enabled {
-    if (self.outlined == enabled) return;
-    super.outlined = enabled;
-    [self refreshTextStyle];
 }
 
 - (void)applySavedPreview:(NSDictionary *)preview pin:(GAComparisonSample *)pin {
@@ -1721,7 +1693,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
         self.inputText = text;
         [self prepareInputEditor];
         [self.inputEditor insertTextAsSeparateEdit:text append:NO];
-        if (!self.input.currentEditor) self.input.attributedStringValue = self.inputEditor.textStorage;
+        [self syncDetachedInput];
     }
 
     NSUInteger selected = self.selectedSample;

@@ -22,10 +22,15 @@ FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _
 
 /// Shared sidebar chrome. Subclasses supply the table contents and input delegate.
 @interface GAInputSidebarController : NSViewController <NSTableViewDataSource, NSTableViewDelegate>
+@property (nonatomic, readonly) NSTextField *inputField;
 @property (nonatomic, readonly) GASearchField *sidebarInputField;
+/// Created on first use. The placeholder can change before the toolbar exists.
+@property (nonatomic, readonly, nullable) GAGlyphInputField *toolbarInputField;
+@property (nonatomic, copy, nullable) NSString *toolbarInputPlaceholder;
 @property (nonatomic, readonly) NSTableView *tableView;
 @property (nonatomic, readonly) NSScrollView *scrollView;
 - (void)installTable:(NSTableView *)table inputDelegate:(id<NSSearchFieldDelegate>)delegate;
+- (void)useInputInToolbar:(BOOL)toolbar windowWidth:(CGFloat)width;
 - (void)prepareInputLayout;
 - (void)setSidebarContentTopPinned:(BOOL)pinned;
 - (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));

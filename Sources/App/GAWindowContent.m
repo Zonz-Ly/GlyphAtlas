@@ -39,17 +39,38 @@ BOOL GAPreviewVertical(NSDictionary *settings, NSDictionary *defaults) {
     return [(settings[@"vertical"] ?: defaults[@"vertical"]) boolValue];
 }
 
+- (void)setTextAlignment:(NSTextAlignment)alignment {
+    if (_textAlignment == alignment) return;
+    _textAlignment = alignment;
+    [self textStyleDidChange];
+}
+
+- (void)setTextDecorations:(GATextDecorations)decorations {
+    if (_textDecorations == decorations) return;
+    _textDecorations = decorations;
+    [self textStyleDidChange];
+}
+
+- (void)textStyleDidChange {
+    // Subclasses decide whether the change affects text measurement.
+}
+
 - (void)loadTextStyle:(NSDictionary *)settings defaults:(NSDictionary *)defaults {
     _textAlignment = [(settings[@"alignment"] ?: defaults[@"alignment"]) integerValue];
-    _underlined = [(settings[@"underlined"] ?: defaults[@"underlined"]) boolValue];
-    _struckThrough = [(settings[@"struckThrough"] ?: defaults[@"struckThrough"]) boolValue];
-    _outlined = [(settings[@"outlined"] ?: defaults[@"outlined"]) boolValue];
+    _textDecorations = 0;
+    if ([(settings[@"underlined"] ?: defaults[@"underlined"]) boolValue])
+        _textDecorations |= GATextDecorationUnderline;
+    if ([(settings[@"struckThrough"] ?: defaults[@"struckThrough"]) boolValue])
+        _textDecorations |= GATextDecorationStrikethrough;
+    if ([(settings[@"outlined"] ?: defaults[@"outlined"]) boolValue])
+        _textDecorations |= GATextDecorationOutline;
 }
 
 - (NSMutableDictionary *)textSettingsForVertical:(BOOL)vertical {
     return [@{@"vertical":@(vertical), @"alignment":@(self.textAlignment),
-              @"underlined":@(self.underlined), @"struckThrough":@(self.struckThrough),
-              @"outlined":@(self.outlined)} mutableCopy];
+              @"underlined":(self.textDecorations & GATextDecorationUnderline) ? @YES : @NO,
+              @"struckThrough":(self.textDecorations & GATextDecorationStrikethrough) ? @YES : @NO,
+              @"outlined":(self.textDecorations & GATextDecorationOutline) ? @YES : @NO} mutableCopy];
 }
 
 @end

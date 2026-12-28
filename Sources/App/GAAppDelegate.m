@@ -123,10 +123,10 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 }
 
 @interface GASavedItemsMenu : NSMenu
-@property(nonatomic, weak) id<GASavedTextTarget> textTarget;
-@property(nonatomic, weak) NSWindowController<GAPreviewColorTarget> *controller;
+@property(nonatomic, weak) GAContentWindowController *controller;
 @property(nonatomic, readonly) BOOL paletteMenu;
 @property(nonatomic, readonly) BOOL deleting;
+@property(nonatomic, readonly) BOOL canApply;
 - (instancetype)initWithTitle:(NSString *)title paletteMenu:(BOOL)paletteMenu deleting:(BOOL)deleting;
 - (NSString *)defaultsKey;
 - (NSMenuItem *)addSavedItemWithTitle:(NSString *)title value:(id)value target:(id)target;
@@ -148,12 +148,16 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
     return self.paletteMenu ? GASavedPalettesKey : GASavedTextsKey;
 }
 
+- (BOOL)canApply {
+    return self.paletteMenu ? self.controller.hasFonts : self.controller.canUseSavedText;
+}
+
 - (NSMenuItem *)addSavedItemWithTitle:(NSString *)title value:(id)value target:(id)target {
     SEL action = self.deleting ? @selector(deleteSavedItem:)
         : (self.paletteMenu ? @selector(applyPalette:) : @selector(useSavedText:));
     NSMenuItem *item = GAAddMenuItem(self, title, action, @"", target);
     item.representedObject = value;
-    item.enabled = self.deleting || (self.paletteMenu ? self.controller.hasFonts : self.textTarget.canUseSavedText);
+    item.enabled = self.deleting || self.canApply;
     return item;
 }
 @end
@@ -234,9 +238,6 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"decreaseLineHeight:": @"arrow.up.and.down.text.horizontal",
                 @"resetZoom:": @"1.magnifyingglass",
                 @"toggleWritingDirection:": @"arrow.left.and.right.text.vertical",
-                @"togglePreviewUnderline:": @"underline",
-                @"togglePreviewStrikethrough:": @"strikethrough",
-                @"togglePreviewOutline:": @"circle.circle",
                 @"saveOpeningSettings:": @"square.and.arrow.down",
                 @"restoreOpeningSettings:": @"arrow.counterclockwise",
             };
@@ -253,6 +254,12 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                     case GAPreviewColorGlyph: symbol = @"character"; break;
                     case GAPreviewColorBoundingBox: symbol = @"square.dashed"; break;
                     case GAPreviewColorBackground: symbol = @"rectangle.fill"; break;
+                }
+            } else if (item.action == @selector(togglePreviewDecoration:)) {
+                switch (item.tag) {
+                    case GATextDecorationUnderline: symbol = @"underline"; break;
+                    case GATextDecorationStrikethrough: symbol = @"strikethrough"; break;
+                    case GATextDecorationOutline: symbol = @"circle.circle"; break;
                 }
             } else if (item.action == @selector(setBaseWritingDirection:)) {
                 symbol = item.tag == NSWritingDirectionLeftToRight ? @"arrow.right"
@@ -385,7 +392,8 @@ static NSString *GAComparisonSourceName(NSURL *source, NSArray<GAFontChoice *> *
     return family.length ? family : source.lastPathComponent;
 }
 
-static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollection *collection, BOOL reuseWindow) {
+static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollection *collection,
+                                 BOOL reuseWindow, NSUInteger loadedMemberCount) {
     if (batch.failure == GAFontBatchSingleFileFailure) return GAFontOpenAlert(source);
     NSAlert *alert = [NSAlert new];
     if (batch.failure == GAFontBatchEmptyFolder) {
@@ -393,9 +401,12 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         if (source) alert.informativeText = source.lastPathComponent;
     } else if (batch.choices.count) {
         alert.messageText = NSLocalizedString(@"Cannot Open Some Fonts", @"Partial font load");
-        if (collection) alert.informativeText = [NSString localizedStringWithFormat:
-            NSLocalizedString(@"Loaded %lu of %lu items.", @"Loaded and saved collection counts"),
-            (unsigned long)batch.choices.count, (unsigned long)batch.referenceCount];
+        // A live collection can retain cached faces or change while the batch is reading.
+        if (collection && loadedMemberCount == batch.choices.count) {
+            alert.informativeText = [NSString localizedStringWithFormat:
+                NSLocalizedString(@"Loaded %lu of %lu items.", @"Loaded and saved collection counts"),
+                (unsigned long)batch.choices.count, (unsigned long)batch.referenceCount];
+        }
     } else if (collection) {
         alert.messageText = NSLocalizedString(@"Cannot Open Collection", @"No saved font could be loaded");
         NSString *name = collection.name;
@@ -459,7 +470,8 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
             }
         }
         if (batch.failure == GAFontBatchNoFailure || emptyFolder) return;
-        NSAlert *alert = GAFontBatchAlert(batch, urls.count == 1 ? urls.firstObject : nil, collection, reuseWindow);
+        NSAlert *alert = GAFontBatchAlert(batch, urls.count == 1 ? urls.firstObject : nil, collection,
+                                          reuseWindow, destination.loadedMemberCount);
         if (destination.window) [alert beginSheetModalForWindow:destination.window completionHandler:nil];
         else [alert runModal];
     };
@@ -1182,7 +1194,8 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
                                                action:nil keyEquivalent:@""];
     GASavedItemsMenu *menu = [[GASavedItemsMenu alloc] initWithTitle:item.title paletteMenu:NO deleting:NO];
     menu.delegate = self;
-    menu.textTarget = window ? (id<GASavedTextTarget>)window.windowController : self.activeMainWindowController;
+    // The main menu binds when opened. A context menu always belongs to its editor.
+    menu.controller = GAContentController(window);
     [self rebuildSavedTextMenu:menu];
     item.submenu = menu;
     GAApplyMenuItemImage(item);
@@ -1225,8 +1238,8 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 - (void)rebuildSavedTextMenu:(GASavedItemsMenu *)menu {
     [menu removeAllItems];
     NSArray<NSString *> *texts = [self.preferences arrayForKey:GASavedTextsKey];
-    NSString *current = menu.textTarget.inputText;
-    BOOL canSave = GACanSaveText(menu.textTarget, current, texts);
+    NSString *current = menu.controller.inputText;
+    BOOL canSave = GACanSaveText(menu.controller, current, texts);
     NSMenuItem *command;
     if (menu.deleting ? texts.count > 0 : canSave) {
         NSString *title = menu.deleting
@@ -1255,7 +1268,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 }
 
 - (void)saveCurrentText:(NSMenuItem *)sender {
-    id<GASavedTextTarget> target = ((GASavedItemsMenu *)sender.menu).textTarget;
+    id<GASavedTextTarget> target = ((GASavedItemsMenu *)sender.menu).controller;
     NSString *text = target.inputText;
     NSArray *saved = [self.preferences arrayForKey:GASavedTextsKey];
     if (!GACanSaveText(target, text, saved)) return;
@@ -1267,7 +1280,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 
 - (void)useSavedText:(NSMenuItem *)sender {
     BOOL append = GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift);
-    [((GASavedItemsMenu *)sender.menu).textTarget applyInputText:sender.representedObject append:append];
+    [((GASavedItemsMenu *)sender.menu).controller applyInputText:sender.representedObject append:append];
 }
 
 - (void)deleteSavedItem:(NSMenuItem *)sender {
@@ -1292,7 +1305,6 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
                                                             paletteMenu:applyMenu.paletteMenu deleting:YES];
     deleteMenu.delegate = self;
     deleteMenu.controller = applyMenu.controller;
-    deleteMenu.textTarget = applyMenu.textTarget;
     [self rebuildSavedItemsMenu:deleteMenu];
     NSMenuItem *alternate = GAAddSubmenu(root, deleteMenu);
     alternate.alternate = YES;
@@ -1320,13 +1332,8 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     NSMenuItem *alternate = isEditMenu ? self.deleteSavedTextItem : self.deletePalettesItem;
     GASavedItemsMenu *items = (GASavedItemsMenu *)apply.submenu;
     GASavedItemsMenu *deleting = (GASavedItemsMenu *)alternate.submenu;
-    if (isEditMenu) {
-        items.textTarget = deleting.textTarget = controller;
-        apply.enabled = controller.canUseSavedText;
-    } else {
-        items.controller = deleting.controller = controller;
-        apply.enabled = controller.hasFonts;
-    }
+    items.controller = deleting.controller = controller;
+    apply.enabled = items.canApply;
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
@@ -1588,7 +1595,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     [menu removeAllItems];
     NSArray *saved = [self.preferences arrayForKey:GASavedPalettesKey];
     GAPreviewColors *current = menu.controller.previewColors;
-    BOOL hasFont = menu.controller.hasFonts;
+    BOOL hasFont = menu.canApply;
     NSAppearance *appearance = menu.controller.window.effectiveAppearance ?: NSApp.effectiveAppearance;
     if (menu.deleting) {
         menu.showsStateColumn = NO;
@@ -1800,11 +1807,11 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
             initWithTitle:NSLocalizedString(@"Text Decorations", @"Preview text decoration submenu")];
         GAAddSubmenu(menu, decorationMenu).identifier = @"TextDecorations";
         GAAddMenuItem(decorationMenu, NSLocalizedString(@"Underline", @"Text decoration"),
-            @selector(togglePreviewUnderline:), @"u", self);
+            @selector(togglePreviewDecoration:), @"u", self).tag = GATextDecorationUnderline;
         GAAddMenuItem(decorationMenu, NSLocalizedString(@"Strikethrough", @"Text decoration"),
-            @selector(togglePreviewStrikethrough:), @"l", self);
+            @selector(togglePreviewDecoration:), @"l", self).tag = GATextDecorationStrikethrough;
         GAAddMenuItem(decorationMenu, NSLocalizedString(@"Outline", @"Outline text to inspect glyph contours"),
-            @selector(togglePreviewOutline:), @"y", self);
+            @selector(togglePreviewDecoration:), @"y", self).tag = GATextDecorationOutline;
         [menu addItem:NSMenuItem.separatorItem];
         [self addGlyphFeatureFilterToMenu:menu];
     }
@@ -2105,19 +2112,9 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     [self.openingSettingsClass restoreOpeningSettings];
 }
 
-- (void)togglePreviewUnderline:(NSMenuItem *)sender {
+- (void)togglePreviewDecoration:(NSMenuItem *)sender {
     GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
-    [controller setUnderlined:!controller.underlined];
-}
-
-- (void)togglePreviewStrikethrough:(NSMenuItem *)sender {
-    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
-    [controller setStruckThrough:!controller.struckThrough];
-}
-
-- (void)togglePreviewOutline:(NSMenuItem *)sender {
-    GAContentWindowController *controller = [self contentForViewMenu:sender.menu];
-    [controller setOutlined:!controller.outlined];
+    controller.textDecorations ^= sender.tag;
 }
 
 - (void)setBaseWritingDirection:(NSMenuItem *)sender {
@@ -2228,10 +2225,8 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
             item.image = GATextAlignmentMenuItemImage(item, item.tag);
         return previewLayout;
     }
-    if (action == @selector(togglePreviewUnderline:) || action == @selector(togglePreviewStrikethrough:) ||
-        action == @selector(togglePreviewOutline:)) {
-        item.state = GACheckmark(action == @selector(togglePreviewUnderline:) ? owner.underlined
-            : action == @selector(togglePreviewStrikethrough:) ? owner.struckThrough : owner.outlined);
+    if (action == @selector(togglePreviewDecoration:)) {
+        item.state = GACheckmark((owner.textDecorations & item.tag) != 0);
         return previewLayout;
     }
     if (action == @selector(zoomIn:) || action == @selector(zoomOut:)) {

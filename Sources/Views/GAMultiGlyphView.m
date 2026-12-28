@@ -2,7 +2,6 @@
 #import "GAAppKit.h"
 #import "GAInput.h"
 #import "GAGlyphInteraction.h"
-#import "GAGlyphTextLayout.h"
 #import "GAScrollSupport.h"
 #import "GABoundingBoxView.h"
 #import "Font/GAFontFeatures.h"
@@ -237,6 +236,8 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 
 @implementation GAMultiGlyphView {
     NSRect _pageViewport;
+    NSTextAlignment _textAlignment;
+    GATextDecorations _textDecorations;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -337,21 +338,10 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     [self setNeedsDisplay:YES];
 }
 
-- (void)setUnderlined:(BOOL)enabled {
-    if (_underlined == enabled) return;
-    _underlined = enabled;
-    [self rebuildLayout];
-}
-
-- (void)setStruckThrough:(BOOL)enabled {
-    if (_struckThrough == enabled) return;
-    _struckThrough = enabled;
-    [self rebuildLayout];
-}
-
-- (void)setOutlined:(BOOL)enabled {
-    if (_outlined == enabled) return;
-    _outlined = enabled;
+- (void)setTextAlignment:(NSTextAlignment)alignment decorations:(GATextDecorations)decorations {
+    if (_textAlignment == alignment && _textDecorations == decorations) return;
+    _textAlignment = alignment;
+    _textDecorations = decorations;
     [self rebuildLayout];
 }
 
@@ -392,14 +382,6 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
         self.hasNaturalFirstBaseline = NO;
         [self rebuildLayout];
     });
-}
-
-- (void)setTextAlignment:(NSTextAlignment)textAlignment {
-    if (_textAlignment == textAlignment) {
-        return;
-    }
-    _textAlignment = textAlignment;
-    [self rebuildLayout];
 }
 
 - (void)setLineHeightMultiple:(CGFloat)multiple {
@@ -628,12 +610,12 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 - (NSMutableAttributedString *)displayAttributedStringForFont:(NSFont *)font
                                                 sourceIndices:(NSMutableArray<NSNumber *> *)sourceIndices {
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
-    paragraph.alignment = self.textAlignment;
+    paragraph.alignment = _textAlignment;
     paragraph.baseWritingDirection = self.baseWritingDirection;
     paragraph.lineHeightMultiple = self.lineHeightMultiple;
     self.displayForegroundColor =
         GAResolvedColor([self.previewColors colorForRole:GAPreviewColorGlyph], self.effectiveAppearance);
-    NSMutableDictionary *attributes = GAPreviewTextStyle(paragraph, self.underlined, self.struckThrough, self.outlined);
+    NSMutableDictionary *attributes = GAPreviewTextStyle(paragraph, _textDecorations);
     attributes[NSFontAttributeName] = font;
     attributes[NSForegroundColorAttributeName] = self.displayForegroundColor;
     if (self.typesettingLanguage.length)

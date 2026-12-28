@@ -63,9 +63,6 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
                                        NSTableViewDataSource,
                                        NSTableViewDelegate, GAGlyphGalleryDataSource,
                                        NSCollectionViewDelegate, GAGlyphListActions>
-// Input fields and layout
-@property (nonatomic, strong) NSTextField *inputField;
-@property (nonatomic, strong, nullable) GAGlyphInputField *toolbarInputField;
 // List and gallery presentation
 @property (nonatomic, strong) NSScrollView *glyphGalleryView;
 @property (nonatomic) BOOL synchronizingGallerySelection;
@@ -129,23 +126,15 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     [self installTable:tableView inputDelegate:self];
     tableView.doubleAction = @selector(tableDoubleClicked:);
     self.scrollView.accessibilityLabel = NSLocalizedString(@"Text and alternate glyph list", @"Text and alternate glyph list");
-    self.inputField = self.sidebarInputField;
     self.inputEditor = [[GAGlyphInputEditor alloc] initWithTextKit2];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(recordFieldEdit:)
         name:NSTextStorageWillProcessEditingNotification object:self.inputEditor.textStorage];
 }
 
-- (void)useInputInToolbar:(BOOL)toolbar {
-    if (toolbar && !self.toolbarInputField)
-        self.toolbarInputField = [GAGlyphInputField toolbarInputWithDelegate:self];
-    NSTextField *input = toolbar ? self.toolbarInputField : self.sidebarInputField;
-    if (input == self.inputField) return;
-    // Both controls use the same editor and undo history, one at a time.
-    self.inputField.editable = NO;
-    self.inputField.selectable = NO;
-    self.inputField = input;
-    input.editable = YES;
-    [self syncDetachedInput];
+- (void)useInputInToolbar:(BOOL)toolbar windowWidth:(CGFloat)width {
+    NSTextField *previous = self.inputField;
+    [super useInputInToolbar:toolbar windowWidth:width];
+    if (self.inputField != previous) [self syncDetachedInput];
 }
 
 - (NSFont *)inputFont {
