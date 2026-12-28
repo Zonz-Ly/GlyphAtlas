@@ -1,5 +1,4 @@
 #import "GAAppDelegate.h"
-#import "GAComparisonPasteboard.h"
 #import "GAComparisonWindowController.h"
 #import "GAFontBookCopy.h"
 #import "GAFontBookCollections.h"
@@ -555,11 +554,13 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self.windowControllers addObject:controller];
     __weak typeof(self) weakSelf = self;
     __weak GAMainWindowController *weakController = controller;
-    controller.onFontDropRequest = ^(NSArray<NSURL *> *urls) {
-        [weakSelf readURLs:urls savedCollection:nil addingTo:nil at:nil from:weakController];
+    GAFontDropWindow *window = (GAFontDropWindow *)controller.window;
+    window.onFontDrop = ^(NSArray<NSURL *> *urls) {
+        GAMainWindowController *source = weakController;
+        if (source) [weakSelf readURLs:urls savedCollection:nil addingTo:nil at:nil from:source];
     };
 
-    GAPlaceFontWindow(controller.window, screen, previous, NSMinYEdge);
+    GAPlaceFontWindow(window, screen, previous, NSMinYEdge);
     [self presentWindowOf:controller];
 }
 
@@ -871,10 +872,7 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
 }
 
 - (void)copyFontsForComparison:(id)sender {
-    GAContentWindowController *owner = self.activeContentController;
-    GAComparisonWindowController *comparison = GAComparisonController(owner);
-    if (comparison) [comparison copyFontsToPasteboard];
-    else GACopyComparisonChoice([GAFontController(owner) fontChoiceForComparison]);
+    [self.activeContentController copyFontsToPasteboard];
 }
 
 - (GAComparisonWindowController *)comparisonForItem:(id)sender {
@@ -1956,15 +1954,13 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     return nil;
 }
 
-- (NSWindowController *)fontCopyWindowController {
-    NSWindowController *owner = self.activeContentController;
+- (GAContentWindowController *)fontCopyWindowController {
+    GAContentWindowController *owner = self.activeContentController;
     // Keep the original font window as the owner of a nested font prompt.
-    for (NSWindow *window = NSApp.keyWindow; !owner && window; window = window.sheetParent) {
-        if ([window.windowController isKindOfClass:GAMainWindowController.class])
-            owner = window.windowController;
-    }
+    for (NSWindow *window = NSApp.keyWindow; !owner && window; window = window.sheetParent)
+        owner = GAFontController(window.windowController);
     if (!owner || [self.fontCopies objectForKey:owner.window]) return nil;
-    return GAFontController(owner).fontFileURL || GAComparisonController(owner).canCopyFonts ? owner : nil;
+    return owner.canCopyToFontBook ? owner : nil;
 }
 
 - (GAMainWindowController *)activeMainWindowController {
@@ -2226,13 +2222,13 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
             : NSLocalizedString(@"Hide Sidebar", @"Hide the glyph sidebar");
         return owner != nil;
     }
-    GAMainWindowController *controller = GAFontController(owner);
     if (action == @selector(copyFontsForComparison:)) {
-        GAComparisonWindowController *comparison = GAComparisonController(owner);
-        item.title = comparison ? NSLocalizedString(@"Copy Fonts in Collection", @"Copy the fonts in the collection")
-                                : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
-        return comparison ? comparison.canCopyFonts : controller.fontURL != nil;
+        item.title = GAComparisonController(owner)
+            ? NSLocalizedString(@"Copy Fonts in Collection", @"Copy the fonts in the collection")
+            : NSLocalizedString(@"Copy Font", @"Copy one comparison font");
+        return owner.canCopyFonts;
     }
+    GAMainWindowController *controller = GAFontController(owner);
     if (action == @selector(toggleGlyphNavigation:)) {
         item.state = GACheckmark(controller.glyphNavigationEnabled);
         return controller.fontURL != nil;
@@ -2286,13 +2282,11 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 #pragma mark - File and application actions
 
 - (void)copyToFontBook:(NSMenuItem *)sender {
-    NSWindowController *owner = self.fontCopyWindowController;
+    GAContentWindowController *owner = self.fontCopyWindowController;
     if (!owner) return;
     GAFontBookCopy *copy = [[GAFontBookCopy alloc] initWithDirectory:GAFontFolderURL(sender.tag)
                                                            allUsers:sender.tag == GAFontFolderAllUsers];
-    GAMainWindowController *font = GAFontController(owner);
-    if (font) [copy addFile:font.fontFileURL reference:font.fontFileReference];
-    else [GAComparisonController(owner) addFilesToCopy:copy];
+    [owner addFilesToCopy:copy];
     [self.fontCopies setObject:copy forKey:owner.window];
     __weak NSWindow *window = owner.window;
     [copy beginForWindow:owner.window completion:^{

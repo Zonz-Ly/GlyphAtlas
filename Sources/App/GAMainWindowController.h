@@ -16,12 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initDuplicating:(GAMainWindowController *)source;
 
 @property (nonatomic, readonly, nullable) NSURL *fontURL;
-
-/// Original file for copy and reveal operations.
-@property (nonatomic, readonly, nullable) NSURL *fontFileURL;
-
-/// An in-session reference to the opened file, resolved through any symlink.
-@property (nonatomic, readonly, nullable) NSURL *fontFileReference;
+@property (nonatomic, copy, nullable) void (^onFontLoaded)(NSURL *url);
 
 /// Commit an active VF value editor before capturing the fixed coordinates.
 - (nullable GAFontChoice *)fontChoiceForComparison;
@@ -81,12 +76,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, strong, readonly, nullable) GAFontFeatures *fontFeatures;
 
 - (void)applyFontFeatureChoices;
-
-#pragma mark - Callbacks
-
-@property (nonatomic, copy, nullable) void (^onFontLoaded)(NSURL *url);
-
-@property (nonatomic, copy, nullable) void (^onFontDropRequest)(NSArray<NSURL *> *urls);
 
 @end
 

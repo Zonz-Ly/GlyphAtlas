@@ -525,6 +525,7 @@ static NSWindow *GAFrontComparisonWindow(NSScreen *screen) {
 - (BOOL)hasFonts { return self.displaySamples.count > 0; }
 - (NSUInteger)loadedMemberCount { return self.samples.count; }
 - (BOOL)canCopyFonts { return self.loadedMemberCount > 0 && !self.hasPendingLoads; }
+- (BOOL)canCopyToFontBook { return self.canCopyFonts; }
 
 - (void)copyFontsToPasteboard {
     if (!self.canCopyFonts) return;

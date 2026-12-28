@@ -6,7 +6,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class GAFontBookCopy, GAComparisonInsertion, GAGlyphLayoutRun;
+@class GAComparisonInsertion, GAGlyphLayoutRun;
 
 /// The toolbar and its menus use the same target, action and localized title.
 typedef struct {
@@ -38,9 +38,6 @@ typedef struct {
 - (void)receiveSavedPreview;
 - (dispatch_block_t)restoreViewForChange:(GAComparisonChange)change originatingHere:(BOOL)local;
 - (GAFontCollection *)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot;
-@property (nonatomic, readonly) BOOL canCopyFonts;
-- (void)copyFontsToPasteboard;
-- (void)addFilesToCopy:(GAFontBookCopy *)copy;
 @property (nonatomic, readonly) BOOL canSaveCollection;
 - (NSMutableDictionary *)snapshotForName:(NSString *)name;
 - (void)savePreview;

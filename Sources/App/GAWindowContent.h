@@ -5,9 +5,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAFontBookCopy;
+
 /// Actions shared by font and comparison windows in the application menus.
 @protocol GAWindowContent <GASavedTextTarget>
 @property (nonatomic, readonly) BOOL hasFonts;
+/// A source file can be available before the preview has a usable font instance.
+@property (nonatomic, readonly) BOOL canCopyFonts;
+- (void)copyFontsToPasteboard;
+@property (nonatomic, readonly) BOOL canCopyToFontBook;
+- (void)addFilesToCopy:(GAFontBookCopy *)copy;
 @property (nonatomic, readonly, getter=isSidebarHidden) BOOL sidebarHidden;
 - (void)toggleSidebar;
 @property (nonatomic, readonly) BOOL supportsTextLayout;

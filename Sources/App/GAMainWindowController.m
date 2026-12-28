@@ -9,6 +9,8 @@
 #import "Font/GAUnicode.h"
 #import "Font/GAFontResource.h"
 #import "Font/GAFontBatch.h"
+#import "GAComparisonPasteboard.h"
+#import "GAFontBookCopy.h"
 #import "GAFontDropWindow.h"
 #import "Views/GAVariationViewController.h"
 #import "Views/GABackToolbarHostView.h"
@@ -390,6 +392,8 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, strong) NSPopover *variationPopover;
 @property (nonatomic) CGFloat attachedVariationWindowHeight;
 // Font construction
+@property (nonatomic, readonly, nullable) NSURL *fontFileURL;
+@property (nonatomic, readonly, nullable) NSURL *fontFileReference;
 @property (nonatomic, strong, nullable) GAFontResource *fontResource;
 @property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *variationCoordinates;
 @property (nonatomic) NSUInteger fontLoadGeneration;
@@ -526,13 +530,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self.detailViewController setTypesettingLanguage:
             GAIdentifierForOpenTypeLanguage(_typesettingLanguageTag) ?: @""];
         [self setViewMode:_viewMode];
-
-        __weak typeof(self) weakSelf = self;
-        window.onFontDrop = ^(NSArray<NSURL *> *urls) {
-            if (weakSelf.onFontDropRequest != nil) {
-                weakSelf.onFontDropRequest(urls);
-            }
-        };
 
         NSRect windowFrame = window.frame;
         windowFrame.size = settings[@"windowSize"]
@@ -2726,13 +2723,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (NSToolbarItem *)toolbar:(NSToolbar *)toolbar
      itemForItemIdentifier:(NSToolbarItemIdentifier)itemIdentifier
  willBeInsertedIntoToolbar:(BOOL)flag {
-    if ([itemIdentifier isEqualToString:NSToolbarSidebarTrackingSeparatorItemIdentifier]) {
-        return [NSTrackingSeparatorToolbarItem
-            trackingSeparatorToolbarItemWithIdentifier:itemIdentifier
-                                             splitView:self.splitViewController.splitView
-                                          dividerIndex:0];
-    }
-
     NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
     if ([itemIdentifier isEqualToString:GABackItem]) {
         item.label = NSLocalizedString(@"Back", @"Return to the previous glyph or view");
@@ -2796,6 +2786,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (NSURL *)fontURL {
     return self.fontDocument.fontURL;
+}
+
+- (BOOL)canCopyFonts { return self.hasFonts; }
+- (BOOL)canCopyToFontBook { return self.fontFileURL != nil; }
+
+- (void)copyFontsToPasteboard {
+    GACopyComparisonChoice([self fontChoiceForComparison]);
+}
+
+- (void)addFilesToCopy:(GAFontBookCopy *)copy {
+    [copy addFile:self.fontFileURL reference:self.fontFileReference];
 }
 
 - (GAFontChoice *)fontChoiceForComparison {
