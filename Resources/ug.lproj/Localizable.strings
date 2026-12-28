@@ -39,6 +39,8 @@
 "Current Font" = "نۆۋەتتىكى خەت نۇسخىسى";
 "Pin" = "مۇقىملا";
 "Unpin" = "مۇقىملاشنى بىكار قىل";
+"Pinned in This Collection" = "بۇ توپلامدا مۇقىملانغان";
+"Pinned from Another Collection" = "باشقا توپلامدىن مۇقىملانغان";
 "Copy Font" = "خەت نۇسخىسىنى كۆچۈرۈش";
 "Copy Fonts in Collection" = "توپلامدىكى خەت نۇسخىلىرىنى كۆچۈرۈش";
 "Paste After" = "بۇنىڭ كەينىگە چاپلاش";

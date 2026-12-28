@@ -39,6 +39,8 @@
 "Current Font" = "Tipo de letra actual";
 "Pin" = "Fijar";
 "Unpin" = "Desfijar";
+"Pinned in This Collection" = "Fijado en esta colección";
+"Pinned from Another Collection" = "Fijado desde otra colección";
 "Copy Font" = "Copiar tipo de letra";
 "Copy Fonts in Collection" = "Copiar tipos de letra de la colección";
 "Paste After" = "Pegar a continuación";

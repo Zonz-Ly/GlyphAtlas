@@ -39,6 +39,8 @@
 "Current Font" = "वर्तमान फ़ॉन्ट";
 "Pin" = "पिन करें";
 "Unpin" = "पिन हटाएँ";
+"Pinned in This Collection" = "इस संग्रह में पिन किया गया";
+"Pinned from Another Collection" = "दूसरे संग्रह से पिन किया गया";
 "Copy Font" = "फ़ॉन्ट कॉपी करें";
 "Copy Fonts in Collection" = "संग्रह के फ़ॉन्ट कॉपी करें";
 "Paste After" = "इसके बाद पेस्ट करें";

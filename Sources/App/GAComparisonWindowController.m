@@ -253,6 +253,8 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
     _flow.minimumLineSpacing = 0;
     _flow.minimumInteritemSpacing = 0;
     _list = [[GAComparisonList alloc] initWithFrame:_scroll.contentView.bounds];
+    // oppositeIndex: already orders vertical columns from the right in every language.
+    _list.userInterfaceLayoutDirection = NSUserInterfaceLayoutDirectionLeftToRight;
     _list.owner = self;
     _list.collectionViewLayout = _flow;
     [self updatePreviewBackground];
@@ -544,7 +546,7 @@ static CGFloat GAComparisonDepth(CGFloat depth) {
 - (void)attachCollection:(GAFontCollection *)collection rows:(NSArray<GAComparisonSample *> *)samples {
     if (!collection || collection.deleted) collection = [[GAFontCollection alloc] initWithSamples:samples];
     if (self.collection == collection) return;
-    [self.collection.windows removeObject:self];
+    [self.collection removeWindow:self];
     // View-only unpins and scroll anchors belong to one visit to a collection.
     if (_viewSession) [self.history removeAllActionsWithTarget:_viewSession];
     self.viewSession = [NSObject new];
@@ -1539,7 +1541,7 @@ static NSString *GAComparisonActionName(GAComparisonChange change) {
 }
 - (void)windowWillClose:(NSNotification *)notification {
     [super windowWillClose:notification];
-    [self.collection.windows removeObject:self];
+    [self.collection removeWindow:self];
     for (GAComparisonLoad *load in self.loads) [load cancel];
     [self.loads removeAllObjects];
     [self finishPendingNaming:NO];

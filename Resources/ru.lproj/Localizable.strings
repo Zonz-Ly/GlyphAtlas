@@ -39,6 +39,8 @@
 "Current Font" = "Текущий шрифт";
 "Pin" = "Закрепить";
 "Unpin" = "Открепить";
+"Pinned in This Collection" = "Закреплён в этой коллекции";
+"Pinned from Another Collection" = "Закреплён из другой коллекции";
 "Copy Font" = "Скопировать шрифт";
 "Copy Fonts in Collection" = "Скопировать шрифты из коллекции";
 "Paste After" = "Вставить после";

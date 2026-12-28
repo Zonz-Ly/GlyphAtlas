@@ -39,6 +39,8 @@
 "Current Font" = "Police actuelle";
 "Pin" = "Épingler";
 "Unpin" = "Désépingler";
+"Pinned in This Collection" = "Épinglée dans cette collection";
+"Pinned from Another Collection" = "Épinglée depuis une autre collection";
 "Copy Font" = "Copier la police";
 "Copy Fonts in Collection" = "Copier les polices de la collection";
 "Paste After" = "Coller après";

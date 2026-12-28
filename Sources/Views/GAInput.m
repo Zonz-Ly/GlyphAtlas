@@ -735,6 +735,16 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 @end
 
 @implementation GASearchFieldCell
+// AppKit's legacy AX query tries to insert a missing cancel button for nonempty text.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+- (id)accessibilityAttributeValue:(NSAccessibilityAttributeName)attribute {
+  if ([attribute isEqual:NSAccessibilityChildrenAttribute] && !self.searchButtonCell && !self.cancelButtonCell)
+    return @[];
+  return [super accessibilityAttributeValue:attribute];
+}
+#pragma clang diagnostic pop
+
 - (void)editWithFrame:(NSRect)rect inView:(NSView *)view editor:(NSText *)editor
              delegate:(id)delegate event:(NSEvent *)event {
   GABeginGlyphInputEditing(view, editor, ^{

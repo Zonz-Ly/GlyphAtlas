@@ -25,6 +25,8 @@ FOUNDATION_EXPORT NSUInteger GACollectionReplacementIndex(NSArray *before, NSUIn
 @property (nonatomic, readonly, getter=isDeleted) BOOL deleted;
 @property (nonatomic, readonly) GAComparisonHistory *history;
 @property (nonatomic, readonly) NSHashTable<GAComparisonWindowController *> *windows;
+/// End this visit without discarding the collection's membership history.
+- (void)removeWindow:(GAComparisonWindowController *)window;
 @property (nonatomic, copy, nullable) void (^persist)(GAFontCollection *collection);
 @property (nonatomic, readonly, nullable) GAFontCollectionMember *savedPin;
 @property (nonatomic, readonly, nullable) NSArray<GAFontCollectionMember *> *members;

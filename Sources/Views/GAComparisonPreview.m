@@ -53,6 +53,25 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [self.view addSubview:_preview];
 }
 
+// The accessible group is the collection item. Its view is skipped, and the
+// visible title may have been shortened to fit the row.
+- (NSString *)accessibilityLabel { return _fullLabel; }
+
+// NSCollectionViewItem does not forward the label to its legacy AX attributes.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+- (NSArray<NSAccessibilityAttributeName> *)accessibilityAttributeNames {
+    NSArray *names = [super accessibilityAttributeNames];
+    return [names containsObject:NSAccessibilityDescriptionAttribute] ? names
+        : [names arrayByAddingObject:NSAccessibilityDescriptionAttribute];
+}
+
+- (id)accessibilityAttributeValue:(NSAccessibilityAttributeName)attribute {
+    if ([attribute isEqual:NSAccessibilityDescriptionAttribute]) return self.accessibilityLabel;
+    return [super accessibilityAttributeValue:attribute];
+}
+#pragma clang diagnostic pop
+
 - (NSArray<NSView *> *)draggingViews {
     return ((GAComparisonRow *)self.view).pinnedColors ? @[_label, _preview, _pin] : @[self.view];
 }
@@ -153,7 +172,6 @@ void GADrawComparisonSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     _compactSource = sample.compactSourceLabel;
     _compactAxes = sample.compactAxes;
     _label.glyphColor = colors.comparisonTitleColor;
-    [self.view setAccessibilityLabel:title];
     NSString *family = choice.resource.displayFamily;
     CGFloat size = NSFont.smallSystemFontSize;
     NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:title
@@ -304,12 +322,15 @@ static CGFloat GALabelInset(BOOL vertical) {
             _pin = [[NSImageView alloc] initWithFrame:NSZeroRect];
             _pin.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:GAPinSize
                                                                                         weight:NSFontWeightRegular];
-            [_pin setAccessibilityElement:NO];
             [row addSubview:_pin];
         }
         if (_pinState != pin) {
-            NSString *symbol = pin == GAComparisonPinInCollection ? @"pin.fill" : @"pin";
-            _pin.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+            BOOL member = pin == GAComparisonPinInCollection;
+            NSString *label = member
+                ? NSLocalizedString(@"Pinned in This Collection", @"Accessibility label for a pinned member")
+                : NSLocalizedString(@"Pinned from Another Collection", @"Accessibility label for a carried pin");
+            _pin.image = [NSImage imageWithSystemSymbolName:member ? @"pin.fill" : @"pin"
+                                   accessibilityDescription:label];
             _pinState = pin;
         }
         _pin.contentTintColor = colors.comparisonTitleColor;

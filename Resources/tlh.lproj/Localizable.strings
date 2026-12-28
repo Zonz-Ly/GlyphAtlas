@@ -40,6 +40,8 @@
 "Current Font" = "DaH ngutlh tu'qom";
 "Pin" = "yIratlhmoH";
 "Unpin" = "yIratlhmoHQo’";
+"Pinned in This Collection" = "ngutlh tu'qom tetlhvamDaq ratlhmoHlu'ta'";
+"Pinned from Another Collection" = "ngutlh tu'qom tetlh latlhvo' ratlhmoHlu'ta'";
 "Copy Font" = "ngutlh tu'qom latlh chenmoH";
 "Copy Fonts in Collection" = "ngutlh tu'qom tetlhDaq ngutlh tu'qommey latlh chenmoH";
 "Paste After" = "Dochvam 'emDaq chel";

@@ -40,6 +40,8 @@
 "Current Font" = "當前字體";
 "Pin" = "固定";
 "Unpin" = "取消固定";
+"Pinned in This Collection" = "此字體集的固定項目";
+"Pinned from Another Collection" = "來自其他字體集的固定項目";
 "Copy Font" = "複製字體";
 "Copy Fonts in Collection" = "複製字體集中的字體";
 "Paste After" = "在此後面貼上";

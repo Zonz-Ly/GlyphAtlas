@@ -17,6 +17,8 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 
 @implementation GAFontCollection {
     NSArray<GAFontCollectionMember *> *_importedMembers;
+    // Each undo or redo action owns its map. Keep only a weak index for cleanup.
+    NSHashTable<NSMapTable *> *_viewRestores;
     NSUInteger _previewRevision;
     BOOL _hasMissing;
 }
@@ -45,12 +47,24 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     return self;
 }
 
+- (void)removeWindow:(GAComparisonWindowController *)window {
+    [_windows removeObject:window];
+    // A weak key alone can leave its value (including all the rows) alive.
+    for (NSMapTable *views in _viewRestores) [views removeObjectForKey:window.viewSession];
+}
+
+- (void)advancePreviewRevision {
+    _previewRevision++;
+    for (NSMapTable *views in _viewRestores) [views removeAllObjects];
+    _viewRestores = nil;
+}
+
 // Naming a temporary collection keeps its existing undo and redo on the same stack.
 // In particular, a later edit in another window invalidates any pre-save redo.
 - (void)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot {
     _name = name.copy;
     _snapshot = snapshot.copy;
-    _previewRevision++;
+    [self advancePreviewRevision];
     NSNumber *pin = snapshot[@"pinnedIndex"];
     if (pin && pin.unsignedIntegerValue < _members.count) _savedPin = _members[pin.unsignedIntegerValue];
 }
@@ -193,7 +207,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 - (void)savePreview:(NSDictionary *)preview pin:(GAFontCollectionMember *)pin from:(GAComparisonWindowController *)owner {
     NSMutableDictionary *value = _snapshot.mutableCopy;
     [value addEntriesFromDictionary:preview];
-    _previewRevision++;
+    [self advancePreviewRevision];
     // A pin that couldn't be loaded cannot be explicitly unpinned here.
     if (pin || _savedPin.choice) _savedPin = pin;
     [self publish:value];
@@ -211,6 +225,10 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     for (GAComparisonWindowController *window in self.windows) {
         NSObject *visit = window.viewSession;
         [views setObject:[window restoreViewForChange:change originatingHere:visit == session] forKey:visit];
+    }
+    if (views.count) {
+        if (!_viewRestores) _viewRestores = NSHashTable.weakObjectsHashTable;
+        [_viewRestores addObject:views];
     }
     __weak NSObject *origin = session;
     [self.history recordAction:action target:self handler:^(GAFontCollection *collection) {

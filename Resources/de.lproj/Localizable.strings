@@ -39,6 +39,8 @@
 "Current Font" = "Aktuelle Schrift";
 "Pin" = "Anheften";
 "Unpin" = "Loslösen";
+"Pinned in This Collection" = "In dieser Sammlung angeheftet";
+"Pinned from Another Collection" = "Aus einer anderen Sammlung angeheftet";
 "Copy Font" = "Schrift kopieren";
 "Copy Fonts in Collection" = "Schriften der Sammlung kopieren";
 "Paste After" = "Danach einsetzen";

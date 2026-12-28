@@ -39,6 +39,8 @@
 "Current Font" = "現在のフォント";
 "Pin" = "ピンで固定";
 "Unpin" = "ピン固定を解除";
+"Pinned in This Collection" = "このコレクションでピン留めした項目";
+"Pinned from Another Collection" = "別のコレクションでピン留めした項目";
 "Copy Font" = "フォントをコピー";
 "Copy Fonts in Collection" = "コレクション内のフォントをコピー";
 "Paste After" = "この後にペースト";

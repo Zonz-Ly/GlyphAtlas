@@ -39,6 +39,8 @@
 "Current Font" = "الخط الحالي";
 "Pin" = "تثبيت";
 "Unpin" = "إلغاء التثبيت";
+"Pinned in This Collection" = "مثبّت في هذه المجموعة";
+"Pinned from Another Collection" = "مثبّت من مجموعة أخرى";
 "Copy Font" = "نسخ الخط";
 "Copy Fonts in Collection" = "نسخ الخطوط في المجموعة";
 "Paste After" = "لصق بعد هذا العنصر";

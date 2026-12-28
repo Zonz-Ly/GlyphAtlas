@@ -39,6 +39,8 @@
 "Current Font" = "Typus praesens";
 "Pin" = "Affige";
 "Unpin" = "Refige";
+"Pinned in This Collection" = "In hac collectione affixus";
+"Pinned from Another Collection" = "Ex alia collectione affixus";
 "Copy Font" = "Typum copiare";
 "Copy Fonts in Collection" = "Typos collectionis copiare";
 "Paste After" = "Post hoc inserere";

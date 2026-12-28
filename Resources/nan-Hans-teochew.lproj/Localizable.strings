@@ -39,6 +39,8 @@
 "Current Font" = "当前字体";
 "Pin" = "固定";
 "Unpin" = "取消固定";
+"Pinned in This Collection" = "这个字体集的固定项目";
+"Pinned from Another Collection" = "别个字体集的固定项目";
 "Copy Font" = "拷贝字体";
 "Copy Fonts in Collection" = "拷贝字体集内的字体";
 "Paste After" = "在只个后面搭起去";

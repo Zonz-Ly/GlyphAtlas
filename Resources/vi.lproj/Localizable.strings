@@ -39,6 +39,8 @@
 "Current Font" = "Phông chữ hiện tại";
 "Pin" = "Ghim";
 "Unpin" = "Bỏ ghim";
+"Pinned in This Collection" = "Được ghim trong bộ sưu tập này";
+"Pinned from Another Collection" = "Được ghim từ bộ sưu tập khác";
 "Copy Font" = "Sao chép phông chữ";
 "Copy Fonts in Collection" = "Sao chép phông chữ trong bộ sưu tập";
 "Paste After" = "Dán vào sau mục này";

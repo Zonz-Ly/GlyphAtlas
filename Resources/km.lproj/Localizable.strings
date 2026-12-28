@@ -39,6 +39,8 @@
 "Current Font" = "ពុម្ពអក្សរបច្ចុប្បន្ន";
 "Pin" = "ខ្ទាស់";
 "Unpin" = "ដោះខ្ទាស់";
+"Pinned in This Collection" = "បានខ្ទាស់ក្នុងបណ្ដុំពុម្ពអក្សរនេះ";
+"Pinned from Another Collection" = "បានខ្ទាស់ពីបណ្ដុំពុម្ពអក្សរផ្សេង";
 "Copy Font" = "ចម្លងពុម្ពអក្សរ";
 "Copy Fonts in Collection" = "ចម្លងពុម្ពអក្សរក្នុងបណ្ដុំពុម្ពអក្សរ";
 "Paste After" = "បិទភ្ជាប់បន្ទាប់ពីនេះ";

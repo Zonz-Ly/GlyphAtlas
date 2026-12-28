@@ -39,6 +39,8 @@
 "Current Font" = "當前字軆";
 "Pin" = "固定";
 "Unpin" = "取消固定";
+"Pinned in This Collection" = "這個字軆集個固定項目";
+"Pinned from Another Collection" = "別箇字軆集個固定項目";
 "Copy Font" = "拷貝字軆";
 "Copy Fonts in Collection" = "拷貝這個字軆集裏個字軆";
 "Paste After" = "在這後面粘過";

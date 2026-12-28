@@ -39,6 +39,8 @@
 "Current Font" = "Current Font";
 "Pin" = "Pin";
 "Unpin" = "Unpin";
+"Pinned in This Collection" = "Pinned in this collection";
+"Pinned from Another Collection" = "Pinned from another collection";
 "Copy Font" = "Copy Font";
 "Copy Fonts in Collection" = "Copy Fonts in Collection";
 "Paste After" = "Paste After";

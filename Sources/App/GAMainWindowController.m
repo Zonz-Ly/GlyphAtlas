@@ -577,12 +577,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
         ?: [NSFont systemFontOfSize:0 weight:NSFontWeightMedium];
     self.titleFontNameField.textColor = [NSColor windowFrameTextColor];
 
-    self.variationButton = [NSButton buttonWithImage:
-        [NSImage imageWithSystemSymbolName:@"slider.horizontal.3" accessibilityDescription:nil]
-                                             target:self action:@selector(showVariations:)];
+    NSString *variationTitle = NSLocalizedString(@"Variable", @"Variable font controls");
+    NSImage *variationImage = [NSImage imageWithSystemSymbolName:@"slider.horizontal.3"
+                                     accessibilityDescription:variationTitle];
+    self.variationButton = [NSButton buttonWithImage:variationImage target:self action:@selector(showVariations:)];
     self.variationButton.bordered = NO;
-    self.variationButton.accessibilityLabel = NSLocalizedString(@"Variable", @"Variable font controls");
-    self.variationButton.toolTip = self.variationButton.accessibilityLabel;
+    self.variationButton.accessibilityLabel = variationTitle;
+    self.variationButton.toolTip = variationTitle;
     self.fontTitleView = [NSStackView stackViewWithViews:@[self.variationButton, self.titleFontNameField]];
     self.fontTitleView.spacing = 0;
     [self.fontTitleView setCustomSpacing:5 afterView:self.variationButton];
@@ -2456,12 +2457,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSView *sidebar = self.sidebarViewController.view;
     [sidebar addSubview:self.fontTitleView];
     self.fontTitleView.translatesAutoresizingMaskIntoConstraints = NO;
+    // The frame is already in physical sidebar coordinates, including in RTL.
     self.pinnedSidebarTitleConstraints = @[
-        [self.fontTitleView.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor constant:NSMinX(frame)],
+        [self.fontTitleView.leftAnchor constraintEqualToAnchor:sidebar.leftAnchor constant:NSMinX(frame)],
         [self.fontTitleView.topAnchor constraintEqualToAnchor:sidebar.topAnchor constant:GATopOffsetInView(sidebar, frame)],
         [self.fontTitleView.heightAnchor constraintEqualToConstant:NSHeight(frame)],
-        [self.fontTitleView.widthAnchor constraintLessThanOrEqualToAnchor:sidebar.widthAnchor
-                                                               constant:-NSMinX(frame)],
+        [self.fontTitleView.widthAnchor constraintEqualToConstant:NSWidth(frame)],
     ];
     [NSLayoutConstraint activateConstraints:self.pinnedSidebarTitleConstraints];
 }

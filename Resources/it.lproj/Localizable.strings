@@ -39,6 +39,8 @@
 "Current Font" = "Font attuale";
 "Pin" = "Fissa";
 "Unpin" = "Rimuovi dai fissati";
+"Pinned in This Collection" = "Fissato in questa raccolta";
+"Pinned from Another Collection" = "Fissato da un’altra raccolta";
 "Copy Font" = "Copia font";
 "Copy Fonts in Collection" = "Copia i font della raccolta";
 "Paste After" = "Incolla dopo";
