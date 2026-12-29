@@ -786,16 +786,8 @@ static BOOL GAIsRecentFontURL(NSURL *url) {
     return names;
 }
 
-- (void)storeCollections:(NSDictionary *)collections newest:(NSString *)name {
-    NSMutableArray *order = [self orderedCollectionNames:collections];
-    if (name) {
-        [order removeObject:name];
-        [order insertObject:name atIndex:0];
-    }
-    [self storeCollections:collections order:order];
-}
-
 - (void)storeCollections:(NSDictionary *)collections order:(NSArray<NSString *> *)order {
+    if (!order) order = [self orderedCollectionNames:collections];
     for (GAFontCollection *collection in self.liveCollections.allObjects) {
         if (!collection.deleted && !collections[collection.name]) [collection detach];
         if (!collection.history.canUndo && !collection.history.canRedo) [self.editedCollections removeObject:collection];
@@ -899,6 +891,18 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     return [GAComparisonWindowController nextTitle:name numbered:numbered avoidingNames:names];
 }
 
+// A new entry always goes first. Only a first save can reuse its own window title.
+- (NSString *)insertCollection:(NSMutableDictionary *)value named:(NSString *)name
+                          into:(NSDictionary *)snapshots excludingWindow:(GAComparisonWindowController *)owner {
+    name = GAAvailableCollectionName(name, value, [self occupiedComparisonNames:snapshots except:owner]);
+    NSMutableDictionary *collections = snapshots.mutableCopy;
+    NSMutableArray *order = [self orderedCollectionNames:snapshots];
+    collections[name] = value;
+    [order insertObject:name atIndex:0];
+    [self storeCollections:collections order:order];
+    return name;
+}
+
 - (void)duplicateWindow:(NSMenuItem *)sender {
     __weak typeof(self) weakSelf = self;
     [self.activeContentController afterSidebarTransition:^(GAContentWindowController *owner) {
@@ -936,11 +940,9 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     [owner beginSavingWithName:owner.window.title completion:^(NSString *name) {
         GAComparisonWindowController *window = weakOwner;
         if (![self.comparisons containsObject:window]) return;
-        NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
+        NSDictionary *snapshots = self.collectionSnapshots;
         NSMutableDictionary *value = [window snapshotForName:name];
-        NSString *title = GAAvailableCollectionName(name, value, [self occupiedComparisonNames:collections except:window]);
-        collections[title] = value;
-        [self storeCollections:collections newest:title];
+        NSString *title = [self insertCollection:value named:name into:snapshots excludingWindow:window];
         [self registerCollection:[window nameTemporaryCollection:title snapshot:value]];
     }];
 }
@@ -988,7 +990,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
         if ([previous[@"fonts"] count] == [changed.snapshot[@"fonts"] count])
             [app.preferences setObject:collections forKey:GAFontCollectionsKey];
         else
-            [app storeCollections:collections newest:nil];
+            [app storeCollections:collections order:nil];
     };
     [self.liveCollections addObject:collection];
 }
@@ -1007,12 +1009,9 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 
 - (void)createCollectionInWindow:(GAComparisonWindowController *)owner {
     if (!GAEndInputEditingOutsideWindow(owner.window) || ![owner.window makeFirstResponder:owner.sidebar.tableView]) return;
-    NSMutableDictionary *collections = self.collectionSnapshots.mutableCopy;
     NSString *base = NSLocalizedString(@"Untitled Collection", @"Default name for an empty collection");
-    NSMutableDictionary *value = [@{@"fonts":@[]} mutableCopy];
-    NSString *name = GAAvailableCollectionName(base, value, [self occupiedComparisonNames:collections except:nil]);
-    collections[name] = value;
-    [self storeCollections:collections newest:name];
+    NSString *name = [self insertCollection:[@{@"fonts":@[]} mutableCopy] named:base
+                                       into:self.collectionSnapshots excludingWindow:nil];
     [self performCollectionAction:GACollectionSwitch named:name inComparison:owner];
     [owner.sidebar beginRenaming:name];
 }
@@ -1031,9 +1030,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     [collections removeObjectForKey:old];
     collections[newName] = value;
     order[index] = newName;
-    for (GAFontCollection *collection in self.liveCollections)
-        if (!collection.deleted && [collection.name isEqual:old])
-            [collection renameTo:newName numbered:[value[@"numberedTitle"] boolValue]];
+    [[self liveCollectionNamed:old] renameTo:newName numbered:[value[@"numberedTitle"] boolValue]];
     [self storeCollections:collections order:order];
 }
 
@@ -1043,18 +1040,16 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
     NSDictionary *snapshot = snapshots[name];
     if (!snapshot) return;
     if (action == GACollectionDuplicate) {
-        NSMutableDictionary *value = snapshot.mutableCopy, *collections = snapshots.mutableCopy;
+        NSMutableDictionary *value = snapshot.mutableCopy;
         value[@"fonts"] = [self currentFontsForName:name snapshot:snapshot];
         [value removeObjectForKey:@"fontBookSource"];
-        NSString *copy = GAAvailableCollectionName(name, value, [self occupiedComparisonNames:snapshots except:nil]);
-        collections[copy] = value;
-        [self storeCollections:collections newest:copy];
+        [self insertCollection:value named:name into:snapshots excludingWindow:nil];
         return;
     }
     if (action == GACollectionDelete) {
         NSMutableDictionary *collections = snapshots.mutableCopy;
         [collections removeObjectForKey:name];
-        [self storeCollections:collections newest:nil];
+        [self storeCollections:collections order:nil];
         return;
     }
     GAContentWindowController *source = owner ? nil : self.activeMainWindowController;
@@ -1083,7 +1078,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 }
 
 - (void)clearCollections:(id)sender {
-    [self storeCollections:@{} newest:nil];
+    [self storeCollections:@{} order:@[]];
 }
 
 #pragma mark - Import from Font Book
