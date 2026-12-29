@@ -22,6 +22,9 @@ FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _
 
 /// Shared sidebar chrome. Subclasses supply the table contents and input delegate.
 @interface GAInputSidebarController : NSViewController <NSTableViewDataSource, NSTableViewDelegate>
+@property (nonatomic, weak, readonly) NSSplitViewItem *splitItem;
+/// Read after transitions finish. A collapsed sidebar keeps its last expanded width.
+@property (nonatomic, readonly) CGFloat expandedWidth;
 @property (nonatomic, readonly) NSTextField *inputField;
 @property (nonatomic, readonly) GASearchField *sidebarInputField;
 /// Created on first use. The placeholder can change before the toolbar exists.
@@ -39,7 +42,7 @@ FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _
 
 FOUNDATION_EXPORT NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar,
                                                              NSViewController *detail, BOOL hidden, CGFloat width);
-FOUNDATION_EXPORT void GALayoutOpeningSidebar(NSSplitViewController *split, CGFloat width);
+FOUNDATION_EXPORT void GALayoutOpeningSidebar(NSSplitViewController *split);
 FOUNDATION_EXPORT void GAUpdateSidebarInsets(NSSplitViewController *split, BOOL hidden);
 FOUNDATION_EXPORT void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden,
                                               dispatch_block_t completion);

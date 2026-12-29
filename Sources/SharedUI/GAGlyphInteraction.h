@@ -4,12 +4,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 
-/// Ask AppKit for the current device while the gesture is still in contact.
-NS_INLINE void GAPerformGestureFeedback(NSHapticFeedbackPattern pattern) {
-    [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:pattern
-        performanceTime:NSHapticFeedbackPerformanceTimeNow];
-}
-
 /// Native pinch recognition with source-specific scale consumption.
 @interface GAMagnificationGestureRecognizer : NSMagnificationGestureRecognizer
 /// Direct touch follows the native distance ratio; trackpad sensitivity is unchanged.

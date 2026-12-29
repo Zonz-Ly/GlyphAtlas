@@ -1,12 +1,13 @@
 #import <AppKit/AppKit.h>
 
-FOUNDATION_EXPORT void GAApplyMenuItemImages(NSMenu *menu);
-FOUNDATION_EXPORT NSMenuItem *GAAddVerticalLayoutItem(NSMenu *menu, id target);
+@interface GAContextViewMenu : NSMenu
+@property(nonatomic, weak) NSView *contextView;
+@end
 
 @interface GAAppDelegate : NSObject <NSApplicationDelegate>
 - (void)newCollection:(id)sender;
 - (void)saveCurrentCollection:(id)sender;
 - (NSMenu *)viewMenuForContextInView:(NSView *)view;
-- (void)addTextAlignmentToMenu:(NSMenu *)menu forView:(NSView *)view;
+- (void)finishCollectionContextMenu:(GAContextViewMenu *)menu;
 - (NSMenuItem *)savedTextMenuItemForWindow:(NSWindow *)window;
 @end

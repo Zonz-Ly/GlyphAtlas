@@ -38,12 +38,31 @@ void GAConfigureInputItem(NSToolbarItem *item, NSTextField *field) {
     item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
 }
 
+@interface GAInputSidebarController ()
+@property (nonatomic, weak) NSSplitViewItem *splitItem;
+@property (nonatomic) CGFloat lastExpandedWidth;
+@property (nonatomic, strong) GASearchField *sidebarInputField;
+@property (nonatomic, strong) NSLayoutConstraint *sidebarListTopConstraint;
+@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedSidebarListTopConstraint;
+@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *sidebarInputConstraints;
+@property (nonatomic, copy, nullable) NSArray<NSLayoutConstraint *> *pinnedSidebarInputConstraints;
+@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedAccessoryHeightConstraint;
+@property (nonatomic) BOOL sidebarAdjustsContentInsets;
+@property (nonatomic, strong) NSTableView *tableView;
+@property (nonatomic, strong) NSScrollView *scrollView;
+@property (nonatomic, strong) NSViewController *inputAccessory;
+@property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
+- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
+@end
+
 NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar, NSViewController *detail,
                                           BOOL hidden, CGFloat width) {
     // AppKit restores this frame on first expansion, even if the window opened narrower.
+    sidebar.lastExpandedWidth = width;
     [sidebar.view setFrameSize:NSMakeSize(width, NSHeight(sidebar.view.frame))];
     NSSplitViewController *split = [NSSplitViewController new];
     NSSplitViewItem *item = [NSSplitViewItem sidebarWithViewController:sidebar];
+    sidebar.splitItem = item;
     item.minimumThickness = GAMinimumSidebarWidth;
     item.maximumThickness = GAMaximumSidebarWidth;
     item.canCollapse = NO;
@@ -58,12 +77,12 @@ NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar, NS
     return split;
 }
 
-void GALayoutOpeningSidebar(NSSplitViewController *split, CGFloat width) {
+void GALayoutOpeningSidebar(NSSplitViewController *split) {
     NSSplitViewItem *item = split.splitViewItems.firstObject;
     GAInputSidebarController *sidebar = (id)item.viewController;
     [sidebar prepareInputLayout];
     [split.view.window.contentView.superview layoutSubtreeIfNeeded];
-    if (!item.collapsed) [split.splitView setPosition:width ofDividerAtIndex:0];
+    if (!item.collapsed) [split.splitView setPosition:sidebar.lastExpandedWidth ofDividerAtIndex:0];
 }
 
 void GAUpdateSidebarInsets(NSSplitViewController *split, BOOL hidden) {
@@ -106,21 +125,6 @@ void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden,
     return ![self respondsToSelector:@selector(validateUserInterfaceItem:)] ||
         [(id<NSUserInterfaceValidations>)self validateUserInterfaceItem:item];
 }
-@end
-
-@interface GAInputSidebarController ()
-@property (nonatomic, strong) GASearchField *sidebarInputField;
-@property (nonatomic, strong) NSLayoutConstraint *sidebarListTopConstraint;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedSidebarListTopConstraint;
-@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *sidebarInputConstraints;
-@property (nonatomic, copy, nullable) NSArray<NSLayoutConstraint *> *pinnedSidebarInputConstraints;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedAccessoryHeightConstraint;
-@property (nonatomic) BOOL sidebarAdjustsContentInsets;
-@property (nonatomic, strong) NSTableView *tableView;
-@property (nonatomic, strong) NSScrollView *scrollView;
-@property (nonatomic, strong) NSViewController *inputAccessory;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
 @end
 
 static const CGFloat GASidebarInputSpacing = 9;
@@ -222,7 +226,7 @@ static const CGFloat GASidebarInputSpacing = 9;
 }
 
 - (void)prepareForOpeningInSplitView:(NSSplitViewController *)split hidden:(BOOL)hidden {
-    if (@available(macOS 26.0, *)) [self enableScrollEdgeEffectForSplitViewItem:split.splitViewItems.firstObject];
+    if (@available(macOS 26.0, *)) [self enableScrollEdgeEffectForSplitViewItem:self.splitItem];
     GAUpdateSidebarInsets(split, hidden);
 }
 
@@ -273,8 +277,13 @@ static const CGFloat GASidebarInputSpacing = 9;
     self.searchTopConstraint.active = YES;
 }
 
+- (CGFloat)expandedWidth {
+    return self.splitItem.collapsed ? self.lastExpandedWidth : NSWidth(self.view.frame);
+}
+
 - (void)setSidebarContentTopPinned:(BOOL)pinned {
     if (pinned == (self.pinnedSidebarInputConstraints != nil)) return;
+    if (pinned) self.lastExpandedWidth = NSWidth(self.view.frame);
     self.pinnedSidebarListTopConstraint.active = NO;
     self.pinnedSidebarListTopConstraint = nil;
     self.sidebarListTopConstraint.active = !pinned;

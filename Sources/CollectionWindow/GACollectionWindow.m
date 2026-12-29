@@ -577,7 +577,8 @@ static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id ta
 - (NSMenu *)menuAtPoint:(NSPoint)point {
     NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
     GACollectionSample *sample = [self sampleAtPath:path];
-    NSMenu *menu = [NSMenu new];
+    GAContextViewMenu *menu = [GAContextViewMenu new];
+    menu.contextView = self;
     GACollectionPin state = sample ? [self.owner pinForSample:sample] : GACollectionPinNone;
     if (path) {
         BOOL pinned = state != GACollectionPinNone;
@@ -606,9 +607,7 @@ static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id ta
             @selector(revealSample:), self, sample);
     }
     if (menu.numberOfItems) [menu addItem:NSMenuItem.separatorItem];
-    GAAddVerticalLayoutItem(menu, self.owner).state = GACheckmark(self.owner.vertical);
-    [(GAAppDelegate *)NSApp.delegate addTextAlignmentToMenu:menu forView:self];
-    GAApplyMenuItemImages(menu);
+    [(GAAppDelegate *)NSApp.delegate finishCollectionContextMenu:menu];
     return menu;
 }
 @end

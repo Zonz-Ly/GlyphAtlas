@@ -39,10 +39,6 @@ static NSEventModifierFlags GAGestureModifierFlags(NSGestureRecognizer *gesture)
     return NSEvent.modifierFlags;
 }
 
-static CGFloat GAGlyphGalleryOpeningThreshold(CGFloat height) {
-    return height * 0.5;
-}
-
 static CGFloat GAGlyphGalleryElasticPosition(CGFloat position, CGFloat height, BOOL undoResistance) {
     CGFloat edge = MIN(height, MAX(0, position));
     CGFloat offset = position - edge;
@@ -226,8 +222,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) BOOL didFocusInitialField;
 @property (nonatomic) BOOL opensFullScreen;
 @property (nonatomic, strong) NSSplitViewController *splitViewController;
-@property (nonatomic, strong) NSSplitViewItem *sidebarItem;
-@property (nonatomic) CGFloat sidebarExpandedWidth;
 @property (nonatomic) BOOL sidebarTransitionHides;
 @property (nonatomic, strong) GASidebarViewController *sidebarViewController;
 @property (nonatomic, strong) GADetailViewController *detailViewController;
@@ -298,7 +292,6 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) BOOL glyphGalleryOpen;
 @property (nonatomic) BOOL galleryGestureTracking;
 @property (nonatomic) BOOL galleryGestureStartOpen;
-@property (nonatomic) BOOL galleryOpeningFeedbackPending;
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
 @property (nonatomic) CGFloat galleryGesturePosition;
 @property (nonatomic, strong) NSPanGestureRecognizer *galleryTouchPan;
@@ -369,8 +362,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         _typesettingLanguageTag = settings[@"typesettingLanguageTag"] ?: @"";
         window.delegate = self;
         BOOL hidden = [settings[@"sidebarHidden"] boolValue];
-        _sidebarExpandedWidth = GAClampedSidebarWidth([settings[@"sidebarWidth"] doubleValue]);
-        [self configureInterfaceWithWindow:window sidebarHidden:hidden];
+        CGFloat sidebarWidth = GAClampedSidebarWidth([settings[@"sidebarWidth"] doubleValue]);
+        [self configureInterfaceWithWindow:window sidebarHidden:hidden sidebarWidth:sidebarWidth];
         [self.detailViewController applyOpeningSettings:settings];
         [self textStyleDidChange];
         [self.detailViewController setWritingDirectionVertical:_vertical];
@@ -383,7 +376,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         windowFrame.size = settings[@"windowSize"]
             ? NSSizeFromString(settings[@"windowSize"]) : GADefaultWindowSize;
         [window setFrame:windowFrame display:NO];
-        GALayoutOpeningSidebar(self.splitViewController, self.sidebarExpandedWidth);
+        GALayoutOpeningSidebar(self.splitViewController);
         if (hidden) {
             self.sidebarViewController.toolbarInputPlaceholder = fontName;
             [self updateToolbarClearance];
@@ -394,7 +387,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return self;
 }
 
-- (void)configureInterfaceWithWindow:(GAFontWindow *)window sidebarHidden:(BOOL)hidden {
+- (void)configureInterfaceWithWindow:(GAFontWindow *)window sidebarHidden:(BOOL)hidden sidebarWidth:(CGFloat)width {
     self.fontQueue = dispatch_queue_create("com.zonz.GlyphAtlas.font", DISPATCH_QUEUE_SERIAL);
     self.analysisQueue = dispatch_queue_create("com.zonz.GlyphAtlas.analysis",
                                                DISPATCH_QUEUE_SERIAL);
@@ -406,9 +399,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.detailViewController.viewMode = _viewMode;
 
     NSSplitViewController *split = GAInputSidebarSplit(self.sidebarViewController, self.detailViewController,
-                                                      hidden, self.sidebarExpandedWidth);
+                                                      hidden, width);
     self.splitViewController = split;
-    self.sidebarItem = split.splitViewItems.firstObject;
     window.contentViewController = split;
 
     self.detailViewController.glyphGalleryView = self.sidebarViewController.glyphGalleryView;
@@ -611,7 +603,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 #pragma mark - Sidebar
 
 - (BOOL)isSidebarHidden {
-    return self.sidebarItem.isCollapsed;
+    return self.sidebarViewController.splitItem.isCollapsed;
 }
 
 - (BOOL)layoutHidesSidebar {
@@ -658,7 +650,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSRect titleFrame = NSZeroRect;
     if (hidden) {
         [window.contentView.superview layoutSubtreeIfNeeded];
-        self.sidebarExpandedWidth = NSWidth(self.sidebarViewController.view.frame);
         titleFrame = [self.sidebarViewController.view convertRect:self.fontTitleView.bounds
                                                        fromView:self.fontTitleView];
         [self.sidebarViewController setSidebarContentTopPinned:YES];
@@ -703,7 +694,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             }
         }];
     };
-    GASetSidebarCollapsed(window, self.sidebarItem, hidden, finish);
+    GASetSidebarCollapsed(window, self.sidebarViewController.splitItem, hidden, finish);
 }
 
 #pragma mark - Toolbar
@@ -980,6 +971,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         }
     } else {
         if (event.keyCode == 49 && plain && self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph) {
+            if (event.isARepeat) return YES;
             self.glyphGalleryOpen = !self.glyphGalleryOpen;
             [self updateGlyphGalleryAnimated:YES];
             return YES;
@@ -1056,8 +1048,6 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (NSMutableDictionary *)openingSettingsForSize:(NSSize)size {
     NSMutableDictionary *settings = [self textSettingsForVertical:self.vertical];
     [settings addEntriesFromDictionary:self.detailViewController.currentPreviewSettings];
-    CGFloat sidebarWidth = self.sidebarHidden ? self.sidebarExpandedWidth
-        : NSWidth(self.sidebarViewController.view.frame);
     [settings addEntriesFromDictionary:@{
         @"viewMode":@(self.viewMode),
         @"glyphNavigation":@(self.glyphNavigationEnabled),
@@ -1066,7 +1056,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         @"windowSize":NSStringFromSize(size),
         @"sidebarHidden":@(self.sidebarHidden),
         @"glyphGalleryOpen":@(self.glyphGalleryOpen),
-        @"sidebarWidth":@(sidebarWidth),
+        @"sidebarWidth":@(self.sidebarViewController.expandedWidth),
     }];
     return settings;
 }
@@ -1306,10 +1296,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     });
 }
 
-- (void)beginGlyphGalleryGestureFromTrackpad:(BOOL)trackpad {
+- (void)beginGlyphGalleryGesture {
     self.galleryGestureTracking = YES;
     self.galleryGestureStartOpen = self.glyphGalleryOpen;
-    self.galleryOpeningFeedbackPending = trackpad && !self.galleryGestureStartOpen;
     self.galleryGestureAxis = NSEventGestureAxisNone;
 }
 
@@ -1322,24 +1311,16 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)moveGlyphGalleryBy:(CGFloat)delta {
     BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
-    CGFloat height = self.detailViewController.glyphGalleryHeight;
-    CGFloat previous = self.galleryGesturePosition;
     self.galleryGesturePosition += delta;
     self.detailViewController.glyphGalleryReveal = GAGlyphGalleryElasticPosition(
-        self.galleryGesturePosition, height, NO);
-    CGFloat threshold = GAGlyphGalleryOpeningThreshold(height);
-    if (self.galleryOpeningFeedbackPending && previous <= threshold && self.galleryGesturePosition > threshold) {
-        self.galleryOpeningFeedbackPending = NO;
-        GAPerformGestureFeedback(NSHapticFeedbackPatternAlignment);
-    }
+        self.galleryGesturePosition, self.detailViewController.glyphGalleryHeight, NO);
     if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
 }
 
 - (void)endGlyphGalleryGestureCancelled:(BOOL)cancelled {
     if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
-        GADetailViewController *detail = self.detailViewController;
         self.glyphGalleryOpen = cancelled ? self.galleryGestureStartOpen
-            : detail.glyphGalleryReveal > GAGlyphGalleryOpeningThreshold(detail.glyphGalleryHeight);
+            : self.detailViewController.glyphGalleryReveal > self.detailViewController.glyphGalleryHeight * 0.5;
         [self updateGlyphGalleryAnimated:YES];
     }
     self.galleryGestureTracking = NO;
@@ -1348,7 +1329,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)handleGlyphGalleryTouchPan:(NSPanGestureRecognizer *)gesture {
     [self.detailViewController.boundingBoxView cancelTouchWindowDrag];
     if (gesture.state == NSGestureRecognizerStateBegan) {
-        [self beginGlyphGalleryGestureFromTrackpad:NO];
+        [self beginGlyphGalleryGesture];
         [self beginGlyphGalleryVerticalGesture];
         self.galleryTouchTranslation = 0;
     }
@@ -1380,7 +1361,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (event.hasPreciseScrollingDeltas && event.phase != NSEventPhaseNone) {
         if ((event.phase & NSEventPhaseBegan) ||
             (!self.galleryGestureTracking && (event.phase & NSEventPhaseChanged)))
-            [self beginGlyphGalleryGestureFromTrackpad:YES];
+            [self beginGlyphGalleryGesture];
         if (!self.galleryGestureTracking) return NO;
         if (self.galleryGestureAxis == NSEventGestureAxisNone &&
             (event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0)) {

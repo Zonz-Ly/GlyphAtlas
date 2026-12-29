@@ -96,7 +96,6 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 @property (nonatomic, strong) NSLayoutConstraint *scrollAtTop, *scrollBelowToolbar;
 @property (nonatomic, strong) NSSplitViewController *split;
 @property (nonatomic, strong) GACollectionSidebar *sidebar;
-@property (nonatomic) CGFloat sidebarWidth;
 @property (nonatomic, copy) void (^pendingNaming)(BOOL proceed);
 
 @property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
@@ -179,7 +178,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     // may resolve to just one face, so its count cannot identify Current Font.
     BOOL hidden = source ? source.sidebarHidden : choices.count && !collection && ![settings[@"fromPanelButton"] boolValue];
     BOOL fitToFonts = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
-    CGFloat sidebarWidth = source ? source.currentSidebarWidth : [defaults[@"sidebarWidth"] doubleValue];
+    CGFloat sidebarWidth = source ? source.sidebar.expandedWidth : [defaults[@"sidebarWidth"] doubleValue];
     sidebarWidth = GAClampedSidebarWidth(sidebarWidth);
     NSSize size;
     if (source) size = source.window.frame.size;
@@ -204,7 +203,6 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     window.onFontDrop = ^(NSArray<NSURL *> *urls) { [weakSelf addURLs:urls]; };
     window.contentMinSize = NSMakeSize(GAMinimumPreviewDimension, GAMinimumPreviewDimension);
     _sidebarHidden = hidden;
-    _sidebarWidth = sidebarWidth;
     window.toolbarStyle = GAInputToolbarStyle(hidden);
     _loads = [NSMutableArray array];
     _collectionsMenu = menu;
@@ -244,7 +242,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
             name:name object:window.undoManager];
     window.toolbar = GAInputToolbar(self);
     [_sidebar prepareForOpeningInSplitView:_split hidden:hidden];
-    GALayoutOpeningSidebar(_split, sidebarWidth);
+    GALayoutOpeningSidebar(_split);
 
     _scroll = [[GAGlyphPreviewScrollView alloc] initWithFrame:window.contentView.bounds];
     _scroll.contentView = [[GACollectionClipView alloc] initWithFrame:_scroll.bounds];
@@ -360,10 +358,6 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 #pragma mark - Sidebar
 
-- (CGFloat)currentSidebarWidth {
-    return self.sidebarHidden || self.sidebarTransition ? self.sidebarWidth : NSWidth(self.sidebar.view.frame);
-}
-
 - (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
     [self.sidebar reloadNames:names counts:counts];
     [self discardDeletedLoads];
@@ -403,11 +397,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
         (hidden && !editing && [window.firstResponder isKindOfClass:NSText.class]);
     if ((editing || leavingList) && ![window makeFirstResponder:nil]) return;
     [self endComparison];
-    NSSplitViewItem *item = self.split.splitViewItems.firstObject;
-    if (hidden) {
-        self.sidebarWidth = self.currentSidebarWidth;
-        [self.sidebar setSidebarContentTopPinned:YES];
-    }
+    if (hidden) [self.sidebar setSidebarContentTopPinned:YES];
     [self beginSidebarTransition];
     _sidebarHidden = hidden;
     [self.sidebar useInputInToolbar:hidden windowWidth:NSWidth(window.frame)];
@@ -450,7 +440,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
             } else if (!hidden || leavingList || window.firstResponder == oldList) [self focusList];
         }];
     };
-    GASetSidebarCollapsed(window, item, hidden, finish);
+    GASetSidebarCollapsed(window, self.sidebar.splitItem, hidden, finish);
 }
 
 #pragma mark - Toolbar
@@ -729,7 +719,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     [self saveOpeningLayoutForKey:GACollectionDefaultsKey snapshot:^(GACollectionWindowController *owner) {
         NSMutableDictionary *settings = [owner layoutSettings];
         settings[@"windowSize"] = NSStringFromSize(owner.windowedSize);
-        settings[@"sidebarWidth"] = @(owner.currentSidebarWidth);
+        settings[@"sidebarWidth"] = @(owner.sidebar.expandedWidth);
         return settings;
     }];
 }

@@ -155,9 +155,6 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 }
 @end
 
-@interface GAContextViewMenu : NSMenu
-@property(nonatomic, weak) NSView *contextView;
-@end
 @implementation GAContextViewMenu
 @end
 
@@ -264,13 +261,8 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
     }
 }
 
-void GAApplyMenuItemImages(NSMenu *menu) {
+static void GAApplyMenuItemImages(NSMenu *menu) {
     for (NSMenuItem *item in menu.itemArray) GAApplyMenuItemImage(item);
-}
-
-NSMenuItem *GAAddVerticalLayoutItem(NSMenu *menu, id target) {
-    return GAAddMenuItem(menu, NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout"),
-        @selector(toggleWritingDirection:), @"5", target);
 }
 
 static NSString *const GAFontCollectionsKey = @"GAFontCollections";
@@ -1349,6 +1341,10 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [self updateMenu:menu];
+    [self updateMenuImages:menu];
+}
+
+- (void)updateMenuImages:(NSMenu *)menu {
     GAApplyMenuItemImages(menu);
     // Submenu parents have no action, so AppKit does not validate their images.
     if (@available(macOS 26.0, *)) {
@@ -1759,17 +1755,17 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     return menu;
 }
 
-- (void)addTextAlignmentToMenu:(NSMenu *)menu forView:(NSView *)view {
-    NSMenu *alignmentMenu = [[(view ? GAContextViewMenu.class : NSMenu.class) alloc]
+- (void)finishCollectionContextMenu:(GAContextViewMenu *)menu {
+    [self addTextLayoutItemsToMenu:menu];
+    [self updateMenuImages:menu];
+}
+
+- (void)addTextLayoutItemsToMenu:(NSMenu *)menu {
+    GAAddMenuItem(menu, NSLocalizedString(@"Vertical Layout", @"Toggle vertical text layout"),
+        @selector(toggleWritingDirection:), @"5", self);
+    NSMenu *alignmentMenu = [[NSMenu alloc]
         initWithTitle:NSLocalizedString(@"Text Alignment", @"Text Alignment")];
-    NSMenuItem *parent = GAAddSubmenu(menu, alignmentMenu);
-    parent.identifier = @"TextAlignment";
-    if (view) {
-        // A collection builds a fresh row menu outside the shared View menu.
-        [(GAContextViewMenu *)alignmentMenu setContextView:view];
-        if (@available(macOS 26.0, *))
-            parent.image = GATextAlignmentMenuItemImage(parent, [self contentForViewMenu:alignmentMenu].textAlignment);
-    }
+    GAAddSubmenu(menu, alignmentMenu).identifier = @"TextAlignment";
     const NSTextAlignment alignments[] = {
         NSTextAlignmentLeft, NSTextAlignmentCenter, NSTextAlignmentRight, NSTextAlignmentJustified,
     };
@@ -1782,8 +1778,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 }
 
 - (void)addViewAlignmentItemsToMenu:(NSMenu *)menu {
-    GAAddVerticalLayoutItem(menu, self);
-    [self addTextAlignmentToMenu:menu forView:nil];
+    [self addTextLayoutItemsToMenu:menu];
     BOOL isMainViewMenu = ![menu isKindOfClass:GAContextViewMenu.class];
     if (isMainViewMenu) {
         NSMenu *directions = [[NSMenu alloc]
