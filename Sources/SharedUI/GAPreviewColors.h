@@ -8,6 +8,12 @@ typedef NS_ENUM(NSInteger, GAPreviewColorRole) {
     GAPreviewColorBoundingBox,
 };
 
+/// Display order is independent of the persisted role numbers.
+static const GAPreviewColorRole GAPaletteRoles[] = {
+    GAPreviewColorGlyph, GAPreviewColorBoundingBox, GAPreviewColorBackground,
+};
+enum { GAPaletteRoleCount = sizeof(GAPaletteRoles) / sizeof(*GAPaletteRoles) };
+
 /// Only explicitly chosen colors are archived. Missing roles follow the system.
 typedef NSDictionary<NSString *, NSData *> GAPreviewColorRepresentation;
 

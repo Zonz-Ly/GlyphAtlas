@@ -40,11 +40,6 @@ static NSMenuItem *GAAddHiddenShortcut(NSMenuItem *item, NSString *keyEquivalent
     return shortcut;
 }
 
-static const GAPreviewColorRole GAPaletteRoles[] = {
-    GAPreviewColorGlyph, GAPreviewColorBoundingBox, GAPreviewColorBackground,
-};
-enum { GAPaletteRoleCount = sizeof(GAPaletteRoles) / sizeof(*GAPaletteRoles) };
-
 static NSString *GAPaletteRoleTitle(GAPreviewColorRole role, BOOL ellipsis) {
     NSString *title;
     switch (role) {
@@ -2021,27 +2016,27 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)zoomIn:(id)sender {
-    [self.activeContentController zoom:GAZoomPreview increasing:YES];
+    [self.activeContentController stepZoom:GAZoomPreview increasing:YES apply:YES];
 }
 
 - (void)zoomOut:(id)sender {
-    [self.activeContentController zoom:GAZoomPreview increasing:NO];
+    [self.activeContentController stepZoom:GAZoomPreview increasing:NO apply:YES];
 }
 
 - (void)zoomMetricsIn:(id)sender {
-    [self.activeContentController zoom:GAZoomBoundingBox increasing:YES];
+    [self.activeContentController stepZoom:GAZoomBoundingBox increasing:YES apply:YES];
 }
 
 - (void)zoomMetricsOut:(id)sender {
-    [self.activeContentController zoom:GAZoomBoundingBox increasing:NO];
+    [self.activeContentController stepZoom:GAZoomBoundingBox increasing:NO apply:YES];
 }
 
 - (void)increaseLineHeight:(id)sender {
-    [self.activeContentController zoom:GAZoomLeading increasing:YES];
+    [self.activeContentController stepZoom:GAZoomLeading increasing:YES apply:YES];
 }
 
 - (void)decreaseLineHeight:(id)sender {
-    [self.activeContentController zoom:GAZoomLeading increasing:NO];
+    [self.activeContentController stepZoom:GAZoomLeading increasing:NO apply:YES];
 }
 
 - (void)saveCurrentPalette:(NSMenuItem *)sender {
@@ -2225,11 +2220,11 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
         return owner.supportsTextLayout;
     }
     if (action == @selector(zoomIn:) || action == @selector(zoomOut:))
-        return [owner canZoom:GAZoomPreview increasing:action == @selector(zoomIn:)];
+        return [owner stepZoom:GAZoomPreview increasing:action == @selector(zoomIn:) apply:NO];
     if (action == @selector(increaseLineHeight:) || action == @selector(decreaseLineHeight:))
-        return [owner canZoom:GAZoomLeading increasing:action == @selector(increaseLineHeight:)];
+        return [owner stepZoom:GAZoomLeading increasing:action == @selector(increaseLineHeight:) apply:NO];
     if (action == @selector(zoomMetricsIn:) || action == @selector(zoomMetricsOut:))
-        return [owner canZoom:GAZoomBoundingBox increasing:action == @selector(zoomMetricsIn:)];
+        return [owner stepZoom:GAZoomBoundingBox increasing:action == @selector(zoomMetricsIn:) apply:NO];
     if (action == @selector(resetZoom:) || action == @selector(saveOpeningSettings:)) return owner != nil;
     if (action == @selector(toggleSidebar:)) {
         item.title = owner.isSidebarHidden

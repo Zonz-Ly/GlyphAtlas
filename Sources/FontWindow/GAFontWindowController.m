@@ -349,8 +349,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                  colors:(GAPreviewColorRepresentation *)colors {
     GAFontWindow *window = [[GAFontWindow alloc] initWithContentSize:GADefaultWindowSize
                                                      draggedTypes:@[NSPasteboardTypeFileURL]];
-    window.titlebarAppearsTransparent = YES;
-    window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+    GASetToolbarOverlap(window, NO);
 
     self = [super initWithWindow:window colors:colors];
     if (self) {
@@ -1021,7 +1020,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)keyDown:(NSEvent *)event {
     if ([self.sidebarViewController performGlyphDeletionForEvent:event]) return;
-    if (self.sidebarHidden && [self.detailViewController performPreviewScrollCommand:GAPreviewCommandForEvent(event)]) return;
+    if (self.sidebarHidden && [self.detailViewController performPreviewScrollForEvent:event]) return;
     [super keyDown:event];
 }
 
@@ -1081,13 +1080,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Zoom
 
-- (BOOL)canZoom:(GAZoomTarget)target increasing:(BOOL)increasing {
-    return [self.detailViewController stepZoom:target increasing:increasing apply:NO];
-}
-
-- (void)zoom:(GAZoomTarget)target increasing:(BOOL)increasing {
-    if (target == GAZoomLeading) [self closeGlyphPopover];
-    [self.detailViewController stepZoom:target increasing:increasing apply:YES];
+- (BOOL)stepZoom:(GAZoomTarget)target increasing:(BOOL)increasing apply:(BOOL)apply {
+    if (apply && target == GAZoomLeading) [self closeGlyphPopover];
+    return [self.detailViewController stepZoom:target increasing:increasing apply:apply];
 }
 
 - (void)resetZoom {

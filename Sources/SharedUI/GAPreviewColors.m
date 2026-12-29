@@ -47,7 +47,8 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
 - (instancetype)initWithRepresentation:(GAPreviewColorRepresentation *)representation {
     self = [self init];
     if (self) {
-        for (NSInteger role = GAPreviewColorGlyph; role <= GAPreviewColorBoundingBox; role++) {
+        for (NSUInteger i = 0; i < GAPaletteRoleCount; i++) {
+            GAPreviewColorRole role = GAPaletteRoles[i];
             NSData *data = representation[@(role).stringValue];
             NSColor *color = data ? [NSKeyedUnarchiver unarchivedObjectOfClass:NSColor.class
                 fromData:data error:NULL] : nil;
@@ -67,7 +68,7 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
 }
 - (NSControlStateValue)systemState {
     if (_overrides.count == 0) return NSControlStateValueOn;
-    return _overrides.count == 3 ? NSControlStateValueOff : NSControlStateValueMixed;
+    return _overrides.count == GAPaletteRoleCount ? NSControlStateValueOff : NSControlStateValueMixed;
 }
 - (BOOL)matchesColors:(GAPreviewColors *)colors {
     return [_overrides isEqualToDictionary:colors->_overrides];

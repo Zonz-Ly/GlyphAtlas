@@ -172,7 +172,8 @@
     GAScrollToProposedBounds(scroll, bounds);
 }
 
-- (BOOL)performPreviewScrollCommand:(SEL)command {
+- (BOOL)performPreviewScrollForEvent:(NSEvent *)event {
+    GAPreviewScrollCommand command = GAPreviewCommandForEvent(event);
     NSScrollView *scrollView = [self activePreviewScrollView];
     if (!scrollView) return NO;
 
@@ -180,22 +181,15 @@
     BOOL previewFocused = window.firstResponder == window || window.firstResponder == scrollView;
     if (!previewFocused) return NO;
 
-    BOOL beginning = command == @selector(moveToBeginningOfDocument:);
-    BOOL end = command == @selector(moveToEndOfDocument:);
-    BOOL pageUp = command == @selector(pageUp:);
-    BOOL pageDown = command == @selector(pageDown:);
-    BOOL page = pageUp || pageDown;
-    BOOL up = command == @selector(moveUp:);
-    BOOL down = command == @selector(moveDown:);
     BOOL grid = self.viewMode == GAViewModeAllGlyphs;
-    BOOL right = command == @selector(moveRight:);
-    BOOL sideways = !grid && (command == @selector(moveLeft:) || right);
-    if (!(beginning || end || page || up || down || sideways)) return NO;
+    BOOL sideways = command.unit == GAScrollColumn;
+    BOOL page = command.unit == GAScrollPage;
+    if (command.unit == GAScrollNone || (grid && sideways)) return NO;
 
     [scrollView layoutSubtreeIfNeeded];
     BOOL verticalWriting = !grid && self.multiView.vertical;
-    if (beginning || end) {
-        GAScrollToReadingEdge(scrollView, verticalWriting, end);
+    if (command.unit == GAScrollEdge) {
+        GAScrollToReadingEdge(scrollView, verticalWriting, command.forward);
         return YES;
     }
 
@@ -209,8 +203,8 @@
         NSUInteger count = grid ? self.allGlyphsView.fullyVisibleRowCount : self.multiView.fullyVisibleLineCount;
         line *= MAX(1, count);
     }
-    if (horizontal) bounds.origin.x += line * (right || pageUp ? 1 : -1);
-    else bounds.origin.y += line * (clip.flipped == (down || pageDown) ? 1 : -1);
+    if (horizontal) bounds.origin.x += line * (command.forward ? -1 : 1);
+    else bounds.origin.y += line * (clip.flipped == command.forward ? 1 : -1);
     GAScrollToProposedBounds(scrollView, bounds);
     return YES;
 }
@@ -229,8 +223,7 @@
             overlapsToolbar = NSMaxY(self.multiView.pageRect) - y - height > 0.5;
         }
     }
-    GASetToolbarSeparatorStyle(self.view.window, overlapsToolbar
-        ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
+    GASetToolbarOverlap(self.view.window, overlapsToolbar);
 }
 
 - (void)setGlyphTableToolbarClearance:(BOOL)enabled {

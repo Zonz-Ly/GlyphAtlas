@@ -76,17 +76,11 @@ BOOL GAIsGlyphChoiceNavigationKey(NSEvent *event) {
 
 NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *rows, NSInteger selected,
                                  BOOL forward, BOOL group, BOOL edge) {
-    if (!rows.count) return NSNotFound;
-    if (group) {
-        GAGlyphListRow *item = GARowAtIndex(rows, selected);
-        NSInteger step = (forward || !item) ? 1 : -1;
-        GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
-        return GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
-    }
-    NSInteger last = (NSInteger)rows.count - 1;
-    if (edge) return forward ? last : 0;
-    if (selected < 0) return 0;
-    return MIN(last, MAX(0, selected + (forward ? 1 : -1)));
+    if (!group) return GAListNavigationTarget(rows.count, selected, forward, edge);
+    GAGlyphListRow *item = GARowAtIndex(rows, selected);
+    NSInteger step = (forward || !item) ? 1 : -1;
+    GACharacterGroup *skipped = (forward || item.variant.isBase) ? item.group : nil;
+    return GAFindBaseRow(rows, item ? selected + step : 0, step, skipped);
 }
 
 NSInteger GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows,

@@ -290,10 +290,9 @@
 - (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge {
     if (self.namingNewCollection) return;
     NSTableView *table = self.tableView;
-    NSInteger last = (NSInteger)self.names.count - 1;
-    if (last < 0) return;
     // The selected row already tracks the most recent request, even during a read.
-    NSInteger row = edge ? (forward ? last : 0) : MIN(last, MAX(0, table.selectedRow + (forward ? 1 : -1)));
+    NSInteger row = GAListNavigationTarget(self.names.count, table.selectedRow, forward, edge);
+    if (row == NSNotFound) return;
     if (row != table.selectedRow) GASelectTableRow(table, row);
     [table scrollRowToVisible:row];
 }

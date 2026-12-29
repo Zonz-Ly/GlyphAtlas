@@ -30,3 +30,11 @@ BOOL GAIsListNavigationKey(NSEvent *event, BOOL horizontal) {
     return (vertical || (horizontal && (event.keyCode == 123 || event.keyCode == 124))) &&
         GAModifiersAre(event.modifierFlags, 0);
 }
+
+NSInteger GAListNavigationTarget(NSUInteger count, NSInteger selected, BOOL forward, BOOL edge) {
+    if (!count) return NSNotFound;
+    NSInteger last = (NSInteger)count - 1;
+    if (edge) return forward ? last : 0;
+    if (selected < 0) return 0;
+    return MIN(last, MAX(0, selected + (forward ? 1 : -1)));
+}

@@ -21,8 +21,8 @@ typedef void (^GAPreviewWindowAction)(__kindof GAPreviewWindowController *owner)
 @property (nonatomic, readonly) BOOL supportsTextLayout;
 @property (nonatomic, readonly) BOOL vertical;
 - (void)toggleWritingDirection:(nullable id)sender;
-- (BOOL)canZoom:(GAZoomTarget)target increasing:(BOOL)increasing;
-- (void)zoom:(GAZoomTarget)target increasing:(BOOL)increasing;
+/// Menu validation and execution use the same step and limits.
+- (BOOL)stepZoom:(GAZoomTarget)target increasing:(BOOL)increasing apply:(BOOL)apply;
 - (void)resetZoom;
 - (void)saveOpeningSettings;
 + (void)restoreOpeningSettings;

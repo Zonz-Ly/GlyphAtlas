@@ -560,7 +560,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 - (void)updateToolbarAppearance {
     BOOL overlap = self.sidebarHidden && !self.vertical && !self.pinnedSample &&
         self.scroll && GAScrolledPastTop(self.scroll);
-    GASetToolbarSeparatorStyle(self.window, overlap ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone);
+    GASetToolbarOverlap(self.window, overlap);
 }
 
 #pragma mark - Input and focus
@@ -740,25 +740,22 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 #pragma mark - Zoom
 
-- (BOOL)canZoom:(GAZoomTarget)target increasing:(BOOL)increasing {
-    return target == GAZoomPreview && fabs(GACollectionDepth(GASteppedZoom(self.depth, increasing)) - self.depth) >= 1e-9;
+- (BOOL)stepZoom:(GAZoomTarget)target increasing:(BOOL)increasing apply:(BOOL)apply {
+    return target == GAZoomPreview && [self resizeToDepth:GASteppedZoom(self.depth, increasing) apply:apply];
 }
 
-- (void)zoom:(GAZoomTarget)target increasing:(BOOL)increasing {
-    if (target == GAZoomPreview) [self resizeToDepth:GASteppedZoom(self.depth, increasing)];
-}
-
-- (void)resetZoom { [self resizeToDepth:GADefaultPreviewDepth]; }
+- (void)resetZoom { [self resizeToDepth:GADefaultPreviewDepth apply:YES]; }
 
 - (void)magnify:(GAMagnificationGestureRecognizer *)pinch {
     if (pinch.state != NSGestureRecognizerStateBegan && pinch.state != NSGestureRecognizerStateChanged) return;
-    [self resizeToDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8]];
+    [self resizeToDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8] apply:YES];
 }
 
-- (void)resizeToDepth:(CGFloat)depth {
+- (BOOL)resizeToDepth:(CGFloat)depth apply:(BOOL)apply {
     depth = GACollectionDepth(depth);
     CGFloat previous = self.depth;
-    if (fabs(depth - previous) < 1e-9) return;
+    if (fabs(depth - previous) < 1e-9) return NO;
+    if (!apply) return YES;
     if (self.displaySamples.count) [self noteBrowsing];
     self.depth = depth;
     if (round(previous) == round(depth)) {
@@ -769,6 +766,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
             [self updateItemSizeForViewport:self.scroll.contentSize];
         });
     }
+    return YES;
 }
 
 #pragma mark - Preview appearance
@@ -1631,29 +1629,24 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     BOOL verticalKey = event.keyCode == 125 || event.keyCode == 126;
     BOOL group = (horizontalKey || verticalKey) && GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
     if (GAModifiersAre(event.modifierFlags, 0)) group = self.sidebarHidden && self.vertical ? verticalKey : horizontalKey;
-    SEL command = group ? NULL : GAPreviewCommandForEvent(event);
-    BOOL start = command == @selector(moveToBeginningOfDocument:);
-    BOOL end = command == @selector(moveToEndOfDocument:);
-    BOOL page = command == @selector(pageUp:) || command == @selector(pageDown:);
-    if (!preview && !group && !page) return NO;
-    BOOL sideways = command == @selector(moveLeft:) || command == @selector(moveRight:);
-    if (!group && !start && !end && !page && !sideways && command != @selector(moveUp:) && command != @selector(moveDown:))
-        return NO;
-    if (!self.displaySamples.count || (sideways && !self.vertical) || NSIsEmptyRect(self.viewport)) return YES;
+    GAPreviewScrollCommand command = group ? (GAPreviewScrollCommand){0} : GAPreviewCommandForEvent(event);
+    BOOL page = command.unit == GAScrollPage;
+    if (!group && (command.unit == GAScrollNone || (!preview && !page))) return NO;
+    if (!self.displaySamples.count || (command.unit == GAScrollColumn && !self.vertical) || NSIsEmptyRect(self.viewport))
+        return YES;
     [self.scroll layoutSubtreeIfNeeded];
     NSRect bounds = self.scroll.contentView.bounds;
     NSPoint origin = bounds.origin;
     if (group) {
         BOOL forward = verticalKey ? event.keyCode == 125 : event.keyCode == (self.vertical ? 123 : 124);
         [self scrollToSourceForward:forward];
-    } else if (start || end) {
-        GAScrollToReadingEdge(self.scroll, self.vertical, end);
+    } else if (command.unit == GAScrollEdge) {
+        GAScrollToReadingEdge(self.scroll, self.vertical, command.forward);
     } else {
         CGFloat step = self.rowStep;
         if (page) step *= MAX(1, self.fullyVisibleSamples.count);
-        BOOL forward = command == @selector(moveDown:) || command == @selector(moveLeft:) || command == @selector(pageDown:);
-        if (self.vertical) bounds.origin.x += forward ? -step : step;
-        else bounds.origin.y += forward ? step : -step;
+        if (self.vertical) bounds.origin.x += command.forward ? -step : step;
+        else bounds.origin.y += command.forward ? step : -step;
         GAScrollToProposedBounds(self.scroll, bounds);
     }
     [self noteScrollFromOrigin:origin];
@@ -1819,7 +1812,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     if (!replaceText && !rotate && !repin && (!refit || self.depth == depth)) {
         // A style-only save can require a redraw even when the size stays the same.
         BOOL sameFrame = round(self.depth) == round(depth);
-        [self resizeToDepth:depth];
+        [self resizeToDepth:depth apply:YES];
         if (refit) [self fitText];
         else if (sameFrame && previousStyle != self.sampleStyle) [self updateVisibleItemsRefreshingText:YES];
         return;

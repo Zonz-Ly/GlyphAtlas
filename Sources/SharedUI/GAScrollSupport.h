@@ -2,8 +2,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Resolve AppKit key bindings, normalizing equivalent preview scroll commands.
-FOUNDATION_EXPORT SEL _Nullable GAPreviewCommandForEvent(NSEvent *event);
+typedef NS_ENUM(NSInteger, GAPreviewScrollUnit) {
+    GAScrollNone,
+    GAScrollRow,
+    GAScrollColumn,
+    GAScrollPage,
+    GAScrollEdge,
+};
+
+/// Forward follows reading order, down for rows and left for vertical columns.
+typedef struct { GAPreviewScrollUnit unit; BOOL forward; } GAPreviewScrollCommand;
+
+/// Resolve equivalent AppKit key bindings to the same preview command.
+FOUNDATION_EXPORT GAPreviewScrollCommand GAPreviewCommandForEvent(NSEvent *event);
 
 /// Translate plain vertical wheels only. Leave gestures and momentum to AppKit.
 FOUNDATION_EXPORT BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL rightToLeft);
@@ -21,7 +32,7 @@ NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect propose
 }
 
 /// Keep the toolbar clear when its separator is hidden.
-FOUNDATION_EXPORT void GASetToolbarSeparatorStyle(NSWindow * _Nullable window, NSTitlebarSeparatorStyle style);
+FOUNDATION_EXPORT void GASetToolbarOverlap(NSWindow * _Nullable window, BOOL overlaps);
 
 /// Range of allowed clip view origins, including content insets.
 FOUNDATION_EXPORT NSRect GAScrollPositionLimits(NSScrollView *scrollView);

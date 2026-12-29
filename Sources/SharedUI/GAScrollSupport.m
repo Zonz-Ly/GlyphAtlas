@@ -15,17 +15,21 @@
 }
 @end
 
-SEL GAPreviewCommandForEvent(NSEvent *event) {
+GAPreviewScrollCommand GAPreviewCommandForEvent(NSEvent *event) {
     GAPreviewKeyBinding *binding = [GAPreviewKeyBinding new];
     [binding interpretKeyEvents:@[event]];
-    SEL command = binding.command;
-    if (command == @selector(scrollToBeginningOfDocument:)) return @selector(moveToBeginningOfDocument:);
-    if (command == @selector(scrollToEndOfDocument:)) return @selector(moveToEndOfDocument:);
-    if (command == @selector(scrollPageUp:)) return @selector(pageUp:);
-    if (command == @selector(scrollPageDown:)) return @selector(pageDown:);
-    if (command == @selector(scrollLineUp:)) return @selector(moveUp:);
-    if (command == @selector(scrollLineDown:)) return @selector(moveDown:);
-    return command;
+    SEL cmd = binding.command;
+    if (cmd == @selector(scrollToBeginningOfDocument:) || cmd == @selector(moveToBeginningOfDocument:))
+        return (GAPreviewScrollCommand){GAScrollEdge, NO};
+    if (cmd == @selector(scrollToEndOfDocument:) || cmd == @selector(moveToEndOfDocument:))
+        return (GAPreviewScrollCommand){GAScrollEdge, YES};
+    if (cmd == @selector(scrollPageUp:) || cmd == @selector(pageUp:)) return (GAPreviewScrollCommand){GAScrollPage, NO};
+    if (cmd == @selector(scrollPageDown:) || cmd == @selector(pageDown:)) return (GAPreviewScrollCommand){GAScrollPage, YES};
+    if (cmd == @selector(scrollLineUp:) || cmd == @selector(moveUp:)) return (GAPreviewScrollCommand){GAScrollRow, NO};
+    if (cmd == @selector(scrollLineDown:) || cmd == @selector(moveDown:)) return (GAPreviewScrollCommand){GAScrollRow, YES};
+    if (cmd == @selector(moveRight:)) return (GAPreviewScrollCommand){GAScrollColumn, NO};
+    if (cmd == @selector(moveLeft:)) return (GAPreviewScrollCommand){GAScrollColumn, YES};
+    return (GAPreviewScrollCommand){GAScrollNone, NO};
 }
 
 BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL rightToLeft) {
@@ -54,8 +58,9 @@ void GASetAutomaticScrollInsets(NSScrollView *scrollView, BOOL enabled) {
     [scrollView tile];
 }
 
-void GASetToolbarSeparatorStyle(NSWindow *window, NSTitlebarSeparatorStyle style) {
-    BOOL transparent = style == NSTitlebarSeparatorStyleNone;
+void GASetToolbarOverlap(NSWindow *window, BOOL overlaps) {
+    NSTitlebarSeparatorStyle style = overlaps ? NSTitlebarSeparatorStyleAutomatic : NSTitlebarSeparatorStyleNone;
+    BOOL transparent = !overlaps;
     if (window.titlebarAppearsTransparent != transparent) window.titlebarAppearsTransparent = transparent;
     if (window.titlebarSeparatorStyle != style) window.titlebarSeparatorStyle = style;
 }

@@ -27,7 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setGlyphTableToolbarClearance:(BOOL)enabled;
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
-- (BOOL)performPreviewScrollCommand:(nullable SEL)command;
+- (BOOL)performPreviewScrollForEvent:(NSEvent *)event;
 @property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(NSNumber *glyphID);
 @property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 
