@@ -7,8 +7,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) NSRange range;
 @property(nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 @property(nonatomic) NSRange leadingRange;
-@property(nonatomic, copy, nullable) NSArray<NSNumber *> *leadingGlyphIDs;
-@property(nonatomic) BOOL missing;
+/// Uses the full glyph list unless a merged hit has a distinct leading component.
+@property(nonatomic, copy) NSArray<NSNumber *> *leadingGlyphIDs;
+@property(nonatomic, readonly) BOOL missing;
 @end
 
 /// Mutates fresh display-space runs into source-space runs. Preserves native

@@ -3,6 +3,12 @@
 #import "Font/GAUnicode.h"
 
 @implementation GAGlyphLayoutRun
+- (void)setGlyphIDs:(NSArray<NSNumber *> *)glyphIDs {
+    _glyphIDs = [glyphIDs copy];
+    _missing = _glyphIDs.count == 1 && !_glyphIDs.firstObject.unsignedShortValue;
+}
+
+- (NSArray<NSNumber *> *)leadingGlyphIDs { return _leadingGlyphIDs ?: _glyphIDs; }
 @end
 
 NSRange GAGlyphHitIndexes(NSArray<GAGlyphLayoutRun *> *hits, NSRange source) {
@@ -45,21 +51,19 @@ static NSArray<GAGlyphLayoutRun *> *GAMergeLayoutHits(NSArray<GAGlyphLayoutRun *
             end++;
         }
 
-        GAGlyphLayoutRun *hit = [GAGlyphLayoutRun new];
-        hit.range = range;
-        [result addObject:hit];
-        if (end > first + 1) {
-            qsort_b(positions + first, end - first, sizeof(*positions), ^int(const void *a, const void *b) {
-                const GAHitPosition *x = a, *y = b;
-                return GAComparePositions(x->index, y->index);
-            });
+        // Reordering alone does not change a hit or its leading component.
+        if (end == first + 1) {
+            [result addObject:atoms[positions[first].index]];
+            continue;
         }
-
+        qsort_b(positions + first, end - first, sizeof(*positions), ^int(const void *a, const void *b) {
+            const GAHitPosition *x = a, *y = b;
+            return GAComparePositions(x->index, y->index);
+        });
         GAGlyphLayoutRun *head = atoms[positions[first].index], *leading = head;
-        NSMutableArray *glyphs = nil, *leadingGlyphs = nil;
+        NSMutableArray *glyphs = [head.glyphIDs mutableCopy], *leadingGlyphs = nil;
         for (NSUInteger i = first + 1; i < end; i++) {
             GAGlyphLayoutRun *atom = atoms[positions[i].index];
-            if (!glyphs) glyphs = [head.glyphIDs mutableCopy];
             [glyphs addObjectsFromArray:atom.glyphIDs];
             if (atom.leadingRange.location < leading.leadingRange.location) {
                 leading = atom;
@@ -69,9 +73,12 @@ static NSArray<GAGlyphLayoutRun *> *GAMergeLayoutHits(NSArray<GAGlyphLayoutRun *
                 [leadingGlyphs addObjectsFromArray:atom.glyphIDs];
             }
         }
-        hit.glyphIDs = glyphs ?: head.glyphIDs;
+        GAGlyphLayoutRun *hit = [GAGlyphLayoutRun new];
+        hit.range = range;
+        hit.glyphIDs = glyphs;
         hit.leadingRange = leading.leadingRange;
         hit.leadingGlyphIDs = leadingGlyphs ?: leading.glyphIDs;
+        [result addObject:hit];
     }
     return result;
 }
@@ -87,7 +94,7 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
     });
     NSUInteger mappedLength = sourceIndices.count;
     NSUInteger displayLength = mappedLength ?: sourceText.length;
-    NSMutableArray *atoms = [NSMutableArray arrayWithCapacity:hits.count];
+    NSMutableArray<GAGlyphLayoutRun *> *atoms = [NSMutableArray arrayWithCapacity:hits.count];
     NSMutableIndexSet *missingSources = nil;
     for (GAGlyphLayoutRun *display in hits) {
         NSRange span = display.range;
@@ -123,36 +130,33 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         }
         // The caller owns these fresh native hit records; no other consumer
         // needs their display-space ranges after this source mapping.
-        display.range = display.missing ? component : range;
+        BOOL missing = display.missing;
+        display.range = missing ? component : range;
         display.leadingRange = component;
-        if (display.missing) {
+        if (missing) {
             if (!missingSources) missingSources = [NSMutableIndexSet indexSet];
             [missingSources addIndexesInRange:component];
         }
         [atoms addObject:display];
     }
-    BOOL ordered = YES;
-    NSUInteger mappedEnd = 0;
-    for (GAGlyphLayoutRun *hit in atoms) {
-        NSRange range = hit.range, component = hit.leadingRange;
-        // A visible .notdef owns its exact source. Neighboring native glyphs
-        // must not expand across it merely because they share a grapheme.
-        if (missingSources && !hit.missing && ![missingSources intersectsIndexesInRange:component]) {
+    // A visible .notdef owns its exact source. Neighboring native glyphs
+    // must not expand across it merely because they share a grapheme.
+    if (missingSources) {
+        for (GAGlyphLayoutRun *hit in atoms) {
+            NSRange component = hit.leadingRange;
+            if ([missingSources intersectsIndexesInRange:component]) continue;
+            NSRange range = hit.range;
             NSUInteger start = range.location, end = NSMaxRange(range);
             NSUInteger before = [missingSources indexLessThanIndex:component.location];
             NSUInteger after = [missingSources indexGreaterThanOrEqualToIndex:NSMaxRange(component)];
             if (before != NSNotFound) start = MAX(start, before + 1);
             if (after != NSNotFound) end = MIN(end, after);
-            hit.range = range = NSMakeRange(start, end - start);
+            hit.range = NSMakeRange(start, end - start);
         }
-        NSUInteger end = NSMaxRange(range);
-        ordered = ordered && range.length && range.location >= mappedEnd && end >= range.location;
-        mappedEnd = end;
     }
-    if (!ordered) return GAMergeLayoutHits(atoms);
-    // Disjoint hits in source order already form the final ranges.
-    for (GAGlyphLayoutRun *hit in atoms)
-        hit.leadingGlyphIDs = hit.glyphIDs;
-    return atoms;
+    BOOL ordered = GAHasOrderedDisjointRanges(atoms.count, ^NSRange(NSUInteger i) {
+        return atoms[i].range;
+    });
+    return ordered ? atoms : GAMergeLayoutHits(atoms);
 }
 

@@ -1051,7 +1051,7 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
     if (!range.length || !end) return nil;
     GAGlyphLayoutRun *hit = GAUniqueGlyphHit(hits, NSMakeRange(end - 1, 1));
     if (!hit || NSMaxRange(hit.range) != end || hit.range.location < range.location ||
-        hit.missing || hit.glyphIDs.count != 1 || !hit.glyphIDs.firstObject.unsignedIntegerValue) return nil;
+        hit.glyphIDs.count != 1 || hit.missing) return nil;
     return hit;
 }
 

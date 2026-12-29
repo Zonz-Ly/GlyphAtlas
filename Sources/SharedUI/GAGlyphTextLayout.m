@@ -301,11 +301,12 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         }
         for (NSTextLineFragment *line in lines) {
             CTLineRef native = [line respondsToSelector:@selector(lineRef)] ? line.lineRef : NULL;
-            if (!native || !line.characterRange.length)
-                continue;
+            if (!native) continue;
+            NSRange characters = line.characterRange;
+            if (!characters.length) continue;
             NSUInteger lineStart = result.count;
             NSMutableIndexSet *boundaries = result
-                ? [NSMutableIndexSet indexSetWithIndex:NSMaxRange(line.characterRange)] : nil;
+                ? [NSMutableIndexSet indexSetWithIndex:NSMaxRange(characters)] : nil;
             for (id object in (__bridge NSArray *)CTLineGetGlyphRuns(native)) {
                 CTRunRef run = (__bridge CTRunRef)object;
                 CFRange range = CTRunGetStringRange(run);
@@ -327,7 +328,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                     if (![runName isEqualToString:fontName]) {
                         if (range.length > 0) {
                             NSRange foreignRange = NSIntersectionRange(
-                                NSMakeRange(range.location, range.length), line.characterRange);
+                                NSMakeRange(range.location, range.length), characters);
                             if (foreignRange.length && offset + NSMaxRange(foreignRange) <= displayLength) {
                                 foreignRange.location += offset;
                                 [foreignCharacters addIndexesInRange:foreignRange];
@@ -340,18 +341,23 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                 if (!result) continue;
                 const CGGlyph *glyphs = CTRunGetGlyphsPtr(run);
                 const CFIndex *indices = CTRunGetStringIndicesPtr(run);
+                // Keep the first index of the next group. Each glyph is read once,
+                // without assuming that the source indices are increasing.
+                NSUInteger next = (NSUInteger)GARunStringIndex(run, indices, 0);
                 for (CFIndex i = 0; i < count;) {
-                    NSUInteger index = (NSUInteger)GARunStringIndex(run, indices, i);
-                    CFIndex start = i++;
-                    while (i < count && (NSUInteger)GARunStringIndex(run, indices, i) == index) i++;
-                    if (!NSLocationInRange(index, line.characterRange) ||
+                    CFIndex start = i;
+                    NSUInteger index = next;
+                    while (++i < count) {
+                        next = (NSUInteger)GARunStringIndex(run, indices, i);
+                        if (next != index) break;
+                    }
+                    if (!NSLocationInRange(index, characters) ||
                         index >= displayLength || (NSUInteger)offset >= displayLength - index)
                         continue;
                     [boundaries addIndex:index];
                     GAGlyphLayoutRun *hit = [GAGlyphLayoutRun new];
                     hit.range = NSMakeRange(index, 0);
                     hit.glyphIDs = GARunGlyphIDs(run, glyphs, start, i, missingAttachment);
-                    hit.missing = hit.glyphIDs.count == 1 && !hit.glyphIDs.firstObject.unsignedShortValue;
                     [result addObject:hit];
                 }
             }
