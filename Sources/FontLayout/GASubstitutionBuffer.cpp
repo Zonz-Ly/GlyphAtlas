@@ -240,25 +240,8 @@ void SubstitutionBuffer::recordChanges(const SubstitutionBuffer &after, Trace &t
         }
     }
 
-    Span scope{UINT32_MAX, 0};
-    bool positive = true;
-    auto include = [&](const Item &item) {
-        scope = unite(scope, item.source);
-        positive &= !item.source.empty();
-    };
-    for (size_t i = first; i < oldEnd; ++i) include((*this)[i]);
-    for (size_t i = first; i < newEnd; ++i) include(after[i]);
-    // The untouched ends match in GID and source. Expand to the complete
-    // source cluster, and use the original full diff for non-local overlaps.
-    for (Span previous; !(previous == scope);) {
-        previous = scope;
-        while (first && touches((*this)[first - 1], scope)) include((*this)[--first]);
-        while (oldEnd < size_ && touches((*this)[oldEnd], scope)) {
-            include((*this)[oldEnd++]);
-            ++newEnd;
-        }
-    }
-    if (positive && !overlapsOutside(first, oldEnd, scope))
+    Span scope = expandChangeWindow(*this, after, first, oldEnd, newEnd);
+    if (!scope.empty() && !overlapsOutside(first, oldEnd, scope))
         trace.changed(window(first, oldEnd), after.window(first, newEnd), feature);
     else
         trace.changed(materialize(), after.materialize(), feature);

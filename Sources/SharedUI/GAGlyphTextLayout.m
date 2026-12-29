@@ -190,9 +190,10 @@ static void GASeedSourceIndices(NSMutableArray<NSNumber *> *indices, NSUInteger 
 /// Replaces a display range and updates its UTF-16 source map.
 static void GAReplaceSeedDisplayRange(NSMutableAttributedString *display,
                               NSMutableArray<NSNumber *> *sourceIndices,
-                              NSRange sourceRange, NSAttributedString *replacement) {
+                              NSRange sourceRange, NSAttributedString *replacement, BOOL groupSource) {
+    // Multi maps multi-unit choices and repairs to a single source even at equal length.
     BOOL unchanged = sourceRange.length == replacement.length &&
-        (sourceRange.length == 1 || !sourceIndices.count);
+        (sourceRange.length == 1 || (!groupSource && !sourceIndices.count));
     if (!sourceIndices || unchanged) {
         [display replaceCharactersInRange:sourceRange withAttributedString:replacement];
         return;
@@ -450,17 +451,15 @@ static NSAttributedString *GAFixedGlyph(CGGlyph glyph, NSString *original, NSFon
 void GASetFixedGlyphs(NSMutableAttributedString *display, NSMutableArray<NSNumber *> *indices,
     NSRange range, NSArray<NSNumber *> *glyphIDs, NSString *base,
     NSDictionary<NSAttributedStringKey, id> *attributes, BOOL vertical, GAFontBox *fontBox) {
-    // Multi-unit choices map every displayed component to the start, even at equal length.
-    if (range.length > 1) GASeedSourceIndices(indices, display.length);
     NSFont *font = attributes[NSFontAttributeName];
     NSMutableAttributedString *sequence = glyphIDs.count > 1 ? [NSMutableAttributedString new] : nil;
     for (NSNumber *number in glyphIDs) {
         NSAttributedString *component = GAFixedGlyph(number.unsignedShortValue, base, font, attributes, vertical, fontBox);
         if (!component) return;
         if (sequence) [sequence appendAttributedString:component];
-        else GAReplaceSeedDisplayRange(display, indices, range, component);
+        else GAReplaceSeedDisplayRange(display, indices, range, component, YES);
     }
-    if (sequence) GAReplaceSeedDisplayRange(display, indices, range, sequence);
+    if (sequence) GAReplaceSeedDisplayRange(display, indices, range, sequence, YES);
 }
 
 static NSRegularExpression *GAVariationSelectors(void) {
@@ -510,7 +509,8 @@ typedef struct {
 /// Retry selectors/joiners first, then repair only the missing components of a
 /// foreign cluster. Supported components retain native shaping on that retry.
 static BOOL GARepairForeignGlyphs(NSMutableAttributedString *display, NSIndexSet *foreign,
-    NSFont *font, BOOL vertical, GAFontBox *fontBox, NSMutableArray<NSNumber *> *sourceIndices) {
+    NSFont *font, BOOL vertical, GAFontBox *fontBox, NSMutableArray<NSNumber *> *sourceIndices,
+    BOOL groupSource) {
     NSString *text = display.string;
     NSMutableIndexSet *controls = [NSMutableIndexSet indexSet];
     // At most one repair per foreign UTF-16 unit, already in source order.
@@ -560,7 +560,7 @@ static BOOL GARepairForeignGlyphs(NSMutableAttributedString *display, NSIndexSet
         if (!replacement) continue;
         if (attributes[NSGlyphInfoAttributeName] &&
             [replacement isEqualToAttributedString:[display attributedSubstringFromRange:range]]) continue;
-        GAReplaceSeedDisplayRange(display, sourceIndices, range, replacement);
+        GAReplaceSeedDisplayRange(display, sourceIndices, range, replacement, groupSource);
         changed = YES;
     }
     return changed;
@@ -620,9 +620,7 @@ static NSArray<GAGlyphLayoutRun *> *GALayoutAndRepairDisplay(NSTextView *textVie
             continue;
         }
         if (!foreign.count) return hits;
-        // Multi maps even equal-length repairs of a surrogate pair to one source.
-        if (!baselines) GASeedSourceIndices(sourceIndices, display.length);
-        if (!GARepairForeignGlyphs(display, foreign, font, vertical, fontBox, sourceIndices)) return hits;
+        if (!GARepairForeignGlyphs(display, foreign, font, vertical, fontBox, sourceIndices, !baselines)) return hits;
         attachmentBaselinePasses = 0;
     }
 }
@@ -665,7 +663,7 @@ GALineBaselines GALayoutFontSample(NSTextView *view, NSString *text,
             if (GANominalGlyphForScalar(font, text, source)) continue;
             NSAttributedString *fixed = GAFixedGlyph(0, [text substringWithRange:source],
                 font, [display attributesAtIndex:source.location effectiveRange:NULL], vertical, nil);
-            if (fixed) GAReplaceSeedDisplayRange(display, sourceIndices, source, fixed);
+            if (fixed) GAReplaceSeedDisplayRange(display, sourceIndices, source, fixed, NO);
         }
     }
     GALineBaselines baselines;

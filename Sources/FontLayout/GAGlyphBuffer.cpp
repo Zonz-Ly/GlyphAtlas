@@ -111,33 +111,14 @@ void Trace::changed(const Buffer &before, const Buffer &after, const std::string
         ++newTail;
     }
     if (!provenance && !sameBuffer) {
-        auto lastOld = oldTail.base(), lastNew = newTail.base();
-        Span scope{UINT32_MAX, 0};
-        bool positive = true;
-        auto include = [&](const Item &item) {
-            scope = unite(scope, item.source);
-            positive &= !item.source.empty();
-        };
-        std::for_each(firstOld, lastOld, include);
-        std::for_each(firstNew, lastNew, include);
+        size_t first = firstOld - before.begin();
+        size_t oldEnd = oldTail.base() - before.begin(), newEnd = newTail.base() - after.begin();
+        Span scope = expandChangeWindow(before, after, first, oldEnd, newEnd);
         auto overlaps = [&](const Item &item) { return touches(item, scope); };
-        // Include unchanged glyphs in an affected atomic source cluster.
-        for (;;) {
-            Span prior = scope;
-            while (firstOld != before.begin() && overlaps(firstOld[-1])) {
-                --firstNew;
-                include(*--firstOld);
-            }
-            while (lastOld != before.end() && overlaps(*lastOld)) {
-                ++lastNew;
-                include(*lastOld++);
-            }
-            if (prior == scope) break;
-        }
-        if (positive && std::none_of(before.begin(), firstOld, overlaps) &&
-            std::none_of(lastOld, before.end(), overlaps)) {
-            oldWindow.assign(firstOld, lastOld);
-            newWindow.assign(firstNew, lastNew);
+        if (!scope.empty() && std::none_of(before.begin(), before.begin() + first, overlaps) &&
+            std::none_of(before.begin() + oldEnd, before.end(), overlaps)) {
+            oldWindow.assign(before.begin() + first, before.begin() + oldEnd);
+            newWindow.assign(after.begin() + first, after.begin() + newEnd);
         }
     }
     bool window = !oldWindow.empty() || !newWindow.empty();

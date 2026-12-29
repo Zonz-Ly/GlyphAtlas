@@ -958,7 +958,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     std::shared_ptr<Resource> resource;
 }
 @property(nonatomic, readonly) NSCache<id, NSArray<GASubstitutionMatch *> *> *cache;
-@property(nonatomic, readonly) NSCache<NSArray *, NSIndexSet *> *glyphOutputCache;
+@property(nonatomic, readonly) NSCache<id<NSCopying>, NSIndexSet *> *glyphOutputCache;
 @property(nonatomic, readonly) NSCache<NSNumber *, NSArray<GARelatedOutput *> *> *relatedCache;
 @property(nonatomic, readonly) NSCache<NSString *, NSArray<NSNumber *> *> *positioningContexts;
 @end
@@ -993,6 +993,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     std::shared_ptr<const ParagraphCache> _paragraphCache;
     std::unordered_map<uint32_t, double> _deviceDeltas;
     std::mutex _deviceDeltasMutex;
+    std::once_flag _glyphFeatureTagsOnce;
+    NSArray<NSString *> *_glyphFeatureTags;
 }
 - (instancetype)initWithFont:(CTFontRef)font
                  coordinates:(NSDictionary *)coordinates
@@ -1335,6 +1337,14 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 }
 
 - (NSArray<NSString *> *)glyphFeatureTags {
+    // Feature variations can change which tags have lookups for this instance.
+    std::call_once(_glyphFeatureTagsOnce, [self] {
+        _glyphFeatureTags = [self buildGlyphFeatureTags];
+    });
+    return _glyphFeatureTags;
+}
+
+- (NSArray<NSString *> *)buildGlyphFeatureTags {
     const auto &r = *self.program->resource;
     NSMutableOrderedSet<NSString *> *tags = [NSMutableOrderedSet orderedSet];
     try {
@@ -1360,7 +1370,10 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
         cancellation.check();
         const bool openType = label.length == 4;
         const auto branch = openType || !label.length ? [self gsubBranch] : 0;
-        NSArray *key = @[label, @(branch)];
+        // The default GSUB branch and AAT need only the tag. Shared VF
+        // programs must distinguish alternate lookup sets for the same tag.
+        id<NSCopying> key = [label copy];
+        if (branch) key = @[key, @(branch)];
         if (NSIndexSet *cached = [self.program.glyphOutputCache objectForKey:key])
             return cached;
         const size_t glyphCount = CTFontGetGlyphCount(_font);
@@ -1384,9 +1397,12 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                 if (entry != r.outputSelectors.end())
                     r.aat.collectFeatureOutputs(entry->second, outputs, &cancellation);
             }
-            for (size_t i = 0; i < outputs.size(); ++i)
-                if (outputs[i])
-                    [glyphs addIndex:i];
+            for (size_t i = 0; i < outputs.size();) {
+                if (!outputs[i]) { ++i; continue; }
+                const auto start = i++;
+                while (i < outputs.size() && outputs[i]) ++i;
+                [glyphs addIndexesInRange:NSMakeRange(start, i - start)];
+            }
         }
         cancellation.check();
         NSIndexSet *result = [glyphs copy];

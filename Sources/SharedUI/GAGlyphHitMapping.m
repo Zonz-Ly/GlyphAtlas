@@ -115,7 +115,9 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         NSRange component = GAUnicodeScalarRangeAtIndex(sourceText, first, &scalar);
         if (last >= NSMaxRange(component))
             component = NSUnionRange(component, GAUnicodeScalarRangeAtIndex(sourceText, last, &scalar));
-        NSRange range = [sourceText rangeOfComposedCharacterSequencesForRange:component];
+        // A missing glyph owns only its exact component, including atomic choices.
+        BOOL missing = display.missing;
+        NSRange range = missing ? component : [sourceText rangeOfComposedCharacterSequencesForRange:component];
         NSUInteger start = 0, end = atomicRanges.count;
         if (indexed) {
             start = GAFirstSourceEndingAfter(end, range.location, ^NSRange(NSUInteger i) {
@@ -125,17 +127,17 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
         for (NSUInteger i = start; i < end; i++) {
             NSRange atomic = atomicRanges[i].rangeValue;
             if (indexed && atomic.location >= NSMaxRange(range)) break;
-            if (NSIntersectionRange(range, atomic).length) range = NSUnionRange(range, atomic);
+            if (!NSIntersectionRange(range, atomic).length) continue;
+            range = NSUnionRange(range, atomic);
             if (NSIntersectionRange(component, atomic).length) component = NSUnionRange(component, atomic);
         }
         // The caller owns these fresh native hit records; no other consumer
         // needs their display-space ranges after this source mapping.
-        BOOL missing = display.missing;
-        display.range = missing ? component : range;
+        display.range = range;
         display.leadingRange = component;
         if (missing) {
             if (!missingSources) missingSources = [NSMutableIndexSet indexSet];
-            [missingSources addIndexesInRange:component];
+            [missingSources addIndexesInRange:range];
         }
         [atoms addObject:display];
     }

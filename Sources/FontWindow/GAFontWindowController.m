@@ -1410,6 +1410,22 @@ static const NSSize GADefaultWindowSize = {600, 400};
     target.match = match;
 }
 
+// The displayed text may predate edits. A refreshed hit already uses current offsets.
+- (void)bindLayoutHit:(GAGlyphLayoutRun *)hit toTarget:(GAGlyphTarget *)target fromDisplay:(BOOL)displayed {
+    GASidebarViewController *sidebar = self.sidebarViewController;
+    NSRange range = hit.range, leading = hit.leadingRange;
+    BOOL hasLeading = hit.leadingGlyphIDs.count && leading.length < range.length;
+    if (displayed) {
+        range = [sidebar currentInputRangeForDisplayedRange:range];
+        if (hasLeading) leading = [sidebar currentInputRangeForDisplayedRange:leading];
+    }
+    [self bindGlyphTarget:target source:range glyphIDs:hit.glyphIDs identity:nil match:GAGlyphMatchExact];
+    target.leadingSource = hasLeading ? [sidebar trackInputSourceRange:leading] : nil;
+    target.leadingGlyphIDs = hasLeading ? hit.leadingGlyphIDs : nil;
+    target.layoutSelection = YES;
+    target.layoutGeneration = self.scanSnapshotGeneration;
+}
+
 - (GAGlyphTarget *)glyphTargetForIDs:(NSArray<NSNumber *> *)glyphIDs
     identity:(GAGlyphIdentity *)identity range:(NSRange)range {
     GAGlyphTarget *target = [GAGlyphTarget new];
@@ -1498,15 +1514,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     GAGlyphTarget *origin = [self glyphNavigationOrigin];
     [self discardPendingGlyphSelection];
     self.glyphEditTarget = nil;
-    GAGlyphTarget *target = [self glyphTargetForIDs:hit.glyphIDs identity:nil range:range];
+    GAGlyphTarget *target = [GAGlyphTarget new];
+    [self bindLayoutHit:hit toTarget:target fromDisplay:YES];
     target.navigationOrigin = origin;
-    if (hit.leadingGlyphIDs.count && hit.leadingRange.length < range.length) {
-        target.leadingSource = [self.sidebarViewController trackInputSourceRange:
-            [self.sidebarViewController currentInputRangeForDisplayedRange:hit.leadingRange]];
-        target.leadingGlyphIDs = hit.leadingGlyphIDs;
-    }
-    target.layoutSelection = YES;
-    target.layoutGeneration = self.scanSnapshotGeneration;
     target.doubleClick = doubleClick;
     target.glyphPopoverSelection = completion != nil;
     target.completion = completion;
@@ -1528,6 +1538,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self bindGlyphTarget:target source:row.group.textRange glyphIDs:row.variant.glyphIDs
                      identity:row.variant.glyphIdentity match:GAGlyphMatchExact];
         target.layoutSelection = NO;
+        target.leadingSource = nil;
+        target.leadingGlyphIDs = nil;
         NSRange editRange = GAExactGlyphSourceRange(row.variant, row.group);
         target.editSource = NSEqualRanges(editRange, row.group.textRange) ? target.source
             : [self.sidebarViewController trackInputSourceRange:editRange];
@@ -1572,13 +1584,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [self resolveGlyphTarget:target row:nil resolution:nil context:context];
             return YES;
         }
-        target.source = [self.sidebarViewController trackInputSourceRange:hit.range];
+        [self bindLayoutHit:hit toTarget:target fromDisplay:NO];
         source = hit.range;
-        target.glyphIDs = hit.glyphIDs;
-        target.leadingGlyphIDs = hit.leadingGlyphIDs;
-        target.leadingSource = hit.leadingGlyphIDs.count && hit.leadingRange.length < hit.range.length
-            ? [self.sidebarViewController trackInputSourceRange:hit.leadingRange] : nil;
-        target.layoutGeneration = self.scanSnapshotGeneration;
     }
     GAGlyphListRow *row = [self.sidebarViewController glyphRowForIDs:target.glyphIDs
         identity:target.identity range:source match:target.match];

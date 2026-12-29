@@ -51,6 +51,29 @@ inline bool sameGlyphAndSource(const Item &a, const Item &b) {
 inline bool touches(const Item &item, Span scope) {
     return item.source.empty() || item.source.intersects(scope);
 }
+// Include unchanged neighbors in the same source cluster. Both buffers
+// share the unchanged ends. An empty span requires a full comparison.
+template <class Items>
+Span expandChangeWindow(const Items &before, const Items &after,
+                        size_t &first, size_t &oldEnd, size_t &newEnd) {
+    Span scope{UINT32_MAX, 0};
+    bool complete = true;
+    auto include = [&](const Item &item) {
+        scope = unite(scope, item.source);
+        complete &= !item.source.empty();
+    };
+    for (size_t i = first; i < oldEnd; ++i) include(before[i]);
+    for (size_t i = first; i < newEnd; ++i) include(after[i]);
+    for (;;) {
+        Span previous = scope;
+        while (first && touches(before[first - 1], scope)) include(before[--first]);
+        while (oldEnd < before.size() && touches(before[oldEnd], scope)) {
+            include(before[oldEnd++]);
+            ++newEnd;
+        }
+        if (previous == scope) return complete ? scope : Span{};
+    }
+}
 // Components aligned with a glyph sequence are dropped when none is known.
 inline bool hasKnownComponent(const std::vector<int> &components) {
     return std::any_of(components.begin(), components.end(), [](int component) { return component >= 0; });
