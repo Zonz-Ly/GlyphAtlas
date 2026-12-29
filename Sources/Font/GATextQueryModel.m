@@ -161,7 +161,40 @@ static BOOL GAAddSelectionCandidates(GACharacterGroup *selection, NSArray<GAChar
     return YES;
 }
 
-static BOOL GASelectionCoversRange(NSRange range, NSArray<GAGlyphSelectionRun *> *runs, GAOverlapCount selected) {
+/// The preview ignores browsing-only ligatures, which overlap the original
+/// sources. Check the same sequence each projection will actually consume.
+static BOOL GAOrderedGroups(NSArray<GACharacterGroup *> *groups, BOOL preview) {
+    NSUInteger end = 0;
+    for (GACharacterGroup *group in groups) {
+        if (preview && group.insertedLigature) continue;
+        NSRange range = group.textRange;
+        if (!GASourceRangeFollows(range, end)) return NO;
+        end = NSMaxRange(range);
+    }
+    return YES;
+}
+
+static BOOL GAOrderedChoices(NSArray<GAGlyphSelectionRun *> *runs) {
+    return GAHasOrderedDisjointRanges(runs.count, ^NSRange(NSUInteger i) { return runs[i].range; });
+}
+
+static GAOverlapCount GAChoiceIndex(NSArray<GAGlyphSelectionRun *> *runs, NSUInteger sourceCount) {
+    if (sourceCount < 256 || runs.count < 8) return nil;
+    return GAIndexOverlaps(runs.count, ^NSRange(NSUInteger i) { return runs[i].range; });
+}
+
+/// Only advance through two ordered, internally disjoint sequences. A choice
+/// spanning several sources hides them all and is consumed once, at its end.
+static BOOL GASelectionCoversRange(NSRange range, NSArray<GAGlyphSelectionRun *> *runs,
+                                    NSUInteger *next, GAOverlapCount selected) {
+    if (next) {
+        while (*next < runs.count) {
+            NSRange choice = runs[*next].range;
+            if (NSMaxRange(choice) > range.location) return choice.location < NSMaxRange(range);
+            (*next)++;
+        }
+        return NO;
+    }
     if (!range.length || range.location == NSNotFound) return NO;
     if (selected) return selected(range) != 0;
     for (GAGlyphSelectionRun *run in runs)
@@ -294,9 +327,8 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
                                                   NSArray<GAGlyphSelectionRun *> *selections,
                                                   GAFontDocument *document,
                                                   BOOL (^cancelled)(void)) {
-    BOOL orderedGroups = selections.count && GAHasOrderedDisjointRanges(groups.count, ^NSRange(NSUInteger i) {
-        return groups[i].textRange;
-    });
+    if (selections.count && cancelled()) return nil;
+    BOOL orderedGroups = selections.count && GAOrderedGroups(groups, NO);
     NSMutableArray<GAGlyphSelectionRun *> *validSelections = [NSMutableArray arrayWithCapacity:selections.count];
     NSMutableArray<GACharacterGroup *> *selectionGroups = [NSMutableArray arrayWithCapacity:selections.count];
     for (GAGlyphSelectionRun *run in selections) {
@@ -315,19 +347,22 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
         [selectionGroups addObject:group];
     }
 
-    NSRange (^selectionRange)(NSUInteger) = ^NSRange(NSUInteger i) { return validSelections[i].range; };
-    BOOL orderedSelections = GAHasOrderedDisjointRanges(validSelections.count, selectionRange);
-    GAOverlapCount selected;
-    if (groups.count >= 256 && selections.count >= 8) {
-        selected = GAIndexOverlaps(validSelections.count, selectionRange);
-    }
-
+    BOOL orderedSelections = GAOrderedChoices(validSelections);
+    BOOL merge = orderedGroups && orderedSelections;
+    NSUInteger next = 0;
+    GAOverlapCount selected = merge ? NULL : GAChoiceIndex(validSelections, groups.count);
     NSMutableArray<GACharacterGroup *> *sourceGroups = [NSMutableArray arrayWithCapacity:groups.count];
     NSMutableArray<GAGlyphVariant *> *ligatureVariants = [NSMutableArray array];
     for (GACharacterGroup *group in groups) {
         if (cancelled()) return nil;
-        BOOL include = ![group.text isEqualToString:@"\n"] &&
-            (!validSelections.count || !GASelectionCoversRange(group.textRange, validSelections, selected));
+        NSUInteger first = next;
+        BOOL covered = validSelections.count &&
+            GASelectionCoversRange(group.textRange, validSelections, merge ? &next : NULL, selected);
+        while (first < next) {
+            if (cancelled()) return nil;
+            [sourceGroups addObject:selectionGroups[first++]];
+        }
+        BOOL include = !covered && ![group.text isEqualToString:@"\n"];
         // Share the scan array until the first browsing-only combination.
         NSArray<GAGlyphVariant *> *variants = group.variants;
         NSMutableArray *filtered;
@@ -350,9 +385,11 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
         }
         if (include) [sourceGroups addObject:GAQueryGroup(group.text, group.textRange, filtered ?: variants)];
     }
-    // Only inserted selection rows need to be merged back into source order.
-    if (selectionGroups.count) {
-        [sourceGroups addObjectsFromArray:selectionGroups];
+    for (; next < selectionGroups.count; next++) {
+        if (cancelled()) return nil;
+        [sourceGroups addObject:selectionGroups[next]];
+    }
+    if (!merge && selectionGroups.count) {
         [sourceGroups sortUsingComparator:^NSComparisonResult(GACharacterGroup *a, GACharacterGroup *b) {
             NSComparisonResult order = GACompareSourceStarts(a.textRange, b.textRange);
             if (order != NSOrderedSame) return order;
@@ -397,6 +434,11 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
 
 @end
 
+static GAMultiGlyphSource *GAExplicitSource(GAGlyphSelectionRun *run) {
+    return [[GAMultiGlyphSource alloc] initWithText:run.selection.sourceText range:run.range
+        glyphIDs:run.selection.glyphIDs origin:GAMultiGlyphExplicit];
+}
+
 @implementation GAScanDisplaySnapshot
 
 - (instancetype)initWithText:(NSString *)text display:(NSArray<GACharacterGroup *> *)display
@@ -410,29 +452,35 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
     _selections = [selections copy];
 
     // Display-only choices replace whole nominal sources, leaving the sidebar untouched.
-    NSMutableIndexSet *covered = displaySelections.count ? [NSMutableIndexSet indexSet] : nil;
-    for (GAGlyphSelectionRun *run in displaySelections) {
-        if (cancelled()) return nil;
-        [covered addIndexesInRange:run.range];
-    }
+    NSUInteger choiceCount = displaySelections.count;
+    if (choiceCount && cancelled()) return nil;
+    BOOL merge = choiceCount && GAOrderedChoices(displaySelections) && GAOrderedGroups(display, YES);
+    NSUInteger next = 0;
+    GAOverlapCount selected = merge ? NULL : GAChoiceIndex(displaySelections, display.count);
     NSMutableArray<GAMultiGlyphSource *> *sources = [NSMutableArray arrayWithCapacity:display.count];
     for (GACharacterGroup *group in display) {
         if (cancelled()) return nil;
         if (group.insertedLigature) continue;
         NSRange range = group.textRange;
-        if (!range.length || range.location >= text.length || range.length > text.length - range.location ||
-            [covered intersectsIndexesInRange:range]) continue;
+        if (!range.length || range.location >= text.length || range.length > text.length - range.location) continue;
+        NSUInteger first = next;
+        BOOL hidden = choiceCount &&
+            GASelectionCoversRange(range, displaySelections, merge ? &next : NULL, selected);
+        while (first < next) {
+            if (cancelled()) return nil;
+            [sources addObject:GAExplicitSource(displaySelections[first++])];
+        }
+        if (hidden) continue;
         // A literal choice can retain the spelling of the original selection.
         NSString *original = group.seeded ? [text substringWithRange:range] : group.text;
         [sources addObject:[[GAMultiGlyphSource alloc] initWithText:original range:range
             glyphIDs:group.variants.firstObject.glyphIDs origin:group.seeded ? GAMultiGlyphLiteral : GAMultiGlyphNative]];
     }
-    for (GAGlyphSelectionRun *run in displaySelections) {
+    for (; next < choiceCount; next++) {
         if (cancelled()) return nil;
-        [sources addObject:[[GAMultiGlyphSource alloc] initWithText:run.selection.sourceText range:run.range
-            glyphIDs:run.selection.glyphIDs origin:GAMultiGlyphExplicit]];
+        [sources addObject:GAExplicitSource(displaySelections[next])];
     }
-    if (displaySelections.count) {
+    if (!merge && choiceCount) {
         [sources sortUsingComparator:^NSComparisonResult(GAMultiGlyphSource *a, GAMultiGlyphSource *b) {
             return GACompareSourceStarts(a.range, b.range);
         }];

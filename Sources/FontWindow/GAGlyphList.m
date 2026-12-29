@@ -36,11 +36,9 @@ GAGlyphListRow *GARowAtIndex(NSArray<GAGlyphListRow *> *rows, NSInteger index) {
 }
 
 NSInteger GAFindVariantRow(NSArray<GAGlyphListRow *> *rows, GACharacterGroup *group, GAGlyphVariant *variant) {
-    for (NSUInteger i = 0; i < rows.count; i++) {
-        GAGlyphListRow *row = rows[i];
-        if (row.group == group && row.variant == variant) return (NSInteger)i;
-    }
-    return NSNotFound;
+    return [rows indexOfObjectPassingTest:^BOOL(GAGlyphListRow *row, __unused NSUInteger index, __unused BOOL *stop) {
+        return row.group == group && row.variant == variant;
+    }];
 }
 
 NSInteger GAFindBaseRow(NSArray<GAGlyphListRow *> *rows, NSInteger first, NSInteger step,

@@ -11,16 +11,22 @@ static BOOL GAGroupInRange(GACharacterGroup *group, NSRange extent) {
     return source.location >= extent.location && NSMaxRange(source) <= NSMaxRange(extent);
 }
 
+static void GAAppendGlyphRow(NSMutableArray<GAGlyphListRow *> *rows, GAGlyphListRow *row,
+                             GAGlyphResolution *temporary) {
+    [rows addObject:row];
+    if (temporary)
+        [rows addObject:[GAGlyphListRow rowWithGroup:row.group variant:temporary.variant]];
+}
+
 static NSArray<GAGlyphListRow *> *GARowsForGroups(NSArray<GACharacterGroup *> *groups,
                                                  GAGlyphResolution *temporary, const NSRange *extent) {
     NSMutableArray<GAGlyphListRow *> *rows = [NSMutableArray array];
+    GAGlyphVariant *parent = temporary.parent;
     for (GACharacterGroup *group in groups) {
         if (extent && !GAGroupInRange(group, *extent)) continue;
-        for (GAGlyphVariant *variant in group.variants) {
-            [rows addObject:[GAGlyphListRow rowWithGroup:group variant:variant]];
-            if (variant == temporary.parent)
-                [rows addObject:[GAGlyphListRow rowWithGroup:group variant:temporary.variant]];
-        }
+        for (GAGlyphVariant *variant in group.variants)
+            GAAppendGlyphRow(rows, [GAGlyphListRow rowWithGroup:group variant:variant],
+                             variant == parent ? temporary : nil);
     }
     return rows;
 }
@@ -914,25 +920,21 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
 /// Identity requests also distinguish marks and ligatures with the same GIDs.
 - (NSInteger)exactRowForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs identity:(id<GAGlyphIdentityFields>)identity
                            range:(NSRange)range {
-    if (!range.length) return NSNotFound;
     NSArray<GAGlyphListRow *> *rows = self.rows;
-    for (NSUInteger i = 0; i < rows.count; i++) {
-        GAGlyphListRow *row = rows[i];
-        if (NSEqualRanges(row.group.textRange, range) &&
-            GAVariantMatchesRequest(row.variant, glyphIDs, identity)) return (NSInteger)i;
-    }
-    return NSNotFound;
+    if (!range.length || !rows.count) return NSNotFound;
+    return [rows indexOfObjectPassingTest:^BOOL(GAGlyphListRow *item, __unused NSUInteger index, __unused BOOL *stop) {
+        return NSEqualRanges(item.group.textRange, range) && GAVariantMatchesRequest(item.variant, glyphIDs, identity);
+    }];
 }
 
 - (NSInteger)rowForScrollAnchor:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group {
-    NSInteger first = NSNotFound;
-    for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
-        GAGlyphListRow *item = self.rows[index];
-        if (item.group != group) continue;
-        if (GAGlyphIdentityFieldsEqual(item.variant, variant)) return index;
+    __block NSInteger first = NSNotFound;
+    NSInteger match = [self.rows indexOfObjectPassingTest:^BOOL(GAGlyphListRow *item, NSUInteger index, __unused BOOL *stop) {
+        if (item.group != group) return NO;
         if (first == NSNotFound) first = index;
-    }
-    return first;
+        return GAGlyphIdentityFieldsEqual(item.variant, variant);
+    }];
+    return match != NSNotFound ? match : first;
 }
 
 /// Exact glyph requests never move to another source. Automatic base selection
@@ -977,18 +979,14 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
     BOOL requestsExactGlyph = glyphIDs.count > 0;
     GACharacterGroup *group = [self groupForPendingTextRange:range match:requestsExactGlyph ? GAGlyphMatchExact : match];
     if (!group) return NSNotFound;
-    NSInteger baseRow = NSNotFound;
-    for (NSInteger index = 0; index < (NSInteger)self.rows.count; index++) {
-        GAGlyphListRow *item = self.rows[(NSUInteger)index];
-        if (item.group != group) continue;
-        if (requestsExactGlyph && GAVariantMatchesRequest(item.variant, glyphIDs, identity)) return index;
-        if (item.variant.isBase && baseRow == NSNotFound) {
-            if (!requestsExactGlyph) return index;
-            // Keep the first base as fallback while looking for the exact GID.
-            baseRow = index;
-        }
-    }
-    return baseRow;
+    __block NSInteger base = NSNotFound;
+    NSInteger matchRow = [self.rows indexOfObjectPassingTest:^BOOL(GAGlyphListRow *item, NSUInteger index, __unused BOOL *stop) {
+        if (item.group != group) return NO;
+        if (!requestsExactGlyph) return item.variant.isBase;
+        if (base == NSNotFound && item.variant.isBase) base = index;
+        return GAVariantMatchesRequest(item.variant, glyphIDs, identity);
+    }];
+    return matchRow != NSNotFound ? matchRow : base;
 }
 
 - (GAGlyphListRow *)glyphRowForIDs:(NSArray<NSNumber *> *)glyphIDs
@@ -1031,11 +1029,55 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
     return YES;
 }
 
+/// A new group snapshot owns new rows. While browsing that snapshot, a
+/// temporary candidate is the only row that can change.
+- (NSArray<GAGlyphListRow *> *)rowsWithTemporary:(GAGlyphResolution *)temporary {
+    GAGlyphResolution *current = self.temporaryResolution;
+    if (current == temporary) return self.rows;
+    GAGlyphVariant *remove = current.variant, *parent = temporary.parent;
+    NSMutableArray<GAGlyphListRow *> *rows = [NSMutableArray arrayWithCapacity:self.rows.count];
+    for (GAGlyphListRow *row in self.rows) {
+        GAGlyphVariant *variant = row.variant;
+        if (variant != remove) GAAppendGlyphRow(rows, row, variant == parent ? temporary : nil);
+    }
+    return rows;
+}
+
+static NSIndexSet *GATemporaryRows(NSArray<GAGlyphListRow *> *rows, GAGlyphResolution *temporary) {
+    if (!temporary) return nil;
+    GAGlyphVariant *variant = temporary.variant;
+    return [rows indexesOfObjectsPassingTest:^BOOL(GAGlyphListRow *item, __unused NSUInteger index, __unused BOOL *stop) {
+        return item.variant == variant;
+    }];
+}
+
+- (void)replaceRows:(NSArray<GAGlyphListRow *> *)rows temporary:(GAGlyphResolution *)temporary {
+    GAGlyphResolution *previous = self.temporaryResolution;
+    NSArray<GAGlyphListRow *> *oldRows = self.rows;
+    self.temporaryResolution = temporary;
+    self.rows = rows;
+    // A hidden table estimates the inserted height until it becomes visible.
+    // Keep its original layout pass for gallery and transition anchors.
+    if (NSIsEmptyRect(self.tableView.visibleRect)) {
+        [self reloadTableGeometry];
+        return;
+    }
+    NSIndexSet *remove = GATemporaryRows(oldRows, previous);
+    NSIndexSet *insert = GATemporaryRows(rows, temporary);
+    self.galleryDataInvalid = YES;
+    [NSAnimationContext beginGrouping];
+    NSAnimationContext.currentContext.duration = 0;
+    [self.tableView beginUpdates];
+    if (remove.count) [self.tableView removeRowsAtIndexes:remove withAnimation:NSTableViewAnimationEffectNone];
+    if (insert.count) [self.tableView insertRowsAtIndexes:insert withAnimation:NSTableViewAnimationEffectNone];
+    [self.tableView endUpdates];
+    [NSAnimationContext endGrouping];
+}
+
 /// A temporary row may shift every later index. Find the variant in the final list.
 - (BOOL)selectVariant:(GAGlyphVariant *)variant inGroup:(GACharacterGroup *)group
     temporaryResolution:(GAGlyphResolution *)temporary {
-    NSArray<GAGlyphListRow *> *rows = self.temporaryResolution == temporary
-        ? self.rows : GARowsForGroups(self.groups, temporary, NULL);
+    NSArray<GAGlyphListRow *> *rows = [self rowsWithTemporary:temporary];
     NSInteger index = GAFindVariantRow(rows, group, variant);
     if (index == NSNotFound) return NO;
     [self selectRowAtIndex:(NSUInteger)index inRows:rows temporaryResolution:temporary];
@@ -1053,11 +1095,7 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
         [self clearPendingGlyphSelection];
         // Publish only the final row set. Removing an old temporary item must
         // not select/notify its parent or navigate before the target is ready.
-        if (replacesRows) {
-            self.temporaryResolution = temporary;
-            self.rows = rows;
-            [self reloadTableGeometry];
-        }
+        if (replacesRows) [self replaceRows:rows temporary:temporary];
         GASelectTableRow(self.tableView, index);
         [self rememberSelectedRow:(NSInteger)index];
         if (replacesRows) [self restoreScrollAnchor:anchor];
@@ -1071,16 +1109,14 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
     if (!self.temporaryResolution) return;
     NSDictionary *anchor = [self captureScrollAnchor];
     GAGlyphVariant *selected = self.selectedVariant;
-    self.temporaryResolution = nil;
-    self.rows = GARowsForGroups(self.groups, nil, NULL);
+    NSArray<GAGlyphListRow *> *rows = [self rowsWithTemporary:nil];
     self.suppressSelectionCallback = YES;
-    [self reloadTableGeometry];
+    [self replaceRows:rows temporary:nil];
     [self.tableView deselectAll:nil];
-    for (NSUInteger i = 0; i < self.rows.count; i++)
-        if (self.rows[i].variant == selected) {
-            GASelectTableRow(self.tableView, i);
-            break;
-        }
+    NSInteger row = [self.rows indexOfObjectPassingTest:^BOOL(GAGlyphListRow *item, __unused NSUInteger index, __unused BOOL *stop) {
+        return item.variant == selected;
+    }];
+    if (row != NSNotFound) GASelectTableRow(self.tableView, row);
     [self restoreScrollAnchor:anchor];
     self.suppressSelectionCallback = NO;
 }

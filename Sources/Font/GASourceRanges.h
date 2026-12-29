@@ -6,13 +6,17 @@ NS_INLINE NSComparisonResult GACompareSourceStarts(NSRange a, NSRange b) {
     return a.location < b.location ? NSOrderedAscending : a.location > b.location ? NSOrderedDescending : NSOrderedSame;
 }
 
+NS_INLINE BOOL GASourceRangeFollows(NSRange range, NSUInteger end) {
+    return range.length && range.location >= end && range.location != NSNotFound &&
+           NSMaxRange(range) >= range.location;
+}
+
 /// Only disjoint, nonempty ranges can serve as a binary search index.
 NS_INLINE BOOL GAHasOrderedDisjointRanges(NSUInteger count, NSRange (NS_NOESCAPE ^rangeAt)(NSUInteger)) {
     NSUInteger end = 0;
     for (NSUInteger i = 0; i < count; i++) {
         NSRange range = rangeAt(i);
-        if (!range.length || range.location < end || range.location == NSNotFound ||
-            NSMaxRange(range) < range.location) return NO;
+        if (!GASourceRangeFollows(range, end)) return NO;
         end = NSMaxRange(range);
     }
     return YES;
