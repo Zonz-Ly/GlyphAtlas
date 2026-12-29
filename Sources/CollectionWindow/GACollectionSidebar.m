@@ -200,7 +200,6 @@
     self.originalName = nil;
     self.nameField = nil;
     field.delegate = nil;
-    field.editable = NO;
     field.selectable = NO;
     if (self.namingNewCollection) {
         void (^completion)(NSString *) = self.saveName;

@@ -773,8 +773,30 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 }
 @end
 
+static void GAConfigureGlyphInputField(NSTextField *field, id<NSTextFieldDelegate> delegate) {
+  field.translatesAutoresizingMaskIntoConstraints = NO;
+  field.font = [NSFont systemFontOfSize:0];
+  // Keep separator markers through editing. The field editor accepts plain text.
+  field.allowsEditingTextAttributes = YES;
+  field.delegate = delegate;
+  GASetControlAccessibilityLabel(field, GAInputPlaceholder());
+}
+
 @implementation GASearchField
 + (Class)cellClass { return GASearchFieldCell.class; }
+
++ (instancetype)sidebarInputWithDelegate:(id<NSSearchFieldDelegate>)delegate {
+  GASearchField *field = [[self alloc] initWithFrame:NSZeroRect];
+  field.placeholderString = GAInputPlaceholder();
+  NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
+  cell.searchButtonCell = nil;
+  cell.cancelButtonCell = nil;
+  [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
+  field.controlSize = NSControlSizeLarge;
+  GAConfigureGlyphInputField(field, delegate);
+  return field;
+}
 @end
 
 @implementation GAGlyphInputField {
@@ -793,17 +815,12 @@ static NSRect GAInputRectByInsettingTextEdges(NSRect rect, NSRect bounds) {
 
 + (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate {
   GAGlyphInputField *field = [[self alloc] initWithFrame:NSZeroRect];
-  field.translatesAutoresizingMaskIntoConstraints = NO;
   field.bezelStyle = NSTextFieldRoundedBezel;
   if (@available(macOS 26.0, *)) field.controlSize = NSControlSizeExtraLarge;
   else field.controlSize = NSControlSizeLarge;
-  field.font = [NSFont systemFontOfSize:0];
-  // Keep separator markers through editing. The field editor accepts plain text.
-  field.allowsEditingTextAttributes = YES;
-  field.delegate = delegate;
-  GASetControlAccessibilityLabel(field, GAInputPlaceholder());
+  GAConfigureGlyphInputField(field, delegate);
   [field setContentHuggingPriority:NSLayoutPriorityFittingSizeCompression
-                   forOrientation:NSLayoutConstraintOrientationHorizontal];
+                    forOrientation:NSLayoutConstraintOrientationHorizontal];
   [field.widthAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
   return field;
 }

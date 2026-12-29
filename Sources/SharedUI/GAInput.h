@@ -31,6 +31,7 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @end
 
 @interface GASearchField : NSSearchField
++ (instancetype)sidebarInputWithDelegate:(id<NSSearchFieldDelegate>)delegate;
 @end
 @interface GAGlyphInputField : NSTextField
 + (instancetype)toolbarInputWithDelegate:(id<NSTextFieldDelegate>)delegate;

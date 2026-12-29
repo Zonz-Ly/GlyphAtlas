@@ -20,7 +20,6 @@ static BOOL GAUsesLegacyLineMarker(void) {
 }
 
 void GAConfigureGlyphTextView(NSTextView *textView) {
-    textView.editable = NO;
     textView.selectable = NO;
     textView.drawsBackground = NO;
     textView.textContainer.lineFragmentPadding = 0;

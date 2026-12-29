@@ -691,7 +691,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     if (!text.length) return NO;
     GAGlyphInputEditor *editor = [self focusInputEditorForAppend:YES];
     if (!editor) return NO;
-    [editor insertTextAsSeparateEdit:GANormalizeInputLineBreaks(text) append:YES];
+    [editor insertTextAsSeparateEdit:text append:YES];
     return YES;
 }
 

@@ -136,22 +136,6 @@ static const CGFloat GASidebarInputSpacing = 9;
     self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 280, 760)];
 }
 
-- (GASearchField *)newSidebarInputField {
-    GASearchField *field = [[GASearchField alloc] initWithFrame:NSZeroRect];
-    field.translatesAutoresizingMaskIntoConstraints = NO;
-    field.placeholderString = GAInputPlaceholder();
-    NSSearchFieldCell *cell = (NSSearchFieldCell *)field.cell;
-    cell.searchButtonCell = nil;
-    cell.cancelButtonCell = nil;
-    [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-        forOrientation:NSLayoutConstraintOrientationHorizontal];
-    field.controlSize = NSControlSizeLarge;
-    field.font = [NSFont systemFontOfSize:0];
-    field.allowsEditingTextAttributes = YES;
-    GASetControlAccessibilityLabel(field, field.placeholderString);
-    return field;
-}
-
 - (void)setToolbarInputPlaceholder:(NSString *)placeholder {
     _toolbarInputPlaceholder = [placeholder copy];
     self.toolbarInputField.placeholderString = placeholder;
@@ -168,15 +152,13 @@ static const CGFloat GASidebarInputSpacing = 9;
     NSTextField *input = toolbar ? self.toolbarInputField : self.sidebarInputField;
     if (input == _inputField) return;
     // Both controls share one editor and undo history, one at a time.
-    _inputField.editable = NO;
     _inputField.selectable = NO;
     _inputField = input;
     _inputField.editable = YES;
 }
 
 - (void)installTable:(NSTableView *)table inputDelegate:(id<NSSearchFieldDelegate>)delegate {
-    self.sidebarInputField = [self newSidebarInputField];
-    self.sidebarInputField.delegate = delegate;
+    self.sidebarInputField = [GASearchField sidebarInputWithDelegate:delegate];
     _inputField = self.sidebarInputField;
     self.tableView = table;
     GAConfigureListTable(table, self);
