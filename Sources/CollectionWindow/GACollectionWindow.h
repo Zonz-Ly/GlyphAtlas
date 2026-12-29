@@ -41,6 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) GACollectionPreviewList *list;
 @property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
 @property (nonatomic, strong) NSMenu *collectionsMenu;
+@property (nonatomic, readonly, nullable) NSToolbarItem *addToolbarItem;
 @property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, copy, nullable) NSIndexSet *dragSources;

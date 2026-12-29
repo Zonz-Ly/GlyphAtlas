@@ -15,13 +15,10 @@ FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 @property(nonatomic) BOOL scrollsHorizontally;
 @end
 
-/// Direct touch and Force Click do not need additional trackpad feedback.
-@interface GAHoldGestureRecognizer : NSPressGestureRecognizer
-@property(nonatomic, readonly) BOOL isOrdinaryMousePress;
-@end
-
 /// Hand the original mouse-down to the window only if motion defeats the hold.
-@interface GAWindowDragPressRecognizer : GAHoldGestureRecognizer
+@interface GAWindowDragPressRecognizer : NSPressGestureRecognizer
+/// Direct touch and Force Click do not need additional trackpad feedback.
+@property(nonatomic, readonly) BOOL isOrdinaryMousePress;
 @end
 
 /// Give a glyph hold priority over AppKit's press-to-mouse compatibility gestures.

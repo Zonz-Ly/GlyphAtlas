@@ -123,12 +123,12 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
-@interface GAHoldGestureRecognizer ()
+@interface GAWindowDragPressRecognizer ()
 @property(nonatomic, strong) NSEvent *mouseDownEvent;
 @property(nonatomic) BOOL forceClick;
 @end
 
-@implementation GAHoldGestureRecognizer
+@implementation GAWindowDragPressRecognizer
 - (BOOL)isOrdinaryMousePress { return self.mouseDownEvent && !self.forceClick; }
 - (void)mouseDown:(NSEvent *)event {
     self.mouseDownEvent = event;
@@ -139,20 +139,17 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     if (event.stage == 2) self.forceClick = YES;
     [super pressureChangeWithEvent:event];
 }
-- (void)reset {
-    self.mouseDownEvent = nil;
-    self.forceClick = NO;
-    [super reset];
-}
-@end
-
-@implementation GAWindowDragPressRecognizer
 - (void)mouseDragged:(NSEvent *)event {
     // AppKit can reset the failed recognizer before the view gets mouseDragged:.
     NSGestureRecognizerState before = self.state;
     [super mouseDragged:event];
     if (before == NSGestureRecognizerStatePossible && self.state == NSGestureRecognizerStateFailed)
         [self.view.window performWindowDragWithEvent:self.mouseDownEvent];
+}
+- (void)reset {
+    self.mouseDownEvent = nil;
+    self.forceClick = NO;
+    [super reset];
 }
 @end
 

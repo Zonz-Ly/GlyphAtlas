@@ -31,7 +31,6 @@ typedef struct {
 #pragma mark - Sidebar and toolbar
 
 @property (nonatomic, readonly) GACollectionSidebar *sidebar;
-@property (nonatomic, readonly, nullable) NSToolbarItem *addToolbarItem;
 @property (nonatomic, readonly) GACollectionCommand addFontsCommand, createCollectionCommand, saveCollectionCommand;
 - (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts;
 
