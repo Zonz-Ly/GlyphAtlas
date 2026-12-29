@@ -142,22 +142,17 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return self.inputField.font ?: [NSFont systemFontOfSize:0];
 }
 
-- (NSColor *)inputTextColor {
-    return [NSColor controlTextColor];
-}
-
 - (void)prepareFieldEditor {
     NSTextView *editor = (NSTextView *)self.inputField.currentEditor;
     if (editor == nil) {
         return;
     }
     NSFont *font = [self inputFont];
-    NSColor *color = [self inputTextColor];
     // Allow programmatic attributes (selection runs), but keep user edits and
     // pastes plain so external formatting cannot enter the field.
     BOOL wasSuppressed = self.suppressTextChangeCallback;
     self.suppressTextChangeCallback = YES;
-    GAPrepareInputEditor(editor, font, color);
+    GAPrepareInputEditor(editor, font);
     self.suppressTextChangeCallback = wasSuppressed;
 
     NSTextStorage *storage = editor.textStorage;
@@ -165,6 +160,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
         return;
     }
     NSRange all = NSMakeRange(0, storage.length);
+    NSColor *color = NSColor.controlTextColor;
     __block BOOL needsNormalization = NO;
     [storage enumerateAttributesInRange:all
                                 options:0
@@ -199,12 +195,12 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     }
 
     self.suppressTextChangeCallback = YES;
-    GAApplyInputAttributes(storage, GANormalizedSidebarInput(storage, font, color, YES));
+    GAApplyInputAttributes(storage, GANormalizedSidebarInput(storage, font, YES));
     self.suppressTextChangeCallback = wasSuppressed;
 }
 
 - (NSMutableAttributedString *)attributedText {
-    return GAModelTextFromFieldText(self.inputEditor.textStorage, self.inputFont, self.inputTextColor);
+    return GAModelTextFromFieldText(self.inputEditor.textStorage, self.inputFont);
 }
 
 - (NSMutableAttributedString *)attributedTextForAnalysis {
@@ -213,7 +209,7 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)seedInputFromSidebar:(GASidebarViewController *)source {
     self.inputEditor.textStorage.attributedString =
-        GANormalizedSidebarInput(source.inputEditor.committedFieldText, self.inputFont, self.inputTextColor, NO);
+        GANormalizedSidebarInput(source.inputEditor.committedFieldText, self.inputFont, NO);
     [self syncDetachedInput];
     GAUndoGlyphSelection *selection = source.currentUndoSelection;
     if (!selection.glyphIDs) return;
@@ -285,24 +281,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (void)syncDetachedInput {
-    NSTextField *sidebar = self.sidebarInputField;
-    NSTextField *toolbar = self.toolbarInputField;
-    BOOL updateSidebar = !sidebar.currentEditor;
-    BOOL updateToolbar = toolbar && !toolbar.currentEditor;
-    if (!updateSidebar && !updateToolbar) return;
+    NSTextField *input = self.inputField;
+    if (input.currentEditor) return;
     if (!self.inputEditor.window) [self.inputEditor saveSourceIDsForNextEdit];
-    NSTextStorage *text = self.inputEditor.textStorage;
-    NSColor *color = self.inputTextColor;
-    NSAttributedString *display = nil;
-    if (updateSidebar) {
-        display = GANormalizedSidebarInput(text, sidebar.font, color, NO);
-        sidebar.attributedStringValue = display;
-    }
-    if (updateToolbar) {
-        if (!display || ![toolbar.font isEqual:sidebar.font])
-            display = GANormalizedSidebarInput(text, toolbar.font, color, NO);
-        toolbar.attributedStringValue = display;
-    }
+    input.attributedStringValue = GANormalizedSidebarInput(self.inputEditor.textStorage, input.font, NO);
 }
 
 - (void)clearSourceIDs {
@@ -408,7 +390,7 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
           replacingRange:(NSRange)range actionName:(NSString *)actionName {
     GAGlyphInputEditor *editor = self.inputEditor;
     if (editor.hasMarkedText) return NO;
-    NSMutableAttributedString *replacement = GAFieldTextFromModelText(attributedText, self.inputFont, self.inputTextColor);
+    NSMutableAttributedString *replacement = GAFieldTextFromModelText(attributedText, self.inputFont);
     NSTextStorage *storage = editor.textStorage;
     if ([storage isEqualToAttributedString:replacement]) return YES;
 

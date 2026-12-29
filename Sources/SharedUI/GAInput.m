@@ -269,12 +269,9 @@ NSString *GANormalizeInputLineBreaks(NSString *string) {
           stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
 }
 
-static NSAttributedString *GAMarkerTextFromString(NSString *string,
-                                                  NSDictionary *attributes) {
-  NSString *normalized = GANormalizeInputLineBreaks(string);
-  NSMutableAttributedString *field = [[NSMutableAttributedString alloc] initWithString:normalized
-                                                                           attributes:attributes];
-  GAInsertLineBreakMarkers(field, normalized);
+NSAttributedString *GAFieldTextFromString(NSString *string, NSDictionary<NSAttributedStringKey, id> *attributes) {
+  NSMutableAttributedString *field = [[NSMutableAttributedString alloc] initWithString:string attributes:attributes];
+  GAInsertLineBreakMarkers(field, string);
   return field;
 }
 
@@ -556,7 +553,7 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
     [attributes removeObjectForKey:GALineBreakAttributeName];
     // AppKit resolves an unspecified range against marked text, commits the
     // composition, and registers the same native Undo as ordinary input.
-    NSAttributedString *fieldText = GAMarkerTextFromString(inserted, attributes);
+    NSAttributedString *fieldText = GAFieldTextFromString(GANormalizeInputLineBreaks(inserted), attributes);
     [super insertText:fieldText replacementRange:replacementRange];
     inserted = fieldText.string;
     self.typingAttributes = attributes;
@@ -859,24 +856,24 @@ NSMutableAttributedString *GAAnalysisTextFromFieldText(NSAttributedString *field
 }
 
 // A separator and its marker each occupy one UTF-16 unit, so the same ranges apply in both directions.
-NSMutableAttributedString *GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font, NSColor *color) {
+NSMutableAttributedString *GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font) {
   NSMutableAttributedString *model = GAInputCopy(fieldText, GAModelStringFromFieldText(fieldText),
-                                                  GAInputTextAttributes(font, color), YES);
+                                                  GAInputTextAttributes(font), YES);
   GAEnumerateLineBreakMarkers(fieldText, ^(NSRange range, __unused unichar separator) {
     [model addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor range:range];
   });
   return model;
 }
 
-NSMutableAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText, NSFont *font, NSColor *color) {
-  NSMutableAttributedString *field = GAInputCopy(modelText, modelText.string, GAInputTextAttributes(font, color), YES);
+NSMutableAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText, NSFont *font) {
+  NSMutableAttributedString *field = GAInputCopy(modelText, modelText.string, GAInputTextAttributes(font), YES);
   GAInsertLineBreakMarkers(field, modelText.string);
   return field;
 }
 
 NSMutableAttributedString *GANormalizedSidebarInput(NSAttributedString *source, NSFont *font,
-                                                   NSColor *color, BOOL includeSourceIDs) {
-  NSMutableAttributedString *storage = GAInputCopy(source, source.string, GAInputTextAttributes(font, color), includeSourceIDs);
+                                                   BOOL includeSourceIDs) {
+  NSMutableAttributedString *storage = GAInputCopy(source, source.string, GAInputTextAttributes(font), includeSourceIDs);
   GAEnumerateLineBreakMarkers(source, ^(NSRange range, unichar separator) {
     GASetLineBreakMarker(storage, range, separator);
   });

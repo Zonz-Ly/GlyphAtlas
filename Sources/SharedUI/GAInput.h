@@ -72,14 +72,14 @@ FOUNDATION_EXPORT NSString *const GALineBreakAttributeName;
 /// Returns the visible symbol for a separator, or 0 for ordinary text.
 FOUNDATION_EXPORT unichar GAInputSeparatorMarker(unichar separator);
 FOUNDATION_EXPORT NSString *GANormalizeInputLineBreaks(NSString *string);
-NS_INLINE NSDictionary<NSAttributedStringKey, id> *GAInputTextAttributes(NSFont *font, NSColor *color) {
-    return @{NSFontAttributeName: font, NSForegroundColorAttributeName: color};
+NS_INLINE NSDictionary<NSAttributedStringKey, id> *GAInputTextAttributes(NSFont *font) {
+    return @{NSFontAttributeName: font, NSForegroundColorAttributeName: NSColor.controlTextColor};
 }
 
-NS_INLINE void GAPrepareInputEditor(NSTextView *editor, NSFont *font, NSColor *color) {
+NS_INLINE void GAPrepareInputEditor(NSTextView *editor, NSFont *font) {
     editor.richText = NO;
     editor.usesFontPanel = NO;
-    editor.typingAttributes = GAInputTextAttributes(font, color);
+    editor.typingAttributes = GAInputTextAttributes(font);
 }
 
 NS_INLINE NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) {
@@ -87,16 +87,19 @@ NS_INLINE NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) 
     return NSMakeRange(start, MIN(selection.length, length - start));
 }
 
+/// Preserve each separator one-for-one so existing model ranges stay valid.
+FOUNDATION_EXPORT NSAttributedString *
+GAFieldTextFromString(NSString *string, NSDictionary<NSAttributedStringKey, id> *attributes);
+
 /// Convert between the editor and the model, keeping the sidebar style, selections and source IDs.
 FOUNDATION_EXPORT NSMutableAttributedString *
-GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font, NSColor *color);
+GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font);
 FOUNDATION_EXPORT NSMutableAttributedString *
-GAFieldTextFromModelText(NSAttributedString *modelText, NSFont *font, NSColor *color);
+GAFieldTextFromModelText(NSAttributedString *modelText, NSFont *font);
 FOUNDATION_EXPORT NSMutableAttributedString *
 GAAnalysisTextFromFieldText(NSAttributedString *fieldText);
 FOUNDATION_EXPORT NSString *GAModelStringFromFieldText(NSAttributedString *fieldText);
 /// Detached cells display the same glyphs and line breaks without history run boundaries.
 FOUNDATION_EXPORT NSMutableAttributedString *
-GANormalizedSidebarInput(NSAttributedString *source, NSFont *font,
-                         NSColor *color, BOOL includeSourceIDs);
+GANormalizedSidebarInput(NSAttributedString *source, NSFont *font, BOOL includeSourceIDs);
 NS_ASSUME_NONNULL_END

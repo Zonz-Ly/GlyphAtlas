@@ -234,8 +234,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     _history = [GACollectionHistory new];
     window.delegate = self;
     _inputEditor.inputUndoManager = _history;
-    input.attributedStringValue = GAFieldTextFromModelText([[NSAttributedString alloc] initWithString:_inputText],
-        input.font, NSColor.controlTextColor);
+    input.attributedStringValue = GAFieldTextFromString(_inputText, GAInputTextAttributes(input.font));
     _inputEditor.textStorage.attributedString = input.attributedStringValue;
     for (NSNotificationName name in @[NSUndoManagerDidUndoChangeNotification, NSUndoManagerDidRedoChangeNotification])
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(undoDidChange:)
@@ -572,7 +571,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 }
 
 - (void)prepareInputEditor {
-    GAPrepareInputEditor(self.inputEditor, self.sidebar.inputField.font, NSColor.controlTextColor);
+    GAPrepareInputEditor(self.inputEditor, self.sidebar.inputField.font);
 }
 
 - (void)controlTextDidBeginEditing:(NSNotification *)notification {
