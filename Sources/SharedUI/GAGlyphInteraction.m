@@ -145,6 +145,10 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
+@interface GAGlyphPressRecognizer ()
+@property(nonatomic) BOOL forceClick;
+@end
+
 @implementation GAGlyphPressRecognizer
 - (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
     return [other isKindOfClass:NSPressGestureRecognizer.class] &&
@@ -161,11 +165,17 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     return [super shouldBeRequiredToFailByGestureRecognizer:other];
 }
 - (void)pressureChangeWithEvent:(NSEvent *)event {
+    // Deep click has its own actuation. AppKit can begin the press in super.
+    if (event.stage == 2) self.forceClick = YES;
     [super pressureChangeWithEvent:event];
     if (event.stage != 2 || self.state != NSGestureRecognizerStatePossible) return;
     if ([self.delegate respondsToSelector:@selector(gestureRecognizerShouldBegin:)] &&
         ![self.delegate gestureRecognizerShouldBegin:self]) return;
     self.state = NSGestureRecognizerStateBegan;
+}
+- (void)reset {
+    self.forceClick = NO;
+    [super reset];
 }
 @end
 
@@ -291,13 +301,16 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (self.phase == GAGlyphInteractionReady && self.onClick)
         self.onClick([gesture locationInView:self.view], YES);
 }
-- (void)pressed:(NSPressGestureRecognizer *)gesture {
+- (void)pressed:(GAGlyphPressRecognizer *)gesture {
     if (gesture.state == NSGestureRecognizerStateCancelled) {
         if (self.phase == GAGlyphInteractionPressed && self.onDismiss) self.onDismiss();
         return;
     }
     if (gesture.state != NSGestureRecognizerStateBegan || self.phase != GAGlyphInteractionReady) return;
     self.phase = GAGlyphInteractionPressed;
-    if (self.onPress) self.onPress([gesture locationInView:self.view]);
+    if (!self.onPress) return;
+    if (gesture.mouseDownEvent && !gesture.forceClick)
+        GAPerformGestureFeedback(NSHapticFeedbackPatternGeneric);
+    self.onPress([gesture locationInView:self.view]);
 }
 @end

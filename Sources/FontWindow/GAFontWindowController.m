@@ -39,6 +39,10 @@ static NSEventModifierFlags GAGestureModifierFlags(NSGestureRecognizer *gesture)
     return NSEvent.modifierFlags;
 }
 
+static CGFloat GAGlyphGalleryOpeningThreshold(CGFloat height) {
+    return height * 0.5;
+}
+
 static CGFloat GAGlyphGalleryElasticPosition(CGFloat position, CGFloat height, BOOL undoResistance) {
     CGFloat edge = MIN(height, MAX(0, position));
     CGFloat offset = position - edge;
@@ -294,6 +298,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) BOOL glyphGalleryOpen;
 @property (nonatomic) BOOL galleryGestureTracking;
 @property (nonatomic) BOOL galleryGestureStartOpen;
+@property (nonatomic) BOOL galleryOpeningFeedbackPending;
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
 @property (nonatomic) CGFloat galleryGesturePosition;
 @property (nonatomic, strong) NSPanGestureRecognizer *galleryTouchPan;
@@ -1301,9 +1306,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
     });
 }
 
-- (void)beginGlyphGalleryGesture {
+- (void)beginGlyphGalleryGestureFromTrackpad:(BOOL)trackpad {
     self.galleryGestureTracking = YES;
     self.galleryGestureStartOpen = self.glyphGalleryOpen;
+    self.galleryOpeningFeedbackPending = trackpad && !self.galleryGestureStartOpen;
     self.galleryGestureAxis = NSEventGestureAxisNone;
 }
 
@@ -1316,16 +1322,24 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)moveGlyphGalleryBy:(CGFloat)delta {
     BOOL wasHidden = self.detailViewController.glyphGalleryView.hidden;
+    CGFloat height = self.detailViewController.glyphGalleryHeight;
+    CGFloat previous = self.galleryGesturePosition;
     self.galleryGesturePosition += delta;
     self.detailViewController.glyphGalleryReveal = GAGlyphGalleryElasticPosition(
-        self.galleryGesturePosition, self.detailViewController.glyphGalleryHeight, NO);
+        self.galleryGesturePosition, height, NO);
+    CGFloat threshold = GAGlyphGalleryOpeningThreshold(height);
+    if (self.galleryOpeningFeedbackPending && previous <= threshold && self.galleryGesturePosition > threshold) {
+        self.galleryOpeningFeedbackPending = NO;
+        GAPerformGestureFeedback(NSHapticFeedbackPatternAlignment);
+    }
     if (wasHidden) [self.sidebarViewController revealGlyphListSelection];
 }
 
 - (void)endGlyphGalleryGestureCancelled:(BOOL)cancelled {
     if (self.galleryGestureAxis == NSEventGestureAxisVertical) {
+        GADetailViewController *detail = self.detailViewController;
         self.glyphGalleryOpen = cancelled ? self.galleryGestureStartOpen
-            : self.detailViewController.glyphGalleryReveal > self.detailViewController.glyphGalleryHeight * 0.5;
+            : detail.glyphGalleryReveal > GAGlyphGalleryOpeningThreshold(detail.glyphGalleryHeight);
         [self updateGlyphGalleryAnimated:YES];
     }
     self.galleryGestureTracking = NO;
@@ -1334,7 +1348,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)handleGlyphGalleryTouchPan:(NSPanGestureRecognizer *)gesture {
     [self.detailViewController.boundingBoxView cancelTouchWindowDrag];
     if (gesture.state == NSGestureRecognizerStateBegan) {
-        [self beginGlyphGalleryGesture];
+        [self beginGlyphGalleryGestureFromTrackpad:NO];
         [self beginGlyphGalleryVerticalGesture];
         self.galleryTouchTranslation = 0;
     }
@@ -1366,7 +1380,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (event.hasPreciseScrollingDeltas && event.phase != NSEventPhaseNone) {
         if ((event.phase & NSEventPhaseBegan) ||
             (!self.galleryGestureTracking && (event.phase & NSEventPhaseChanged)))
-            [self beginGlyphGalleryGesture];
+            [self beginGlyphGalleryGestureFromTrackpad:YES];
         if (!self.galleryGestureTracking) return NO;
         if (self.galleryGestureAxis == NSEventGestureAxisNone &&
             (event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0)) {
