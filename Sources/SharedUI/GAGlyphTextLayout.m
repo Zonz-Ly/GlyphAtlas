@@ -47,18 +47,9 @@ void GASetGlyphTextColor(NSTextView *view, NSColor *color) {
     [storage addAttribute:NSForegroundColorAttributeName value:color range:NSMakeRange(0, storage.length)];
 }
 
-CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
-    return NSMinY(fragment.layoutFragmentFrame) + NSMinY(line.typographicBounds) + line.glyphOrigin.y;
-}
-
-NSTextLineFragment *GALineAtOffset(NSTextLayoutFragment *fragment, NSInteger offset) {
-    if (offset < 0) return nil;
-    NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
-    NSUInteger i = GAFirstSourceEndingAfter(lines.count, (NSUInteger)offset, ^NSRange(NSUInteger index) {
-        return lines[index].characterRange;
-    });
-    if (i == lines.count || !NSLocationInRange((NSUInteger)offset, lines[i].characterRange)) return nil;
-    return lines[i];
+NSPoint GALineBaselineOrigin(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
+    NSRect frame = fragment.layoutFragmentFrame, box = line.typographicBounds;
+    return NSMakePoint(NSMinX(frame) + NSMinX(box), NSMinY(frame) + NSMinY(box) + line.glyphOrigin.y);
 }
 
 #pragma mark - Missing glyph attachments
@@ -288,6 +279,8 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
         : [content locationFromLocation:start withOffset:displayRange.location];
     // Include the final empty paragraph and keep TextKit's native baseline gaps.
     __block BOOL foundBaseline = NO;
+    // Runs from the same font share its PostScript name during this read.
+    __block NSFont *matchedFont = nil;
     if (baselines) *baselines = (GALineBaselines){0};
     NSTextLayoutFragmentEnumerationOptions options = baselines ?
         NSTextLayoutFragmentEnumerationOptionsEnsuresLayout |
@@ -301,8 +294,9 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
             return NO;
         NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
         if (baselines && lines.count) {
-            if (!foundBaseline) baselines->first = GALineBaseline(fragment, lines.firstObject);
-            baselines->last = GALineBaseline(fragment, lines.lastObject);
+            baselines->last = GALineBaselineOrigin(fragment, lines.lastObject).y;
+            if (!foundBaseline) baselines->first = lines.count == 1
+                ? baselines->last : GALineBaselineOrigin(fragment, lines.firstObject).y;
             foundBaseline = YES;
         }
         for (NSTextLineFragment *line in lines) {
@@ -328,7 +322,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                     if ([attachment updateNativeBaselineOffset:position.y]) *attachmentsChanged = YES;
                 }
                 CTFontRef runFont = (__bridge CTFontRef)attributes[(__bridge NSString *)kCTFontAttributeName];
-                if (runFont && !missingAttachment) {
+                if (runFont && !missingAttachment && runFont != (__bridge CTFontRef)matchedFont) {
                     NSString *runName = CFBridgingRelease(CTFontCopyPostScriptName(runFont));
                     if (![runName isEqualToString:fontName]) {
                         if (range.length > 0) {
@@ -341,6 +335,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
                         }
                         continue;
                     }
+                    matchedFont = (__bridge NSFont *)runFont;
                 }
                 if (!result) continue;
                 const CGGlyph *glyphs = CTRunGetGlyphsPtr(run);
@@ -707,6 +702,27 @@ static NSInteger GAGlyphStartInLine(NSTextLineFragment *line, NSInteger index) {
     return index;
 }
 
+NSTextLineFragment *GALineAtLocation(NSTextLayoutManager *layout, id<NSTextLocation> location, NSPoint *anchor) {
+    NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:location];
+    if (!fragment) return nil;
+    NSInteger offset = [layout.textContentManager offsetFromLocation:fragment.rangeInElement.location toLocation:location];
+    if (offset < 0) return nil;
+    NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
+    NSUInteger i = GAFirstSourceEndingAfter(lines.count, (NSUInteger)offset, ^NSRange(NSUInteger index) {
+        return lines[index].characterRange;
+    });
+    if (i == lines.count) return nil;
+    NSTextLineFragment *line = lines[i];
+    if (!NSLocationInRange((NSUInteger)offset, line.characterRange)) return nil;
+    if (anchor) {
+        NSInteger start = GAGlyphStartInLine(line, offset);
+        CGFloat advance = [line locationForCharacterAtIndex:start].x;
+        *anchor = GALineBaselineOrigin(fragment, line);
+        anchor->x += advance;
+    }
+    return line;
+}
+
 static NSUInteger GAIndexAtPoint(NSTextView *view, NSPoint local, CGFloat firstBaselineOffset,
     NSUInteger (^sampleIndex)(NSTextLineFragment *, NSUInteger, NSInteger)) {
     NSPoint containerOrigin = view.textContainerOrigin;
@@ -723,18 +739,17 @@ static NSUInteger GAIndexAtPoint(NSTextView *view, NSPoint local, CGFloat firstB
             [contentManager offsetFromLocation:documentStart
                                     toLocation:fragment.rangeInElement.location];
         if (fragmentStart < 0) return YES;
-        for (NSTextLineFragment *line in fragment.textLineFragments) {
+        NSArray<NSTextLineFragment *> *lines = fragment.textLineFragments;
+        NSRect frame = fragment.layoutFragmentFrame;
+        NSPoint point = NSMakePoint(local.x - NSMinX(frame), local.y - NSMinY(frame));
+        for (NSTextLineFragment *line in lines) {
             CGRect typographic = line.typographicBounds;
-            CGPoint linePoint = CGPointMake(
-                local.x - NSMinX(fragment.layoutFragmentFrame) - NSMinX(typographic),
-                local.y - NSMinY(fragment.layoutFragmentFrame) - NSMinY(typographic));
-            CGRect lineBounds = CGRectMake(0, 0, typographic.size.width,
-                                           typographic.size.height);
-            if (fragmentStart == 0 && line == fragment.textLineFragments.firstObject) {
+            CGPoint linePoint = CGPointMake(point.x - NSMinX(typographic), point.y - NSMinY(typographic));
+            CGRect lineBounds = (CGRect){CGPointZero, typographic.size};
+            if (firstBaselineOffset < 0 && fragmentStart == 0 && line == lines.firstObject) {
                 // Tight leading places part of the first glyph above its native line box.
-                CGFloat top = MIN(0.0, firstBaselineOffset);
-                lineBounds.origin.y = top;
-                lineBounds.size.height -= top;
+                lineBounds.origin.y = firstBaselineOffset;
+                lineBounds.size.height -= firstBaselineOffset;
             }
             if (!NSPointInRect(linePoint, lineBounds)) {
                 continue;
@@ -815,14 +830,5 @@ BOOL GAFontSampleAnchor(NSTextView *view, NSArray<NSNumber *> *sourceIndices, NS
     NSTextLayoutManager *layout = view.textLayoutManager;
     NSTextContentManager *content = layout.textContentManager;
     id<NSTextLocation> location = [content locationFromLocation:layout.documentRange.location withOffset:index];
-    NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:location];
-    if (!fragment) return NO;
-    NSInteger relative = [content offsetFromLocation:fragment.rangeInElement.location toLocation:location];
-    NSTextLineFragment *line = GALineAtOffset(fragment, relative);
-    if (!line) return NO;
-    NSInteger start = GAGlyphStartInLine(line, relative);
-    CGFloat advance = [line locationForCharacterAtIndex:start].x;
-    *anchor = NSMakePoint(NSMinX(fragment.layoutFragmentFrame) + NSMinX(line.typographicBounds) + advance,
-                          GALineBaseline(fragment, line));
-    return YES;
+    return GALineAtLocation(layout, location, anchor) != nil;
 }

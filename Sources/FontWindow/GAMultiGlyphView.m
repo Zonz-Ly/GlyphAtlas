@@ -129,7 +129,7 @@ static NSTextLineFragment *GAFirstLineBaseline(NSTextLayoutManager *layout, CGFl
     NSTextLayoutFragment *fragment =
         [layout textLayoutFragmentForLocation:layout.documentRange.location];
     NSTextLineFragment *line = fragment.textLineFragments.firstObject;
-    if (line && baseline) *baseline = GALineBaseline(fragment, line);
+    if (line && baseline) *baseline = GALineBaselineOrigin(fragment, line).y;
     return line;
 }
 
@@ -169,11 +169,7 @@ static GALineAdjustment GANaturalLineAdjustment(GAMultiTextView *textView) {
     NSMapTable<NSTextLineFragment *, NSValue *> *lineBoxes = NSMapTable.weakToStrongObjectsMapTable;
     GAMultiTextView *reference = GACreateNaturalLineReference(textView);
     return ^BOOL(NSTextRange *segment, NSRect *frame) {
-        NSTextLayoutFragment *fragment = [layout textLayoutFragmentForLocation:segment.location];
-        if (!fragment) return NO;
-        NSInteger relative = [layout.textContentManager offsetFromLocation:fragment.rangeInElement.location
-                                                               toLocation:segment.location];
-        NSTextLineFragment *line = GALineAtOffset(fragment, relative);
+        NSTextLineFragment *line = GALineAtLocation(layout, segment.location, NULL);
         if (!line) return NO;
         GANaturalLineBox box;
         NSValue *cached = [lineBoxes objectForKey:line];
@@ -645,7 +641,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
         usingBlock:^BOOL(NSTextLayoutFragment *fragment) {
             for (NSTextLineFragment *line in fragment.textLineFragments) {
                 if (!line.characterRange.length) continue;
-                CGFloat baseline = GALineBaseline(fragment, line);
+                CGFloat baseline = GALineBaselineOrigin(fragment, line).y;
                 if (hasFirst) {
                     stride = fabs(baseline - first);
                     if (stride > 0) return NO;

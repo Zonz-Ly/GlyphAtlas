@@ -19,10 +19,11 @@ FOUNDATION_EXPORT NSMutableDictionary<NSAttributedStringKey, id> *GAPreviewTextS
 
 /// Read the vertical face at the current size and variation coordinates.
 FOUNDATION_EXPORT void GAReadVerticalMetrics(CTFontRef font, CGFloat *ascent, CGFloat * _Nullable descent);
-FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
+FOUNDATION_EXPORT NSPoint GALineBaselineOrigin(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 
-/// Look up a line with a fragment-relative UTF-16 offset, excluding a trailing empty line.
-FOUNDATION_EXPORT NSTextLineFragment * _Nullable GALineAtOffset(NSTextLayoutFragment *fragment, NSInteger offset);
+/// Find the native line and optionally its glyph anchor. Excludes a trailing empty line.
+FOUNDATION_EXPORT NSTextLineFragment * _Nullable GALineAtLocation(NSTextLayoutManager *layout,
+    id<NSTextLocation> location, NSPoint * _Nullable anchor);
 
 /// Display indices are already source indices until a replacement shifts or groups them.
 NS_INLINE NSUInteger GASourceIndexAtDisplayIndex(NSArray<NSNumber *> *indices, NSUInteger display) {
