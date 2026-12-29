@@ -207,14 +207,7 @@ typedef struct {
             NSSize horizontal = [self metricsForFont:font vertical:NO];
             before = after = (horizontal.width + horizontal.height) / 2;
         } else if (vertical) {
-            NSDictionary *attributes = @{(__bridge NSString *)kCTFontOrientationAttribute:
-                @(kCTFontOrientationVertical)};
-            CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attributes);
-            CTFontRef column = CTFontCreateCopyWithAttributes(face, 0, NULL, descriptor);
-            before = CTFontGetAscent(column);
-            after = CTFontGetDescent(column);
-            CFRelease(column);
-            CFRelease(descriptor);
+            GAReadVerticalMetrics(face, &before, &after);
         } else if (GAReadTypoMetrics(face, self.choice.instance.coordinates, &before, &after)) {
             units = CTFontGetUnitsPerEm(face);
         } else {
@@ -315,9 +308,7 @@ typedef struct {
 - (void)refreshGlyphColor:(NSColor *)color {
     if (_glyphColor == color) return;
     _glyphColor = color;
-    // Preserve fixed glyphs, missing-glyph attachments and their source indices.
-    [self.textStorage addAttribute:NSForegroundColorAttributeName value:color
-                             range:NSMakeRange(0, self.textStorage.length)];
+    GASetGlyphTextColor(self, color);
     self.needsDisplay = YES;
 }
 

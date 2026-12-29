@@ -32,6 +32,22 @@ void GAConfigureGlyphTextView(NSTextView *textView) {
         layout.requiresCTLineRef = YES;
 }
 
+void GAReadVerticalMetrics(CTFontRef font, CGFloat *ascent, CGFloat *descent) {
+    NSDictionary *attributes = @{(__bridge NSString *)kCTFontOrientationAttribute: @(kCTFontOrientationVertical)};
+    CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attributes);
+    CTFontRef column = CTFontCreateCopyWithAttributes(font, 0, NULL, descriptor);
+    *ascent = CTFontGetAscent(column);
+    if (descent) *descent = CTFontGetDescent(column);
+    CFRelease(column);
+    CFRelease(descriptor);
+}
+
+void GASetGlyphTextColor(NSTextView *view, NSColor *color) {
+    // Leave fixed glyphs, attachments and their source indices in place.
+    NSTextStorage *storage = view.textStorage;
+    [storage addAttribute:NSForegroundColorAttributeName value:color range:NSMakeRange(0, storage.length)];
+}
+
 CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line) {
     return NSMinY(fragment.layoutFragmentFrame) + NSMinY(line.typographicBounds) + line.glyphOrigin.y;
 }

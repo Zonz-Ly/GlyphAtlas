@@ -310,7 +310,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     self.phase = GAGlyphInteractionPressed;
     if (!self.onPress) return;
     if (gesture.mouseDownEvent && !gesture.forceClick)
-        [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:NSHapticFeedbackPatternAlignment
+        [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:NSHapticFeedbackPatternGeneric
             performanceTime:NSHapticFeedbackPerformanceTimeNow];
     self.onPress([gesture locationInView:self.view]);
 }

@@ -27,14 +27,7 @@ static GAFirstBaselineMetrics GAReadFirstBaselineMetrics(CTFontRef font, BOOL ve
         // Vertical layout can use explicit vertical metrics or derive its
         // centerline from horizontal ascent and descent when those are absent.
         metrics.descent = CTFontGetDescent(font);
-        CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes(
-            (__bridge CFDictionaryRef)@{
-                (__bridge NSString *)kCTFontOrientationAttribute: @(kCTFontOrientationVertical),
-            });
-        CTFontRef verticalFont = CTFontCreateCopyWithAttributes(font, 0, NULL, descriptor);
-        metrics.verticalAscent = CTFontGetAscent(verticalFont);
-        CFRelease(verticalFont);
-        CFRelease(descriptor);
+        GAReadVerticalMetrics(font, &metrics.verticalAscent, NULL);
     }
     return metrics;
 }
@@ -400,14 +393,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
                                     self.effectiveAppearance);
     if (![self.displayForegroundColor isEqual:color]) {
         self.lineAdjustment = nil;
-        NSTextStorage *storage = self.textView.textStorage;
-        [storage beginEditing];
-        [storage enumerateAttribute:NSForegroundColorAttributeName
-                            inRange:NSMakeRange(0, storage.length) options:0
-                         usingBlock:^(id value, NSRange range, __unused BOOL *stop) {
-            if (value) [storage addAttribute:NSForegroundColorAttributeName value:color range:range];
-        }];
-        [storage endEditing];
+        GASetGlyphTextColor(self.textView, color);
         self.displayForegroundColor = color;
     }
     self.textView.needsDisplay = YES;

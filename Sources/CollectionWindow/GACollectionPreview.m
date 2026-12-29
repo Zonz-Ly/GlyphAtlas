@@ -226,19 +226,23 @@ void GADrawCollectionSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
     [_preview refreshGlyphColor:glyph];
     [_reference refreshGlyphColor:glyph];
 
-    NSTextStorage *label = _label.textStorage;
-    [label beginEditing];
-    [_label refreshGlyphColor:colors.collectionTitleColor];
-    if (_sourceSuffixLength) {
-        [label addAttribute:NSForegroundColorAttributeName value:colors.collectionSourceColor
-                      range:NSMakeRange(label.length - _sourceSuffixLength, _sourceSuffixLength)];
+    // The title and its source tint are invalidated together.
+    NSColor *title = colors.collectionTitleColor;
+    if (_label.glyphColor != title) {
+        NSTextStorage *label = _label.textStorage;
+        [label beginEditing];
+        [_label refreshGlyphColor:title];
+        if (_sourceSuffixLength) {
+            [label addAttribute:NSForegroundColorAttributeName value:colors.collectionSourceColor
+                          range:NSMakeRange(label.length - _sourceSuffixLength, _sourceSuffixLength)];
+        }
+        [label endEditing];
     }
-    [label endEditing];
     GACollectionPreviewRow *row = (id)self.view;
     if (row.pinnedColors) {
         row.pinnedColors = colors;
         row.needsDisplay = YES;
-        _pin.contentTintColor = colors.collectionTitleColor;
+        _pin.contentTintColor = title;
     }
 }
 

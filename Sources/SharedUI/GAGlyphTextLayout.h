@@ -13,8 +13,12 @@ typedef NS_OPTIONS(NSUInteger, GATextDecorations) {
 
 /// Both previews use the same native TextKit 2 runs, including repaired .notdef glyphs.
 FOUNDATION_EXPORT void GAConfigureGlyphTextView(NSTextView *view);
+FOUNDATION_EXPORT void GASetGlyphTextColor(NSTextView *view, NSColor *color);
 FOUNDATION_EXPORT NSMutableDictionary<NSAttributedStringKey, id> *GAPreviewTextStyle(
     NSParagraphStyle *paragraph, GATextDecorations decorations);
+
+/// Read the vertical face at the current size and variation coordinates.
+FOUNDATION_EXPORT void GAReadVerticalMetrics(CTFontRef font, CGFloat *ascent, CGFloat * _Nullable descent);
 FOUNDATION_EXPORT CGFloat GALineBaseline(NSTextLayoutFragment *fragment, NSTextLineFragment *line);
 
 /// Look up a line with a fragment-relative UTF-16 offset, excluding a trailing empty line.
