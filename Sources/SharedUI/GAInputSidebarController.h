@@ -34,6 +34,7 @@ FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _
 @property (nonatomic, readonly) NSScrollView *scrollView;
 - (void)installTable:(NSTableView *)table inputDelegate:(id<NSSearchFieldDelegate>)delegate;
 - (void)useInputInToolbar:(BOOL)toolbar windowWidth:(CGFloat)width;
+- (void)updateToolbarInputWidthForWindow:(NSWindow *)window;
 /// Call once after installing the window's toolbar.
 - (void)prepareForOpeningInSplitView:(NSSplitViewController *)split hidden:(BOOL)hidden;
 - (void)prepareInputLayout;

@@ -254,10 +254,12 @@ typedef struct {
     NSUInteger index = [self indexForGlyphID:glyphID];
     if (index == NSNotFound) return;
     NSRect row = [self rectForIndex:index];
-    if (NSIntersectsRect(row, [self unobscuredVisibleRect])) {
+    NSRect visible = self.unobscuredVisibleRect;
+    if (NSIntersectsRect(row, visible)) {
         [self scrollRectToVisible:NSInsetRect(row, -4, -4)];
     } else {
-        [self centerRow:row];
+        // Center an offscreen row and let AppKit clamp at either end.
+        GAScrollByOffset(self.enclosingScrollView, NO, NSMidY(row) - NSMidY(visible));
     }
     [self flashIndex:index quick:quick];
 }
@@ -269,13 +271,6 @@ typedef struct {
     viewport.origin.y += insets.top;
     viewport.size.height = MAX(0, NSHeight(viewport) - insets.top - insets.bottom);
     return NSIntersectionRect(self.visibleRect, viewport);
-}
-
-/// A row that is completely outside the viewport is centred vertically, so a
-/// sidebar jump does not stop against the top or bottom edge. Rows already in
-/// view keep the minimal scroll; the centre is clamped at the document ends.
-- (void)centerRow:(NSRect)row {
-    GAScrollByOffset(self.enclosingScrollView, NO, NSMidY(row) - NSMidY([self unobscuredVisibleRect]));
 }
 
 /// Locate animation: blink, hold, then fade. Append animation: one 0.2 s
@@ -439,14 +434,7 @@ typedef struct {
         _cellScale = 1.0;
         _scrollView = [[GAGlyphPreviewScrollView alloc] initWithFrame:NSZeroRect];
         _scrollView.automaticallyAdjustsContentInsets = NO;
-        _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:_scrollView];
-        [NSLayoutConstraint activateConstraints:@[
-            [_scrollView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-            [_scrollView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [_scrollView.topAnchor constraintEqualToAnchor:self.topAnchor],
-            [_scrollView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        ]];
+        GAAddFillingSubview(self, _scrollView);
 
         _grid = [[GAAllGlyphsGrid alloc] initWithFrame:NSMakeRect(0, 0, 800, 800)];
         _grid.cellScale = _cellScale;

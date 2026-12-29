@@ -805,7 +805,7 @@ static void GAConfigureGlyphInputField(NSTextField *field, id<NSTextFieldDelegat
   if (!_widthLimit) {
     _widthLimit = [self.widthAnchor constraintLessThanOrEqualToConstant:width];
     _widthLimit.active = YES;
-  } else {
+  } else if (_widthLimit.constant != width) {
     _widthLimit.constant = width;
   }
 }

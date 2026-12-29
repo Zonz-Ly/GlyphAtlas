@@ -10,16 +10,8 @@
         _history = history;
         _control = GAToolbarMenuButton(image, history, target, action, sidebarHidden);
         _control.menu = history;
-        _control.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:_control];
-        // Both views expose the native alignment rect, so matching their
-        // alignment anchors also contains the full control frame.
-        [NSLayoutConstraint activateConstraints:@[
-            [_control.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-            [_control.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [_control.topAnchor constraintEqualToAnchor:self.topAnchor],
-            [_control.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        ]];
+        // Matching alignment rects keeps the full native control frame inside the host.
+        GAAddFillingSubview(self, _control);
     }
     return self;
 }

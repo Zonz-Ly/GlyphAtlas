@@ -2,6 +2,18 @@
 
 static const CGFloat GAMinimumPreviewDimension = 300;
 
+/// Fill the parent using native alignment rects on all four sides.
+NS_INLINE void GAAddFillingSubview(NSView *parent, NSView *view) {
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    [parent addSubview:view];
+    [NSLayoutConstraint activateConstraints:@[
+        [view.leadingAnchor constraintEqualToAnchor:parent.leadingAnchor],
+        [view.trailingAnchor constraintEqualToAnchor:parent.trailingAnchor],
+        [view.topAnchor constraintEqualToAnchor:parent.topAnchor],
+        [view.bottomAnchor constraintEqualToAnchor:parent.bottomAnchor],
+    ]];
+}
+
 // AppKit can expose the cell as the focused element and skip its control.
 NS_INLINE void GASetControlAccessibilityLabel(NSControl *control, NSString *label) {
     control.accessibilityLabel = label;

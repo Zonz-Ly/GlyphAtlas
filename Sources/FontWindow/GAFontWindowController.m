@@ -566,7 +566,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)windowDidResize:(NSNotification *)notification {
     [self closeGlyphPopover];
-    [self.sidebarViewController.toolbarInputField limitWidthTo:NSWidth(self.window.frame)];
+    [self.sidebarViewController updateToolbarInputWidthForWindow:self.window];
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {

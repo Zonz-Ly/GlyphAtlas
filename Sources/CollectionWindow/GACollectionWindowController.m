@@ -351,7 +351,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
-    [self.sidebar.toolbarInputField limitWidthTo:NSWidth(self.window.frame)];
+    [self.sidebar updateToolbarInputWidthForWindow:self.window];
     [self updateItemSizeForViewport:self.scroll.contentSize];
 }
 
@@ -1541,7 +1541,10 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 }
 
 - (NSRect)viewport {
-    NSRect visible = self.visibleContent;
+    return [self viewportInContent:self.visibleContent];
+}
+
+- (NSRect)viewportInContent:(NSRect)visible {
     if (!self.pinnedSample) return visible;
     // A large reference can cover the entire scrollable area.
     NSRect pin, remainder;
@@ -1574,7 +1577,8 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     NSArray<GACollectionSample *> *rows = self.displaySamples;
     NSUInteger first = self.pinnedSample ? 1 : 0;
     if (first >= rows.count) return;
-    CGFloat position = [self readingPositionAtFraction:0];
+    NSRect visible = self.visibleContent;
+    CGFloat position = [self readingPositionAtFraction:0 inContent:visible];
     if (!isfinite(position)) return;
     // Allow for pixel rounding at a boundary restored by the previous jump.
     CGFloat tolerance = 0.5 / self.rowStep;
@@ -1583,12 +1587,13 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     if (index + 1 < rows.count) {
         NSIndexPath *path = [NSIndexPath indexPathForItem:[self oppositeIndex:index] inSection:0];
         NSRect content = [self contentRectAtPath:path];
-        NSRect visible = self.viewport;
-        BOOL passed = self.vertical ? NSMinX(content) >= NSMaxX(visible) : NSMaxY(content) <= NSMinY(visible);
+        NSRect viewport = [self viewportInContent:visible];
+        BOOL passed = self.vertical ? NSMinX(content) >= NSMaxX(viewport) : NSMaxY(content) <= NSMinY(viewport);
         if (!NSIsEmptyRect(content) && passed) index++;
     }
     BOOL clippedTail = NO;
-    if (forward || (position > index + tolerance && [self readingPositionAtFraction:1] >= rows.count - tolerance)) {
+    if (forward || (position > index + tolerance &&
+                    [self readingPositionAtFraction:1 inContent:visible] >= rows.count - tolerance)) {
         GAFontChoice *current = rows[index].choice;
         NSUInteger next = index + 1;
         while (next < rows.count && GASameCollectionFile(rows[next].choice, current)) next++;
@@ -1639,7 +1644,10 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 // Fractional row in reading order, measured in the scrollable part only.
 // Zero tracks the edge beside the pin, one half tracks the viewport center.
 - (CGFloat)readingPositionAtFraction:(CGFloat)fraction {
-    NSRect rect = self.visibleContent;
+    return [self readingPositionAtFraction:fraction inContent:self.visibleContent];
+}
+
+- (CGFloat)readingPositionAtFraction:(CGFloat)fraction inContent:(NSRect)rect {
     if (!self.displaySamples.count || NSIsEmptyRect(rect)) return NAN;
     CGFloat start = [self positionInList:NSMakePoint(NSMaxX(rect), NSMinY(rect))];
     if (self.vertical) start = self.displaySamples.count - start;
@@ -1655,9 +1663,10 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     CGFloat first = self.pinnedSample ? 1 : 0;
     CGFloat last = self.displaySamples.count;
     CGFloat tolerance = 0.5 / MAX(1, self.rowStep);
-    CGFloat start = [self readingPositionAtFraction:0];
+    NSRect content = self.visibleContent;
+    CGFloat start = [self readingPositionAtFraction:0 inContent:content];
     if (start <= first + tolerance) return (GACollectionAnchor){first, 0};
-    CGFloat end = [self readingPositionAtFraction:1];
+    CGFloat end = [self readingPositionAtFraction:1 inContent:content];
     if (end >= last - tolerance) return (GACollectionAnchor){last, 1};
     return (GACollectionAnchor){(start + end) * 0.5, 0.5};
 }
@@ -2227,12 +2236,12 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     return (self.vertical ? point.x - self.flow.sectionInset.left : point.y) / self.rowStep;
 }
 
-- (NSUInteger)insertionSlotAtPoint:(NSPoint)point {
+- (NSUInteger)insertionSlotAtPoint:(NSPoint)point viewport:(NSRect)viewport {
     // A drag above the scrolling rows targets their leading edge, even when
     // the reference covers several different insertion slots during scrolling.
     if (self.pinnedSample) {
-        if (self.vertical) point.x = MIN(point.x, NSMaxX(self.viewport));
-        else point.y = MAX(point.y, NSMinY(self.viewport));
+        if (self.vertical) point.x = MIN(point.x, NSMaxX(viewport));
+        else point.y = MAX(point.y, NSMinY(viewport));
     }
     return MIN((NSInteger)self.displaySamples.count, MAX(0, lround([self positionInList:point])));
 }
@@ -2240,8 +2249,9 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 - (void)scrollOverPinAtLocation:(NSPoint)location {
     if (!self.pinnedSample) return;
     NSPoint point = [self.list convertPoint:location fromView:nil];
-    NSRect viewport = self.viewport;
-    if (NSIsEmptyRect(viewport) || !NSPointInRect(point, self.visibleContent) || NSPointInRect(point, viewport)) {
+    NSRect content = self.visibleContent;
+    NSRect viewport = [self viewportInContent:content];
+    if (NSIsEmptyRect(viewport) || !NSPointInRect(point, content) || NSPointInRect(point, viewport)) {
         self.lastPinScroll = 0;
         return;
     }
@@ -2259,12 +2269,13 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 - (void)updateInsertionLine:(id<NSDraggingInfo>)info {
     NSRect line = NSZeroRect;
     self.dropBefore = nil;
-    if (info && self.displaySamples.count && !NSIsEmptyRect(self.viewport) &&
-        [self.list containsPreviewPoint:info.draggingLocation]) {
+    if (info && self.displaySamples.count && [self.list containsPreviewPoint:info.draggingLocation]) {
+        NSRect content = self.visibleContent;
+        NSRect viewport = [self viewportInContent:content];
         NSPoint point = [self.list convertPoint:info.draggingLocation fromView:nil];
-        if (NSPointInRect(point, self.visibleContent)) {
+        if (!NSIsEmptyRect(viewport) && NSPointInRect(point, content)) {
             // The trailing blank area belongs to the last insertion boundary.
-            NSUInteger slot = [self insertionSlotAtPoint:point];
+            NSUInteger slot = [self insertionSlotAtPoint:point viewport:viewport];
             NSUInteger index = self.vertical ? self.displaySamples.count - slot : slot;
             if (index < self.displaySamples.count) self.dropBefore = self.displaySamples[index];
             NSSize size = self.flow.itemSize;
@@ -2284,7 +2295,8 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 - (void)updateDragSlots {
     NSPoint point = [self.list convertPoint:self.dragLocation fromView:nil];
     // Always hit-test against the original slots, even while neighbors are moving.
-    NSUInteger insertion = [self insertionSlotAtPoint:point];
+    NSRect viewport = self.pinnedSample ? self.viewport : NSZeroRect;
+    NSUInteger insertion = [self insertionSlotAtPoint:point viewport:viewport];
     if (insertion > self.dragSources.firstIndex) insertion--;
     if (self.pinnedSample) insertion = self.vertical ? MIN(insertion, self.displaySamples.count - 2) : MAX(insertion, 1);
     [self moveDragSlotsTo:[NSIndexSet indexSetWithIndex:insertion]];

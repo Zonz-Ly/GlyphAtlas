@@ -800,8 +800,8 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     if (self.textView.hidden || self.pageContentSize.width <= 0.5) {
         return;
     }
-    NSRect page = [self pageRect];
-    NSPoint inset = [self pageArea].origin;
+    NSPoint inset = self.pageArea.origin;
+    NSRect page = [self pageRectWithInset:inset];
     if (self.vertical) {
         // Keep vertical clipping on the page; the first-baseline offset is
         // applied separately in the container's rotated coordinates.
@@ -825,10 +825,8 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     return NSIntersectionRect(page, available);
 }
 
-- (CGFloat)pageVerticalMargin {
-    CGFloat centeredMargin =
-        (self.viewportSize.height - self.pageContentSize.height) * 0.5;
-    return MAX([self pageArea].origin.y, centeredMargin);
+static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset) {
+    return MAX(inset, (viewport.height - page.height) * 0.5);
 }
 
 - (NSSize)documentSize {
@@ -840,7 +838,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     if (self.vertical) {
         height = MAX(0, viewport.height - self.toolbarTopInset);
     } else if (self.toolbarTopInset > 0) {
-        CGFloat margin = [self pageVerticalMargin];
+        CGFloat margin = GAPageVerticalMargin(viewport, page, inset.y);
         height = MAX(viewport.height - self.toolbarTopInset,
                      page.height + margin + MAX(0, margin - self.toolbarTopInset));
     } else {
@@ -850,8 +848,11 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 }
 
 - (NSRect)pageRect {
+    return [self pageRectWithInset:self.pageArea.origin];
+}
+
+- (NSRect)pageRectWithInset:(NSPoint)inset {
     NSSize viewport = self.viewportSize;
-    NSPoint inset = [self pageArea].origin;
     NSSize page = self.pageContentSize;
     if (page.width <= 0 || page.height <= 0) {
         return NSZeroRect;
@@ -864,7 +865,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     }
     CGFloat y;
     if (self.toolbarTopInset > 0) {
-        CGFloat topGap = MAX(0, [self pageVerticalMargin] - self.toolbarTopInset);
+        CGFloat topGap = MAX(0, GAPageVerticalMargin(viewport, page, inset.y) - self.toolbarTopInset);
         y = NSHeight(self.bounds) - page.height - topGap;
     } else {
         y = page.height <= viewport.height ? (NSHeight(self.bounds) - page.height) * 0.5

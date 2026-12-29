@@ -25,13 +25,7 @@ static void GASetToolbarInputWrapped(NSWindow *window, NSToolbarItem *input, BOO
         NSView *field = input.view;
         input.view = nil;
         NSView *host = [NSView new];
-        [host addSubview:field];
-        [NSLayoutConstraint activateConstraints:@[
-            [field.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
-            [field.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
-            [field.topAnchor constraintEqualToAnchor:host.topAnchor],
-            [field.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
-        ]];
+        GAAddFillingSubview(host, field);
         input.view = host;
     } else {
         NSView *field = input.view.subviews.firstObject;

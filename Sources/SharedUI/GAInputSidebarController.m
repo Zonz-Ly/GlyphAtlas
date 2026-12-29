@@ -157,6 +157,10 @@ static const CGFloat GASidebarInputSpacing = 9;
     _inputField.editable = YES;
 }
 
+- (void)updateToolbarInputWidthForWindow:(NSWindow *)window {
+    if (_inputField == _toolbarInputField) [_toolbarInputField limitWidthTo:NSWidth(window.frame)];
+}
+
 - (void)installTable:(NSTableView *)table inputDelegate:(id<NSSearchFieldDelegate>)delegate {
     self.sidebarInputField = [GASearchField sidebarInputWithDelegate:delegate];
     _inputField = self.sidebarInputField;
