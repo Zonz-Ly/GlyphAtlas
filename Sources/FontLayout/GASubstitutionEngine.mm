@@ -1052,11 +1052,11 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 }
 - (NSArray<GASubstitutionMatch *> *)discoverContent:(NSString *)text
                        selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                         queryKey:(GAGlyphQueryIdentity *)queryKey
                      cancellation:(const Cancellation *)cancellation
                    nextParagraphs:(std::optional<ParagraphCache> &)nextParagraphs
                        incomplete:(BOOL &)incomplete {
     checkCancellation(cancellation);
-    GAGlyphQueryIdentity *queryKey = GAGlyphQueryKey(text, selections);
     NSArray<GASubstitutionMatch *> *cached = [self.program.cache objectForKey:queryKey];
     if (cached)
         return cached;
@@ -1293,6 +1293,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 }
 - (NSArray<GASubstitutionMatch *> *)discoverText:(NSString *)text
                                       selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                                        queryKey:(GAGlyphQueryIdentity *)queryKey
                                       incomplete:(BOOL *)incomplete
                                        cancelled:(BOOL (^)(void))cancelled {
     *incomplete = NO;
@@ -1305,8 +1306,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     try {
         std::optional<ParagraphCache> nextParagraphs;
         BOOL didExhaust = NO;
-        NSArray *matches = [self discoverContent:text selections:selections cancellation:check
-                                           nextParagraphs:nextParagraphs incomplete:didExhaust];
+        NSArray *matches = [self discoverContent:text selections:selections queryKey:queryKey
+                                     cancellation:check nextParagraphs:nextParagraphs incomplete:didExhaust];
         checkCancellation(check);
         if (nextParagraphs) {
             @synchronized (self) {

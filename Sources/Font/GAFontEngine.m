@@ -313,12 +313,16 @@ static GACharacterGroup *GASourceGroup(NSString *text, NSRange range) {
 static NSArray<GACharacterGroup *> *GASourceGroups(NSString *text, NSArray<GASubstitutionMatch *> *matches,
                                                    BOOL (^cancelled)(void)) {
     NSMutableArray<GACharacterGroup *> *groups = [NSMutableArray array];
+    NSUInteger covered = 0;
     for (GASubstitutionMatch *match in matches) {
         if (!match.base) break;
         if (cancelled()) return nil;
-        [groups addObject:GASourceGroup(text, match.sourceRange)];
+        NSRange range = match.sourceRange;
+        [groups addObject:GASourceGroup(text, range)];
+        if (range.location == covered) covered = NSMaxRange(range);
     }
-    // Base matches form a sorted, disjoint prefix. Add missing composed characters.
+    // Only gaps in the sorted base prefix can need additional composed characters.
+    if (covered == text.length) return groups;
     NSUInteger rootCount = groups.count;
     __block NSUInteger root = 0;
     __block BOOL interrupted = NO;
@@ -373,10 +377,12 @@ static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSR
 
 - (NSArray<GACharacterGroup *> *)scanGroupsForText:(NSString *)text
                                         selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                                          queryKey:(GAGlyphQueryIdentity *)queryKey
                                         incomplete:(BOOL *)incomplete
                                          cancelled:(BOOL (^)(void))cancelled {
     NSArray<GASubstitutionMatch *> *matches = [_substitutionEngine discoverText:text selections:selections
-                                                                     incomplete:incomplete cancelled:cancelled];
+                                                                       queryKey:queryKey incomplete:incomplete
+                                                                      cancelled:cancelled];
     if (!matches) return nil;
     NSArray<GACharacterGroup *> *groups = GASourceGroups(text, matches, cancelled);
     if (!groups) return nil;
@@ -394,9 +400,14 @@ static NSNumber *GAVariantBucket(NSArray<NSNumber *> *glyphs, BOOL ligature, NSR
         NSRange range = match.sourceRange;
         if (!range.length || NSMaxRange(range) > text.length) continue;
         if (!NSEqualRanges(range, previous)) {
-            NSRange targets = GAIntersectingSourceIndexes(groups.count, range, ^NSRange(NSUInteger index) {
-                return groups[index].textRange;
-            });
+            // Base matches usually point to consecutive groups. Search when
+            // a gap or a substitution breaks that order.
+            NSUInteger next = target == NSNotFound ? 0 : target + 1;
+            NSRange targets = next < groups.count && NSEqualRanges(groups[next].textRange, range)
+                ? NSMakeRange(next, 1)
+                : GAIntersectingSourceIndexes(groups.count, range, ^NSRange(NSUInteger index) {
+                    return groups[index].textRange;
+                });
             if (targets.location >= groups.count || !NSMaxRange(targets)) continue;
             target = NSMaxRange(targets) - 1;
             ligature = targets.length != 1;

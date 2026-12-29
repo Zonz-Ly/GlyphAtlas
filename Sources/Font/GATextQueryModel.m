@@ -34,7 +34,8 @@ static GACharacterGroup *GAQueryGroup(NSString *text, NSRange range, NSArray<GAG
         return YES;
     BOOL incomplete = NO;
     NSArray<GACharacterGroup *> *groups = [_document scanGroupsForText:text selections:selections
-                                                           incomplete:&incomplete cancelled:cancelled];
+                                                             queryKey:identity incomplete:&incomplete
+                                                            cancelled:cancelled];
     if (!groups)
         return NO;
     _identity = incomplete ? nil : identity;
@@ -89,17 +90,22 @@ static GAOverlapCount GAIndexOverlaps(NSUInteger count, NSRange (NS_NOESCAPE ^ra
     NSMutableData *startData = [NSMutableData dataWithLength:count * sizeof(NSUInteger)];
     NSMutableData *endData = [NSMutableData dataWithLength:count * sizeof(NSUInteger)];
     NSUInteger *starts = startData.mutableBytes, *ends = endData.mutableBytes;
+    BOOL ordered = YES;
     NSUInteger used = 0;
     for (NSUInteger i = 0; i < count; i++) {
         NSRange range = rangeAt(i);
         if (!range.length) continue;
         if (range.location == NSNotFound || NSMaxRange(range) < range.location) return nil;
+        if (used && (starts[used - 1] > range.location || ends[used - 1] > NSMaxRange(range)))
+            ordered = NO;
         starts[used] = range.location;
         ends[used++] = NSMaxRange(range);
     }
     if (!used) return nil;
-    qsort(starts, used, sizeof(NSUInteger), GACompareSourceEndpoints);
-    qsort(ends, used, sizeof(NSUInteger), GACompareSourceEndpoints);
+    if (!ordered) {
+        qsort(starts, used, sizeof(NSUInteger), GACompareSourceEndpoints);
+        qsort(ends, used, sizeof(NSUInteger), GACompareSourceEndpoints);
+    }
     return ^NSUInteger(NSRange range) {
         return GASourceEndpointCount(startData.bytes, used, NSMaxRange(range), NO) -
                GASourceEndpointCount(endData.bytes, used, range.location, YES);
@@ -182,6 +188,36 @@ static NSArray<GAGlyphVariant *> *GAUniqueCombinations(NSArray<GAGlyphVariant *>
     return unique;
 }
 
+/// Rank by the number of source groups spanned, then by source position.
+static NSArray<NSValue *> *GACombinationOrder(NSArray<NSValue *> *ranges,
+                                               NSArray<GACharacterGroup *> *scanGroups) {
+    if (ranges.count < 2) return ranges;
+    GAOverlapCount spanCount;
+    if (scanGroups.count >= 64) {
+        spanCount = GAIndexOverlaps(scanGroups.count, ^NSRange(NSUInteger i) {
+            NSRange range = scanGroups[i].textRange;
+            return range.location == NSNotFound ? NSMakeRange(0, 0) : range;
+        });
+    }
+    NSMutableDictionary<NSValue *, NSNumber *> *spanLengths = [NSMutableDictionary dictionary];
+    for (NSValue *rangeValue in ranges) {
+        NSRange range = rangeValue.rangeValue;
+        NSUInteger spanLength = 0;
+        if (spanCount) {
+            spanLength = spanCount(range);
+        } else {
+            for (GACharacterGroup *group in scanGroups)
+                if (group.textRange.location != NSNotFound &&
+                    NSIntersectionRange(group.textRange, range).length > 0) spanLength++;
+        }
+        spanLengths[rangeValue] = @(spanLength);
+    }
+    return [ranges sortedArrayUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) {
+        NSComparisonResult order = [spanLengths[a] compare:spanLengths[b]];
+        return order == NSOrderedSame ? GACompareSourceStarts(a.rangeValue, b.rangeValue) : order;
+    }];
+}
+
 /// Inserts browsing-only combinations after the projected source and selection rows.
 static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
     NSArray<GACharacterGroup *> *scanGroups, NSArray<GACharacterGroup *> *sourceGroups,
@@ -189,7 +225,6 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
     if (!ligatureVariants.count) return sourceGroups;
     NSMutableDictionary<NSValue *, NSMutableArray<GAGlyphVariant *> *> *byRange =
         [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSValue *, NSNumber *> *spanLengths = [NSMutableDictionary dictionary];
     for (GAGlyphVariant *variant in ligatureVariants) {
         if (cancelled())
             return nil;
@@ -202,37 +237,7 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
         }
         [variants addObject:variant];
     }
-    GAOverlapCount spanCount;
-    if (scanGroups.count >= 64 && byRange.count >= 16) {
-        spanCount = GAIndexOverlaps(scanGroups.count, ^NSRange(NSUInteger i) {
-            NSRange range = scanGroups[i].textRange;
-            return range.location == NSNotFound ? NSMakeRange(0, 0) : range;
-        });
-    }
-    for (NSValue *rangeValue in byRange) {
-        NSRange range = rangeValue.rangeValue;
-        NSUInteger spanLength = 0;
-        if (spanCount) {
-            spanLength = spanCount(range);
-        } else {
-            for (GACharacterGroup *group in scanGroups)
-                if (group.textRange.location != NSNotFound &&
-                    NSIntersectionRange(group.textRange, range).length > 0) spanLength++;
-        }
-        spanLengths[rangeValue] = @(spanLength);
-    }
-    // Order combination groups by the number of source character groups,
-    // then by source position. Each is inserted after its final source
-    // character below.
-    NSArray<NSValue *> *rangeOrder =
-        [byRange.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) {
-          NSUInteger lengthA = spanLengths[a].unsignedIntegerValue;
-          NSUInteger lengthB = spanLengths[b].unsignedIntegerValue;
-          if (lengthA != lengthB) {
-              return lengthA < lengthB ? NSOrderedAscending : NSOrderedDescending;
-          }
-          return GACompareSourceStarts(a.rangeValue, b.rangeValue);
-        }];
+    NSArray<NSValue *> *rangeOrder = GACombinationOrder(byRange.allKeys, scanGroups);
     NSMutableDictionary<NSNumber *, NSMutableArray<GACharacterGroup *> *> *ligaturesAtEnd =
         [NSMutableDictionary dictionary];
     NSMutableArray<NSNumber *> *endOrder = [NSMutableArray array];

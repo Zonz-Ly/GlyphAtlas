@@ -1,7 +1,7 @@
 #import <CoreText/CoreText.h>
 #import "Font/GAGlyphModels.h"
 
-@class GAGlyphSelectionRun;
+@class GAGlyphQueryIdentity, GAGlyphSelectionRun;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -42,6 +42,7 @@ FOUNDATION_EXPORT BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary * _Nullabl
 /// Base matches precede substitutions and are ordered by source location.
 - (nullable NSArray<GASubstitutionMatch *> *)discoverText:(NSString *)text
                                                 selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                                                  queryKey:(GAGlyphQueryIdentity *)queryKey
                                                 incomplete:(BOOL *)incomplete
                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
 - (nullable NSArray<GASubstitutionMatch *> *)discoverGlyphIDs:(NSArray<NSNumber *> *)glyphIDs

@@ -40,6 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// and marks them incomplete so the next request can retry discovery.
 - (nullable NSArray<GACharacterGroup *> *)scanGroupsForText:(NSString *)text
                                                  selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                                                   queryKey:(GAGlyphQueryIdentity *)queryKey
                                                  incomplete:(BOOL *)incomplete
                                                   cancelled:(BOOL (^)(void))cancelled;
 
