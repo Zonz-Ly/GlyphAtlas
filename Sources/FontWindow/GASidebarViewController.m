@@ -1183,12 +1183,8 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
 }
 
 - (void)scrollGlyphListToOffset:(CGFloat)offset {
-    NSScrollView *scrollView = self.activeGlyphScrollView;
-    NSRect bounds = scrollView.contentView.bounds;
     CGFloat shift = offset - [self glyphListStart:self.glyphListVisibleRect];
-    if (self.glyphListIsHorizontal) bounds.origin.x += shift;
-    else bounds.origin.y += shift;
-    GAScrollToProposedBounds(scrollView, bounds);
+    GAScrollByOffset(self.activeGlyphScrollView, self.glyphListIsHorizontal, shift);
 }
 
 - (void)scrollSelectedRowToTopIfNeeded:(NSInteger)row {
@@ -1299,10 +1295,7 @@ static BOOL GAVariantMatchesRequest(GAGlyphVariant *variant, NSArray<NSNumber *>
         else origin.y = clipView.bounds.origin.y + shift;
         break;
     }
-    NSScrollView *scrollView = self.activeGlyphScrollView;
-    NSRect bounds = scrollView.contentView.bounds;
-    bounds.origin = origin;
-    GAScrollToProposedBounds(scrollView, bounds);
+    GAScrollToOrigin(self.activeGlyphScrollView, origin);
 }
 
 - (NSArray<GAGlyphListRow *> *)glyphChoiceRowsForTextRange:(NSRange)range resolution:(GAGlyphResolution *)resolution {

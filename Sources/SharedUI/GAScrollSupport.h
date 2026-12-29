@@ -31,6 +31,26 @@ NS_INLINE void GAScrollToProposedBounds(NSScrollView *scrollView, NSRect propose
     [scrollView reflectScrolledClipView:clip];
 }
 
+NS_INLINE void GAScrollToOrigin(NSScrollView *scrollView, NSPoint origin) {
+    NSRect bounds = scrollView.contentView.bounds;
+    bounds.origin = origin;
+    GAScrollToProposedBounds(scrollView, bounds);
+}
+
+/// Offset in the clip view's own coordinates.
+NS_INLINE void GAScrollByOffset(NSScrollView *scrollView, BOOL horizontal, CGFloat offset) {
+    NSRect bounds = scrollView.contentView.bounds;
+    if (horizontal) bounds.origin.x += offset;
+    else bounds.origin.y += offset;
+    GAScrollToProposedBounds(scrollView, bounds);
+}
+
+/// Positive distances move down the rows or left across vertical columns.
+NS_INLINE void GAScrollByReadingDistance(NSScrollView *scrollView, BOOL horizontal, CGFloat distance) {
+    if (horizontal || !scrollView.contentView.flipped) distance = -distance;
+    GAScrollByOffset(scrollView, horizontal, distance);
+}
+
 /// Keep the toolbar clear when its separator is hidden.
 FOUNDATION_EXPORT void GASetToolbarOverlap(NSWindow * _Nullable window, BOOL overlaps);
 

@@ -149,7 +149,9 @@
 #pragma mark - Layout
 
 - (void)scrollGeometryDidChange:(NSNotification *)notification {
-    [self updateToolbarAppearance];
+    NSScrollView *active = self.activePreviewScrollView;
+    if (notification.object == active.contentView || notification.object == active.documentView)
+        [self updateToolbarAppearance];
 }
 
 - (nullable NSScrollView *)activePreviewScrollView {
@@ -167,9 +169,7 @@
     NSScrollView *scroll = self.activePreviewScrollView;
     if (!scroll) return;
     [self.view layoutSubtreeIfNeeded];
-    NSRect bounds = scroll.contentView.bounds;
-    bounds.origin = origin;
-    GAScrollToProposedBounds(scroll, bounds);
+    GAScrollToOrigin(scroll, origin);
 }
 
 - (BOOL)performPreviewScrollForEvent:(NSEvent *)event {
@@ -193,8 +193,6 @@
         return YES;
     }
 
-    NSClipView *clip = scrollView.contentView;
-    NSRect bounds = clip.bounds;
     BOOL horizontal = sideways || (page && verticalWriting);
     CGFloat line = grid ? self.allGlyphsView.rowStride :
         (horizontal && !self.multiView.vertical ? 0 : self.multiView.lineStride);
@@ -203,9 +201,7 @@
         NSUInteger count = grid ? self.allGlyphsView.fullyVisibleRowCount : self.multiView.fullyVisibleLineCount;
         line *= MAX(1, count);
     }
-    if (horizontal) bounds.origin.x += line * (command.forward ? -1 : 1);
-    else bounds.origin.y += line * (clip.flipped == command.forward ? 1 : -1);
-    GAScrollToProposedBounds(scrollView, bounds);
+    GAScrollByReadingDistance(scrollView, horizontal, command.forward ? line : -line);
     return YES;
 }
 
@@ -482,23 +478,17 @@
 #pragma mark - Multi-character view
 
 /// Relayout can move the clip view; keep the reader at the same scroll origin.
-- (void)restoreMultiScrollOrigin:(NSPoint)origin {
-    NSRect bounds = self.multiScrollView.contentView.bounds;
-    bounds.origin = origin;
-    GAScrollToProposedBounds(self.multiScrollView, bounds);
-}
-
 - (void)setMultiText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
     [self.multiView setText:text sources:sources];
-    [self restoreMultiScrollOrigin:origin];
+    GAScrollToOrigin(self.multiScrollView, origin);
 }
 
 - (GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range {
     NSPoint origin = self.multiScrollView.contentView.bounds.origin;
     [self updateMultiLayoutIncludingHidden:YES];
     GAGlyphLayoutRun *hit = [self.multiView singleGlyphForSuffixOfRange:range];
-    [self restoreMultiScrollOrigin:origin];
+    GAScrollToOrigin(self.multiScrollView, origin);
     return hit;
 }
 

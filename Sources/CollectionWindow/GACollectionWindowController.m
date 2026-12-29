@@ -1517,10 +1517,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     CGFloat end = self.vertical ? NSMaxX(content) - NSMaxX(visible) : NSMaxY(content) - NSMaxY(visible);
     if (start * end <= 0) return;
     CGFloat shift = fabs(start) < fabs(end) ? start : end;
-    NSRect bounds = self.scroll.contentView.bounds;
-    if (self.vertical) bounds.origin.x += shift;
-    else bounds.origin.y += shift;
-    GAScrollToProposedBounds(self.scroll, bounds);
+    GAScrollByOffset(self.scroll, self.vertical, shift);
 }
 
 #pragma mark - Scrolling
@@ -1624,8 +1621,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     if (!self.displaySamples.count || (command.unit == GAScrollColumn && !self.vertical) || NSIsEmptyRect(self.viewport))
         return YES;
     [self.scroll layoutSubtreeIfNeeded];
-    NSRect bounds = self.scroll.contentView.bounds;
-    NSPoint origin = bounds.origin;
+    NSPoint origin = self.scroll.contentView.bounds.origin;
     if (group) {
         BOOL forward = verticalKey ? event.keyCode == 125 : event.keyCode == (self.vertical ? 123 : 124);
         [self scrollToSourceForward:forward];
@@ -1634,9 +1630,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     } else {
         CGFloat step = self.rowStep;
         if (page) step *= MAX(1, self.fullyVisibleSamples.count);
-        if (self.vertical) bounds.origin.x += command.forward ? -step : step;
-        else bounds.origin.y += command.forward ? step : -step;
-        GAScrollToProposedBounds(self.scroll, bounds);
+        GAScrollByReadingDistance(self.scroll, self.vertical, command.forward ? step : -step);
     }
     [self noteScrollFromOrigin:origin];
     return YES;
@@ -1684,11 +1678,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     [self.list layoutSubtreeIfNeeded];
     CGFloat current = [self readingPositionAtFraction:fraction];
     if (!isfinite(current)) return;
-    NSRect bounds = self.scroll.contentView.bounds;
-    CGFloat delta = (position - current) * self.rowStep;
-    if (self.vertical) bounds.origin.x -= delta;
-    else bounds.origin.y += delta;
-    GAScrollToProposedBounds(self.scroll, bounds);
+    GAScrollByReadingDistance(self.scroll, self.vertical, (position - current) * self.rowStep);
 }
 
 - (NSUInteger)centralSample {
@@ -2261,11 +2251,8 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     CGFloat distance = 120 * MIN(0.05, now - self.lastPinScroll);
     if (distance < 1) return;
     self.lastPinScroll = now;
-    NSRect bounds = self.scroll.contentView.bounds;
-    NSPoint origin = bounds.origin;
-    if (self.vertical) bounds.origin.x += distance;
-    else bounds.origin.y -= distance;
-    GAScrollToProposedBounds(self.scroll, bounds);
+    NSPoint origin = self.scroll.contentView.bounds.origin;
+    GAScrollByReadingDistance(self.scroll, self.vertical, -distance);
     [self noteScrollFromOrigin:origin];
 }
 

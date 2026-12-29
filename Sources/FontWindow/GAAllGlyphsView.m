@@ -275,10 +275,7 @@ typedef struct {
 /// sidebar jump does not stop against the top or bottom edge. Rows already in
 /// view keep the minimal scroll; the centre is clamped at the document ends.
 - (void)centerRow:(NSRect)row {
-    NSScrollView *scrollView = self.enclosingScrollView;
-    NSRect viewport = scrollView.contentView.bounds;
-    viewport.origin.y += NSMidY(row) - NSMidY([self unobscuredVisibleRect]);
-    GAScrollToProposedBounds(scrollView, viewport);
+    GAScrollByOffset(self.enclosingScrollView, NO, NSMidY(row) - NSMidY([self unobscuredVisibleRect]));
 }
 
 /// Locate animation: blink, hold, then fade. Append animation: one 0.2 s

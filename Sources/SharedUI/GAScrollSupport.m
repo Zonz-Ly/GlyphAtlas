@@ -36,10 +36,8 @@ BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NSEvent *event, BOOL
     if (event.phase != NSEventPhaseNone || event.momentumPhase != NSEventPhaseNone ||
         !GAModifiersAre(event.modifierFlags, 0) || fabs(event.scrollingDeltaY) <= fabs(event.scrollingDeltaX))
         return NO;
-    NSRect proposed = scrollView.contentView.bounds;
     CGFloat unit = event.hasPreciseScrollingDeltas ? 1 : scrollView.horizontalLineScroll;
-    proposed.origin.x += event.scrollingDeltaY * (rightToLeft ? unit : -unit);
-    GAScrollToProposedBounds(scrollView, proposed);
+    GAScrollByOffset(scrollView, YES, event.scrollingDeltaY * (rightToLeft ? unit : -unit));
     return YES;
 }
 
@@ -67,32 +65,38 @@ void GASetToolbarOverlap(NSWindow *window, BOOL overlaps) {
 
 // Ask the clip view for its actual limits, including any content insets.
 // The views use custom content sizing rather than NSScrollView magnification.
+static NSRect GAProposedScrollCorner(NSRect bounds, NSRect document, BOOL maximum) {
+    bounds.origin = maximum ? NSMakePoint(NSMaxX(document), NSMaxY(document))
+                            : NSMakePoint(NSMinX(document) - NSWidth(bounds), NSMinY(document) - NSHeight(bounds));
+    return bounds;
+}
+
 NSRect GAScrollPositionLimits(NSScrollView *scrollView) {
     NSClipView *clip = scrollView.contentView;
-    NSRect document = scrollView.documentView.frame;
-    NSRect proposed = clip.bounds;
-    proposed.origin = NSMakePoint(NSMinX(document) - NSWidth(proposed),
-                                  NSMinY(document) - NSHeight(proposed));
-    NSPoint minimum = [clip constrainBoundsRect:proposed].origin;
-    proposed.origin = NSMakePoint(NSMaxX(document), NSMaxY(document));
-    NSPoint maximum = [clip constrainBoundsRect:proposed].origin;
+    NSRect bounds = clip.bounds, document = scrollView.documentView.frame;
+    NSPoint minimum = [clip constrainBoundsRect:GAProposedScrollCorner(bounds, document, NO)].origin;
+    NSPoint maximum = [clip constrainBoundsRect:GAProposedScrollCorner(bounds, document, YES)].origin;
     return NSMakeRect(minimum.x, minimum.y, MAX(0, maximum.x - minimum.x),
                        MAX(0, maximum.y - minimum.y));
 }
 
 BOOL GAScrolledPastTop(NSScrollView *scrollView) {
     NSClipView *clip = scrollView.contentView;
-    NSRect limits = GAScrollPositionLimits(scrollView);
-    CGFloat y = NSMinY([clip constrainBoundsRect:clip.bounds]);
-    return (clip.isFlipped ? y - NSMinY(limits) : NSMaxY(limits) - y) > 0.5;
+    NSRect bounds = clip.bounds;
+    BOOL flipped = clip.flipped;
+    NSRect proposed = GAProposedScrollCorner(bounds, scrollView.documentView.frame, !flipped);
+    CGFloat top = NSMinY([clip constrainBoundsRect:proposed]);
+    CGFloat y = NSMinY([clip constrainBoundsRect:bounds]);
+    return (flipped ? y - top : top - y) > 0.5;
 }
 
 void GAScrollToReadingEdge(NSScrollView *scrollView, BOOL verticalWriting, BOOL end) {
     NSClipView *clip = scrollView.contentView;
-    NSRect limits = GAScrollPositionLimits(scrollView);
+    BOOL maximum = verticalWriting ? !end : clip.flipped == end;
     NSRect bounds = clip.bounds;
-    if (verticalWriting) bounds.origin.x = end ? NSMinX(limits) : NSMaxX(limits);
-    else bounds.origin.y = clip.isFlipped != end ? NSMinY(limits) : NSMaxY(limits);
+    NSPoint edge = GAProposedScrollCorner(bounds, scrollView.documentView.frame, maximum).origin;
+    if (verticalWriting) bounds.origin.x = edge.x;
+    else bounds.origin.y = edge.y;
     GAScrollToProposedBounds(scrollView, bounds);
 }
 
@@ -115,9 +119,7 @@ void GAPreserveScrollPosition(NSScrollView *scrollView, void (^changes)(void)) {
     NSClipView *clip = scrollView.contentView;
     if (NSWidth(clip.bounds) <= 0 || NSHeight(clip.bounds) <= 0) return;
     NSRect limits = GAScrollPositionLimits(scrollView);
-    NSRect proposed = clip.bounds;
-    proposed.origin = NSMakePoint(NSMinX(limits) + position.x * NSWidth(limits),
-                                  NSMinY(limits) + position.y * NSHeight(limits));
-    GAScrollToProposedBounds(scrollView, proposed);
+    GAScrollToOrigin(scrollView, NSMakePoint(NSMinX(limits) + position.x * NSWidth(limits),
+                                             NSMinY(limits) + position.y * NSHeight(limits)));
 }
 
