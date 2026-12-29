@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// One snapshot of the original files, in comparison list order.
+/// One snapshot of the original files, in collection order.
 @interface GAFontBookCopy : NSObject
 - (instancetype)initWithDirectory:(NSURL *)directory allUsers:(BOOL)allUsers;
 - (void)addFile:(NSURL *)url reference:(nullable NSURL *)reference;

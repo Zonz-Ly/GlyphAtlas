@@ -1,0 +1,86 @@
+#import "GABackToolbarHostView.h"
+#import "SharedUI/GAAppKit.h"
+
+@implementation GABackToolbarHostView
+
+- (instancetype)initWithImage:(NSImage *)image history:(NSMenu *)history
+                       target:(id)target action:(SEL)action sidebarHidden:(BOOL)sidebarHidden {
+    self = [super initWithFrame:NSZeroRect];
+    if (self) {
+        _history = history;
+        _control = GAToolbarMenuButton(image, history, target, action, sidebarHidden);
+        _control.menu = history;
+        _control.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_control];
+        // Both views expose the native alignment rect, so matching their
+        // alignment anchors also contains the full control frame.
+        [NSLayoutConstraint activateConstraints:@[
+            [_control.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [_control.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_control.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [_control.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        ]];
+    }
+    return self;
+}
+
+- (NSEdgeInsets)alignmentRectInsets {
+    return self.control.alignmentRectInsets;
+}
+
+- (NSSize)intrinsicContentSize {
+    return self.control.intrinsicContentSize;
+}
+
+- (NSControlSize)controlSize {
+    return self.control.controlSize;
+}
+
+- (void)setControlSize:(NSControlSize)controlSize {
+    self.control.controlSize = controlSize;
+    [self invalidateIntrinsicContentSize];
+}
+
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    return YES;
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+    NSPoint local = [self convertPoint:point fromView:self.superview];
+    if (!self.window || self.hiddenOrHasHiddenAncestor ||
+        !NSPointInRect(local, NSIntersectionRect(self.bounds, self.visibleRect))) return nil;
+    if (!self.control.enabled || ![self.control isEnabledForSegment:0]) return self;
+    return [super hitTest:point] ?: self;
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    [self.history.delegate menuNeedsUpdate:self.history];
+    return self.history;
+}
+
+- (void)rightMouseDown:(NSEvent *)event {
+    NSMenu *menu = [self menuForEvent:event];
+    if (menu.numberOfItems) [NSMenu popUpContextMenu:menu withEvent:event forView:self];
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    // NSWindow keeps delivering this sequence here, even if the segment becomes
+    // enabled or the pointer leaves. Never forward it to the native control.
+}
+
+- (void)mouseDragged:(NSEvent *)event {}
+- (void)mouseUp:(NSEvent *)event {}
+
+- (void)invalidate {
+    self.control.enabled = NO;
+    self.control.target = nil;
+    self.control.action = NULL;
+    [self.control setMenu:nil forSegment:0];
+    self.control.menu = nil;
+    self.history.delegate = nil;
+    [self.history removeAllItems];
+}
+
+@end

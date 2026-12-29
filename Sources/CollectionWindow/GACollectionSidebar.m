@@ -1,0 +1,351 @@
+#import "GACollectionSidebar.h"
+#import "SharedUI/GAAppKit.h"
+#import "SharedUI/GAListSupport.h"
+
+@interface GACollectionSidebar () <NSTextFieldDelegate>
+@property (nonatomic, weak) NSTextField *nameField;
+@property (nonatomic, copy) NSString *originalName;
+@property (nonatomic, copy) dispatch_block_t deferredReload;
+@property (nonatomic, copy) void (^saveName)(NSString * _Nullable name);
+@property (nonatomic) NSUInteger draftCount;
+@property (nonatomic, copy) NSArray<NSString *> *names;
+@property (nonatomic, copy) NSArray<NSNumber *> *counts;
+@property (nonatomic) BOOL updating;
+- (NSString *)nameAtRow:(NSInteger)row;
+@end
+
+@interface GACollectionNameCell : NSTableCellView
+@property (nonatomic, strong) NSTextField *countField;
+@end
+@implementation GACollectionNameCell
+@end
+
+// The named collection stays active while its preview text is being edited.
+// Leave the actual selection, colors and field editor to AppKit.
+@interface GACollectionNameRow : NSTableRowView
+@end
+@implementation GACollectionNameRow
+- (BOOL)isEmphasized {
+    return self.window ? self.window.isKeyWindow : [super isEmphasized];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    self.emphasized = self.window.isKeyWindow;
+}
+@end
+
+@interface GACollectionNamesTable : GAInputSidebarTable
+@end
+
+@implementation GACollectionNamesTable
+- (NSString *)nameAtEvent:(NSEvent *)event {
+    NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    return [(GACollectionSidebar *)self.target nameAtRow:row];
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    NSString *name = [self nameAtEvent:event];
+    NSInteger rows = self.numberOfRows;
+    if (!GAEndInputEditingOutsideWindow(self.window)) return;
+    // A rename in another window changes this row's title. A save inserts a row above it.
+    BOOL shifted = rows != self.numberOfRows;
+    if (!shifted) name = [self nameAtEvent:event];
+    if (!name) {
+        [self.window makeFirstResponder:self];
+        return;
+    }
+    GACollectionSidebar *sidebar = self.target;
+    BOOL separate = GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
+    BOOL editing = sidebar.namingNewCollection || sidebar.deferredReload;
+    if (separate || shifted || editing) {
+        // Ending a draft can shift every saved row. Open the name hit before resigning.
+        if (editing && ![self.window makeFirstResponder:self]) return;
+        sidebar.performAction(separate ? GACollectionOpenWindow : GACollectionSwitch, name);
+        return;
+    }
+    [super mouseDown:event];
+}
+
+- (void)pressureChangeWithEvent:(NSEvent *)event {
+    if (event.stage == 2 && GAModifiersAre(event.modifierFlags, 0)) {
+        NSString *name = [self nameAtEvent:event];
+        if (name) [(GACollectionSidebar *)self.target beginRenaming:name];
+        return;
+    }
+    [super pressureChangeWithEvent:event];
+}
+
+// Tab leaves the single-column table instead of moving between cells.
+- (void)keyDown:(NSEvent *)event {
+    if (event.keyCode == 48 && GAModifiersAre(event.modifierFlags, 0)) [self.window selectNextKeyView:self];
+    else if (event.keyCode == 48 && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))
+        [self.window selectPreviousKeyView:self];
+    else [super keyDown:event];
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    NSString *name = [self nameAtEvent:event];
+    if (!name) return nil;
+    NSMenu *menu = [NSMenu new];
+    const GACollectionAction actions[] = {GACollectionRename, GACollectionDuplicate, GACollectionDelete};
+    NSArray *titles = @[NSLocalizedString(@"Rename Collection", @"Rename the collection in its row"),
+                        NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection"),
+                        NSLocalizedString(@"Delete Collection", @"Delete this collection")];
+    for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
+        if (actions[i] == GACollectionDelete) [menu addItem:NSMenuItem.separatorItem];
+        NSMenuItem *item = [menu addItemWithTitle:titles[i] action:@selector(actOnName:) keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = name;
+        item.tag = actions[i];
+    }
+    return menu;
+}
+
+- (void)actOnName:(NSMenuItem *)item {
+    GACollectionSidebar *sidebar = self.target;
+    if (item.tag == GACollectionRename) [sidebar beginRenaming:item.representedObject];
+    else sidebar.performAction(item.tag, item.representedObject);
+}
+@end
+
+@implementation GACollectionSidebar
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    GACollectionNamesTable *table = [GACollectionNamesTable new];
+    [self installTable:table inputDelegate:self.delegate];
+    table.doubleAction = @selector(renameClickedRow:);
+    table.pressureConfiguration = [[NSPressureConfiguration alloc]
+        initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
+    table.rowHeight = 28;
+    self.scrollView.accessibilityLabel = NSLocalizedString(@"Collections", @"Saved font collections");
+}
+
+- (NSString *)nameAtRow:(NSInteger)row {
+    row -= self.namingNewCollection;
+    return row >= 0 && row < (NSInteger)self.names.count ? self.names[row] : nil;
+}
+
+- (NSString *)selectedName {
+    return [self nameAtRow:self.tableView.selectedRow];
+}
+
+- (void)renameClickedRow:(NSTableView *)table {
+    NSString *name = [self nameAtRow:table.clickedRow];
+    if (name) [self beginRenaming:name];
+}
+
+- (BOOL)namingNewCollection { return self.saveName != nil; }
+- (NSString *)renamingName { return self.namingNewCollection ? nil : self.originalName; }
+
+- (void)beginSavingWithName:(NSString *)name count:(NSUInteger)count
+                completion:(void (^)(NSString *))completion {
+    NSTableView *table = self.tableView;
+    if (self.namingNewCollection || ![table.window makeFirstResponder:table]) {
+        completion(nil);
+        return;
+    }
+    // Keep the draft out of the persisted names. Its suggestion may match a real collection.
+    self.originalName = name;
+    self.draftCount = count;
+    self.saveName = completion;
+    self.updating = YES;
+    [table reloadData];
+    GASelectTableRow(table, 0);
+    self.updating = NO;
+    [self editNameAtRow:0];
+}
+
+- (void)beginRenaming:(NSString *)name {
+    if ([self.renamingName isEqual:name]) return;
+    NSTableView *table = self.tableView;
+    if (![table.window makeFirstResponder:table]) return;
+    NSUInteger index = [self.names indexOfObject:name];
+    if (index == NSNotFound) return;
+    self.originalName = name;
+    [self editNameAtRow:index];
+}
+
+- (void)editNameAtRow:(NSUInteger)index {
+    NSTableView *table = self.tableView;
+    [table scrollRowToVisible:index];
+    NSTableCellView *cell = [table viewAtColumn:0 row:index makeIfNecessary:YES];
+    NSTextField *field = cell.textField;
+    self.nameField = field;
+    field.delegate = self;
+    field.editable = YES;
+    [field selectText:nil];
+    if (!field.currentEditor) [self finishRenaming:NO];
+}
+
+- (NSString *)validatedName:(NSString *)text {
+    NSString *name = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return name.length ? name : nil;
+}
+
+- (BOOL)commitRenamingForSave {
+    if (!self.originalName) return YES;
+    // Validate the live draft before resigning focus. AppKit commits it through
+    // controlTextDidEndEditing: and updates the source before Save resolves it.
+    NSTextView *editor = (NSTextView *)self.nameField.currentEditor;
+    if (editor.hasMarkedText || (!self.namingNewCollection && ![self validatedName:editor.string])) return NO;
+    return [self.tableView.window makeFirstResponder:self.tableView] && !self.originalName;
+}
+
+- (void)finishRenaming:(BOOL)commit {
+    NSTextField *field = self.nameField;
+    NSString *old = self.originalName;
+    if (!old) return;
+    NSString *name = commit ? [self validatedName:field.stringValue] : nil;
+    self.originalName = nil;
+    self.nameField = nil;
+    field.delegate = nil;
+    field.editable = NO;
+    field.selectable = NO;
+    if (self.namingNewCollection) {
+        void (^completion)(NSString *) = self.saveName;
+        self.saveName = nil;
+        self.updating = YES;
+        [self.tableView reloadData];
+        self.updating = NO;
+        completion(name);
+        return;
+    }
+    field.stringValue = old;
+    if (self.deferredReload) {
+        dispatch_block_t reload = self.deferredReload;
+        self.deferredReload = nil;
+        reload();
+    }
+    if (name && ![old isEqual:name]) self.renameCollection(old, name);
+}
+
+- (void)cancelRenaming {
+    if (!self.originalName) return;
+    self.nameField.delegate = nil;
+    [self.nameField abortEditing];
+    [self finishRenaming:NO];
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
+    if (command != @selector(cancelOperation:) || editor.hasMarkedText) return NO;
+    [self cancelRenaming];
+    [self.tableView.window makeFirstResponder:self.tableView];
+    return YES;
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    if (notification.object != self.nameField) return;
+    NSInteger movement = [notification.userInfo[@"NSTextMovement"] integerValue];
+    [self finishRenaming:movement != NSCancelTextMovement];
+    if (movement == NSReturnTextMovement) [self.tableView.window makeFirstResponder:self.tableView];
+}
+
+- (void)reloadNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
+    self.deferredReload = nil;
+    if ([self.names isEqual:names] && [self.counts isEqual:counts]) return;
+    // Keep the field editor and its marked text attached to the same row until
+    // editing ends. If the target itself disappeared, the rename is obsolete.
+    if (self.renamingName) {
+        if ([names containsObject:self.renamingName]) {
+            __weak typeof(self) weakSelf = self;
+            self.deferredReload = ^{
+                [weakSelf reloadNames:names counts:counts];
+                // The File menu can select a collection absent from the old rows.
+                [weakSelf.delegate syncSidebarSelection];
+            };
+            return;
+        }
+        [self cancelRenaming];
+    }
+    NSUInteger previous = self.names.count;
+    self.names = names;
+    self.counts = counts;
+    self.updating = YES;
+    if (self.namingNewCollection) {
+        // The draft stays in row zero even as other windows add or remove collections.
+        if (previous != names.count) [self.tableView noteNumberOfRowsChanged];
+        NSRange rows = NSMakeRange(1, MIN(previous, names.count));
+        if (rows.length) [self.tableView reloadDataForRowIndexes:[NSIndexSet indexSetWithIndexesInRange:rows]
+                                                 columnIndexes:[NSIndexSet indexSetWithIndex:0]];
+    } else [self.tableView reloadData];
+    self.updating = NO;
+}
+
+// Selection follows the pending request, then the committed source on success or failure.
+- (void)selectName:(NSString *)name {
+    // A saved window establishes its source before it receives the sidebar data.
+    if (!self.names) return;
+    self.updating = YES;
+    NSUInteger index = self.namingNewCollection ? 0 : name ? [self.names indexOfObject:name] : NSNotFound;
+    self.tableView.allowsEmptySelection = index == NSNotFound;
+    if (index == NSNotFound) [self.tableView deselectAll:nil];
+    else if (self.tableView.selectedRow != (NSInteger)index) {
+        GASelectTableRow(self.tableView, index);
+        [self.tableView scrollRowToVisible:index];
+    }
+    self.updating = NO;
+}
+
+- (void)navigateForward:(BOOL)forward toEdge:(BOOL)edge {
+    if (self.namingNewCollection) return;
+    NSTableView *table = self.tableView;
+    NSInteger last = (NSInteger)self.names.count - 1;
+    if (last < 0) return;
+    // The selected row already tracks the most recent request, even during a read.
+    NSInteger row = edge ? (forward ? last : 0) : MIN(last, MAX(0, table.selectedRow + (forward ? 1 : -1)));
+    if (row != table.selectedRow) GASelectTableRow(table, row);
+    [table scrollRowToVisible:row];
+}
+
+- (void)tableViewSelectionDidChange:(NSNotification *)notification {
+    if (self.updating || self.namingNewCollection) return;
+    NSString *name = self.selectedName;
+    if (name) self.performAction(GACollectionSwitch, name);
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView { return self.names.count + self.namingNewCollection; }
+
+- (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
+    NSTableRowView *view = [table makeViewWithIdentifier:@"FontCollectionRow" owner:nil];
+    if (!view) {
+        view = [GACollectionNameRow new];
+        view.identifier = @"FontCollectionRow";
+    }
+    return view;
+}
+
+- (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+    GACollectionNameCell *cell = [table makeViewWithIdentifier:@"FontCollection" owner:nil];
+    if (!cell) {
+        cell = [GACollectionNameCell new];
+        cell.identifier = @"FontCollection";
+        NSTextField *title = [NSTextField labelWithString:@""];
+        title.focusRingType = NSFocusRingTypeNone;
+        title.lineBreakMode = NSLineBreakByTruncatingTail;
+        title.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
+        [title setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                       forOrientation:NSLayoutConstraintOrientationHorizontal];
+        NSTextField *count = [NSTextField labelWithString:@""];
+        count.font = [NSFont monospacedDigitSystemFontOfSize:NSFont.smallSystemFontSize weight:NSFontWeightRegular];
+        count.textColor = NSColor.secondaryLabelColor;
+        for (NSTextField *field in @[title, count]) {
+            field.translatesAutoresizingMaskIntoConstraints = NO;
+            [cell addSubview:field];
+            [field.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor].active = YES;
+        }
+        cell.textField = title;
+        cell.countField = count;
+        [NSLayoutConstraint activateConstraints:@[
+            [title.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:4],
+            [count.leadingAnchor constraintEqualToAnchor:title.trailingAnchor constant:8],
+            [count.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-4],
+        ]];
+    }
+    NSString *name = [self nameAtRow:row];
+    cell.textField.stringValue = name ?: self.originalName;
+    NSNumber *count = name ? self.counts[row - self.namingNewCollection] : @(self.draftCount);
+    cell.countField.stringValue = count.stringValue;
+    return cell;
+}
+@end
