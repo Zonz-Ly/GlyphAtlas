@@ -1322,6 +1322,10 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 
 - (void)menuWillOpen:(NSMenu *)menu {
     if (menu == self.editMenu || menu == self.viewMenu) self.trackedSavedItemsRootMenu = menu;
+    if ([menu isKindOfClass:GACollectionMenu.class]) {
+        GACollectionWindowController *owner = ((GACollectionMenu *)menu).owner;
+        GAPerformToolbarHoldFeedback(menu, owner.addToolbarItem.view);
+    }
 }
 
 - (void)menuDidClose:(NSMenu *)menu {

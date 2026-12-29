@@ -123,15 +123,30 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
-@interface GAWindowDragPressRecognizer ()
+@interface GAHoldGestureRecognizer ()
 @property(nonatomic, strong) NSEvent *mouseDownEvent;
+@property(nonatomic) BOOL forceClick;
 @end
 
-@implementation GAWindowDragPressRecognizer
+@implementation GAHoldGestureRecognizer
+- (BOOL)isOrdinaryMousePress { return self.mouseDownEvent && !self.forceClick; }
 - (void)mouseDown:(NSEvent *)event {
     self.mouseDownEvent = event;
     [super mouseDown:event];
 }
+- (void)pressureChangeWithEvent:(NSEvent *)event {
+    // Deep click has its own actuation. AppKit can begin the press in super.
+    if (event.stage == 2) self.forceClick = YES;
+    [super pressureChangeWithEvent:event];
+}
+- (void)reset {
+    self.mouseDownEvent = nil;
+    self.forceClick = NO;
+    [super reset];
+}
+@end
+
+@implementation GAWindowDragPressRecognizer
 - (void)mouseDragged:(NSEvent *)event {
     // AppKit can reset the failed recognizer before the view gets mouseDragged:.
     NSGestureRecognizerState before = self.state;
@@ -139,14 +154,6 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     if (before == NSGestureRecognizerStatePossible && self.state == NSGestureRecognizerStateFailed)
         [self.view.window performWindowDragWithEvent:self.mouseDownEvent];
 }
-- (void)reset {
-    self.mouseDownEvent = nil;
-    [super reset];
-}
-@end
-
-@interface GAGlyphPressRecognizer ()
-@property(nonatomic) BOOL forceClick;
 @end
 
 @implementation GAGlyphPressRecognizer
@@ -165,17 +172,11 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     return [super shouldBeRequiredToFailByGestureRecognizer:other];
 }
 - (void)pressureChangeWithEvent:(NSEvent *)event {
-    // Deep click has its own actuation. AppKit can begin the press in super.
-    if (event.stage == 2) self.forceClick = YES;
     [super pressureChangeWithEvent:event];
     if (event.stage != 2 || self.state != NSGestureRecognizerStatePossible) return;
     if ([self.delegate respondsToSelector:@selector(gestureRecognizerShouldBegin:)] &&
         ![self.delegate gestureRecognizerShouldBegin:self]) return;
     self.state = NSGestureRecognizerStateBegan;
-}
-- (void)reset {
-    self.forceClick = NO;
-    [super reset];
 }
 @end
 
@@ -309,9 +310,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (gesture.state != NSGestureRecognizerStateBegan || self.phase != GAGlyphInteractionReady) return;
     self.phase = GAGlyphInteractionPressed;
     if (!self.onPress) return;
-    if (gesture.mouseDownEvent && !gesture.forceClick)
-        [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:NSHapticFeedbackPatternGeneric
-            performanceTime:NSHapticFeedbackPerformanceTimeNow];
+    if (gesture.isOrdinaryMousePress) GAPerformHoldFeedback();
     self.onPress([gesture locationInView:self.view]);
 }
 @end

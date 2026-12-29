@@ -8,6 +8,25 @@ NS_INLINE void GASetControlAccessibilityLabel(NSControl *control, NSString *labe
     [control.cell setAccessibilityLabel:label];
 }
 
+NS_INLINE void GAPerformHoldFeedback(void) {
+    [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:NSHapticFeedbackPatternGeneric
+        performanceTime:NSHapticFeedbackPerformanceTimeNow];
+}
+
+// Only the native segment tracks a primary press. Context and overflow menus
+// share its menu without highlighting the segment.
+NS_INLINE void GAPerformToolbarHoldFeedback(NSMenu *menu, NSView *view) {
+    if (![view isKindOfClass:NSSegmentedControl.class]) return;
+    NSSegmentedControl *button = (id)view;
+    if (!button.cell.isHighlighted || [button menuForSegment:0] != menu) return;
+    // A pull outside the cell opens the menu immediately. During a stationary
+    // hold, AppKit may already have replaced the original mouse event.
+    NSEvent *event = NSApp.currentEvent;
+    if (event.type == NSEventTypeLeftMouseDragged &&
+        !([button.cell hitTestForEvent:event inRect:button.bounds ofView:button] & NSCellHitTrackableArea)) return;
+    GAPerformHoldFeedback();
+}
+
 /// One native segment with a press-and-hold menu.
 NS_INLINE NSSegmentedControl *GAToolbarMenuButton(NSImage *image, NSMenu *menu, id target, SEL action,
                                                 BOOL sidebarHidden) {

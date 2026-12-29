@@ -2532,6 +2532,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Navigation history menu and settings
 
+- (void)menuWillOpen:(NSMenu *)menu {
+    GABackToolbarHostView *host = (id)self.backToolbarItem.view;
+    GAPerformToolbarHoldFeedback(menu, host.control);
+}
+
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
     BOOL canNavigate = self.glyphNavigationEnabled && self.fontDocument != nil;

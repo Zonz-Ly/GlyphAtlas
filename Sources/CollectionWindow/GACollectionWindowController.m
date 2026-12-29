@@ -486,7 +486,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
             NSButton *button = [NSButton buttonWithImage:image target:nil action:NULL];
             button.bordered = NO;
             button.menu = self.collectionsMenu;
-            NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc]
+            GAHoldGestureRecognizer *press = [[GAHoldGestureRecognizer alloc]
                 initWithTarget:self action:@selector(showAddMenu:)];
             press.delaysPrimaryMouseButtonEvents = YES;
             [button addGestureRecognizer:press];
@@ -520,8 +520,9 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     button.toolTip = item.label;
 }
 
-- (void)showAddMenu:(NSPressGestureRecognizer *)press {
+- (void)showAddMenu:(GAHoldGestureRecognizer *)press {
     if (press.state != NSGestureRecognizerStateBegan) return;
+    if (press.isOrdinaryMousePress) GAPerformHoldFeedback();
     NSView *button = press.view;
     NSPoint point = NSMakePoint(NSMinX(button.bounds), button.isFlipped ? NSMaxY(button.bounds) : NSMinY(button.bounds));
     [button.menu popUpMenuPositioningItem:nil atLocation:point inView:button];

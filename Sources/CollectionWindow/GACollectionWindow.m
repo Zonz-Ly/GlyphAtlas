@@ -327,11 +327,14 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     [self.owner selectPathForBrowsing:path];
 }
 
-- (void)holdMouse:(NSPressGestureRecognizer *)press {
+- (void)holdMouse:(GAWindowDragPressRecognizer *)press {
     if (press.state != NSGestureRecognizerStateBegan) return;
     NSEvent *down = self.mouseDownEvent;
     NSPoint point = down.locationInWindow;
+    // Starting a native drag can reset the recognizer.
+    BOOL feedback = press.isOrdinaryMousePress;
     if (![self dragSample:self.mouseSample atWindowPoint:point press:press]) return;
+    if (feedback) GAPerformHoldFeedback();
 
     // AppKit can wait for mouse motion before requesting the drag image.
     // Give a stationary hold one local update without replaying a real move.
