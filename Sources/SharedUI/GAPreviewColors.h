@@ -34,7 +34,7 @@ typedef NSDictionary<NSString *, NSData *> GAPreviewColorRepresentation;
 
 /// Fill the detail pane behind the preview without tinting the window chrome.
 @interface GAPreviewBackgroundView : NSView
-@property(nonatomic, strong) GAPreviewColors *previewColors;
+@property(nonatomic) GAPreviewColors *previewColors;
 @end
 
 NS_ASSUME_NONNULL_END

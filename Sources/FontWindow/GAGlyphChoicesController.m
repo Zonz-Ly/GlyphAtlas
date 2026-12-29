@@ -15,10 +15,9 @@
 @property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *, BOOL);
 @property(nonatomic, copy) void (^deleteRow)(GAGlyphListRow *, NSEvent *event);
 @property(nonatomic, readonly) GAGlyphChoicesTableView *tableView;
-@property(nonatomic, readwrite, getter=isTrackingSelection) BOOL trackingSelection;
+@property(nonatomic, getter=isTrackingSelection) BOOL trackingSelection;
 - (BOOL)handleKeyEvent:(NSEvent *)event;
 - (void)activateWithModifiers:(NSEventModifierFlags)modifiers;
-- (void)copy:(id)sender;
 @end
 
 @interface GAGlyphChoicesTableView : NSTableView
@@ -175,7 +174,7 @@
 }
 - (BOOL)handleKeyEvent:(NSEvent *)event {
     if (self.onNavigationKey && self.onNavigationKey(event)) return YES;
-    if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
+    if (event.keyCode == GAEscapeKeyCode && GAModifiersAre(event.modifierFlags, 0)) {
         [self cancelOperation:nil];
         return YES;
     }
@@ -201,7 +200,7 @@
     NSInteger row = GAGlyphNavigationRow(event, self.rows, table.selectedRow, &edge);
     if (row != NSNotFound) {
         [table selectCandidateRow:row];
-        if (edge) GAScrollToVerticalEdge((NSScrollView *)self.view, event.keyCode == 125);
+        if (edge) GAScrollToVerticalEdge((NSScrollView *)self.view, GAIsForwardArrow(event));
         else [table scrollRowToVisible:row];
     }
     return YES;

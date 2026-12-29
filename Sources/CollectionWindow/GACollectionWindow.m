@@ -136,14 +136,14 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if ([self.firstResponder isKindOfClass:NSText.class]) return NO;
     GACollectionWindowController *owner = self.owner;
     if (owner.sidebarHidden && self.firstResponder != owner.list) return NO;
-    if (event.keyCode == 49 && GAModifiersAre(event.modifierFlags, 0)) {
+    if (event.keyCode == GASpaceKeyCode && GAModifiersAre(event.modifierFlags, 0)) {
         if (!event.isARepeat)
             [owner compareAtPoint:[owner.list convertPoint:self.mouseLocationOutsideOfEventStream fromView:nil]];
         return YES;
     }
     if (owner.sidebarHidden) return NO;
     if (GAIsListNavigationKey(event, NO)) {
-        [owner.sidebar navigateForward:event.keyCode == 125
+        [owner.sidebar navigateForward:GAIsForwardArrow(event)
                                toEdge:GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)];
     } else if (GAIsListDeletionKey(event)) {
         if (!event.isARepeat) [owner delete:nil];
@@ -159,7 +159,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)sendEvent:(NSEvent *)event {
     GACollectionWindowController *owner = self.owner;
     if (event.type == NSEventTypeKeyDown && [self handleListKeyEvent:event]) return;
-    if (event.type == NSEventTypeKeyUp && event.keyCode == 49 && owner.comparisonSample) {
+    if (event.type == NSEventTypeKeyUp && event.keyCode == GASpaceKeyCode && owner.comparisonSample) {
         [owner endComparison];
         return;
     }
@@ -188,7 +188,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         NSUInteger sourceIndex;
         NSIndexPath *path = [owner previewAtPoint:point sourceIndex:&sourceIndex];
         if (path) {
-            GAGlyphLayoutRun *hit = nil;
+            GAGlyphLayoutRun *hit;
             if (sourceIndex != NSNotFound) {
                 GACollectionPreviewItem *item = (id)[list itemAtIndexPath:path];
                 hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
@@ -270,13 +270,13 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 #pragma mark - Preview list
 
 @interface GACollectionPreviewList ()
-@property (nonatomic, strong) NSEvent *mouseDownEvent;
+@property (nonatomic) NSEvent *mouseDownEvent;
 @property (nonatomic, weak) GACollectionSample *mouseSample;
 @property (nonatomic, weak) GACollectionSample *touchSample;
 @property (nonatomic) unsigned short repeatDeleteKey;
 @property (nonatomic) BOOL touchingBlank;
 @property (nonatomic) NSPoint touchStart;
-@property (nonatomic, strong) NSMenu *pressMenu;
+@property (nonatomic) NSMenu *pressMenu;
 @property (nonatomic) BOOL slidingInMenu;
 @end
 
@@ -402,7 +402,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         self.slidingInMenu = YES;
     }
     // The original touch still belongs to the press recognizer.
-    NSMenuItem *hit = nil;
+    NSMenuItem *hit;
     for (NSMenuItem *item in menu.itemArray) {
         if (item.enabled && !item.isSeparatorItem && NSPointInRect(screen, item.accessibilityFrame)) {
             hit = item;
@@ -550,7 +550,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if ([self.owner.displaySamples containsObject:sample]) GACopyFontChoice(sample.choice);
 }
 - (void)pasteFonts:(NSMenuItem *)item {
-    GACollectionInsertion *gap = nil;
+    GACollectionInsertion *gap;
     if (item.representedObject) {
         NSUInteger row = [self.owner.displaySamples indexOfObjectIdenticalTo:item.representedObject];
         if (row == NSNotFound) return;

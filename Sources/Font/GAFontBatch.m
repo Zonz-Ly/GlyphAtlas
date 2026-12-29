@@ -3,7 +3,7 @@
 #import <AppKit/NSFontDescriptor.h>
 
 static BOOL GAIsFontFolder(NSURL *url) {
-    NSNumber *directory = nil;
+    NSNumber *directory;
     [url getResourceValue:&directory forKey:NSURLIsDirectoryKey error:NULL];
     return directory.boolValue;
 }
@@ -57,7 +57,7 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
 
 - (NSURL *)trackedURL {
     if (!_fileReference || [_fileReference.filePathURL.path isEqual:_url.path]) return _url;
-    NSError *error = nil;
+    NSError *error;
     NSURL *moved = GAResolveFontFileReference(_fileReference, _url, &error).URLByStandardizingPath;
     if (!moved) return nil;
     return [moved.path isEqual:_url.URLByResolvingSymlinksInPath.path] ? _url : moved;
@@ -111,7 +111,7 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
             continue;
         }
         NSMutableArray<NSURL *> *found = [NSMutableArray array];
-        NSMutableDictionary<NSURL *, NSURL *> *aliases = nil;
+        NSMutableDictionary<NSURL *, NSURL *> *aliases;
         for (NSURL *entry in enumerator) {
             if (progress.cancelled) return nil;
             NSNumber *regular;

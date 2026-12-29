@@ -6,11 +6,6 @@
 
 namespace ga::layout {
 namespace {
-struct Applied {
-    bool matched = false;
-    size_t next = 0;
-};
-
 struct Rule {
     const Subtable *subtable;
     std::optional<unsigned> pattern;
@@ -879,10 +874,6 @@ void discover(const std::vector<Lookup> &lookups, const GDEF &gdef, Buffer &buff
     buffer = appliedBuffer.materialize();
 }
 } // namespace
-void OpenType::substitute(Buffer &buffer, const GDEF &gdef, const Settings &settings, size_t branch,
-                          Trace *trace, const Cancellation *cancellation) const {
-    substituteLookups(buffer, gdef, plan(settings, branch), trace, cancellation);
-}
 bool OpenType::startsRule(unsigned lookup, Glyph glyph) const {
     return lookup >= lookups_.size() || layout::startsRule(lookups_[lookup], glyph);
 }

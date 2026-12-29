@@ -1,6 +1,8 @@
 #pragma once
 #include "GAGlyphBuffer.h"
 #include <optional>
+#include <set>
+#include <tuple>
 
 namespace ga::layout {
 // Apple lookup tables are also shared by kerx and legacy class mappings.
@@ -9,6 +11,9 @@ struct AATSelector {
     unsigned type = 0, setting = 0;
     friend bool operator==(AATSelector a, AATSelector b) {
         return a.type == b.type && a.setting == b.setting;
+    }
+    friend bool operator<(AATSelector a, AATSelector b) {
+        return std::tie(a.type, a.setting) < std::tie(b.type, b.setting);
     }
 };
 class AATMachine;
@@ -33,6 +38,12 @@ class AAT {
         uint32_t defaults;
         std::vector<Feature> features;
         std::vector<Subtable> subtables;
+        uint32_t apply(AATSelector selector, uint32_t flags) const {
+            for (const auto &feature : features)
+                if (feature.selector == selector)
+                    flags = feature.apply(flags);
+            return flags;
+        }
     };
     bool extended_;
     std::vector<Chain> chains_;
@@ -55,7 +66,7 @@ class AAT {
     void compileMachines(size_t glyphs);
     bool canIndexHorizontalSchedules() const;
     std::vector<size_t> horizontalSchedule(std::optional<AATSelector> selector) const;
-    std::vector<AATSelector> outputSelectors() const;
+    std::set<AATSelector> outputSelectors() const;
     void collectFeatureOutputs(AATSelector selector, std::vector<bool> &outputs,
                                const Cancellation *cancellation) const;
     std::string featureLabel(std::optional<AATSelector> selector) const;

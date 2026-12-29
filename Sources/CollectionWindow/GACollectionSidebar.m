@@ -15,7 +15,7 @@
 @end
 
 @interface GACollectionNameCell : NSTableCellView
-@property (nonatomic, strong) NSTextField *countField;
+@property (nonatomic) NSTextField *countField;
 @end
 @implementation GACollectionNameCell
 @end
@@ -78,8 +78,8 @@
 
 // Tab leaves the single-column table instead of moving between cells.
 - (void)keyDown:(NSEvent *)event {
-    if (event.keyCode == 48 && GAModifiersAre(event.modifierFlags, 0)) [self.window selectNextKeyView:self];
-    else if (event.keyCode == 48 && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))
+    if (event.keyCode == GATabKeyCode && GAModifiersAre(event.modifierFlags, 0)) [self.window selectNextKeyView:self];
+    else if (event.keyCode == GATabKeyCode && GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift))
         [self.window selectPreviousKeyView:self];
     else [super keyDown:event];
 }

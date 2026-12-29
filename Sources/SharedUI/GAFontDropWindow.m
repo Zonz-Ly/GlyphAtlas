@@ -24,7 +24,7 @@
 
 // AppKit's front-to-back order changes on activation. Both window types keep their creation order.
 - (NSWindow *)latestWindowOnScreen:(NSScreen *)screen {
-    GAFontDropWindow *latest = nil;
+    GAFontDropWindow *latest;
     for (GAFontDropWindow *window in NSApp.windows) {
         if (window == self || ![window isKindOfClass:GAFontDropWindow.class]) continue;
         if (latest && window->_creationOrder <= latest->_creationOrder) continue;

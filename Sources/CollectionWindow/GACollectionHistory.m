@@ -4,8 +4,8 @@
 // Only the order of nonempty top-level groups is shared between managers.
 @interface GAHistoryGroup : NSObject
 @property (nonatomic) NSUInteger order;
-@property (nonatomic, strong) NSHashTable *targets;
-@property (nonatomic, strong) GACollectionHistory *returnStep;
+@property (nonatomic) NSHashTable *targets;
+@property (nonatomic) GACollectionHistory *returnStep;
 @end
 @implementation GAHistoryGroup
 @end

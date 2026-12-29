@@ -16,7 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *glyphLabel;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *sourceIDs;
 /// Live input coordinates while the displayed snapshot still has older text.
-@property (nonatomic, strong, nullable) GAInputSourceAnchor *pendingSourceAnchor;
+@property (nonatomic, nullable) GAInputSourceAnchor *pendingSourceAnchor;
 @property (nonatomic, readonly) BOOL allowsViewOnly;
 - (BOOL)matchesLocation:(nullable GAGlyphNavigationStep *)other;
 - (BOOL)matchesSourceInText:(nullable NSString *)text;
@@ -26,9 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Positions on either side of the current view, including unavailable sources.
 @interface GAGlyphNavigationHistory : NSObject
-@property (nonatomic, strong, readonly) NSArray<GAGlyphNavigationStep *> *backSteps;
-@property (nonatomic, strong, readonly) NSArray<GAGlyphNavigationStep *> *forwardSteps;
-@property (nonatomic, strong, readonly, nullable) GAGlyphNavigationStep *restoredStep;
+@property (nonatomic, readonly) NSArray<GAGlyphNavigationStep *> *backSteps;
+@property (nonatomic, readonly) NSArray<GAGlyphNavigationStep *> *forwardSteps;
+@property (nonatomic, readonly, nullable) GAGlyphNavigationStep *restoredStep;
 /// Start a new navigation, optionally omitting the departing location.
 - (void)recordStep:(nullable GAGlyphNavigationStep *)step;
 /// Copy the restored departure, preserving a filter event not paired with a single-glyph visit.

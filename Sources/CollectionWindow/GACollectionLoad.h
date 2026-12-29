@@ -23,9 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) NSArray<GACollectionSample *> *samples;
 @property (nonatomic) BOOL preservePosition;
 /// A successful switch leaves outstanding work attached to its original collection.
-@property (nonatomic, strong, nullable) GAFontCollection *destination;
-@property (nonatomic, strong, nullable) GAFontCollectionMember *destinationPin;
-@property (nonatomic, strong, nullable) GACollectionHistory *pendingReturn;
+@property (nonatomic, nullable) GAFontCollection *destination;
+@property (nonatomic, nullable) GAFontCollectionMember *destinationPin;
+@property (nonatomic, nullable) GACollectionHistory *pendingReturn;
 @property (nonatomic, readonly) BOOL failed;
 - (NSArray<GACollectionSample *> *)insertingInto:(NSArray<GACollectionSample *> *)samples
                                         pending:(NSArray<GACollectionLoad *> *)pending

@@ -178,9 +178,6 @@ bool SubstitutionBuffer::equivalent(const SubstitutionBuffer &other) const {
 }
 
 bool SubstitutionBuffer::overlapsOutside(size_t first, size_t end, Span scope) const {
-    auto overlaps = [&](const Item &item) {
-        return item.source.empty() || item.source.intersects(scope);
-    };
     for (const auto &slot : pieces_) {
         const auto &piece = *slot.piece;
         size_t limit = slot.start + piece.items.size();
@@ -189,7 +186,7 @@ bool SubstitutionBuffer::overlapsOutside(size_t first, size_t end, Span scope) c
         if (!piece.hasEmptySource && !piece.source.intersects(scope))
             continue;
         for (size_t i = slot.start; i < limit; ++i)
-            if ((i < first || i >= end) && overlaps(piece.items[i - slot.start]))
+            if ((i < first || i >= end) && touches(piece.items[i - slot.start], scope))
                 return true;
     }
     return false;
@@ -251,15 +248,12 @@ void SubstitutionBuffer::recordChanges(const SubstitutionBuffer &after, Trace &t
     };
     for (size_t i = first; i < oldEnd; ++i) include((*this)[i]);
     for (size_t i = first; i < newEnd; ++i) include(after[i]);
-    auto overlaps = [&](const Item &item) {
-        return item.source.empty() || item.source.intersects(scope);
-    };
     // The untouched ends match in GID and source. Expand to the complete
     // source cluster, and use the original full diff for non-local overlaps.
     for (Span previous; !(previous == scope);) {
         previous = scope;
-        while (first && overlaps((*this)[first - 1])) include((*this)[--first]);
-        while (oldEnd < size_ && overlaps((*this)[oldEnd])) {
+        while (first && touches((*this)[first - 1], scope)) include((*this)[--first]);
+        while (oldEnd < size_ && touches((*this)[oldEnd], scope)) {
             include((*this)[oldEnd++]);
             ++newEnd;
         }

@@ -6,8 +6,8 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
 };
 
 @interface GAFontCopyEntry : NSObject
-@property (nonatomic, strong) NSURL *url;
-@property (nonatomic, strong) NSURL *reference;
+@property (nonatomic) NSURL *url;
+@property (nonatomic) NSURL *reference;
 @property (nonatomic) struct stat originalDestination;
 @end
 @implementation GAFontCopyEntry
@@ -111,7 +111,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
     NSURLRelationship relationship;
     if (![files getRelationship:&relationship ofDirectoryAtURL:_directory.URLByResolvingSymlinksInPath
                      toItemAtURL:source error:error]) return NO;
-    NSURL *match = nil;
+    NSURL *match;
     if (relationship == NSURLRelationshipContains) match = source;
     else if (type == S_IFREG && [files contentsEqualAtPath:source.path andPath:destination.path]) match = destination;
     else {
@@ -131,7 +131,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
 
 - (void)prepare {
     if (self.cancelled) return;
-    NSError *error = nil;
+    NSError *error;
     // Do not create a Fonts folder until the user confirms the batch.
     BOOL directoryExists = GAFontFileItemType(_directory, NULL, &error) != 0;
     if (error) {
@@ -148,7 +148,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
     NSMutableArray *resolved = [NSMutableArray arrayWithCapacity:_entries.count];
     for (GAFontCopyEntry *entry in _entries) @autoreleasepool {
         if (self.cancelled) return;
-        NSError *failure = nil;
+        NSError *failure;
         NSURL *source = GAResolveFontFileReference(entry.reference, entry.url, &failure);
         if (!source) {
             [self recordFailure:failure];
@@ -186,7 +186,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
     NSMutableArray *pending = [NSMutableArray arrayWithCapacity:_entries.count];
     for (GAFontCopyEntry *entry in _entries) @autoreleasepool {
         if (self.cancelled) return;
-        NSError *error = nil;
+        NSError *error;
         NSURL *target = [_directory URLByAppendingPathComponent:entry.url.lastPathComponent isDirectory:NO];
         struct stat status = {0};
         mode_t type = GAFontFileItemType(target, &status, &error);
@@ -223,7 +223,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
         GAFileDecision action = decision;
         decision = GAAsk;
         if (action == GASkip) continue;
-        NSError *error = nil;
+        NSError *error;
         NSURL *source = GAResolveFontFileReference(entry.reference, entry.url, &error);
         NSString *name = entry.url.lastPathComponent;
         NSURL *target = [_directory URLByAppendingPathComponent:name isDirectory:NO];
@@ -316,7 +316,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
     [alert addButtonWithTitle:NSLocalizedString(@"Keep Both", @"Finder file conflict button")].keyEquivalent = @"";
     if (_batch) [alert addButtonWithTitle:NSLocalizedString(@"Skip", @"Skip this file")].keyEquivalent = @"";
     NSButton *stop = [alert addButtonWithTitle:NSLocalizedString(@"Stop", @"Finder file conflict button")];
-    NSButton *apply = nil;
+    NSButton *apply;
     if (_index + 1 < _entries.count) {
         alert.showsSuppressionButton = YES;
         apply = alert.suppressionButton;
@@ -345,7 +345,7 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
 - (void)finish {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.cancelled) return;
-        NSString *message = nil;
+        NSString *message;
         if (self->_failed) {
             if (!self->_batch) [NSApp presentError:self->_firstError];
             else message = self->_copied || self->_existing

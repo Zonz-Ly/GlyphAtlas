@@ -8,7 +8,6 @@
 #import "Font/GAFontFeatures.h"
 #import "SharedUI/GAAppKit.h"
 #import "SharedUI/GAInput.h"
-#include <math.h>
 
 static NSString *const GARecentFontPathsKey = @"GAPersistentRecentFontPaths";
 static NSString *const GASavedPalettesKey = @"GASavedPalettes";
@@ -284,28 +283,28 @@ static NSArray<NSNumber *> *GACollectionCounts(NSArray<NSString *> *names, NSDic
 @end
 
 @interface GAAppDelegate () <NSMenuDelegate>
-@property (nonatomic, strong) NSMutableSet<GACollectionWindowController *> *collectionWindows;
-@property (nonatomic, strong) NSHashTable<GAFontCollection *> *liveCollections;
-@property (nonatomic, strong) NSMutableSet<GAFontCollection *> *editedCollections;
-@property (nonatomic, strong) NSMapTable<NSWindow *, GAFontBookCopy *> *fontCopies;
+@property (nonatomic) NSMutableSet<GACollectionWindowController *> *collectionWindows;
+@property (nonatomic) NSHashTable<GAFontCollection *> *liveCollections;
+@property (nonatomic) NSMutableSet<GAFontCollection *> *editedCollections;
+@property (nonatomic) NSMapTable<NSWindow *, GAFontBookCopy *> *fontCopies;
 @property (nonatomic, weak) GACollectionWindowController *panelDestination;
-@property (nonatomic, strong) dispatch_queue_t fontOpenQueue;
-@property (nonatomic, strong) dispatch_queue_t importQueue;
+@property (nonatomic) dispatch_queue_t fontOpenQueue;
+@property (nonatomic) dispatch_queue_t importQueue;
 @property (nonatomic) NSUInteger pendingWindowOpens;
-@property (nonatomic, strong) NSMutableArray<GAFontWindowController *> *fontWindows;
-@property (nonatomic, strong) NSMutableArray<NSURL *> *pendingFontURLs;
-@property (nonatomic, strong, nullable) NSOpenPanel *openPanel;
-@property (nonatomic, strong, nullable) NSURL *pendingOpenPanelDirectory;
-@property (nonatomic, strong, nullable) NSValue *pendingOpenPanelFrame;
-@property (nonatomic, strong, nullable) NSMenu *recentMenu;
-@property(nonatomic, strong) NSMenu *editMenu;
-@property(nonatomic, strong) NSMenu *viewMenu;
-@property(nonatomic, strong) NSMenuItem *savedTextItem;
-@property(nonatomic, strong) NSMenuItem *deleteSavedTextItem;
-@property(nonatomic, strong) NSMenuItem *colorsItem;
-@property(nonatomic, strong) NSMenuItem *deletePalettesItem;
+@property (nonatomic) NSMutableArray<GAFontWindowController *> *fontWindows;
+@property (nonatomic) NSMutableArray<NSURL *> *pendingFontURLs;
+@property (nonatomic, nullable) NSOpenPanel *openPanel;
+@property (nonatomic, nullable) NSURL *pendingOpenPanelDirectory;
+@property (nonatomic, nullable) NSValue *pendingOpenPanelFrame;
+@property (nonatomic, nullable) NSMenu *recentMenu;
+@property(nonatomic) NSMenu *editMenu;
+@property(nonatomic) NSMenu *viewMenu;
+@property(nonatomic) NSMenuItem *savedTextItem;
+@property(nonatomic) NSMenuItem *deleteSavedTextItem;
+@property(nonatomic) NSMenuItem *colorsItem;
+@property(nonatomic) NSMenuItem *deletePalettesItem;
 @property(nonatomic, weak, nullable) NSMenu *trackedSavedItemsRootMenu;
-@property(nonatomic, strong) NSUserDefaults *preferences;
+@property(nonatomic) NSUserDefaults *preferences;
 @property(nonatomic, weak) GAContentWindowController *colorOwner;
 @property(nonatomic) GAPreviewColorRole editingColorRole;
 @property (nonatomic) BOOL launched;
@@ -644,7 +643,6 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     NSView *accessory = [[NSView alloc] initWithFrame:NSZeroRect];
     accessory.autoresizingMask = NSViewWidthSizable;
     row.translatesAutoresizingMaskIntoConstraints = NO;
-    row.spacing = 8;
     [accessory addSubview:row];
     NSLayoutGuide *margins = accessory.layoutMarginsGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -680,7 +678,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     panel.canChooseDirectories = YES;
     if (directory) panel.directoryURL = directory;
     self.openPanel = panel;
-    __block id positionObserver = nil;
+    __block id positionObserver;
     if (frame) {
         positionObserver = [NSNotificationCenter.defaultCenter
             addObserverForName:NSWindowDidBecomeKeyNotification object:panel queue:nil

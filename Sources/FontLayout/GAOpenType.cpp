@@ -654,16 +654,17 @@ std::vector<LookupStep> OpenType::plan(const Settings &settings, size_t branch, 
     const bool listOrder = settings.script == tag('l', 'a', 't', 'n') || settings.script == tag('t', 'h', 'a', 'i');
     for (Tag stage : {tag('c', 'c', 'm', 'p'), tag('l', 'o', 'c', 'l'), tag('i', 's', 'o', 'l'),
                       tag('f', 'i', 'n', 'a'), tag('f', 'i', 'n', '2'), tag('f', 'i', 'n', '3'),
-                      tag('m', 'e', 'd', 'i'), tag('m', 'e', 'd', '2'), tag('i', 'n', 'i', 't')})
+                      tag('m', 'e', 'd', 'i'), tag('m', 'e', 'd', '2'), tag('i', 'n', 'i', 't')}) {
+        if (listOrder && (stage == tag('c', 'c', 'm', 'p') || stage == tag('l', 'o', 'c', 'l')))
+            continue;
         for (auto it = enabled.begin(); it != enabled.end();) {
-            if (listOrder && (stage == tag('c', 'c', 'm', 'p') || stage == tag('l', 'o', 'c', 'l')))
-                break;
             if (it->second.feature == stage) {
                 result.push_back(it->second);
                 it = enabled.erase(it);
             } else
                 ++it;
         }
+    }
     for (const auto &entry : enabled)
         result.push_back(entry.second);
     return result;

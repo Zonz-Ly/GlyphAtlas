@@ -5,7 +5,7 @@
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic) BOOL exclusive;
 @property(nonatomic) BOOL booleanChoice;
-@property(nonatomic, strong, nullable) NSNumber *type;
+@property(nonatomic, nullable) NSNumber *type;
 @property(nonatomic, copy, nullable) NSString *tag;
 @property(nonatomic, copy) NSArray<NSDictionary *> *selectors;
 @end

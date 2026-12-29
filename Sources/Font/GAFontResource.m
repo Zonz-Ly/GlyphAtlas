@@ -102,9 +102,9 @@ NSError *GACopyFontFile(NSURL *reference, NSURL *openedURL, NSURL *destination, 
 #pragma mark - Font resources and instances
 
 @interface GAFontInstance ()
-@property (nonatomic, copy, readwrite) NSString *name;
-@property (nonatomic, copy, readwrite) NSArray<NSNumber *> *nameAxes;
-@property (nonatomic, copy, readwrite) NSDictionary<NSNumber *, NSNumber *> *coordinates;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, copy) NSArray<NSNumber *> *nameAxes;
+@property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *coordinates;
 @end
 @implementation GAFontInstance
 @end
@@ -176,7 +176,7 @@ NSArray<NSArray<NSString *> *> *GAFontAxisLabels(NSArray<GAFontInstance *> *inst
     CFDictionaryKeyCallBacks keysByLabel = kCFTypeDictionaryKeyCallBacks;
     CFSetCallBacks labelsInSet = kCFTypeSetCallBacks;
     keysByLabel.hash = labelsInSet.hash = GAAxisLabelHash;
-    NSSet *pending = nil;
+    NSSet *pending;
     while (YES) {
         NSMutableDictionary *first = CFBridgingRelease(CFDictionaryCreateMutable(
             NULL, 0, &keysByLabel, &kCFTypeDictionaryValueCallBacks));

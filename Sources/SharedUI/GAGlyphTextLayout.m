@@ -2,7 +2,6 @@
 #import "Font/GAGlyphModels.h"
 #import "Font/GAUnicode.h"
 #import "Font/GASourceRanges.h"
-#import <CoreText/CoreText.h>
 
 @interface NSTextLayoutManager (GAGlyphReadback)
 @property(nonatomic) BOOL requiresCTLineRef;
@@ -280,7 +279,7 @@ static NSArray<GAGlyphLayoutRun *> *GAReadDisplayGlyphRuns(
     // Include the final empty paragraph and keep TextKit's native baseline gaps.
     __block BOOL foundBaseline = NO;
     // Runs from the same font share its PostScript name during this read.
-    __block NSFont *matchedFont = nil;
+    __block NSFont *matchedFont;
     if (baselines) *baselines = (GALineBaselines){0};
     NSTextLayoutFragmentEnumerationOptions options = baselines ?
         NSTextLayoutFragmentEnumerationOptionsEnsuresLayout |
@@ -385,21 +384,11 @@ CGGlyph GAGlyphForCharacter(unichar character, NSFont *font) {
 
 static BOOL GAGlyphIsFullWidth(CGGlyph glyph, NSFont *font) {
     CGFloat advance = GADisplayGlyphAdvance(font, glyph, kCTFontOrientationHorizontal);
-    if (advance <= 0.01) {
-        return NO;
-    }
-    if (fabs(advance - font.pointSize) < 0.01) {
-        return YES;
-    }
-    CGGlyph ideographGlyph = GAGlyphForCharacter(0x5B57, font);  // 字
-    if (ideographGlyph != 0) {
-        CGFloat ideographAdvance =
-            GADisplayGlyphAdvance(font, ideographGlyph, kCTFontOrientationHorizontal);
-        if (fabs(advance - ideographAdvance) < 0.01) {
-            return YES;
-        }
-    }
-    return NO;
+    if (advance <= 0.01) return NO;
+    if (fabs(advance - font.pointSize) < 0.01) return YES;
+    CGGlyph ideograph = GAGlyphForCharacter(0x5B57, font);  // 字
+    return ideograph != 0 &&
+        fabs(advance - GADisplayGlyphAdvance(font, ideograph, kCTFontOrientationHorizontal)) < 0.01;
 }
 
 /// TextKit decides a seed's vertical orientation from its base character. If a

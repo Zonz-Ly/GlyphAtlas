@@ -70,8 +70,7 @@ BOOL GAIsGlyphCopyKey(NSEvent *event) {
 
 BOOL GAIsGlyphChoiceNavigationKey(NSEvent *event) {
     return GAIsListNavigationKey(event, NO) ||
-        (GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption) &&
-         (event.keyCode == 125 || event.keyCode == 126));
+        (GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption) && GAIsVerticalArrow(event));
 }
 
 NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *rows, NSInteger selected,
@@ -85,9 +84,8 @@ NSInteger GAGlyphNavigationTarget(NSArray<GAGlyphListRow *> *rows, NSInteger sel
 
 NSInteger GAGlyphNavigationRow(NSEvent *event, NSArray<GAGlyphListRow *> *rows,
                                NSInteger selected, BOOL *edge) {
-    BOOL forward = event.keyCode == 124 || event.keyCode == 125;
     BOOL group = GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
     BOOL toEdge = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
     if (edge) *edge = toEdge;
-    return GAGlyphNavigationTarget(rows, selected, forward, group, toEdge);
+    return GAGlyphNavigationTarget(rows, selected, GAIsForwardArrow(event), group, toEdge);
 }

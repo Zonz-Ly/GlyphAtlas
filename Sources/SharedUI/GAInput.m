@@ -150,7 +150,7 @@ static void GAInputEditingDidEnd(void) {
 @end
 
 @interface GAInputTextFieldCell : NSTextFieldCell
-@property(nonatomic, strong) GANumericFieldEditor *numericEditor;
+@property(nonatomic) GANumericFieldEditor *numericEditor;
 @end
 
 @implementation GAInputTextFieldCell
@@ -506,19 +506,10 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 /// Map all four Command-arrow variants to the document start/end, independently
 /// of the input's current visual wrapping.
 - (void)keyDown:(NSEvent *)event {
-  BOOL commandOnly =
-      GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
-  if (commandOnly) {
-    if (event.keyCode == 123 || event.keyCode == 126) { // Left, Up
-      [self moveToBeginningOfDocument:nil];
-      return;
-    }
-    if (event.keyCode == 124 || event.keyCode == 125) { // Right, Down
-      [self moveToEndOfDocument:nil];
-      return;
-    }
-  }
-  [super keyDown:event];
+  BOOL arrow = GAIsHorizontalArrow(event) || GAIsVerticalArrow(event);
+  if (!arrow || !GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)) [super keyDown:event];
+  else if (GAIsForwardArrow(event)) [self moveToEndOfDocument:nil];
+  else [self moveToBeginningOfDocument:nil];
 }
 
 - (BOOL)focusField:(NSTextField *)field appending:(BOOL)append {

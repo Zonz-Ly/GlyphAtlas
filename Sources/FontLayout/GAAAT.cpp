@@ -39,20 +39,15 @@ std::optional<uint64_t> aatLookup(const View &table, Glyph glyph) {
     if (stride < required)
         throw InvalidTable("short Apple lookup record");
     table.array(12, count, stride);
-    size_t lo = 0, hi = count;
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2, p = 12 + mid * stride;
-        unsigned last = table.u16(p), first = format == 6 ? last : table.u16(p + 2);
-        if (glyph < first)
-            hi = mid;
-        else if (glyph > last)
-            lo = mid + 1;
-        else if (format == 4)
-            return table.u16(table.u16(p + 4) + size_t(glyph - first) * 2);
-        else
-            return table.u16(p + (format == 6 ? 2 : 4));
-    }
-    return {};
+    const size_t firstAt = format == 6 ? 12 : 14; // A record of format 6 names one glyph.
+    const size_t found = findRange(count, glyph, [&](size_t i) { return table.u16(firstAt + i * stride); },
+                                   [&](size_t i) { return table.u16(12 + i * stride); });
+    if (found == count)
+        return {};
+    const size_t record = 12 + found * stride;
+    if (format == 4)
+        return table.u16(table.u16(record + 4) + size_t(glyph - table.u16(record + 2)) * 2);
+    return table.u16(record + (format == 6 ? 2 : 4));
 }
 AAT::AAT(View table, bool extended) : extended_(extended) {
     if (!table)
@@ -121,8 +116,7 @@ void removeDeletedGlyphs(Change &change) {
     each([&](auto &values) { values.resize(kept); });
     // Match clusters()' sparse representation when no known mark or base
     // structure remains, rather than publishing a second, padded identity.
-    if (std::none_of(change.markComponents.begin(), change.markComponents.end(),
-                     [](int component) { return component >= 0; })) {
+    if (!hasKnownComponent(change.markComponents)) {
         change.markComponents.clear();
         change.markLigatures.clear();
     }
@@ -1235,13 +1229,10 @@ std::vector<const AAT::Subtable *> AAT::schedule(
     std::vector<const Subtable *> result;
     for (const auto &chain : chains_) {
         uint32_t flags = chain.defaults;
-        for (const auto &feature : chain.features)
-            if (selector && feature.selector == *selector)
-                flags = feature.apply(flags);
+        if (selector)
+            flags = chain.apply(*selector, flags);
         for (auto override : overrides)
-            for (const auto &feature : chain.features)
-                if (feature.selector == override)
-                    flags = feature.apply(flags);
+            flags = chain.apply(override, flags);
         for (const auto &sub : chain.subtables) {
             if (!(sub.flags & flags) || !sub.runs(vertical))
                 continue;
@@ -1253,28 +1244,24 @@ std::vector<const AAT::Subtable *> AAT::schedule(
     return result;
 }
 
-std::vector<AATSelector> AAT::outputSelectors() const {
-    std::set<std::pair<unsigned, unsigned>> selected;
+std::set<AATSelector> AAT::outputSelectors() const {
+    std::set<AATSelector> result;
     for (const auto &chain : chains_) {
         uint32_t produces = 0;
         for (const auto &sub : chain.subtables)
             if (sub.type != 0)
                 produces |= sub.flags;
         if (!produces) continue;
-        std::map<std::pair<unsigned, unsigned>, uint32_t> masks;
+        std::map<AATSelector, uint32_t> masks;
         for (const auto &feature : chain.features) {
             if (!feature.selector.type) continue;
-            auto &mask = masks[{feature.selector.type, feature.selector.setting}];
+            auto &mask = masks[feature.selector];
             mask = feature.apply(mask);
         }
         for (const auto &[selector, mask] : masks)
             if (mask & produces)
-                selected.insert(selector);
+                result.insert(selector);
     }
-    std::vector<AATSelector> result;
-    result.reserve(selected.size());
-    for (auto [type, setting] : selected)
-        result.push_back({type, setting});
     return result;
 }
 
@@ -1284,10 +1271,7 @@ void AAT::collectFeatureOutputs(AATSelector selector, std::vector<bool> &outputs
     Budget budget(std::min<size_t>(outputs.size(), 1000), cancellation);
     for (const auto &chain : chains_) {
         checkCancellation(cancellation);
-        uint32_t owned = 0;
-        for (const auto &feature : chain.features)
-            if (feature.selector == selector)
-                owned = feature.apply(owned);
+        const uint32_t owned = chain.apply(selector, 0);
         if (!owned) continue;
         for (const auto &sub : chain.subtables) {
             if (sub.type == 0 || !(sub.flags & owned)) continue;

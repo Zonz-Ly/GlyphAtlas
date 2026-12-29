@@ -64,7 +64,7 @@ NSArray<GAFontChoice *> *GAChoicesOnPasteboard(NSPasteboard *board) {
 NSPasteboardItem *GAFontFileItem(GAFontChoice *choice, BOOL includeName) {
     NSPasteboardItem *item = [NSPasteboardItem new];
     // A missing source must never expose a different file at the old path.
-    NSError *error = nil;
+    NSError *error;
     NSURL *file = GAResolveFontFileReference(choice.fileReference, choice.url, &error);
     if (file) {
         if (![item setString:file.absoluteString forType:NSPasteboardTypeFileURL]) return nil;

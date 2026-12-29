@@ -11,13 +11,13 @@ NS_ASSUME_NONNULL_BEGIN
 @class GABoundingBoxView;
 
 @interface GADetailViewController : NSViewController
-@property(nonatomic, strong) GAPreviewColors *previewColors;
+@property(nonatomic) GAPreviewColors *previewColors;
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
 @property (nonatomic) NSPoint previewScrollOrigin;
 @property (nonatomic) GAViewMode viewMode;
-@property (nonatomic, strong, readonly) GABoundingBoxView *boundingBoxView;
-@property (nonatomic, strong, nullable) NSScrollView *glyphGalleryView;
+@property (nonatomic, readonly) GABoundingBoxView *boundingBoxView;
+@property (nonatomic, nullable) NSScrollView *glyphGalleryView;
 @property (nonatomic, readonly) BOOL showsGlyphGallery;
 - (void)setShowsGlyphGallery:(BOOL)showsGlyphGallery animated:(BOOL)animated;
 /// Drawer position in points, including resisted overscroll; shares the animated inset.

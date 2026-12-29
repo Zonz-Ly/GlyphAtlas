@@ -61,7 +61,7 @@ static NSArray<GAGlyphLayoutRun *> *GAMergeLayoutHits(NSArray<GAGlyphLayoutRun *
             return GAComparePositions(x->index, y->index);
         });
         GAGlyphLayoutRun *head = atoms[positions[first].index], *leading = head;
-        NSMutableArray *glyphs = [head.glyphIDs mutableCopy], *leadingGlyphs = nil;
+        NSMutableArray *glyphs = [head.glyphIDs mutableCopy], *leadingGlyphs;
         for (NSUInteger i = first + 1; i < end; i++) {
             GAGlyphLayoutRun *atom = atoms[positions[i].index];
             [glyphs addObjectsFromArray:atom.glyphIDs];
@@ -95,7 +95,7 @@ NSArray<GAGlyphLayoutRun *> *GAMapDisplayRunsToSource(
     NSUInteger mappedLength = sourceIndices.count;
     NSUInteger displayLength = mappedLength ?: sourceText.length;
     NSMutableArray<GAGlyphLayoutRun *> *atoms = [NSMutableArray arrayWithCapacity:hits.count];
-    NSMutableIndexSet *missingSources = nil;
+    NSMutableIndexSet *missingSources;
     for (GAGlyphLayoutRun *display in hits) {
         NSRange span = display.range;
         if (!span.length || span.location >= displayLength || span.length > displayLength - span.location) continue;

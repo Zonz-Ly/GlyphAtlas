@@ -191,9 +191,11 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
             item.glyph = glyph;
             item.identity = identity++;
             item.ignorable = u_getIntPropertyValue(scalar, ignorableProperty) != 0;
-            Tag script = scalarScript(scalar);
-            if (group.script == 0 && script != tag('D', 'F', 'L', 'T'))
-                group.script = script;
+            if (group.script == 0) {
+                const Tag script = scalarScript(scalar);
+                if (script != tag('D', 'F', 'L', 'T'))
+                    group.script = script;
+            }
             group.glyphs.push_back(std::move(item));
         };
         // Normalize on either side of a literal selection independently, so
@@ -381,37 +383,23 @@ std::vector<TextRun> prepareText(NSString *text, const Cmap &cmap,
                          left = u_getPropertyValueEnum(joining, "L"),
                          causing = u_getPropertyValueEnum(joining, "C"),
                          transparent = u_getPropertyValueEnum(joining, "T");
+    auto connectsBefore = [&](int type) { return type == dual || type == right || type == causing; };
+    auto connectsAfter = [&](int type) { return type == dual || type == left || type == causing; };
     for (auto &run : runs) {
-        auto &items = run.glyphs;
-        for (size_t i = 0; i < items.size(); i++) {
-            int value = u_getIntPropertyValue(items[i].scalar, joining);
-            if (value == transparent)
+        Item *joiner = nullptr;
+        int joinerType = 0;
+        for (auto &item : run.glyphs) {
+            const int type = u_getIntPropertyValue(item.scalar, joining);
+            if (type == transparent)
                 continue;
-            auto connectsBefore = [&](int type) {
-                return type == dual || type == right || type == causing;
-            };
-            auto connectsAfter = [&](int type) {
-                return type == dual || type == left || type == causing;
-            };
-            bool before = false, after = false;
-            for (size_t p = i; p > 0;) {
-                int jt = u_getIntPropertyValue(items[--p].scalar, joining);
-                if (jt == transparent)
-                    continue;
-                before = connectsBefore(value) && connectsAfter(jt);
-                break;
-            }
-            for (size_t p = i + 1; p < items.size(); p++) {
-                int jt = u_getIntPropertyValue(items[p].scalar, joining);
-                if (jt == transparent)
-                    continue;
-                after = connectsAfter(value) && connectsBefore(jt);
-                break;
-            }
-            if (connectsBefore(value) || connectsAfter(value))
-                items[i].form = before
-                                    ? (after ? tag('m', 'e', 'd', 'i') : tag('f', 'i', 'n', 'a'))
-                                    : (after ? tag('i', 'n', 'i', 't') : tag('i', 's', 'o', 'l'));
+            const bool joined = joiner && connectsAfter(joinerType) && connectsBefore(type);
+            if (joined)
+                joiner->form = joiner->form == tag('f', 'i', 'n', 'a') ? tag('m', 'e', 'd', 'i')
+                                                                   : tag('i', 'n', 'i', 't');
+            if (connectsBefore(type) || connectsAfter(type))
+                item.form = joined ? tag('f', 'i', 'n', 'a') : tag('i', 's', 'o', 'l');
+            joiner = &item;
+            joinerType = type;
         }
     }
     return runs;

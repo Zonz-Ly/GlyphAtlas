@@ -22,7 +22,7 @@ FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 
 @interface GAGlyphGalleryView : GAInputPreviewList
 @property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
-@property (nonatomic, strong) GAPreviewColors *previewColors;
+@property (nonatomic) GAPreviewColors *previewColors;
 - (void)refreshAppearance;
 - (void)closeNamePopover;
 @property (nonatomic, readonly) BOOL informationPopoverShown;

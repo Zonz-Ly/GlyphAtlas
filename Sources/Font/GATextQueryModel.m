@@ -130,7 +130,7 @@ static BOOL GAAddSelectionCandidates(GACharacterGroup *selection, NSArray<GAChar
     NSRange indexes = ordered ? GAIntersectingSourceIndexes(groups.count, range, ^NSRange(NSUInteger i) {
         return groups[i].textRange;
     }) : NSMakeRange(0, groups.count);
-    NSMutableArray *variants = nil;
+    NSMutableArray *variants;
     for (NSUInteger i = indexes.location; i < NSMaxRange(indexes); i++) {
         if (cancelled()) return NO;
         GACharacterGroup *group = groups[i];
@@ -202,7 +202,7 @@ static NSArray<GACharacterGroup *> *GAInsertCombinationGroups(
         }
         [variants addObject:variant];
     }
-    GAOverlapCount spanCount = nil;
+    GAOverlapCount spanCount;
     if (scanGroups.count >= 64 && byRange.count >= 16) {
         spanCount = GAIndexOverlaps(scanGroups.count, ^NSRange(NSUInteger i) {
             NSRange range = scanGroups[i].textRange;
@@ -312,7 +312,7 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
 
     NSRange (^selectionRange)(NSUInteger) = ^NSRange(NSUInteger i) { return validSelections[i].range; };
     BOOL orderedSelections = GAHasOrderedDisjointRanges(validSelections.count, selectionRange);
-    GAOverlapCount selected = nil;
+    GAOverlapCount selected;
     if (groups.count >= 256 && selections.count >= 8) {
         selected = GAIndexOverlaps(validSelections.count, selectionRange);
     }
@@ -325,7 +325,7 @@ NSArray<GACharacterGroup *> *GABuildDisplayGroups(NSArray<GACharacterGroup *> *g
             (!validSelections.count || !GASelectionCoversRange(group.textRange, validSelections, selected));
         // Share the scan array until the first browsing-only combination.
         NSArray<GAGlyphVariant *> *variants = group.variants;
-        NSMutableArray *filtered = nil;
+        NSMutableArray *filtered;
         for (NSUInteger i = 0; i < variants.count; i++) {
             if (cancelled()) return nil;
             GAGlyphVariant *variant = variants[i];

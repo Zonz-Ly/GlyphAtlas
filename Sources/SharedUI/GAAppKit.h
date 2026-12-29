@@ -36,7 +36,6 @@ NS_INLINE NSSegmentedControl *GAToolbarMenuButton(NSImage *image, NSMenu *menu, 
     }
     button.accessibilityLabel = image.accessibilityDescription;
     [button setMenu:menu forSegment:0];
-    [button setShowsMenuIndicator:NO forSegment:0];
     return button;
 }
 
@@ -116,10 +115,31 @@ typedef NS_ENUM(NSInteger, NSMenuItemImageVisibility) {
 @end
 #endif
 
+/// Virtual key codes name a physical key, whatever the keyboard layout.
 enum {
+    GAReturnKeyCode = 36,
+    GATabKeyCode = 48,
+    GASpaceKeyCode = 49,
     GADeleteKeyCode = 51,
+    GAEscapeKeyCode = 53,
+    GAEnterKeyCode = 76,
     GAForwardDeleteKeyCode = 117,
+    GALeftArrowKeyCode = 123,
+    GARightArrowKeyCode = 124,
+    GADownArrowKeyCode = 125,
+    GAUpArrowKeyCode = 126,
 };
+
+NS_INLINE BOOL GAIsHorizontalArrow(NSEvent *event) {
+    return event.keyCode == GALeftArrowKeyCode || event.keyCode == GARightArrowKeyCode;
+}
+NS_INLINE BOOL GAIsVerticalArrow(NSEvent *event) {
+    return event.keyCode == GADownArrowKeyCode || event.keyCode == GAUpArrowKeyCode;
+}
+/// Right and Down move forward through a list or a document.
+NS_INLINE BOOL GAIsForwardArrow(NSEvent *event) {
+    return event.keyCode == GARightArrowKeyCode || event.keyCode == GADownArrowKeyCode;
+}
 
 /// YES when the shortcut modifiers in `modifiers` are exactly `expected`.
 /// Caps Lock, the function key, the numeric keypad, Help, and device-dependent

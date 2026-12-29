@@ -14,8 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// One published candidate and its source group, shared by list presentations.
 @interface GAGlyphListRow : NSObject
 + (instancetype)rowWithGroup:(GACharacterGroup *)group variant:(GAGlyphVariant *)variant;
-@property (nonatomic, strong) GACharacterGroup *group;
-@property (nonatomic, strong) GAGlyphVariant *variant;
+@property (nonatomic) GACharacterGroup *group;
+@property (nonatomic) GAGlyphVariant *variant;
 @end
 
 FOUNDATION_EXPORT NSTableRowView *GARowViewForTable(NSTableView *table);

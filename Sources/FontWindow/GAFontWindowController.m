@@ -25,8 +25,6 @@
 #import "SharedUI/GAInput.h"
 #import "SharedUI/GAListSupport.h"
 #import "SharedUI/GAScrollSupport.h"
-#import <CoreText/CoreText.h>
-#import <math.h>
 
 static NSString *const GAOpeningSettingsKey = @"GAOpeningSettings";
 static NSToolbarItemIdentifier const GAFontNameItem = @"GAFontName";
@@ -65,8 +63,8 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 
 @interface GAPendingNavigation : NSObject
 @property (nonatomic) BOOL opensSingleGlyph;
-@property (nonatomic, strong, nullable) GAGlyphNavigationStep *previousStep;
-@property (nonatomic, strong, nullable) GAGlyphNavigationStep *selectionBeforeInput;
+@property (nonatomic, nullable) GAGlyphNavigationStep *previousStep;
+@property (nonatomic, nullable) GAGlyphNavigationStep *selectionBeforeInput;
 @end
 @implementation GAPendingNavigation
 @end
@@ -74,29 +72,29 @@ typedef NS_ENUM(NSUInteger, GANavigationAvailability) {
 @class GAGlyphResolutionContext;
 /// A pending layout lookup or an accepted command owns these source coordinates.
 @interface GAGlyphTarget : NSObject
-@property (nonatomic, strong) GAInputSourceAnchor *source;
-@property (nonatomic, strong) GAInputSourceAnchor *leadingSource;
+@property (nonatomic) GAInputSourceAnchor *source;
+@property (nonatomic) GAInputSourceAnchor *leadingSource;
 /// Departure for a pending layout hit or an automatic selection.
-@property (nonatomic, strong) GAGlyphTarget *navigationOrigin;
+@property (nonatomic) GAGlyphTarget *navigationOrigin;
 /// Navigation keeps its own source anchor even when an edit result is invalid.
-@property (nonatomic, strong) GAGlyphNavigationStep *navigationStep;
+@property (nonatomic) GAGlyphNavigationStep *navigationStep;
 @property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 @property (nonatomic, copy) NSArray<NSNumber *> *leadingGlyphIDs;
-@property (nonatomic, strong) GAGlyphIdentity *identity;
+@property (nonatomic) GAGlyphIdentity *identity;
 @property (nonatomic) BOOL layoutSelection;
 @property (nonatomic) GAGlyphMatch match;
 @property (nonatomic) BOOL inputSelection;
 @property (nonatomic) NSUInteger layoutGeneration;
-@property (nonatomic, strong) GAGlyphResolutionContext *context;
-@property (nonatomic, strong) NSProgress *lookup;
-@property (nonatomic, strong) GAGlyphListRow *row;
-@property (nonatomic, strong) GAGlyphResolution *resolution;
-@property (nonatomic, strong) GAInputSourceAnchor *editSource;
+@property (nonatomic) GAGlyphResolutionContext *context;
+@property (nonatomic) NSProgress *lookup;
+@property (nonatomic) GAGlyphListRow *row;
+@property (nonatomic) GAGlyphResolution *resolution;
+@property (nonatomic) GAInputSourceAnchor *editSource;
 @property (nonatomic) BOOL doubleClick;
 @property (nonatomic) BOOL selectionApplied;
 /// The inspection owns this pending selection even if navigation clears its completion.
 @property (nonatomic) BOOL glyphPopoverSelection;
-@property (nonatomic, strong) NSMutableArray<NSEvent *> *candidateNavigationEvents;
+@property (nonatomic) NSMutableArray<NSEvent *> *candidateNavigationEvents;
 @property (nonatomic, copy) void (^completion)(NSArray<NSEvent *> *);
 @end
 @implementation GAGlyphTarget
@@ -126,29 +124,29 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 /// Writes, history commands and their departure records; native selection stays immediate.
 @interface GAGlyphOperation : NSObject
 @property (nonatomic) GAGlyphOperationKind kind;
-@property (nonatomic, strong) GAGlyphTarget *target;
+@property (nonatomic) GAGlyphTarget *target;
 /// Selection before this edit; an explicit candidate payload may have a different source.
-@property (nonatomic, strong) GAGlyphTarget *selection;
-@property (nonatomic, strong) GAGlyphTarget *result;
-@property (nonatomic, strong) GAGlyphVariant *variant;
+@property (nonatomic) GAGlyphTarget *selection;
+@property (nonatomic) GAGlyphTarget *result;
+@property (nonatomic) GAGlyphVariant *variant;
 @property (nonatomic, copy) NSArray<NSEvent *> *candidateNavigationEvents;
-@property (nonatomic, strong) GAInputSourceAnchor *candidateSource;
-@property (nonatomic, strong) NSNumber *gridGlyphID;
+@property (nonatomic) GAInputSourceAnchor *candidateSource;
+@property (nonatomic) NSNumber *gridGlyphID;
 @property (nonatomic, copy) NSString *pastedText;
 @property (nonatomic) BOOL insert;
-@property (nonatomic, strong) GAGlyphDeletion *deletion;
+@property (nonatomic) GAGlyphDeletion *deletion;
 @property (nonatomic) BOOL applied;
 @property (nonatomic) NSUInteger selectionRevision;
 @property (nonatomic, copy) dispatch_block_t historyNavigation;
-@property (nonatomic, strong) GAGlyphNavigationStep *departure;
+@property (nonatomic) GAGlyphNavigationStep *departure;
 @end
 @implementation GAGlyphOperation
 @end
 
 /// Immutable inputs shared by preview-hit and history resolution.
 @interface GAGlyphResolutionContext : NSObject
-@property (nonatomic, strong, readonly) GAFontDocument *document;
-@property (nonatomic, strong, readonly) GAScanDisplaySnapshot *snapshot;
+@property (nonatomic, readonly) GAFontDocument *document;
+@property (nonatomic, readonly) GAScanDisplaySnapshot *snapshot;
 @property (nonatomic, readonly) BOOL vertical;
 @property (nonatomic, readonly) NSWritingDirection direction;
 @property (nonatomic, copy, readonly) NSString *language;
@@ -196,7 +194,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 
 /// A completed lookup in the current input/layout context; nil means unavailable.
 @interface GAHistoryGlyphResolution : NSObject
-@property (nonatomic, strong, nullable) GAGlyphResolution *resolution;
+@property (nonatomic, nullable) GAGlyphResolution *resolution;
 @end
 @implementation GAHistoryGlyphResolution
 @end
@@ -204,7 +202,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 /// A duplicate installs its own document and query model. Keep only the state
 /// needed until its first rows are published, never the originating window.
 @interface GADuplicateViewState : NSObject
-@property (nonatomic, strong) GAFontFeatures *features;
+@property (nonatomic) GAFontFeatures *features;
 @property (nonatomic, copy) NSString *filterTag;
 @property (nonatomic, copy) NSIndexSet *filterOutputs;
 @property (nonatomic, copy) NSDictionary *sidebarAnchor;
@@ -221,89 +219,89 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 // Window components and toolbar
 @property (nonatomic) BOOL didFocusInitialField;
 @property (nonatomic) BOOL opensFullScreen;
-@property (nonatomic, strong) NSSplitViewController *splitViewController;
+@property (nonatomic) NSSplitViewController *splitViewController;
 @property (nonatomic) BOOL sidebarTransitionHides;
-@property (nonatomic, strong) GASidebarViewController *sidebarViewController;
-@property (nonatomic, strong) GADetailViewController *detailViewController;
-@property (nonatomic, strong, nullable) GAFontDocument *fontDocument;
-@property (nonatomic, strong) NSTextField *titleFontNameField;
-@property (nonatomic, strong) NSStackView *fontTitleView;
+@property (nonatomic) GASidebarViewController *sidebarViewController;
+@property (nonatomic) GADetailViewController *detailViewController;
+@property (nonatomic, nullable) GAFontDocument *fontDocument;
+@property (nonatomic) NSTextField *titleFontNameField;
+@property (nonatomic) NSStackView *fontTitleView;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *pinnedSidebarTitleConstraints;
-@property (nonatomic, strong) NSButton *variationButton;
-@property (nonatomic, strong) NSPopover *variationPopover;
+@property (nonatomic) NSButton *variationButton;
+@property (nonatomic) NSPopover *variationPopover;
 @property (nonatomic) CGFloat attachedVariationWindowHeight;
 // Font construction
 @property (nonatomic, readonly, nullable) NSURL *fontFileURL;
 @property (nonatomic, readonly, nullable) NSURL *fontFileReference;
-@property (nonatomic, strong, nullable) GAFontResource *fontResource;
+@property (nonatomic, nullable) GAFontResource *fontResource;
 @property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *variationCoordinates;
 @property (nonatomic) NSUInteger fontLoadGeneration;
 @property (nonatomic) NSUInteger installedFontGeneration;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingFontInstallation;
-@property (nonatomic, strong, nullable) GAGlyphLayoutRun *openingGlyphHit;
-@property (nonatomic, strong, nullable) GADuplicateViewState *duplicateState;
+@property (nonatomic, nullable) GAGlyphLayoutRun *openingGlyphHit;
+@property (nonatomic, nullable) GADuplicateViewState *duplicateState;
 // Queues
-@property (nonatomic, strong) dispatch_queue_t fontQueue;
-@property (nonatomic, strong) dispatch_queue_t analysisQueue;
+@property (nonatomic) dispatch_queue_t fontQueue;
+@property (nonatomic) dispatch_queue_t analysisQueue;
 // All-glyph filtering
-@property (nonatomic, strong) dispatch_queue_t glyphFilterQueue;
-@property (nonatomic, strong, nullable) NSProgress *glyphFilterRequest;
+@property (nonatomic) dispatch_queue_t glyphFilterQueue;
+@property (nonatomic, nullable) NSProgress *glyphFilterRequest;
 @property (nonatomic, copy, nullable) NSString *pendingGlyphFilterTag;
-@property (nonatomic, strong, nullable) GAGlyphNavigationStep *pendingFilterNavigationStep;
-@property (nonatomic, copy, readwrite, nullable) NSString *allGlyphFeatureTag;
+@property (nonatomic, nullable) GAGlyphNavigationStep *pendingFilterNavigationStep;
+@property (nonatomic, copy, nullable) NSString *allGlyphFeatureTag;
 @property (nonatomic, weak, nullable) GAFontDocument *appliedGlyphFilterDocument;
 @property (nonatomic, copy, nullable) NSIndexSet *appliedGlyphFilterOutputs;
 // Analysis-queue state, independent of the main-thread display document.
-@property(nonatomic, strong, nullable) GATextQueryModel *queryModel;
-@property (nonatomic, strong, nullable) GAFontDocument *workerFontDocument;
+@property(nonatomic, nullable) GATextQueryModel *queryModel;
+@property (nonatomic, nullable) GAFontDocument *workerFontDocument;
 // Requests handed off under @synchronized (self).
 @property (nonatomic, copy, nullable) NSString *pendingWorkerText;
 @property (nonatomic, copy, nullable) NSArray<GAGlyphSelectionRun *> *pendingWorkerSelections;
 @property (nonatomic, copy, nullable) NSArray<GAGlyphSelectionRun *> *pendingWorkerDisplaySelections;
-@property (nonatomic, strong, nullable) GAFontDocument *pendingWorkerDocument;
+@property (nonatomic, nullable) GAFontDocument *pendingWorkerDocument;
 // Main-thread snapshot publication
-@property (nonatomic, strong, nullable) GAScanDisplaySnapshot *scanSnapshot;
+@property (nonatomic, nullable) GAScanDisplaySnapshot *scanSnapshot;
 @property (nonatomic) NSUInteger scanSnapshotGeneration;
-@property (nonatomic, strong) NSMutableArray<GAGlyphOperation *> *glyphOperations;
+@property (nonatomic) NSMutableArray<GAGlyphOperation *> *glyphOperations;
 @property (nonatomic) BOOL applyingGlyphOperation;
 @property (nonatomic) BOOL presentingGlyphState;
 @property (nonatomic) NSUInteger glyphSelectionRevision;
-@property (nonatomic, strong) GAGlyphTarget *pendingLayoutSelection;
-@property (nonatomic, strong) GAGlyphTarget *glyphEditTarget;
-@property (nonatomic, strong) GAGlyphDeletion *repeatingDeletion;
+@property (nonatomic) GAGlyphTarget *pendingLayoutSelection;
+@property (nonatomic) GAGlyphTarget *glyphEditTarget;
+@property (nonatomic) GAGlyphDeletion *repeatingDeletion;
 // Resolution and text settings
-@property (nonatomic, strong, nullable) NSProgress *historyLookup;
-@property(nonatomic, strong, nullable) NSPopover *glyphPopover;
+@property (nonatomic, nullable) NSProgress *historyLookup;
+@property(nonatomic, nullable) NSPopover *glyphPopover;
 @property(nonatomic, weak, nullable) NSScrollView *glyphPopoverScrollView;
-@property(nonatomic, strong, nullable) NSProgress *glyphPopoverLookup;
+@property(nonatomic, nullable) NSProgress *glyphPopoverLookup;
 @property(nonatomic) NSUInteger glyphPopoverRequest;
-@property(nonatomic, strong) GAGlyphLayoutRun *glyphPopoverHit;
-@property(nonatomic, strong) NSNumber *glyphPopoverGridID;
+@property(nonatomic) GAGlyphLayoutRun *glyphPopoverHit;
+@property(nonatomic) NSNumber *glyphPopoverGridID;
 @property(nonatomic, weak) NSView *glyphPopoverAnchorView;
 @property(nonatomic) NSRect glyphPopoverAnchorRect;
 @property(nonatomic) unsigned short glyphPopoverBlockedArrow;
 @property(nonatomic) BOOL updatingGlyphPopover;
-@property(nonatomic, strong) GAFontFeatures *fontFeatures;
+@property(nonatomic) GAFontFeatures *fontFeatures;
 @property(nonatomic) NSWritingDirection baseWritingDirection;
 @property(nonatomic, copy) NSString *typesettingLanguageTag;
 // Glyph selection, gallery and navigation
-@property (nonatomic, strong, nullable) GAGlyphVariant *lastSelectedVariant;
+@property (nonatomic, nullable) GAGlyphVariant *lastSelectedVariant;
 @property (nonatomic) BOOL glyphNavigationEnabled;
 @property (nonatomic) BOOL glyphGalleryOpen;
 @property (nonatomic) BOOL galleryGestureTracking;
 @property (nonatomic) BOOL galleryGestureStartOpen;
 @property (nonatomic) NSEventGestureAxis galleryGestureAxis;
 @property (nonatomic) CGFloat galleryGesturePosition;
-@property (nonatomic, strong) NSPanGestureRecognizer *galleryTouchPan;
+@property (nonatomic) NSPanGestureRecognizer *galleryTouchPan;
 @property (nonatomic) CGFloat galleryTouchTranslation;
-@property (nonatomic, strong) GAGlyphNavigationHistory *navigation;
-@property (nonatomic, strong, nullable) GAGlyphResolutionContext *historyResolutionContext;
-@property (nonatomic, strong) NSMutableDictionary<NSArray *, GAHistoryGlyphResolution *> *historyResolutions;
+@property (nonatomic) GAGlyphNavigationHistory *navigation;
+@property (nonatomic, nullable) GAGlyphResolutionContext *historyResolutionContext;
+@property (nonatomic) NSMutableDictionary<NSArray *, GAHistoryGlyphResolution *> *historyResolutions;
 /// A fresh filter action awaiting its navigation record, not a restored history item.
 @property (nonatomic) BOOL navigationFilterChange;
-@property (nonatomic, strong, nullable) NSToolbarItem *backToolbarItem;
+@property (nonatomic, nullable) NSToolbarItem *backToolbarItem;
 @property (nonatomic) BOOL suppressNavigationRecording;
-@property (nonatomic, strong, nullable) GAPendingNavigation *pendingNavigation;
+@property (nonatomic, nullable) GAPendingNavigation *pendingNavigation;
 @end
 
 @implementation GAFontWindowController {
@@ -940,13 +938,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (BOOL)handleGlyphKeyEvent:(NSEvent *)event {
     if ([self.window.firstResponder isKindOfClass:NSText.class]) return NO;
     if ([self navigateGlyphPopoverForEvent:event]) return YES;
-    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
-    BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
+    BOOL sideways = GAIsHorizontalArrow(event), vertical = GAIsVerticalArrow(event);
     BOOL plain = GAModifiersAre(event.modifierFlags, 0);
     BOOL command = GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand);
     if (sideways && command) {
-        if (event.keyCode == 123) [self navigateBack:nil];
-        if (event.keyCode == 124 && self.canNavigateForward) [self navigateForward:nil];
+        if (event.keyCode == GALeftArrowKeyCode) [self navigateBack:nil];
+        else if (self.canNavigateForward) [self navigateForward:nil];
         return YES;
     }
     if ([self.glyphPopover.contentViewController isKindOfClass:GAGlyphChoicesController.class]) return NO;
@@ -962,7 +959,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         BOOL gallery = self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph && self.glyphGalleryOpen;
         [self.sidebarViewController.galleryCollectionView prepareKeyboardSelection];
         GAGlyphTarget *previousEdit = self.glyphEditTarget;
-        [self.sidebarViewController navigateGlyphForward:event.keyCode == 124 || event.keyCode == 125
+        [self.sidebarViewController navigateGlyphForward:GAIsForwardArrow(event)
             byGroup:plain && ((gallery || verticalPage) ? vertical : sideways) toEdge:command];
         if (self.glyphEditTarget == previousEdit) {
             self.glyphEditTarget = nil;
@@ -970,7 +967,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             [self discardPendingGlyphSelection];
         }
     } else {
-        if (event.keyCode == 49 && plain && self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph) {
+        if (event.keyCode == GASpaceKeyCode && plain && self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph) {
             if (event.isARepeat) return YES;
             self.glyphGalleryOpen = !self.glyphGalleryOpen;
             [self updateGlyphGalleryAnimated:YES];
@@ -1545,7 +1542,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (GAGlyphListRow *)baseGlyphRowInSource:(NSRange)source {
-    GACharacterGroup *match = nil;
+    GACharacterGroup *match;
     for (GACharacterGroup *group in self.scanSnapshot.display)
         if (NSEqualRanges(group.textRange, source)) { match = group; break; }
     if (!match)
@@ -2022,14 +2019,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)showGlyphPopover:(NSViewController *)content rect:(NSRect)rect inView:(NSView *)view
           preferredEdge:(NSRectEdge)edge {
     NSPopover *popover = self.glyphPopover;
-    BOOL updating = popover != nil;
-    if (updating) popover.animates = NO;
-    else {
-        popover = [NSPopover new];
-        popover.behavior = NSPopoverBehaviorTransient;
-        popover.delegate = self;
-    }
-    if (updating) {
+    if (popover) {
+        popover.animates = NO;
         self.updatingGlyphPopover = YES;
         // Finish revealing the target before updating its popover. scrollRectToVisible:
         // can animate after this transaction and dismiss the popover on later bounds changes.
@@ -2042,6 +2033,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
         bounds.origin.y += MIN(MAX(NSMinY(visible), NSMaxY(target) - NSHeight(visible)), NSMinY(target)) - NSMinY(visible);
         GAScrollToProposedBounds(scroll, bounds);
         self.updatingGlyphPopover = NO;
+    } else {
+        popover = [NSPopover new];
+        popover.behavior = NSPopoverBehaviorTransient;
+        popover.delegate = self;
     }
     if (popover.contentViewController != content) {
         __weak typeof(self) weakSelf = self;
@@ -2082,7 +2077,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         }
     }
     [popover showRelativeToRect:positioningRect ofView:view preferredEdge:edge];
-    if (updating) popover.animates = YES;
+    popover.animates = YES;
 }
 
 - (void)showGlyphInformationForGlyphID:(NSNumber *)glyphID rect:(NSRect)rect inView:(NSView *)view {
@@ -2156,7 +2151,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (BOOL)navigateGlyphPopoverForEvent:(NSEvent *)event {
-    if (event.keyCode == 53 && GAModifiersAre(event.modifierFlags, 0)) {
+    if (event.keyCode == GAEscapeKeyCode && GAModifiersAre(event.modifierFlags, 0)) {
         if (self.glyphPopoverHit || self.glyphPopoverGridID) {
             [self closeGlyphPopover];
             return YES;
@@ -2185,9 +2180,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
             return YES;
         }
     }
-    BOOL sideways = event.keyCode == 123 || event.keyCode == 124;
-    BOOL arrow = sideways || event.keyCode == 125 || event.keyCode == 126;
-    if (!arrow) return NO;
+    BOOL sideways = GAIsHorizontalArrow(event);
+    if (!sideways && !GAIsVerticalArrow(event)) return NO;
     if (!GAModifiersAre(event.modifierFlags, 0) || (self.glyphPopoverHit && !sideways)) return NO;
     NSView *view = self.glyphPopoverAnchorView;
     NSRect rect;
@@ -2200,7 +2194,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         // Holding an arrow at the same anchor can otherwise scan the entire layout on every repeat.
         if (event.isARepeat && self.glyphPopoverBlockedArrow == event.keyCode) return YES;
         hit = [self.detailViewController neighborOfMultiGlyphHit:self.glyphPopoverHit
-            rect:self.glyphPopoverAnchorRect forward:event.keyCode == 124 neighborRect:&rect];
+            rect:self.glyphPopoverAnchorRect forward:event.keyCode == GARightArrowKeyCode neighborRect:&rect];
         self.glyphPopoverBlockedArrow = hit ? 0 : event.keyCode;
     }
     if (!glyphID && !hit) return YES;
@@ -2365,11 +2359,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (nullable GAGlyphNavigationStep *)nextNavigationStepForward:(BOOL)forward {
     if (!self.glyphNavigationEnabled || !self.fontDocument) return nil;
     NSArray<GAGlyphNavigationStep *> *history = forward ? self.navigation.forwardSteps : self.navigation.backSteps;
-    NSString *text = nil;
+    NSString *text;
     BOOL skipMulti = self.viewMode == GAViewModeMultiCharacter;
     BOOL lastMulti = forward && ![self currentNavigationStep].glyphIDs.count &&
         self.viewMode != GAViewModeMultiCharacter;
-    GAGlyphNavigationStep *target = nil;
+    GAGlyphNavigationStep *target;
     for (GAGlyphNavigationStep *step in history.reverseObjectEnumerator) {
         if (target && step.mode != GAViewModeMultiCharacter) break;
         if (skipMulti && step.mode == GAViewModeMultiCharacter) continue;
@@ -2606,7 +2600,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     // Only attributes change in this loop. Validate the input string once for all steps.
     NSData *edits = self.sidebarViewController.currentSourceEdits;
     if (rebindOnly && !edits) return;
-    NSDictionary<NSNumber *, NSValue *> *positions = nil;
+    NSDictionary<NSNumber *, NSValue *> *positions;
     for (GAGlyphNavigationStep *step in steps) {
         if (!step.glyphIDs) continue;
         NSRange mapped = edits ? GARemapSourceRangeThroughEdits(step.range, edits) : NSMakeRange(NSNotFound, 0);
@@ -2946,7 +2940,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSMutableAttributedString *attributedText = self.sidebarViewController.attributedText;
     NSString *text = attributedText.string;
     if (range.location == NSNotFound || !range.length || NSMaxRange(range) > text.length) return;
-    GAGlyphSelection *selection = nil;
+    GAGlyphSelection *selection;
     NSString *sourceText = [text substringWithRange:range];
     NSString *payload = GAActivationPayloadForVariant(variant, sourceText, &selection);
     if (payload == nil) {
@@ -3055,7 +3049,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         self.pendingWorkerSelections = selections;
         self.pendingWorkerDisplaySelections = displaySelections;
         self.pendingWorkerDocument = self.fontDocument;
-        self->_workerGeneration += 1;
+        _workerGeneration += 1;
     }
     [self updateNavigationButton];
     if (text.length == 0) {
@@ -3105,7 +3099,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             text = self.pendingWorkerText;
             selections = self.pendingWorkerSelections ?: @[];
             displaySelections = self.pendingWorkerDisplaySelections ?: @[];
-            generation = self->_workerGeneration;
+            generation = _workerGeneration;
             [self clearPendingWorkerInputLocked];
         }
         if (!text)

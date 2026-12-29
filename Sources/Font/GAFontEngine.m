@@ -268,7 +268,7 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
     NSMutableArray<GAGlyphVariant *> *parents = [NSMutableArray array];
     for (GACharacterGroup *group in groups)
         if (NSEqualRanges(group.textRange, range)) [parents addObjectsFromArray:group.variants];
-    BOOL (^matchesOrigin)(GASubstitutionOrigin *) = nil;
+    BOOL (^matchesOrigin)(GASubstitutionOrigin *);
     if (identity) matchesOrigin = ^BOOL(GASubstitutionOrigin *origin) {
         GAGlyphIdentity *resolved = [[GAGlyphIdentity alloc] initWithGlyphIDs:glyphIDs
             markComponents:origin.markComponents markLigatures:origin.markLigatures
@@ -494,20 +494,14 @@ static CGRect GAInkBounds(CTFontRef font, const CGGlyph *glyphs, NSUInteger coun
     CGRect unionRect = CGRectNull;
     for (NSUInteger index = 0; index < count; index++) {
         CGRect rect = rects[index];
-        if (CGRectIsEmpty(rect)) {
-            continue;
-        }
+        if (CGRectIsEmpty(rect)) continue;
         CGPoint position = GAGlyphPositionAtIndex(positions, index);
         rect.origin.x += position.x;
         rect.origin.y += position.y;
-        unionRect = CGRectIsNull(unionRect) ? rect : CGRectUnion(unionRect, rect);
+        unionRect = CGRectUnion(unionRect, rect);
     }
     if (count != 1) free(rects);
-
-    if (CGRectIsEmpty(unionRect)) {
-        return CGRectZero;
-    }
-    return unionRect;
+    return CGRectIsNull(unionRect) ? CGRectZero : unionRect;
 }
 
 /// Sum of the horizontal advances in font units. CGFont advances are raw font
@@ -552,34 +546,29 @@ static GAGlyphPage GAPageForGlyphs(GAFontBox *fontBox, const CGGlyph *glyphs, NS
                      CGRectGetMinY(ink) * shapeToUnits,
                      CGRectGetWidth(ink) * shapeToUnits,
                      CGRectGetHeight(ink) * shapeToUnits);
-    BOOL hasVertical = usesVerticalMetrics && fontBox.hasVerticalMetrics;
     BOOL positioned = count > 1 && variant.positions.count == count;
-    CGGlyph base = glyphs[positioned ? variant.sequenceMetrics.baseIndex : 0];
-    CGFloat originUnits = 0;
-    if (hasVertical) {
+    CGFloat width = positioned ? variant.sequenceMetrics.advance : GAAdvanceWidthInFontUnits(fontBox, glyphs, count);
+    CGFloat height;
+    CGFloat baseline;
+    if (usesVerticalMetrics && fontBox.hasVerticalMetrics) {
+        // A horizontal sequence uses the base glyph's vertical cell only once.
+        CGGlyph base = glyphs[positioned ? variant.sequenceMetrics.baseIndex : 0];
+        CGSize advance = CGSizeZero;
+        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationVertical, &base, &advance, 1);
         // CoreText exposes the per-glyph vertical origin (VORG for CFF, a
         // font-wide origin for TrueType). It is stable across variation axes
         // when the font defines no origin variation.
         CGSize translation = CGSizeZero;
         CTFontGetVerticalTranslationsForGlyphs(font, &base, &translation, 1);
-        originUnits = -translation.height * shapeToUnits;
-    }
-    CGFloat width = positioned ? variant.sequenceMetrics.advance : GAAdvanceWidthInFontUnits(fontBox, glyphs, count);
-    CGFloat height;
-    BOOL hasTypoMetrics = fontBox.hasTypoMetrics;
-    CGFloat typoDescender = fabs(fontBox.typoDescender);
-    CGFloat baseline;
-    if (hasVertical) {
-        // A horizontal sequence uses the base glyph's vertical cell only once.
-        CGSize advance = CGSizeZero;
-        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationVertical, &base, &advance, 1);
         height = MAX(advance.width, advance.height) * shapeToUnits;
-        baseline = height - originUnits;
-    } else if (hasTypoMetrics) {
+        // Rounded before the subtraction, so equal lengths leave a baseline of exactly zero.
+        CGFloat origin = -translation.height * shapeToUnits;
+        baseline = height - origin;
+    } else if (fontBox.hasTypoMetrics) {
         // The horizontal page ignores vmtx and prefers OS/2 typo metrics.
         // Some fonts store the descender as a positive depth.
-        height = fontBox.typoAscender + typoDescender;
-        baseline = typoDescender;
+        baseline = fabs(fontBox.typoDescender);
+        height = fontBox.typoAscender + baseline;
     } else {
         CGFloat descent = CTFontGetDescent(font);
         height = (CTFontGetAscent(font) + descent) * shapeToUnits;

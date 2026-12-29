@@ -10,7 +10,7 @@ void GADrawCollectionSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 }
 
 @interface GACollectionPreviewRow : NSView
-@property (nonatomic, strong) GAPreviewColors *pinnedColors;
+@property (nonatomic) GAPreviewColors *pinnedColors;
 @property (nonatomic) BOOL vertical;
 @end
 @implementation GACollectionPreviewRow
@@ -77,7 +77,7 @@ void GADrawCollectionSeparator(NSRect frame, BOOL vertical, BOOL leading, CGFloa
 }
 
 - (void)setDragHidden:(BOOL)hidden lifting:(BOOL)lifting {
-    CABasicAnimation *hold = nil;
+    CABasicAnimation *hold;
     if (lifting) {
         // Bridge the first frame until AppKit presents the drag image.
         hold = [CABasicAnimation animationWithKeyPath:@"hidden"];

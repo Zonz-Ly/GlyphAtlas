@@ -8,10 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) CGFloat cellScale;
 @property(nonatomic, readonly) CGFloat rowStride;
 @property(nonatomic, readonly) NSUInteger fullyVisibleRowCount;
-@property (nonatomic, strong, readonly) NSScrollView *scrollView;
+@property (nonatomic, readonly) NSScrollView *scrollView;
 - (void)setScrollsUnderToolbar:(BOOL)enabled;
 - (void)applyPreviewColors:(GAPreviewColors *)colors;
-@property (nonatomic, strong, nullable) GAFontDocument *document;
+@property (nonatomic, nullable) GAFontDocument *document;
 - (void)setVisibleGlyphIDs:(nullable NSIndexSet *)glyphIDs;
 @property (nonatomic, copy, nullable) void (^onGlyphDoubleClick)(NSNumber *glyphID);
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);

@@ -81,16 +81,16 @@ NSString *GAVariantDisplayName(GAGlyphVariant *variant) {
 
 @interface GAVariantCellView ()
 @property (nonatomic) BOOL showsGlyphThumbnail;
-@property (nonatomic, strong) GAGlyphView *glyphView;
-@property (nonatomic, strong) NSTextField *nameLabel;
-@property (nonatomic, strong) NSTextField *sourceLabel;
-@property (nonatomic, strong) GAUnicodeCodesView *codesView;
-@property (nonatomic, strong) NSLayoutConstraint *nameTopConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *nameLeadingConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *sourceTopConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *sourceHeightConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *codesWidthConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *codesHeightConstraint;
+@property (nonatomic) GAGlyphView *glyphView;
+@property (nonatomic) NSTextField *nameLabel;
+@property (nonatomic) NSTextField *sourceLabel;
+@property (nonatomic) GAUnicodeCodesView *codesView;
+@property (nonatomic) NSLayoutConstraint *nameTopConstraint;
+@property (nonatomic) NSLayoutConstraint *nameLeadingConstraint;
+@property (nonatomic) NSLayoutConstraint *sourceTopConstraint;
+@property (nonatomic) NSLayoutConstraint *sourceHeightConstraint;
+@property (nonatomic) NSLayoutConstraint *codesWidthConstraint;
+@property (nonatomic) NSLayoutConstraint *codesHeightConstraint;
 @end
 
 @implementation GAVariantCellView

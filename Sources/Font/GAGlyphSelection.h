@@ -33,7 +33,7 @@ FOUNDATION_EXPORT NSString *const GAGlyphDisplaySelectionAttributeName;
 
 @interface GAGlyphSelectionRun : NSObject
 @property(nonatomic) NSRange range;
-@property(nonatomic, strong) GAGlyphSelection *selection;
+@property(nonatomic) GAGlyphSelection *selection;
 @end
 
 /// Immutable query identity: text, ranges, literal GIDs and known components, without labels.

@@ -2,7 +2,6 @@
 #import "Font/GAFontResource.h"
 #import "SharedUI/GAAppKit.h"
 #import "SharedUI/GAInput.h"
-#import <math.h>
 
 @interface GAVariationBackgroundView : NSView
 @end
@@ -17,11 +16,11 @@
 @end
 
 @interface GAVariationViewController () <NSTextFieldDelegate>
-@property (nonatomic, strong, readonly) GAFontResource *resource;
+@property (nonatomic, readonly) GAFontResource *resource;
 @property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *coordinates;
-@property (nonatomic, strong) NSPopUpButton *instancePopup;
-@property (nonatomic, strong, readonly) NSMutableArray<NSSlider *> *sliders;
-@property (nonatomic, strong, readonly) NSMutableArray<NSTextField *> *valueFields;
+@property (nonatomic) NSPopUpButton *instancePopup;
+@property (nonatomic, readonly) NSMutableArray<NSSlider *> *sliders;
+@property (nonatomic, readonly) NSMutableArray<NSTextField *> *valueFields;
 @end
 
 @implementation GAVariationViewController

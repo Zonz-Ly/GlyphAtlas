@@ -1,7 +1,6 @@
 #import "GASidebarViewController.h"
 #import "GAGlyphChoicesController.h"
 #import "GAGlyphGalleryView.h"
-#import "Font/GAUnicode.h"
 #import "SharedUI/GAAppKit.h"
 #import "SharedUI/GAInput.h"
 #import "SharedUI/GAListSupport.h"
@@ -48,8 +47,8 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 
 /// A pending selection can precede the rows that identify the final glyph.
 @interface GAUndoGlyphSelection : NSObject
-@property (nonatomic, strong, nullable) GAGlyphResolution *temporary;
-@property (nonatomic, strong, nullable) GACharacterGroup *sourceGroup;
+@property (nonatomic, nullable) GAGlyphResolution *temporary;
+@property (nonatomic, nullable) GACharacterGroup *sourceGroup;
 @property (nonatomic) NSRange range;
 @property (nonatomic) NSRange commitRange;
 @property (nonatomic) GAGlyphMatch match;
@@ -65,20 +64,20 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
                                        NSTableViewDelegate, GAGlyphGalleryDataSource,
                                        NSCollectionViewDelegate, GAGlyphListActions>
 // List and gallery presentation
-@property (nonatomic, strong) NSScrollView *glyphGalleryView;
+@property (nonatomic) NSScrollView *glyphGalleryView;
 @property (nonatomic) BOOL synchronizingGallerySelection;
 @property (nonatomic) NSRange galleryRows;
 @property (nonatomic) BOOL galleryDataInvalid;
 // Published rows and source tracking
-@property (nonatomic, strong) NSArray<GACharacterGroup *> *groups;
-@property (nonatomic, strong) NSArray<GAGlyphListRow *> *rows;
-@property (nonatomic, strong, nullable) GAGlyphResolution *temporaryResolution;
+@property (nonatomic) NSArray<GACharacterGroup *> *groups;
+@property (nonatomic) NSArray<GAGlyphListRow *> *rows;
+@property (nonatomic, nullable) GAGlyphResolution *temporaryResolution;
 @property (nonatomic, copy, nullable) NSString *displayedText;
 @property (nonatomic, copy, nullable) NSString *trackedFieldText;
-@property (nonatomic, strong, nullable) NSMutableData *displayedSourceEdits;
-@property (nonatomic, strong) NSHashTable<GAInputSourceAnchor *> *inputSourceAnchors;
+@property (nonatomic, nullable) NSMutableData *displayedSourceEdits;
+@property (nonatomic) NSHashTable<GAInputSourceAnchor *> *inputSourceAnchors;
 // Selection and pending glyph commands
-@property (nonatomic, strong, nullable) GAGlyphVariant *selectedVariant;
+@property (nonatomic, nullable) GAGlyphVariant *selectedVariant;
 @property (nonatomic) NSRange selectedVariantTextRange;
 @property (nonatomic) BOOL suppressSelectionCallback;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *pendingSelectionGlyphIDs;
@@ -93,18 +92,18 @@ typedef NS_ENUM(NSUInteger, GAFieldReplayState) {
 @property (nonatomic) BOOL handlingNativeInputEdit;
 @property (nonatomic) GAFieldReplayState replayState;
 @property (nonatomic) NSUInteger selectionRevision;
-@property (nonatomic, strong, nullable) GAUndoGlyphSelection *selectionBeforeReplay;
-@property (nonatomic, strong, nullable) GAUndoGlyphSelection *selectionToRestore;
-@property (nonatomic, strong, nullable) GAUndoGlyphSelection *pendingReplaySelection;
+@property (nonatomic, nullable) GAUndoGlyphSelection *selectionBeforeReplay;
+@property (nonatomic, nullable) GAUndoGlyphSelection *selectionToRestore;
+@property (nonatomic, nullable) GAUndoGlyphSelection *pendingReplaySelection;
 @property (nonatomic) BOOL useTextDiffForSelection;
 @property (nonatomic) NSUInteger unpublishedGlyphEditCount;
 @property (nonatomic) GASourceEdit pendingUndoSourceEdit;
 @property (nonatomic) NSUInteger lastSourceID;
 @property (nonatomic) NSUInteger lastClearedSourceID;
-@property (nonatomic, strong) NSMutableDictionary<NSValue *, NSArray<NSNumber *> *> *displayedSourceIDs;
+@property (nonatomic) NSMutableDictionary<NSValue *, NSArray<NSNumber *> *> *displayedSourceIDs;
 @property (nonatomic) NSRange inputAutoSelectionRange;
 @property (nonatomic) NSRange selectionAfterMarkedDeletion;
-@property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
+@property (nonatomic) GAGlyphInputEditor *inputEditor;
 @end
 
 static const CGFloat GASidebarInactiveGlyphListAlpha = 0.37;
@@ -569,7 +568,7 @@ static NSRange GASelectionAfterGlyphDeletion(NSRange deleted, NSUInteger remaini
     BOOL edge;
     NSInteger row = GAGlyphNavigationRow(event, self.rows, self.tableView.selectedRow, &edge);
     [self.galleryCollectionView prepareKeyboardSelection];
-    [self navigateToGlyphRow:row edge:edge forward:event.keyCode == 125];
+    [self navigateToGlyphRow:row edge:edge forward:GAIsForwardArrow(event)];
     return YES;
 }
 

@@ -1,7 +1,6 @@
 #import "GAGlyphGalleryView.h"
 #import "Font/GAFontEngine.h"
-#import "SharedUI/GAAppKit.h"
-#import "SharedUI/GAInput.h"
+#import "SharedUI/GAGlyphInteraction.h"
 #import "SharedUI/GAListSupport.h"
 #import "SharedUI/GAPreviewColors.h"
 #import "SharedUI/GAScrollSupport.h"
@@ -333,7 +332,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         [self closeNamePopover];
         return;
     }
-    if (gesture.state != NSGestureRecognizerStateBegan && gesture.state != NSGestureRecognizerStateChanged) return;
+    if (!GAGestureIsUpdating(gesture)) return;
     NSIndexPath *path = [self selectGlyphAtPoint:[gesture locationInView:self]];
     if (!path || (_touchNamePopover && [_hoveredIndexPath isEqual:path])) return;
     [self.window makeFirstResponder:self];
@@ -530,6 +529,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     _hoveredIndexPath = nil;
     if (_namePopoverClosing || !_namePopover.isShown) return;
     _namePopoverClosing = YES;
+    // Hover and keyboard updates disable animation only for showing the popover.
     _namePopover.animates = YES;
     [_namePopover close];
 }

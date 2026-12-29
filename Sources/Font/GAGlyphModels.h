@@ -49,7 +49,7 @@ typedef struct {
 } GASequenceMetrics;
 
 @interface GAGlyphVariant : NSObject <NSCopying, GAGlyphIdentityFields>
-@property (nonatomic, strong) GAFontBox *fontBox;
+@property (nonatomic) GAFontBox *fontBox;
 @property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 /// Known GSUB mark-to-ligature associations, aligned with glyphIDs; empty if unknown.
 @property (nonatomic, copy) NSArray<NSNumber *> *markComponents;
@@ -77,8 +77,8 @@ typedef struct {
 @end
 
 @interface GAGlyphResolution : NSObject
-@property(nonatomic, strong) GAGlyphVariant *parent;
-@property(nonatomic, strong) GAGlyphVariant *variant;
+@property(nonatomic) GAGlyphVariant *parent;
+@property(nonatomic) GAGlyphVariant *variant;
 @end
 
 /// Draws a nonempty variant using the context's current drawing state.

@@ -91,20 +91,13 @@ static Glyph nominalAt(const View &data, uint32_t scalar) try {
         uint32_t v = scalar - 0x10000;
         scalar = ((0xd800 + (v >> 10)) << 16) | (0xdc00 + (v & 1023));
     }
-    size_t lo = 0, hi = count;
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2, p = recordsAt + mid * 12;
-        uint32_t first = data.u32(p), last = data.u32(p + 4);
-        if (scalar < first)
-            hi = mid;
-        else if (scalar > last)
-            lo = mid + 1;
-        else {
-            uint32_t glyph = data.u32(p + 8) + (format == 13 ? 0 : scalar - first);
-            return glyph <= 0xffff ? Glyph(glyph) : 0;
-        }
-    }
-    return 0;
+    const size_t found = findRange(count, scalar, [&](size_t i) { return data.u32(recordsAt + i * 12); },
+                                   [&](size_t i) { return data.u32(recordsAt + i * 12 + 4); });
+    if (found == count)
+        return 0;
+    const size_t record = recordsAt + found * 12;
+    uint32_t glyph = data.u32(record + 8) + (format == 13 ? 0 : scalar - data.u32(record));
+    return glyph <= 0xffff ? Glyph(glyph) : 0;
 } catch (const InvalidTable &) {
     // An invalid mapping is missing here. Other code points may still work.
     return 0;
@@ -169,17 +162,9 @@ std::optional<Glyph> Cmap::variation(uint32_t scalar, uint32_t selector) const t
     if (View defaults = variation_.offset32(p + 3)) {
         unsigned n = defaults.u32(0);
         defaults.array(4, n, 4);
-        size_t a = 0, b = n;
-        while (a < b) {
-            size_t m = (a + b) / 2;
-            uint32_t first = defaults.u24(4 + m * 4), last = first + defaults.u8(7 + m * 4);
-            if (scalar < first)
-                b = m;
-            else if (scalar > last)
-                a = m + 1;
-            else
-                return nominal(scalar);
-        }
+        auto first = [&](size_t i) { return defaults.u24(4 + i * 4); };
+        if (findRange(n, scalar, first, [&](size_t i) { return first(i) + defaults.u8(7 + i * 4); }) < n)
+            return nominal(scalar);
     }
     return {};
 } catch (const InvalidTable &) {

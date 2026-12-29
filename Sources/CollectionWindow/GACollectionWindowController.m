@@ -33,7 +33,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 @interface GACollectionMeasurement : NSObject
 @property (nonatomic, copy) NSArray<GACollectionSample *> *samples, *first;
 @property (nonatomic, copy) NSString *text;
-@property (nonatomic, strong) GACollectionFit *fit;
+@property (nonatomic) GACollectionFit *fit;
 @property (nonatomic, readonly) BOOL complete;
 - (BOOL)matchesText:(NSString *)text area:(NSSize)area vertical:(BOOL)vertical;
 - (void)measureUsingView:(GACollectionTextView *)view until:(CFTimeInterval)deadline;
@@ -65,7 +65,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 @interface GACollectionSwitchFit : NSObject
 @property (nonatomic, weak) GACollectionLoad *load;
 @property (nonatomic, copy) NSArray *rows;
-@property (nonatomic, strong) GACollectionMeasurement *measurement;
+@property (nonatomic) GACollectionMeasurement *measurement;
 @property (nonatomic) CFTimeInterval deadline;
 @property (nonatomic) BOOL scheduled;
 @end
@@ -80,48 +80,48 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 // Committed orders are immutable. Undo and in-flight layout can hold the
 // same array while a drag changes only its private preview.
 @property (nonatomic, copy) NSArray<GACollectionSample *> *samples;
-@property (nonatomic, strong) NSNumber *positionBeforePin;
+@property (nonatomic) NSNumber *positionBeforePin;
 @property (nonatomic, copy) NSString *sourceName;
 @property (nonatomic, copy) NSString *duplicateTitle;
-@property (nonatomic, strong) GACollectionHistory *history;
-@property (nonatomic, strong) GAFontCollection *collection;
+@property (nonatomic) GACollectionHistory *history;
+@property (nonatomic) GAFontCollection *collection;
 @property (nonatomic) BOOL needsMemberRefresh;
 @property (nonatomic) BOOL adoptIncomingPin;
 @property (nonatomic) BOOL needsSavedPreview;
 @property (nonatomic) NSUInteger comparisonIndex;
 
-@property (nonatomic, strong) GAPreviewBackgroundView *previewContainer;
-@property (nonatomic, strong) GAGlyphPreviewScrollView *scroll;
-@property (nonatomic, strong) GACollectionToolbarLine *toolbarLine;
-@property (nonatomic, strong) NSLayoutConstraint *scrollAtTop, *scrollBelowToolbar;
-@property (nonatomic, strong) NSSplitViewController *split;
-@property (nonatomic, strong) GACollectionSidebar *sidebar;
+@property (nonatomic) GAPreviewBackgroundView *previewContainer;
+@property (nonatomic) GAGlyphPreviewScrollView *scroll;
+@property (nonatomic) GACollectionToolbarLine *toolbarLine;
+@property (nonatomic) NSLayoutConstraint *scrollAtTop, *scrollBelowToolbar;
+@property (nonatomic) NSSplitViewController *split;
+@property (nonatomic) GACollectionSidebar *sidebar;
 @property (nonatomic, copy) void (^pendingNaming)(BOOL proceed);
 
-@property (nonatomic, strong) GAGlyphInputEditor *inputEditor;
+@property (nonatomic) GAGlyphInputEditor *inputEditor;
 
-@property (nonatomic, strong) GACollectionTextView *measure;
+@property (nonatomic) GACollectionTextView *measure;
 @property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *sampleStyle;
 @property (nonatomic) BOOL fitBeforeShowing;
 @property (nonatomic) CGFloat depth;
 @property (nonatomic) NSSize previewArea;
 @property (nonatomic) CGFloat centerOffset;
 @property (nonatomic) CGFloat pointSize;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, GACollectionFit *> *fits;
-@property (nonatomic, strong) GACollectionFit *currentFit;
-@property (nonatomic, strong) GACollectionFit *otherDirectionFit;
-@property (nonatomic, strong) GACollectionSwitchFit *switchFit;
+@property (nonatomic) NSMutableDictionary<NSNumber *, GACollectionFit *> *fits;
+@property (nonatomic) GACollectionFit *currentFit;
+@property (nonatomic) GACollectionFit *otherDirectionFit;
+@property (nonatomic) GACollectionSwitchFit *switchFit;
 
-@property (nonatomic, strong) NSMutableArray<GACollectionLoad *> *loads;
-@property (nonatomic, strong) NSObject *viewSession;
+@property (nonatomic) NSMutableArray<GACollectionLoad *> *loads;
+@property (nonatomic) NSObject *viewSession;
 
 @property (nonatomic, copy) NSIndexSet *dragSlots;
-@property (nonatomic, strong) NSMutableArray<GACollectionSample *> *dragPreview;
+@property (nonatomic) NSMutableArray<GACollectionSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
 @property (nonatomic) CGFloat dragStartPosition;
 @property (nonatomic) CFTimeInterval lastPinScroll;
-@property (nonatomic, strong) GACollectionSample *dropBefore;
-@property (nonatomic, strong) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
+@property (nonatomic) GACollectionSample *dropBefore;
+@property (nonatomic) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
 @end
 
 @implementation GACollectionWindowController
@@ -736,7 +736,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 - (void)resetZoom { [self resizeToDepth:GADefaultPreviewDepth apply:YES]; }
 
 - (void)magnify:(GAMagnificationGestureRecognizer *)pinch {
-    if (pinch.state != NSGestureRecognizerStateBegan && pinch.state != NSGestureRecognizerStateChanged) return;
+    if (!GAGestureIsUpdating(pinch)) return;
     [self resizeToDepth:self.depth * [pinch consumeScaleWithTrackpadSensitivity:0.8] apply:YES];
 }
 
@@ -1029,7 +1029,7 @@ static BOOL GASameCollectionChoice(GAFontChoice *a, GAFontChoice *b) {
 // another copy precedes it.
 static GACollectionSample *GAMatchingPin(GACollectionSample *pin, NSArray *incoming) {
     if (!pin) return nil;
-    GACollectionSample *match = nil;
+    GACollectionSample *match;
     for (GACollectionSample *row in incoming) {
         if (row.member == pin.member) return row;
         if (!match && GASameCollectionChoice(row.choice, pin.choice)) match = row;
@@ -1313,9 +1313,14 @@ static NSArray *GARowsForDisplay(NSArray *samples, GACollectionSample *pin) {
     };
 }
 
+// The pin takes the first place in the display order.
+- (NSUInteger)firstUnpinnedIndex {
+    return self.pinnedSample ? 1 : 0;
+}
+
 - (void)revealFirstUnpinnedSample {
     // Revealing the always-visible pin would leave the previous preview scrolled.
-    NSUInteger first = self.pinnedSample ? 1 : 0;
+    NSUInteger first = self.firstUnpinnedIndex;
     if (first >= self.displaySamples.count) return;
     self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:first]];
     [self restoreReadingPosition:first atFraction:0];
@@ -1440,7 +1445,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     if (row == NSNotFound) return nil;
     [self noteBrowsing];
     // Follow reading order, skipping the pinned reference even at the end.
-    GACollectionSample *previous = row > (self.pinnedSample ? 1 : 0) ? self.displaySamples[row - 1] : nil;
+    GACollectionSample *previous = row > self.firstUnpinnedIndex ? self.displaySamples[row - 1] : nil;
     GACollectionSample *next = row + 1 < self.displaySamples.count ? self.displaySamples[row + 1] : nil;
     BOOL removingPin = sample == self.pinnedSample;
     // The fallback is selectable on a fresh press, never by auto-repeat.
@@ -1575,7 +1580,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 // Group consecutive occurrences in display order. The pin never participates.
 - (void)scrollToSourceForward:(BOOL)forward {
     NSArray<GACollectionSample *> *rows = self.displaySamples;
-    NSUInteger first = self.pinnedSample ? 1 : 0;
+    NSUInteger first = self.firstUnpinnedIndex;
     if (first >= rows.count) return;
     NSRect visible = self.visibleContent;
     CGFloat position = [self readingPositionAtFraction:0 inContent:visible];
@@ -1616,8 +1621,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 - (BOOL)scrollForEvent:(NSEvent *)event fromPreview:(BOOL)preview {
     // With the sidebar open, Up/Down belong to saved collections and Left/Right
     // always browse files. Option continues to work along either axis.
-    BOOL horizontalKey = event.keyCode == 123 || event.keyCode == 124;
-    BOOL verticalKey = event.keyCode == 125 || event.keyCode == 126;
+    BOOL horizontalKey = GAIsHorizontalArrow(event), verticalKey = GAIsVerticalArrow(event);
     BOOL group = (horizontalKey || verticalKey) && GAModifiersAre(event.modifierFlags, NSEventModifierFlagOption);
     if (GAModifiersAre(event.modifierFlags, 0)) group = self.sidebarHidden && self.vertical ? verticalKey : horizontalKey;
     GAPreviewScrollCommand command = group ? (GAPreviewScrollCommand){0} : GAPreviewCommandForEvent(event);
@@ -1628,8 +1632,8 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     [self.scroll layoutSubtreeIfNeeded];
     NSPoint origin = self.scroll.contentView.bounds.origin;
     if (group) {
-        BOOL forward = verticalKey ? event.keyCode == 125 : event.keyCode == (self.vertical ? 123 : 124);
-        [self scrollToSourceForward:forward];
+        // Vertical previews run from right to left.
+        [self scrollToSourceForward:GAIsForwardArrow(event) != (horizontalKey && self.vertical)];
     } else if (command.unit == GAScrollEdge) {
         GAScrollToReadingEdge(self.scroll, self.vertical, command.forward);
     } else {
@@ -1653,14 +1657,14 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     if (self.vertical) start = self.displaySamples.count - start;
     CGFloat span = (self.vertical ? NSWidth(rect) : NSHeight(rect)) / self.rowStep;
     // When the pin fills the window, keep the reading position at its far edge.
-    CGFloat pin = self.pinnedSample ? 1 : 0;
+    CGFloat pin = self.firstUnpinnedIndex;
     return start + pin + fraction * MAX(0, span - pin);
 }
 
 // Keep either edge in place across reflow. When everything fits, prefer the
 // beginning. In the middle, keep the same font and offset under the center.
 - (GACollectionAnchor)readingAnchor {
-    CGFloat first = self.pinnedSample ? 1 : 0;
+    CGFloat first = self.firstUnpinnedIndex;
     CGFloat last = self.displaySamples.count;
     CGFloat tolerance = 0.5 / MAX(1, self.rowStep);
     NSRect content = self.visibleContent;
@@ -1673,7 +1677,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 
 // A pin can change the display order. Follow the exact occurrence among duplicates.
 - (GACollectionSample *)sampleAtReadingPosition:(CGFloat)position {
-    return position >= (self.pinnedSample ? 1 : 0) && position < self.displaySamples.count
+    return position >= self.firstUnpinnedIndex && position < self.displaySamples.count
         ? self.displaySamples[(NSUInteger)position] : nil;
 }
 

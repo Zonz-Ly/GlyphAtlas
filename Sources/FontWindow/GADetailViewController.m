@@ -6,7 +6,6 @@
 #import "App/GAAppDelegate.h"
 #import "SharedUI/GAGlyphInteraction.h"
 #import "SharedUI/GAScrollSupport.h"
-#import <math.h>
 
 @interface GADetailContainerView : GAPreviewBackgroundView
 @property (nonatomic, copy, nullable) void (^resizeHandler)(void (^changes)(void));
@@ -29,13 +28,13 @@
 @end
 
 @interface GADetailViewController ()
-@property (nonatomic, strong) GABoundingBoxView *boundingBoxView;
-@property (nonatomic, strong) GAAllGlyphsView *allGlyphsView;
-@property (nonatomic, strong) GAMultiGlyphView *multiView;
-@property (nonatomic, strong) GAGlyphPreviewScrollView *multiScrollView;
+@property (nonatomic) GABoundingBoxView *boundingBoxView;
+@property (nonatomic) GAAllGlyphsView *allGlyphsView;
+@property (nonatomic) GAMultiGlyphView *multiView;
+@property (nonatomic) GAGlyphPreviewScrollView *multiScrollView;
 @property (nonatomic) BOOL updatingMultiLayout;
-@property (nonatomic, strong) NSLayoutConstraint *galleryHeightConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *galleryBottomConstraint;
+@property (nonatomic) NSLayoutConstraint *galleryHeightConstraint;
+@property (nonatomic) NSLayoutConstraint *galleryBottomConstraint;
 @property (nonatomic) NSUInteger galleryTransition;
 @end
 
@@ -44,9 +43,7 @@
 #pragma mark - View creation
 
 - (void)loadView {
-    GADetailContainerView *container =
-        [[GADetailContainerView alloc] initWithFrame:NSMakeRect(0, 0, 900, 760)];
-    self.view = container;
+    self.view = [[GADetailContainerView alloc] initWithFrame:NSMakeRect(0, 0, 900, 760)];
 }
 
 - (void)viewDidLoad {

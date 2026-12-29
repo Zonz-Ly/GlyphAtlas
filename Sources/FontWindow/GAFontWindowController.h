@@ -75,7 +75,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)setTypesettingLanguageTag:(NSString *)tag;
 
-@property(nonatomic, strong, readonly, nullable) GAFontFeatures *fontFeatures;
+@property(nonatomic, readonly, nullable) GAFontFeatures *fontFeatures;
 
 - (void)applyFontFeatureChoices;
 

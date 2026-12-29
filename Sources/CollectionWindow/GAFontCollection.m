@@ -19,7 +19,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 
 @interface GAFontCollectionMember ()
 @property (nonatomic, readonly) NSDictionary *reference;
-@property (nonatomic, strong, nullable) GAFontChoice *choice;
+@property (nonatomic, nullable) GAFontChoice *choice;
 @end
 
 @implementation GAFontCollectionMember {
@@ -150,7 +150,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     return ^NSArray *(NSProgress *progress) {
         if (!choices.count) return saved;
         NSMutableDictionary *locations = [NSMutableDictionary dictionary];
-        NSMutableArray<NSDictionary *> *updated = nil;
+        NSMutableArray<NSDictionary *> *updated;
         for (NSUInteger i = 0; i < choices.count; i++) {
             if (progress.cancelled) return nil;
             if (choices[i] == NSNull.null) continue;

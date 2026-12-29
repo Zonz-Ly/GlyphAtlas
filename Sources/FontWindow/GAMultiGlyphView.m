@@ -7,9 +7,6 @@
 #import "SharedUI/GAInput.h"
 #import "SharedUI/GAPreviewZoom.h"
 #import "SharedUI/GAScrollSupport.h"
-#import <CoreText/CoreText.h>
-#import <CoreText/SFNTLayoutTypes.h>
-#import <math.h>
 
 static const CGFloat GAMultiBaseFontSize = 51.0;
 
@@ -202,8 +199,8 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 #pragma mark - View
 
 @interface GAMultiGlyphView () <GAPrimaryClickOwner>
-@property(nonatomic, strong) GAGlyphInteraction *interaction;
-@property (nonatomic, strong) GAMultiTextView *textView;
+@property(nonatomic) GAGlyphInteraction *interaction;
+@property (nonatomic) GAMultiTextView *textView;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSArray<NSNumber *> *displaySourceIndices;
 @property(nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *sources;
@@ -213,11 +210,11 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 @property(nonatomic) CGFloat naturalFirstBaseline;
 @property(nonatomic) BOOL hasNaturalFirstBaseline;
 @property(nonatomic) GAFirstBaselineMetrics naturalBaselineMetrics;
-@property(nonatomic, strong) NSFont *displayFont;
-@property(nonatomic, strong) NSFont *sourceGlyphFont;
-@property(nonatomic, strong) NSFont *sourceGlyphBaseFont;
-@property(nonatomic, strong) NSFont *baselineMetricsFont;
-@property(nonatomic, strong) NSColor *displayForegroundColor;
+@property(nonatomic) NSFont *displayFont;
+@property(nonatomic) NSFont *sourceGlyphFont;
+@property(nonatomic) NSFont *sourceGlyphBaseFont;
+@property(nonatomic) NSFont *baselineMetricsFont;
+@property(nonatomic) NSColor *displayForegroundColor;
 @property(nonatomic) BOOL layoutPending;
 @property(nonatomic, copy) GALineAdjustment lineAdjustment;
 @property(nonatomic) BOOL pinchHasPair;
@@ -484,20 +481,18 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
             self.magnificationControl = self.magnificationControl == GAMagnificationBoundingBox
                 ? GAMagnificationLineHeight : GAMagnificationBoundingBox;
     }
-    if (recognizer.state == NSGestureRecognizerStateBegan ||
-        recognizer.state == NSGestureRecognizerStateChanged) {
-        CGFloat scale = [recognizer consumeScaleWithTrackpadSensitivity:0.8];
-        switch (self.magnificationControl) {
-            case GAMagnificationBoundingBox:
-                self.sideInsetFraction = GAScaledSideInsetFraction(self.sideInsetFraction, scale);
-                break;
-            case GAMagnificationLineHeight:
-                self.lineHeightMultiple *= scale;
-                break;
-            case GAMagnificationText:
-                self.textScale *= scale;
-                break;
-        }
+    if (!GAGestureIsUpdating(recognizer)) return;
+    CGFloat scale = [recognizer consumeScaleWithTrackpadSensitivity:0.8];
+    switch (self.magnificationControl) {
+        case GAMagnificationBoundingBox:
+            self.sideInsetFraction = GAScaledSideInsetFraction(self.sideInsetFraction, scale);
+            break;
+        case GAMagnificationLineHeight:
+            self.lineHeightMultiple *= scale;
+            break;
+        case GAMagnificationText:
+            self.textScale *= scale;
+            break;
     }
 }
 
@@ -602,7 +597,7 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
     if (!self.vertical && !self.atomicRanges.count) return display;
 
     // Sources are ordered. Replace from the end so expansions leave earlier ranges valid.
-    NSDictionary *sourceGlyphAttributes = nil;
+    NSDictionary *sourceGlyphAttributes;
     for (GAMultiGlyphSource *source in self.sources.reverseObjectEnumerator) {
         NSArray<NSNumber *> *glyphIDs = source.glyphIDs;
         if (!glyphIDs.count) continue;
@@ -1003,7 +998,7 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
     forward:(BOOL)forward indexes:(NSIndexSet *)indexes remaining:(NSMutableIndexSet *)remaining
     neighborRect:(NSRect *)neighborRect {
     NSPoint origin = NSMakePoint(NSMidX(rect), NSMidY(rect));
-    GAGlyphLayoutRun *nearest = nil;
+    GAGlyphLayoutRun *nearest;
     NSRect nearestRect = NSZeroRect;
     NSPoint bestLine = NSMakePoint(CGFLOAT_MAX, CGFLOAT_MAX);
     CGFloat bestAlong = CGFLOAT_MAX;

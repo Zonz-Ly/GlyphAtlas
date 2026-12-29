@@ -8,8 +8,8 @@ FOUNDATION_EXPORT NSString *GAVariantDisplayName(GAGlyphVariant *variant);
 /// Draws only the glyph itself. List presentations provide selection and
 /// background; this view deliberately does not draw chrome.
 @interface GAGlyphView : NSView
-@property (nonatomic, strong, nullable) GAGlyphVariant *variant;
-@property (nonatomic, strong, nullable) NSColor *foregroundColor;
+@property (nonatomic, nullable) GAGlyphVariant *variant;
+@property (nonatomic, nullable) NSColor *foregroundColor;
 @property (nonatomic) CGFloat emSize;
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle;
 @end

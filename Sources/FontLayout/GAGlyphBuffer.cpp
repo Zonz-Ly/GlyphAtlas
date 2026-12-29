@@ -120,25 +120,22 @@ void Trace::changed(const Buffer &before, const Buffer &after, const std::string
         };
         std::for_each(firstOld, lastOld, include);
         std::for_each(firstNew, lastNew, include);
-        auto intersects = [&](const Item &item) {
-            if (item.source.empty()) return true;
-            return item.source.intersects(scope);
-        };
+        auto overlaps = [&](const Item &item) { return touches(item, scope); };
         // Include unchanged glyphs in an affected atomic source cluster.
         for (;;) {
             Span prior = scope;
-            while (firstOld != before.begin() && intersects(firstOld[-1])) {
+            while (firstOld != before.begin() && overlaps(firstOld[-1])) {
                 --firstNew;
                 include(*--firstOld);
             }
-            while (lastOld != before.end() && intersects(*lastOld)) {
+            while (lastOld != before.end() && overlaps(*lastOld)) {
                 ++lastNew;
                 include(*lastOld++);
             }
             if (prior == scope) break;
         }
-        if (positive && std::none_of(before.begin(), firstOld, intersects) &&
-            std::none_of(lastOld, before.end(), intersects)) {
+        if (positive && std::none_of(before.begin(), firstOld, overlaps) &&
+            std::none_of(lastOld, before.end(), overlaps)) {
             oldWindow.assign(firstOld, lastOld);
             newWindow.assign(firstNew, lastNew);
         }

@@ -41,15 +41,15 @@ typedef struct {
 } GAGridPageBlock;
 
 @interface GAAllGlyphsGrid : NSView <GAPrimaryClickOwner>
-@property(nonatomic, strong) GAGlyphInteraction *interaction;
+@property(nonatomic) GAGlyphInteraction *interaction;
 @property(nonatomic, copy) void (^onPrimaryClick)(NSView *);
 @property(nonatomic, copy) void (^onGlyphPressed)(NSNumber *, NSRect, NSView *);
 @property(nonatomic, copy) void (^onDismissGlyphPopover)(void);
-@property(nonatomic, strong) GAPreviewColors *previewColors;
+@property(nonatomic) GAPreviewColors *previewColors;
 @property (nonatomic, readonly) NSUInteger glyphCount;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *filteredGlyphs;
-@property (nonatomic, strong, nullable) GAFontBox *fontBox;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSMutableData *> *pageBlocks;
+@property (nonatomic, nullable) GAFontBox *fontBox;
+@property (nonatomic) NSMutableDictionary<NSNumber *, NSMutableData *> *pageBlocks;
 @property (nonatomic) CGFloat cellScale;
 @property (nonatomic) NSUInteger columns;
 @property (nonatomic) CGFloat firstColumnX;
@@ -60,7 +60,7 @@ typedef struct {
 @property (nonatomic) CGFloat highlightAlpha;
 @property (nonatomic) NSTimeInterval highlightElapsed;
 @property (nonatomic) BOOL highlightAppendStyle;
-@property (nonatomic, strong, nullable) NSTimer *highlightTimer;
+@property (nonatomic, nullable) NSTimer *highlightTimer;
 @property (nonatomic, copy, nullable) void (^onDoubleClick)(NSNumber *glyphID);
 - (void)updateGridLayout;
 - (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick;
@@ -163,9 +163,7 @@ typedef struct {
     CGFloat margin = GAAllGlyphsSideMargin + 2 * extra;
     self.firstColumnX = MAX(0, margin - bar.left - MAX(0, bar.right - margin));
     self.columnStride = cell + GAAllGlyphsHorizontalGap + extra;
-    NSUInteger rows = self.glyphCount == 0
-        ? 0
-        : (self.glyphCount + self.columns - 1) / self.columns;
+    NSUInteger rows = (self.glyphCount + self.columns - 1) / self.columns;
     CGFloat height = self.topInset + GAAllGlyphsVerticalMargin + rows * cell +
         MAX(0, (NSInteger)rows - 1) * GAAllGlyphsVerticalGap;
     CGFloat minimum = viewport.height - insets.top - insets.bottom;
@@ -399,8 +397,8 @@ typedef struct {
 @end
 
 @interface GAAllGlyphsView ()
-@property (nonatomic, strong) GAAllGlyphsGrid *grid;
-@property (nonatomic, strong) GAGlyphInventory *inventory;
+@property (nonatomic) GAAllGlyphsGrid *grid;
+@property (nonatomic) GAGlyphInventory *inventory;
 @property(nonatomic, copy) NSIndexSet *appliedGlyphIDs;
 @property(nonatomic, copy) NSIndexSet *pendingGlyphIDs;
 @property(nonatomic) BOOL hasPendingGlyphIDs;
@@ -416,10 +414,10 @@ typedef struct {
     if (index == NSNotFound) return nil;
     NSInteger target = (NSInteger)index;
     switch (keyCode) {
-        case 123: if (index % grid.columns == 0) return nil; target--; break;
-        case 124: if (index % grid.columns == grid.columns - 1) return nil; target++; break;
-        case 126: target -= (NSInteger)grid.columns; break;
-        case 125: target += (NSInteger)grid.columns; break;
+        case GALeftArrowKeyCode: if (index % grid.columns == 0) return nil; target--; break;
+        case GARightArrowKeyCode: if (index % grid.columns == grid.columns - 1) return nil; target++; break;
+        case GAUpArrowKeyCode: target -= (NSInteger)grid.columns; break;
+        case GADownArrowKeyCode: target += (NSInteger)grid.columns; break;
         default: return nil;
     }
     if (target < 0 || target >= (NSInteger)grid.glyphCount) return nil;
@@ -506,7 +504,7 @@ typedef struct {
 }
 
 - (void)applyVisibleGlyphIDs:(NSIndexSet *)glyphIDs {
-    NSArray<NSNumber *> *filtered = nil;
+    NSArray<NSNumber *> *filtered;
     NSUInteger count = self.inventory.count;
     if (glyphIDs && self.appliedGlyphIDs && [glyphIDs isEqualToIndexSet:self.appliedGlyphIDs]) {
         filtered = self.grid.filteredGlyphs;
@@ -565,8 +563,7 @@ typedef struct {
 }
 
 - (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {
-    if (recognizer.state != NSGestureRecognizerStateBegan &&
-        recognizer.state != NSGestureRecognizerStateChanged) return;
+    if (!GAGestureIsUpdating(recognizer)) return;
     self.cellScale *= [recognizer consumeScaleWithTrackpadSensitivity:0.6];
 }
 

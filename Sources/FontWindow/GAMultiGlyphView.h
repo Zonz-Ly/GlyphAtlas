@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// the text system. The view only draws the page behind the text and owns the
 /// scroll/zoom geometry.
 @interface GAMultiGlyphView : NSView
-@property(nonatomic, strong) GAPreviewColors *previewColors;
+@property(nonatomic) GAPreviewColors *previewColors;
 /// Native paragraph line-height multiplier; 1.0 uses the natural line height.
 @property(nonatomic) CGFloat lineHeightMultiple;
 /// Distance between the first two laid-out baselines, including paragraph spacing.
@@ -23,7 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Inactive previews retain state and lay out once before becoming visible.
 @property(nonatomic) BOOL layoutActive;
 - (void)refreshPreviewColors;
-@property (nonatomic, strong, nullable) GAFontDocument *document;
+@property (nonatomic, nullable) GAFontDocument *document;
 /// Fraction of the viewport used as the page margin. Shares the single-glyph
 /// view default: two zoom-outs from a full page.
 @property (nonatomic) CGFloat sideInsetFraction;

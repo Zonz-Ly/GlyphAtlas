@@ -30,7 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) CGFloat metricStart;
 @property (nonatomic, readonly) CGFloat firstLineBaseline;
 @property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *sampleStyle;
-@property (nonatomic, strong) NSColor *glyphColor;
+@property (nonatomic) NSColor *glyphColor;
 - (void)refreshGlyphColor:(NSColor *)color;
 - (NSUInteger)sourceIndexAtPoint:(NSPoint)point text:(NSString *)text;
 - (nullable GAGlyphLayoutRun *)glyphAtSourceIndex:(NSUInteger)index text:(NSString *)text;

@@ -1,7 +1,6 @@
 #import "GAGlyphInteraction.h"
 #import "GAAppKit.h"
 #import "GAScrollSupport.h"
-#import <math.h>
 
 NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreviewWillScrollNotification";
 
@@ -108,8 +107,7 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 - (void)dragWindow:(NSPanGestureRecognizer *)gesture {
     // Ended can retain the last point in the window's previous position.
-    if (gesture.state != NSGestureRecognizerStateBegan &&
-        gesture.state != NSGestureRecognizerStateChanged) return;
+    if (!GAGestureIsUpdating(gesture)) return;
     // Window coordinates move with the window. Compare screen positions so
     // the next update does not feed the previous window movement back in.
     NSPoint point = [self.window convertPointToScreen:[gesture locationInView:nil]];
@@ -124,7 +122,7 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 @end
 
 @interface GAWindowDragPressRecognizer ()
-@property(nonatomic, strong) NSEvent *mouseDownEvent;
+@property(nonatomic) NSEvent *mouseDownEvent;
 @property(nonatomic) BOOL forceClick;
 @end
 
@@ -185,9 +183,9 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 
 @interface GAGlyphInteraction () <NSGestureRecognizerDelegate>
 @property(nonatomic, weak) NSView *view;
-@property(nonatomic, strong) NSClickGestureRecognizer *click;
-@property(nonatomic, strong) NSClickGestureRecognizer *doubleTap;
-@property(nonatomic, strong) GAGlyphPressRecognizer *press;
+@property(nonatomic) NSClickGestureRecognizer *click;
+@property(nonatomic) NSClickGestureRecognizer *doubleTap;
+@property(nonatomic) GAGlyphPressRecognizer *press;
 @property(nonatomic, weak) NSEvent *preparedMouseDownEvent;
 @property(nonatomic) GAGlyphInteractionPhase phase;
 @end

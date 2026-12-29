@@ -300,11 +300,11 @@ class FeatureOutputs {
     std::set<std::pair<unsigned, size_t>> active_;
 
     void emit(Effects *effects, size_t consumed, std::vector<Glyph> glyphs, bool changed = true) {
-        if (changed)
-            for (Glyph glyph : glyphs)
-                if (glyph && glyph != 0xffff && glyph < outputs_.size())
-                    outputs_[glyph] = true;
-        if (effects && changed)
+        if (!changed) return;
+        for (Glyph glyph : glyphs)
+            if (glyph && glyph != 0xffff && glyph < outputs_.size())
+                outputs_[glyph] = true;
+        if (effects)
             effects->insert({0, consumed, std::move(glyphs)});
     }
 

@@ -55,6 +55,8 @@ struct Domain {
     std::optional<AATSelector> selector;
     size_t sharedSchedule = 0;
     bool lastUseOfSchedule = false;
+    // The Apple programs that can hold a glyph's vertical forms: the defaults and that feature's own settings.
+    bool mayHoldVerticalForms() const { return apple && (!selector || selector->type == 4); }
 };
 std::optional<std::vector<double>> normalizedAxes(View fvar, View avar, NSDictionary *coordinates) {
     std::map<Tag, double> values;
@@ -238,14 +240,6 @@ struct Resource {
             }
         return result;
     }
-    void substitute(Buffer &items, const Domain &domain, const Settings &settings,
-                    Trace *trace, const Cancellation *cancellation) const {
-        if (domain.apple)
-            aat.substitute(items, domain.selector, settings.rtl, settings.vertical, trace,
-                           false, {}, cancellation);
-        else
-            gsub.substitute(items, gdef, settings, domain.branch, trace, cancellation);
-    }
 };
 template <typename T> NSArray<NSNumber *> *numberArray(const std::vector<T> &values) {
     if (values.empty()) return @[];
@@ -341,17 +335,10 @@ NSArray<NSArray<NSNumber *> *> *structureArray(const Structures &values) {
     for (auto value : values) [result addObject:@[@(value.first), @(value.second)]];
     return result;
 }
-template <typename T> std::vector<T> numberVector(NSArray<NSNumber *> *values);
-template <> std::vector<int> numberVector(NSArray<NSNumber *> *values) {
-    std::vector<int> result;
+template <typename T> std::vector<T> numberVector(NSArray<NSNumber *> *values) {
+    std::vector<T> result;
     result.reserve(values.count);
-    for (NSNumber *value in values) result.push_back(value.intValue);
-    return result;
-}
-template <> std::vector<uint64_t> numberVector(NSArray<NSNumber *> *values) {
-    std::vector<uint64_t> result;
-    result.reserve(values.count);
-    for (NSNumber *value in values) result.push_back(value.unsignedLongLongValue);
+    for (NSNumber *value in values) result.push_back(T(value.longLongValue));
     return result;
 }
 // Substitute one source span of a per-glyph array.
@@ -391,7 +378,7 @@ std::vector<uint64_t> replacingLigatures(const std::vector<int> &components, con
 std::vector<int> replacingComponents(std::vector<int> result, size_t index, size_t count) {
     if (result.empty()) return {};
     repeatRecord(result, index, count);
-    if (std::none_of(result.begin(), result.end(), [](int c) { return c >= 0; })) result.clear();
+    if (!hasKnownComponent(result)) result.clear();
     return result;
 }
 
@@ -611,8 +598,7 @@ SequenceMetadata metadataAt(const Buffer &buffer, Span span, bool rtl) {
         }
     if (rtl) reverseEach(result.components, result.ligatures, result.structures);
     result.structures = canonicalLigatureStructures(result.components, result.ligatures, std::move(result.structures));
-    if (std::none_of(result.components.begin(), result.components.end(), [](int c) { return c >= 0; }))
-        result.components.clear();
+    if (!hasKnownComponent(result.components)) result.components.clear();
     result.ligatures = normalizeLigatures(result.components, result.ligatures);
     return result;
 }
@@ -626,18 +612,18 @@ using SequenceKey = std::tuple<std::vector<Glyph>, std::vector<int>, std::vector
 // local to one synchronous query; neither strategy owns mutable engine state.
 struct OriginQuery {
     const Resource &resource;
-    NSString *text = nil;
-    NSArray<GAGlyphSelectionRun *> *selections = nil;
+    NSString *text;
+    NSArray<GAGlyphSelectionRun *> *selections;
     NSRange sourceRange{};
     Span span;
     std::vector<Glyph> target;
-    BOOL (^matchesOrigin)(GASubstitutionOrigin *) = nil;
+    BOOL (^matchesOrigin)(GASubstitutionOrigin *);
     std::vector<SequenceKey> sources;
     bool rtl = false;
     BOOL vertical = NO;
-    NSArray<NSDictionary *> *featureSettings = nil;
+    NSArray<NSDictionary *> *featureSettings;
     NSInteger direction = 0;
-    NSString *languageTag = nil;
+    NSString *languageTag;
 
     explicit OriginQuery(const Resource &resource) : resource(resource) {}
 };
@@ -947,6 +933,14 @@ void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit
             for (unsigned value = 1; value <= maximum; value++)
                 visit(std::pair<Tag, unsigned>{feature, value});
 }
+Settings planSettings(const std::pair<Tag, unsigned> &plan, Tag script, Tag language, bool rtl) {
+    Settings settings;
+    settings.script = script;
+    settings.language = language;
+    settings.rtl = rtl;
+    if (plan.first) settings.features[plan.first] = plan.second;
+    return settings;
+}
 } // namespace
 
 BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascender, CGFloat *descender) {
@@ -963,10 +957,10 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
   @public
     std::shared_ptr<Resource> resource;
 }
-@property(nonatomic, strong, readonly) NSCache<id, NSArray<GASubstitutionMatch *> *> *cache;
-@property(nonatomic, strong, readonly) NSCache<NSArray *, NSIndexSet *> *glyphOutputCache;
-@property(nonatomic, strong, readonly) NSCache<NSNumber *, NSArray<GARelatedOutput *> *> *relatedCache;
-@property(nonatomic, strong, readonly) NSCache<NSString *, NSArray<NSNumber *> *> *positioningContexts;
+@property(nonatomic, readonly) NSCache<id, NSArray<GASubstitutionMatch *> *> *cache;
+@property(nonatomic, readonly) NSCache<NSArray *, NSIndexSet *> *glyphOutputCache;
+@property(nonatomic, readonly) NSCache<NSNumber *, NSArray<GARelatedOutput *> *> *relatedCache;
+@property(nonatomic, readonly) NSCache<NSString *, NSArray<NSNumber *> *> *positioningContexts;
 @end
 @implementation GAFontProgram
 - (instancetype)initWithFont:(CTFontRef)font {
@@ -975,7 +969,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
         resource = std::make_shared<Resource>(font);
         _cache = [[NSCache alloc] init];
         _glyphOutputCache = [[NSCache alloc] init];
-        _glyphOutputCache.countLimit = 24;
+        // Glyph information visits every feature, so keep a full pass for feature-rich fonts.
+        _glyphOutputCache.countLimit = 128;
         _relatedCache = [[NSCache alloc] init];
         _relatedCache.countLimit = 2048;
         _relatedCache.totalCostLimit = 16 * 1024 * 1024;
@@ -990,17 +985,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 @end
 
 @interface GASubstitutionEngine ()
-@property(nonatomic, strong, readonly) GAFontProgram *program;
-- (GASubstitutionOrigin *)originByReplayingQuery:(OriginQuery &)query
-                                  cancellation:(const Cancellation &)cancellation;
-- (GASubstitutionOrigin *)originBySearchingQuery:(const OriginQuery &)query
-                                  cancellation:(const Cancellation &)cancellation;
-- (NSArray<GARelatedOutput *> *)relatedOutputs:(Glyph)glyph cancellation:(const Cancellation *)cancellation;
-- (NSArray<GASubstitutionMatch *> *)discoverContent:(NSString *)text
-                       selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                     cancellation:(const Cancellation *)cancellation
-                   nextParagraphs:(std::optional<ParagraphCache> &)nextParagraphs
-                       incomplete:(BOOL &)incomplete;
+@property(nonatomic, readonly) GAFontProgram *program;
 @end
 @implementation GASubstitutionEngine {
     CTFontRef _font;
@@ -1045,7 +1030,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
         }
         if (r.verticalAAT)
             for (const auto &domain : r.domains) {
-                if (!domain.apple || (domain.selector && domain.selector->type != 4)) continue;
+                if (!domain.mayHoldVerticalForms()) continue;
                 Buffer input = literalBuffer({glyph});
                 r.aat.substitute(input, domain.selector, false, true, nullptr, true, {}, cancellation);
                 auto ids = identifiers(input);
@@ -1205,12 +1190,6 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                 for (Tag language : languages)
                     forEachPlan(r, domain, [&](auto plan) {
                         checkCancellation(cancellation);
-                        Settings settings;
-                        settings.script = script;
-                        settings.language = language;
-                        settings.rtl = run.level & 1;
-                        if (plan.first)
-                            settings.features[plan.first] = plan.second;
                         Trace found;
                         const Trace *trace = &found;
                         auto &shared = appleResults[runIndex];
@@ -1222,9 +1201,11 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                             try {
                                 if (domain.apple) {
                                     Buffer items = run.glyphs;
-                                    r.substitute(items, domain, settings, &found, cancellation);
+                                    r.aat.substitute(items, domain.selector, run.level & 1, false, &found,
+                                                     false, {}, cancellation);
                                 } else {
-                                    auto steps = r.gsub.plan(settings, domain.branch);
+                                    auto steps = r.gsub.plan(planSettings(plan, script, language, run.level & 1),
+                                                             domain.branch);
                                     known->substitute(steps, found, cancellation);
                                     if (r.gsub.alternatePlan(steps, plan.first))
                                         alternatives.push_back(std::move(steps));
@@ -1299,10 +1280,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
       if (!a.base && a.sourceRange.length != b.sourceRange.length)
           return a.sourceRange.length < b.sourceRange.length ? NSOrderedAscending
                                                              : NSOrderedDescending;
-      if (a.sourceRange.location != b.sourceRange.location)
-          return a.sourceRange.location < b.sourceRange.location ? NSOrderedAscending
-                                                                 : NSOrderedDescending;
-      return NSOrderedSame;
+      return GACompareSourceStarts(a.sourceRange, b.sourceRange);
     }];
     NSArray *ordered = [matches copy];
     if (!incomplete)
@@ -1497,7 +1475,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
             }
             r.aat.substitute(items, {}, settings.rtl, query.vertical, &trace, false, overrides, &cancellation);
         } else
-            r.gsub.substitute(items, r.gdef, settings, branch, &trace, &cancellation);
+            r.gsub.substituteLookups(items, r.gdef, r.gsub.plan(settings, branch), &trace, &cancellation);
         auto final = sequenceAt(items, query.span, settings.rtl);
         if (!final || *final != query.target) continue;
         auto current = query.target;
@@ -1626,28 +1604,25 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                                                             : std::vector<bool>{false}) {
                                     cancellation.check();
                                     budget.step();
-                                    Settings settings;
-                                    settings.script = run.script;
-                                    settings.language = language;
-                                    settings.rtl = run.level & 1;
-                                    settings.vertical = orientation;
-                                    if (plan.first) settings.features[plan.first] = plan.second;
+                                    const bool rtl = run.level & 1;
                                     Trace found;
                                     found.inventory = true;
                                     try {
                                         if (known)
-                                            known->substitute(r.gsub.plan(settings, domain.branch), found,
-                                                              &cancellation, relevant);
+                                            known->substitute(
+                                                r.gsub.plan(planSettings(plan, run.script, language, rtl), domain.branch),
+                                                found, &cancellation, relevant);
                                         else {
                                             Buffer items = run.glyphs;
-                                            r.substitute(items, domain, settings, &found, &cancellation);
+                                            r.aat.substitute(items, domain.selector, rtl, orientation, &found,
+                                                             false, {}, &cancellation);
                                         }
                                     } catch (const InvalidTable &) {
                                         continue;
                                     }
                                     for (const auto &change : found.changes) {
                                         budget.poll();
-                                        if (!(change.source == query.span) || change.inherited) continue;
+                                        if (!relevant(change)) continue;
                                         std::vector<Glyph> input;
                                         for (const auto &cluster : change.inputs)
                                             input.insert(input.end(), cluster.glyphs.begin(), cluster.glyphs.end());
@@ -1655,7 +1630,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                                         auto components = change.markComponents;
                                         auto owners = change.markLigatures;
                                         auto structures = change.ligatureStructures;
-                                        if (settings.rtl)
+                                        if (rtl)
                                             reverseEach(input, output, components, owners, structures);
                                         if (input == state.glyphs)
                                             outputs.push_back({std::move(output), change.feature,
@@ -1720,25 +1695,21 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     Metrics metrics;
     metrics.horizontalAdvance = [font, scale](Glyph glyph) {
         CGSize advance = {};
-        CGGlyph g = glyph;
-        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &g, &advance, 1);
+        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyph, &advance, 1);
         return advance.width * scale;
     };
     metrics.verticalAdvance = [font, scale](Glyph glyph) {
         CGSize advance = {};
-        CGGlyph g = glyph;
-        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationVertical, &g, &advance, 1);
+        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationVertical, &glyph, &advance, 1);
         double value = std::max(std::abs(advance.width), std::abs(advance.height));
         return value ? value * scale : (CTFontGetAscent(font) + CTFontGetDescent(font)) * scale;
     };
-    if (_normalizedCoordinates)
+    metrics.variationCoordinatesValid = _normalizedCoordinates.has_value();
+    if (_normalizedCoordinates) {
         metrics.normalized = *_normalizedCoordinates;
-    else
-        metrics.variationCoordinatesValid = false;
-    if (_normalizedCoordinates && r.gdef.variations)
-        metrics.deviceDelta = [self](const View &device) {
-            return [self cachedDeviceDelta:device];
-        };
+        if (r.gdef.variations)
+            metrics.deviceDelta = [self](const View &device) { return [self cachedDeviceDelta:device]; };
+    }
     return metrics;
 }
 - (BOOL)position:(Buffer &)buffer settings:(const Settings &)settings
@@ -1954,20 +1925,15 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
             for (Tag script : scripts)
                 for (Tag language : domain.apple ? std::vector<Tag>{0} : r.gsub.languages(script))
                     forEachPlan(r, domain, [&](auto plan) {
-                        Settings settings;
-                        settings.rtl = rtl;
-                        settings.script = script;
-                        settings.language = language;
-                        if (plan.first)
-                            settings.features[plan.first] = plan.second;
                         Trace trace;
                         trace.inventory = true;
                         try {
                             if (known)
-                                known->substitute(r.gsub.plan(settings, domain.branch), trace, check);
+                                known->substitute(r.gsub.plan(planSettings(plan, script, language, rtl), domain.branch),
+                                                  trace, check);
                             else {
                                 Buffer items = initial;
-                                r.substitute(items, domain, settings, &trace, check);
+                                r.aat.substitute(items, domain.selector, rtl, false, &trace, false, {}, check);
                             }
                         } catch (const InvalidTable &) {
                             // A failed plan must not discard other verified
@@ -2006,7 +1972,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                                 owners[index] = mark.ligatureIdentity;
                                 if (mappedStructures[index].first) mappedStructures[index].second = mark.ligatureIdentity;
                             }
-                            if (std::none_of(mapped.begin(),mapped.end(),[](int c){ return c>=0; })) mapped.clear();
+                            if (!hasKnownComponent(mapped)) mapped.clear();
                             if (rtl) reverseEach(sequence, mapped, owners, mappedStructures);
                             merge(seen, matches, whole, sequence, @(change.feature.c_str()), NO, mapped,owners,mappedStructures);
                         }
@@ -2038,8 +2004,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     try {
         const auto &r = *self.program->resource;
         for (const auto &domain : r.domains) {
-            if (!domain.apple || (domain.selector && domain.selector->type != 4))
-                continue;
+            if (!domain.mayHoldVerticalForms()) continue;
             Buffer items = literalBuffer({glyph});
             r.aat.substitute(items, domain.selector, false, true, nullptr, true);
             if (items.size() == 1 && items.front().glyph != glyph)

@@ -232,8 +232,7 @@ void GADrawPage(NSRect page, NSAppearance *appearance, GAPreviewColors *colors) 
 
 - (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {
     [self cancelTouchWindowDrag];
-    if (recognizer.state != NSGestureRecognizerStateBegan &&
-        recognizer.state != NSGestureRecognizerStateChanged) return;
+    if (!GAGestureIsUpdating(recognizer)) return;
     self.sideInsetFraction = GAScaledSideInsetFraction(self.sideInsetFraction,
         [recognizer consumeScaleWithTrackpadSensitivity:0.8]);
 }

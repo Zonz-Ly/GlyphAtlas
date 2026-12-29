@@ -60,10 +60,6 @@ struct Attachment {
     bool cursive;
     Point placementAfter;
 };
-struct PositionResult {
-    bool matched = false;
-    size_t next = 0;
-};
 class Positioning {
     const std::vector<Lookup> &lookups_;
     const GDEF &gdef_;
@@ -124,7 +120,7 @@ class Positioning {
         }
         return {};
     }
-    PositionResult pair(const Subtable &sub, const Lookup &lookup, size_t at) {
+    Applied pair(const Subtable &sub, const Lookup &lookup, size_t at) {
         auto second = next(at, lookup);
         if (!second)
             return {};
@@ -163,7 +159,7 @@ class Positioning {
             throw InvalidTable("unknown pair positioning format");
         return {true, f2 ? *second + 1 : at + 1};
     }
-    PositionResult cursive(const Subtable &sub, const Lookup &lookup, size_t at) {
+    Applied cursive(const Subtable &sub, const Lookup &lookup, size_t at) {
         auto second = next(at, lookup);
         if (!second)
             return {};
@@ -208,7 +204,7 @@ class Positioning {
             attachCursive(*second, at, {exit->x - entry->x, exit->y - entry->y});
         return {true, at + 1};
     }
-    PositionResult mark(const Subtable &sub, const Lookup &lookup, size_t at) {
+    Applied mark(const Subtable &sub, const Lookup &lookup, size_t at) {
         const View &d = sub.data;
         if (d.u16(0) != 1)
             throw InvalidTable("unknown mark positioning format");
@@ -226,7 +222,8 @@ class Positioning {
         auto markAnchor = anchor(marks.offset16(4 + ci * 4), gdef_, metrics_);
         if (!markAnchor)
             return {};
-        std::optional<size_t> parent;
+        size_t parent = 0;
+        int targetIndex = -1;
         for (size_t p = at; p > 0;) {
             budget_.poll();
             p--;
@@ -240,20 +237,19 @@ class Positioning {
                     continue;
             } else if (glyphClass == 3)
                 continue;
-            if (targets.contains(buffer_[p].glyph))
-                parent = p;
+            parent = p;
+            targetIndex = targets.index(buffer_[p].glyph);
             break;
         }
-        if (!parent)
+        if (targetIndex < 0)
             return {};
         if (sub.type == 6) {
-            const auto &mark = buffer_[at], &base = buffer_[*parent];
+            const auto &mark = buffer_[at], &base = buffer_[parent];
             if (mark.component >= 0 && base.component >= 0 &&
                 (mark.component != base.component ||
                  (mark.ligatureIdentity && base.ligatureIdentity &&
                   mark.ligatureIdentity != base.ligatureIdentity))) return {};
         }
-        int targetIndex = targets.index(buffer_[*parent].glyph);
         View array = d.offset16(10);
         std::optional<Point> base;
         if (unsigned(targetIndex) >= array.u16(0))
@@ -273,10 +269,10 @@ class Positioning {
                           gdef_, metrics_);
         if (!base)
             return {};
-        attachments_[at] = {*parent, {base->x - markAnchor->x, base->y - markAnchor->y}, false, {}};
+        attachments_[at] = {parent, {base->x - markAnchor->x, base->y - markAnchor->y}, false, {}};
         return {true, at + 1};
     }
-    PositionResult subtable(const Subtable &sub, const Lookup &lookup, size_t at) {
+    Applied subtable(const Subtable &sub, const Lookup &lookup, size_t at) {
         const View &d = sub.data;
         if (sub.type == 1) {
             int ci = sub.coverage.index(buffer_[at].glyph);
@@ -321,7 +317,7 @@ class Positioning {
         }
         return {};
     }
-    PositionResult apply(unsigned index, size_t at) {
+    Applied apply(unsigned index, size_t at) {
         budget_.step();
         const std::pair<unsigned, size_t> key{index, at};
         if (index >= lookups_.size() || at >= buffer_.size() || active_.size() >= 64 ||
@@ -329,7 +325,7 @@ class Positioning {
             return {};
         active_.push_back(key);
         const auto &lookup = lookups_[index];
-        PositionResult result;
+        Applied result;
         if (accepts(gdef_, lookup, buffer_[at]))
             for (const auto &sub : lookup.subtables) {
                 budget_.poll();
@@ -549,22 +545,20 @@ void table(const View &table, bool extended, const View &gvar, Buffer &buffer, c
         budget.poll();
         View rest = table.at(at);
         unsigned header = extended ? 12 : apple ? 8 : 6;
-        size_t size = extended || apple ? rest.u32(0) : rest.u16(2);
+        size_t size = apple ? rest.u32(0) : rest.u16(2);
         if (size < header)
             throw InvalidTable("short kerning subtable");
         View sub = rest.slice(0, size), body = sub.at(header);
         at += size;
         uint32_t coverage = extended ? sub.u32(4) : sub.u16(4);
-        unsigned format = extended || apple ? coverage & 255 : coverage >> 8;
+        unsigned format = apple ? coverage & 255 : coverage >> 8;
         bool vertical = extended ? coverage & 0x80000000
                         : apple  ? coverage & 0x8000
                                  : !(coverage & 1),
              cross = extended ? coverage & 0x40000000
                      : apple  ? coverage & 0x4000
                               : coverage & 4;
-        if (vertical != settings.vertical)
-            continue;
-        if (!apple && (coverage & 2))
+        if (vertical != settings.vertical || (!apple && (coverage & 2)))
             continue;
         bool overrideValue = !apple && (coverage & 8);
         if (extended && (coverage & 0x20000000))

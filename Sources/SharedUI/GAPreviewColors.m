@@ -93,12 +93,9 @@ static NSColor *GAGlyphTint(NSColor *glyph, CGFloat light, CGFloat dark) {
     if (!_separator) _separator = GAGlyphTint([self colorForRole:GAPreviewColorGlyph], 26.0 / 219, 24.0 / 178);
     return _separator;
 }
-- (void)clearGlyphTints {
-    _title = _source = _separator = nil;
-}
 - (void)setColor:(NSColor *)color forRole:(GAPreviewColorRole)role {
     _overrides[@(role)] = role == GAPreviewColorBoundingBox ? color : [color colorWithAlphaComponent:1.0];
-    if (role == GAPreviewColorGlyph) [self clearGlyphTints];
+    if (role == GAPreviewColorGlyph) _title = _source = _separator = nil;
 }
 @end
 

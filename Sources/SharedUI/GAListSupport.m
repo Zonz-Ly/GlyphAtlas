@@ -16,7 +16,7 @@ void GAConfigureListTable(NSTableView *table, id<NSTableViewDataSource, NSTableV
 }
 
 BOOL GAIsListActivationKey(NSEvent *event) {
-    return (event.keyCode == 36 || event.keyCode == 76) &&
+    return (event.keyCode == GAReturnKeyCode || event.keyCode == GAEnterKeyCode) &&
         (GAModifiersAre(event.modifierFlags, 0) || GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift));
 }
 
@@ -25,10 +25,9 @@ BOOL GAIsListDeletionKey(NSEvent *event) {
 }
 
 BOOL GAIsListNavigationKey(NSEvent *event, BOOL horizontal) {
-    BOOL vertical = event.keyCode == 125 || event.keyCode == 126;
+    BOOL vertical = GAIsVerticalArrow(event);
     if (GAModifiersAre(event.modifierFlags, NSEventModifierFlagCommand)) return vertical;
-    return (vertical || (horizontal && (event.keyCode == 123 || event.keyCode == 124))) &&
-        GAModifiersAre(event.modifierFlags, 0);
+    return (vertical || (horizontal && GAIsHorizontalArrow(event))) && GAModifiersAre(event.modifierFlags, 0);
 }
 
 NSInteger GAListNavigationTarget(NSUInteger count, NSInteger selected, BOOL forward, BOOL edge) {

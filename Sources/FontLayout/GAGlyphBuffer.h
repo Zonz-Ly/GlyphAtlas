@@ -2,7 +2,6 @@
 #include "GABinary.h"
 #include <functional>
 #include <map>
-#include <set>
 #include <utility>
 
 namespace ga::layout {
@@ -47,6 +46,14 @@ struct Item {
 using Buffer = std::vector<Item>;
 inline bool sameGlyphAndSource(const Item &a, const Item &b) {
     return a.glyph == b.glyph && a.source == b.source;
+}
+// An item without source of its own belongs to any stretch.
+inline bool touches(const Item &item, Span scope) {
+    return item.source.empty() || item.source.intersects(scope);
+}
+// Components aligned with a glyph sequence are dropped when none is known.
+inline bool hasKnownComponent(const std::vector<int> &components) {
+    return std::any_of(components.begin(), components.end(), [](int component) { return component >= 0; });
 }
 using LigatureStructures = std::vector<std::pair<unsigned, uint64_t>>;
 LigatureStructures::value_type multipleSubstitutionStructure(

@@ -1,8 +1,9 @@
 #pragma once
 #include "GAGlyphBuffer.h"
 #include <memory>
-#include <optional>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <unordered_map>
 
 namespace ga::layout {
@@ -81,6 +82,11 @@ struct RelatedSubstitution {
     Tag feature = 0;
     unsigned value = 1;
 };
+// Where a pass goes on after trying a lookup at a glyph.
+struct Applied {
+    bool matched = false;
+    size_t next = 0;
+};
 struct LookupStep {
     unsigned lookup = 0, value = 1;
     Tag feature = 0;
@@ -137,8 +143,6 @@ class OpenType {
                                                          const Cancellation *cancellation) const;
     void collectFeatureOutputs(Tag feature, size_t branch, const GDEF &gdef,
                                std::vector<bool> &outputs, const Cancellation *cancellation) const;
-    void substitute(Buffer &buffer, const GDEF &gdef, const Settings &settings, size_t branch,
-                    Trace *trace, const Cancellation *cancellation) const;
     void substituteLookups(Buffer &buffer, const GDEF &gdef, const std::vector<LookupStep> &steps,
                            Trace *trace = nullptr, const Cancellation *cancellation = nullptr) const;
     bool mayPositionSingleGlyph(Glyph glyph) const {

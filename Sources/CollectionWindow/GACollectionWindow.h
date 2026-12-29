@@ -36,16 +36,16 @@ NS_ASSUME_NONNULL_BEGIN
 // Private interface between the AppKit views and their window controller.
 @interface GACollectionWindowController () <NSUserInterfaceValidations>
 @property (nonatomic, copy) NSArray<GACollectionSample *> *displaySamples;
-@property (nonatomic, strong, nullable) GACollectionSample *pinnedSample;
-@property (nonatomic, strong, nullable) GACollectionSample *comparisonSample;
-@property (nonatomic, strong) GACollectionPreviewList *list;
-@property (nonatomic, strong) NSCollectionViewFlowLayout *flow;
-@property (nonatomic, strong) NSMenu *collectionsMenu;
+@property (nonatomic, nullable) GACollectionSample *pinnedSample;
+@property (nonatomic, nullable) GACollectionSample *comparisonSample;
+@property (nonatomic) GACollectionPreviewList *list;
+@property (nonatomic) NSCollectionViewFlowLayout *flow;
+@property (nonatomic) NSMenu *collectionsMenu;
 @property (nonatomic, readonly, nullable) NSToolbarItem *addToolbarItem;
 @property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) NSUInteger loadDeferrals;
 @property (nonatomic, copy, nullable) NSIndexSet *dragSources;
-@property (nonatomic, strong, nullable) GACollectionSample *draggedSample;
+@property (nonatomic, nullable) GACollectionSample *draggedSample;
 @property (nonatomic) BOOL dragLeftPin;
 @property (nonatomic) NSDragOperation preparedDrop;
 @property (nonatomic) NSRect insertionLine;

@@ -59,7 +59,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Selected range in the field editor, or NSNotFound when the field is not
 /// being edited.
 @property (nonatomic, readonly) NSRange inputSelectionRange;
-@property (nonatomic, strong, readonly) GAGlyphInputEditor *inputEditor;
+@property (nonatomic, readonly) GAGlyphInputEditor *inputEditor;
 
 /// Whether the sidebar input's field editor is its window's first responder.
 @property (nonatomic, readonly, getter=isInputFocused) BOOL inputFocused;
@@ -194,8 +194,8 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 #pragma mark - Input and gallery presentation
 
 /// A second presentation of the same rows and selection, hosted in the detail pane.
-@property (nonatomic, strong, readonly) NSScrollView *glyphGalleryView;
-@property (nonatomic, strong, readonly, nullable) GAGlyphGalleryView *galleryCollectionView;
+@property (nonatomic, readonly) NSScrollView *glyphGalleryView;
+@property (nonatomic, readonly, nullable) GAGlyphGalleryView *galleryCollectionView;
 
 - (void)setGlyphListDimmed:(BOOL)dimmed;
 

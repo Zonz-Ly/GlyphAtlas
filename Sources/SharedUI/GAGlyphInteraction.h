@@ -4,6 +4,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 
+/// Whether a continuous gesture carries a movement to apply.
+NS_INLINE BOOL GAGestureIsUpdating(NSGestureRecognizer *gesture) {
+    return gesture.state == NSGestureRecognizerStateBegan || gesture.state == NSGestureRecognizerStateChanged;
+}
+
 /// Native pinch recognition with source-specific scale consumption.
 @interface GAMagnificationGestureRecognizer : NSMagnificationGestureRecognizer
 /// Direct touch follows the native distance ratio; trackpad sensitivity is unchanged.
@@ -31,7 +36,7 @@ FOUNDATION_EXPORT NSNotificationName const GAGlyphPreviewWillScrollNotification;
 - (instancetype)initWithView:(NSView *)view;
 - (void)setPressEnabled:(BOOL)enabled;
 /// Host recognizers above the canvas, retaining AppKit's mouse-compatible taps.
-@property(nonatomic, strong, nullable) NSMagnificationGestureRecognizer *magnificationGesture;
+@property(nonatomic, nullable) NSMagnificationGestureRecognizer *magnificationGesture;
 - (void)viewDidMoveToSuperview;
 /// Shared hit test for double-click activation and glyph inspection.
 @property(nonatomic, copy, nullable) BOOL (^hasGlyphAtPoint)(NSPoint point);

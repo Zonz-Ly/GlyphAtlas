@@ -82,22 +82,28 @@ static NSString *GAFeatureSourceTag(NSString *source) {
 }
 
 - (void)addFeatureSources:(NSArray<NSString *> *)sources {
-    if (!_featureSources.count && sources.count == 1 && sources.firstObject.length) {
-        _featureSources = [sources copy];
+    if (sources.count < 2) {
+        NSString *source = sources.firstObject;
+        if (!source.length) return;
+        if (!_featureSources.count) {
+            _featureSources = [sources copy];
+            return;
+        }
+        // Glyph information adds just one feature at a time.
+        NSString *tag = GAFeatureSourceTag(source);
+        for (NSString *existing in _featureSources)
+            if ([GAFeatureSourceTag(existing) isEqualToString:tag]) return;
+        _featureSources = [_featureSources arrayByAddingObject:source];
         return;
     }
-    NSMutableArray<NSString *> *merged = nil;
+    NSMutableSet<NSString *> *tags = [NSMutableSet setWithCapacity:_featureSources.count + sources.count];
+    for (NSString *source in _featureSources) [tags addObject:GAFeatureSourceTag(source)];
+    NSMutableArray<NSString *> *merged;
     for (NSString *source in sources) {
-        if (source.length == 0) continue;
+        if (!source.length) continue;
         NSString *tag = GAFeatureSourceTag(source);
-        BOOL duplicate = NO;
-        for (NSString *existing in merged ?: _featureSources) {
-            if ([GAFeatureSourceTag(existing) isEqualToString:tag]) {
-                duplicate = YES;
-                break;
-            }
-        }
-        if (duplicate) continue;
+        if ([tags containsObject:tag]) continue;
+        [tags addObject:tag];
         if (!merged) merged = [_featureSources mutableCopy];
         [merged addObject:source];
     }

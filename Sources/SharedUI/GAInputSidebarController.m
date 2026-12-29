@@ -41,18 +41,17 @@ void GAConfigureInputItem(NSToolbarItem *item, NSTextField *field) {
 @interface GAInputSidebarController ()
 @property (nonatomic, weak) NSSplitViewItem *splitItem;
 @property (nonatomic) CGFloat lastExpandedWidth;
-@property (nonatomic, strong) GASearchField *sidebarInputField;
-@property (nonatomic, strong) NSLayoutConstraint *sidebarListTopConstraint;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedSidebarListTopConstraint;
+@property (nonatomic) GASearchField *sidebarInputField;
+@property (nonatomic) NSLayoutConstraint *sidebarListTopConstraint;
+@property (nonatomic, nullable) NSLayoutConstraint *pinnedSidebarListTopConstraint;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *sidebarInputConstraints;
 @property (nonatomic, copy, nullable) NSArray<NSLayoutConstraint *> *pinnedSidebarInputConstraints;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *pinnedAccessoryHeightConstraint;
+@property (nonatomic, nullable) NSLayoutConstraint *pinnedAccessoryHeightConstraint;
 @property (nonatomic) BOOL sidebarAdjustsContentInsets;
-@property (nonatomic, strong) NSTableView *tableView;
-@property (nonatomic, strong) NSScrollView *scrollView;
-@property (nonatomic, strong) NSViewController *inputAccessory;
-@property (nonatomic, strong, nullable) NSLayoutConstraint *searchTopConstraint;
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0));
+@property (nonatomic) NSTableView *tableView;
+@property (nonatomic) NSScrollView *scrollView;
+@property (nonatomic) NSViewController *inputAccessory;
+@property (nonatomic, nullable) NSLayoutConstraint *searchTopConstraint;
 @end
 
 NSSplitViewController *GAInputSidebarSplit(GAInputSidebarController *sidebar, NSViewController *detail,
@@ -216,7 +215,7 @@ static const CGFloat GASidebarInputSpacing = 9;
     GAUpdateSidebarInsets(split, hidden);
 }
 
-- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item {
+- (void)enableScrollEdgeEffectForSplitViewItem:(NSSplitViewItem *)item API_AVAILABLE(macos(26.0)) {
     [self view];
     self.searchTopConstraint.active = NO;
     self.searchTopConstraint = nil;

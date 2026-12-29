@@ -74,7 +74,7 @@ static CGFloat GABadgeWidth(NSString *text, NSDictionary *attributes) {
 
 @interface GAUnicodeBadgeView : NSView
 @property (nonatomic) NSUInteger index;
-@property (nonatomic, strong, readonly) GAUnicodeBadgeLabel *label;
+@property (nonatomic, readonly) GAUnicodeBadgeLabel *label;
 @property (nonatomic) NSBackgroundStyle backgroundStyle;
 - (instancetype)initWithText:(NSString *)text scalar:(uint32_t)scalar;
 @end

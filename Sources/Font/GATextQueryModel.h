@@ -49,7 +49,7 @@ typedef NS_ENUM(NSUInteger, GAMultiGlyphOrigin) {
 
 /// A complete sidebar and native preview of one query.
 @interface GAScanDisplaySnapshot : NSObject
-@property(nonatomic, strong, readonly) NSArray<GACharacterGroup *> *display;
+@property(nonatomic, readonly) NSArray<GACharacterGroup *> *display;
 @property(nonatomic, copy, readonly) NSString *text;
 @property(nonatomic, copy, readonly) NSArray<GAGlyphSelectionRun *> *selections;
 @property(nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *multiSources;
