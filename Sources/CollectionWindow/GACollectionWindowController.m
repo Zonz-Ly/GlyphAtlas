@@ -252,7 +252,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     _flow = flow;
     _flow.minimumLineSpacing = 0;
     _flow.minimumInteritemSpacing = 0;
-    _list = [[GACollectionPreviewList alloc] initWithFrame:_scroll.contentView.bounds];
+    _list = [GACollectionPreviewList listWithFrame:_scroll.contentView.bounds];
     // oppositeIndex: already orders vertical columns from the right in every language.
     _list.userInterfaceLayoutDirection = NSUserInterfaceLayoutDirectionLeftToRight;
     _list.owner = self;
@@ -1073,12 +1073,11 @@ static NSArray *GARowsForDisplay(NSArray *samples, GACollectionSample *pin) {
 }
 
 - (void)selectSample:(GACollectionSample *)selection restoringPosition:(CGFloat)position {
-    NSUInteger index = selection ? [self.displaySamples indexOfObjectIdenticalTo:selection] : NSNotFound;
-    if (index != NSNotFound)
-        self.list.selectionIndexes = [NSIndexSet indexSetWithIndex:[self oppositeIndex:index]];
+    NSIndexPath *path = [self.list pathForSample:selection];
+    if (path) self.list.selectionIndexPaths = [NSSet setWithObject:path];
     if (isfinite(position)) {
         [self restoreReadingPosition:position atFraction:0.5];
-    } else if (index != NSNotFound && selection != self.pinnedSample) {
+    } else if (path && selection != self.pinnedSample) {
         [self revealSelection];
     }
 }
@@ -2188,6 +2187,31 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 }
 
 #pragma mark - Reordering
+
+// The collection needs native selection for touch drags, including Shift.
+// With a mouse, only our click and hold change the target, never a window drag.
+- (NSSet<NSIndexPath *> *)collectionView:(NSCollectionView *)view shouldSelectItemsAtIndexPaths:(NSSet<NSIndexPath *> *)paths {
+    return self.list.hasTouchPress ? paths : NSSet.set;
+}
+
+- (NSSet<NSIndexPath *> *)collectionView:(NSCollectionView *)view shouldDeselectItemsAtIndexPaths:(NSSet<NSIndexPath *> *)paths {
+    return self.list.hasTouchPress ? paths : NSSet.set;
+}
+
+// Let AppKit own the touch from the initial lift through menu tracking and drop.
+- (id<NSPasteboardWriting>)collectionView:(NSCollectionView *)view pasteboardWriterForItemAtIndexPath:(NSIndexPath *)path {
+    return self.list.hasTouchPress ? [self.list dragWriterAtPath:path] : nil;
+}
+
+- (void)collectionView:(NSCollectionView *)view draggingSession:(NSDraggingSession *)session
+      willBeginAtPoint:(NSPoint)point forItemsAtIndexPaths:(NSSet<NSIndexPath *> *)paths {
+    if (!self.list.hasTouchPress || self.dragSources || paths.count != 1) return;
+    NSIndexPath *path = paths.anyObject;
+    // AppKit hides the entire row. Our first drag update keeps the pinned
+    // backdrop in place and also leaves the source visible when copying.
+    [view itemAtIndexPath:path].view.hidden = NO;
+    [self beginRowDrag:path];
+}
 
 - (void)beginRowDrag:(NSIndexPath *)path {
     self.loadDeferrals++;

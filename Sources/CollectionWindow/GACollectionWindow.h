@@ -5,11 +5,15 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface GACollectionPreviewList : GAInputPreviewList <NSGestureRecognizerDelegate>
++ (instancetype)listWithFrame:(NSRect)frame;
 @property (nonatomic, weak, nullable) GACollectionSample *repeatDeleteTarget;
 @property (nonatomic, weak, nullable) GACollectionWindowController *owner;
 - (nullable GACollectionSample *)sampleAtPath:(nullable NSIndexPath *)path;
+- (nullable NSIndexPath *)pathForSample:(nullable GACollectionSample *)sample;
 - (BOOL)containsPreviewPoint:(NSPoint)windowPoint;
 - (void)installListGestures;
+- (BOOL)hasTouchPress;
+- (nullable NSPasteboardItem *)dragWriterAtPath:(NSIndexPath *)path;
 @end
 
 @interface GACollectionFlow : NSCollectionViewFlowLayout

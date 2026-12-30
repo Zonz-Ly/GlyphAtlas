@@ -162,6 +162,11 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
+// Only the glyph canvases need priority over press-to-mouse emulation.
+@interface GAGlyphPressRecognizer : GAWindowDragPressRecognizer
+@property(nonatomic, weak) NSView *glyphView;
+@end
+
 @implementation GAGlyphPressRecognizer
 - (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
     return [other isKindOfClass:NSPressGestureRecognizer.class] &&

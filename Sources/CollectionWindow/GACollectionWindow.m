@@ -61,6 +61,18 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 #pragma mark - Collection window
 
+@interface GACollectionPreviewList ()
+@property (nonatomic) NSEvent *mouseDownEvent;
+@property (nonatomic, weak) GACollectionSample *pressedSample;
+@property (nonatomic, weak) GACollectionSample *selectionBeforeTouch;
+@property (nonatomic) NSPoint pressPoint;
+@property (nonatomic) NSClickGestureRecognizer *doubleTap;
+@property (nonatomic) unsigned short repeatDeleteKey;
+- (void)prepareMouseDown:(NSEvent *)event;
+- (BOOL)openSampleAtPoint:(NSPoint)point;
+- (NSMenu *)menuAtWindowPoint:(NSPoint)point matchingPress:(BOOL)matchingPress;
+@end
+
 @interface GACollectionWindow ()
 @property (nonatomic) BOOL receivingCopy;
 @end
@@ -178,25 +190,15 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         if ([list containsPreviewPoint:point] ||
             (self.titlebarAppearsTransparent &&
              GAHitTestAtWindowPoint(self.contentView.superview, point) == list.enclosingScrollView)) {
-            [NSMenu popUpContextMenu:[list menuForEvent:event] withEvent:event forView:list];
+            NSMenu *menu = [list menuAtWindowPoint:point matchingPress:NO];
+            [NSMenu popUpContextMenu:menu withEvent:event forView:list];
             return;
         }
     } else if (event.type == NSEventTypeLeftMouseDown && event.clickCount == 2) {
         // Resolve the clicked row before collection selection or drag tracking consumes the event.
         GACollectionPreviewList *list = owner.list;
         NSPoint point = [list convertPoint:event.locationInWindow fromView:nil];
-        NSUInteger sourceIndex;
-        NSIndexPath *path = [owner previewAtPoint:point sourceIndex:&sourceIndex];
-        if (path) {
-            GAGlyphLayoutRun *hit;
-            if (sourceIndex != NSNotFound) {
-                GACollectionPreviewItem *item = (id)[list itemAtIndexPath:path];
-                hit = [item glyphAtSourceIndex:sourceIndex text:owner.inputText];
-            }
-            [owner focusList];
-            [owner openSampleAtPath:path hit:hit];
-            return;
-        }
+        if ([list openSampleAtPoint:point]) return;
     }
     [super sendEvent:event];
 }
@@ -269,22 +271,36 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 #pragma mark - Preview list
 
-@interface GACollectionPreviewList ()
-@property (nonatomic) NSEvent *mouseDownEvent;
-@property (nonatomic, weak) GACollectionSample *mouseSample;
-@property (nonatomic, weak) GACollectionSample *touchSample;
-@property (nonatomic) unsigned short repeatDeleteKey;
-@property (nonatomic) BOOL touchingBlank;
-@property (nonatomic) NSPoint touchStart;
-@property (nonatomic) NSMenu *pressMenu;
-@property (nonatomic) BOOL slidingInMenu;
+// Overriding mouseDown: makes AppKit route direct touches through mouse
+// emulation, disabling the collection's native drag and context menu.
+@interface GALegacyCollectionPreviewList : GACollectionPreviewList
+@end
+
+@implementation GALegacyCollectionPreviewList
+- (void)mouseDown:(NSEvent *)event { [self prepareMouseDown:event]; }
 @end
 
 @implementation GACollectionPreviewList
++ (instancetype)listWithFrame:(NSRect)frame {
+    if (@available(macOS 27.0, *)) return [[self alloc] initWithFrame:frame];
+    return [[GALegacyCollectionPreviewList alloc] initWithFrame:frame];
+}
+
 - (BOOL)acceptsFirstResponder { return self.owner.sidebarHidden; }
 
 - (GACollectionSample *)sampleAtPath:(NSIndexPath *)path {
-    return path ? self.owner.displaySamples[[self.owner oppositeIndex:path.item]] : nil;
+    if (!path || (NSUInteger)path.item >= self.owner.displaySamples.count) return nil;
+    return self.owner.displaySamples[[self.owner oppositeIndex:path.item]];
+}
+
+- (NSIndexPath *)pathForSample:(GACollectionSample *)sample {
+    NSUInteger index = sample ? [self.owner.displaySamples indexOfObjectIdenticalTo:sample] : NSNotFound;
+    if (index == NSNotFound) return nil;
+    return [NSIndexPath indexPathForItem:[self.owner oppositeIndex:index] inSection:0];
+}
+
+- (NSIndexPath *)pathAtWindowPoint:(NSPoint)point {
+    return [self.owner previewAtPoint:[self convertPoint:point fromView:nil] sourceIndex:NULL];
 }
 
 - (BOOL)containsPreviewPoint:(NSPoint)windowPoint {
@@ -297,34 +313,88 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 - (void)installListGestures {
     NSClickGestureRecognizer *click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
     GAWindowDragPressRecognizer *press = [[GAWindowDragPressRecognizer alloc] initWithTarget:self action:@selector(holdMouse:)];
+    press.allowedTouchTypes = 0;
+    if (@available(macOS 27.0, *)) {
+        click.cancellableByScrollGesture = YES;
+        self.doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
+        self.doubleTap.numberOfClicksRequired = 2;
+        self.doubleTap.buttonMask = 0;
+        self.doubleTap.cancellableByScrollGesture = YES;
+        self.doubleTap.delegate = self;
+        [self addGestureRecognizer:self.doubleTap];
+    }
     for (NSGestureRecognizer *gesture in @[click, press]) {
-        gesture.allowedTouchTypes = 0;
         gesture.delaysPrimaryMouseButtonEvents = NO;
         gesture.delegate = self;
         [self addGestureRecognizer:gesture];
-    }
-    if (@available(macOS 27.0, *)) {
-        GAGlyphPressRecognizer *touch = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(holdRow:)];
-        touch.glyphView = self;
-        touch.buttonMask = 0;
-        touch.cancellableByScrollGesture = YES;
-        touch.delegate = self;
-        // Keep the touch hold with the preview pan, leaving tap emulation on the document.
-        [self.enclosingScrollView addGestureRecognizer:touch];
     }
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
     if (event.type != NSEventTypeLeftMouseDown) return YES;
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if ([gesture isKindOfClass:NSClickGestureRecognizer.class]) return NSPointInRect(point, self.owner.visibleContent);
-    return [self.owner previewAtPoint:point sourceIndex:NULL] != nil;
+    if ([gesture isKindOfClass:NSClickGestureRecognizer.class]) {
+        if (@available(macOS 27.0, *)) [self prepareMouseDown:event];
+        return NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.owner.visibleContent);
+    }
+    return [self pathAtWindowPoint:event.locationInWindow] != nil;
+}
+
+- (void)prepareMouseDown:(NSEvent *)event {
+    self.mouseDownEvent = event;
+    self.pressPoint = event.locationInWindow;
+    self.pressedSample = nil;
+    if (!GAEndInputEditingOutsideWindow(self.window)) return;
+    [self.owner focusList];
+    self.pressedSample = [self sampleAtPath:[self pathAtWindowPoint:self.pressPoint]];
+    if (!self.pressedSample) [self.window performWindowDragWithEvent:event];
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
+    NSPoint point = [touch locationInView:nil];
+    if (touch.type != NSTouchTypeDirect || ![self containsPreviewPoint:point]) return NO;
+    if (gesture != self.doubleTap && touch.phase == NSTouchPhaseBegan) {
+        self.mouseDownEvent = nil;
+        self.pressPoint = point;
+        self.pressedSample = [self sampleAtPath:[self pathAtWindowPoint:point]];
+        self.selectionBeforeTouch = [self sampleAtPath:self.selectionIndexPaths.anyObject];
+    }
+    return YES;
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)other {
+    // Recognize the first tap immediately and open only on the second.
+    return other.delegate == self && [gesture isKindOfClass:NSClickGestureRecognizer.class] &&
+        [other isKindOfClass:NSClickGestureRecognizer.class];
 }
 
 - (void)clickRow:(NSClickGestureRecognizer *)click {
-    NSPoint point = [self convertPoint:self.mouseDownEvent.locationInWindow fromView:nil];
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    [self.owner selectPathForBrowsing:path];
+    NSPoint point = [self convertPoint:self.pressPoint fromView:nil];
+    if (click == self.doubleTap) {
+        [self openSampleAtPoint:point];
+        return;
+    }
+    if (self.doubleTap.state == NSGestureRecognizerStateRecognized) return;
+    if (!self.mouseDownEvent) {
+        if (!GAEndInputEditingOutsideWindow(self.window)) return;
+        [self.owner endComparison];
+        [self.owner focusList];
+    }
+    [self.owner selectPathForBrowsing:[self.owner previewAtPoint:point sourceIndex:NULL]];
+}
+
+- (BOOL)openSampleAtPoint:(NSPoint)point {
+    NSUInteger sourceIndex;
+    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:&sourceIndex];
+    if (!path) return NO;
+    GAGlyphLayoutRun *hit;
+    if (sourceIndex != NSNotFound) {
+        GACollectionPreviewItem *item = (id)[self itemAtIndexPath:path];
+        hit = [item glyphAtSourceIndex:sourceIndex text:self.owner.inputText];
+    }
+    [self.owner focusList];
+    [self.owner openSampleAtPath:path hit:hit];
+    return YES;
 }
 
 - (void)holdMouse:(GAWindowDragPressRecognizer *)press {
@@ -333,7 +403,22 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSPoint point = down.locationInWindow;
     // Starting a native drag can reset the recognizer.
     BOOL feedback = press.isOrdinaryMousePress;
-    if (![self dragSample:self.mouseSample atWindowPoint:point press:press]) return;
+    NSIndexPath *path = [self pathAtWindowPoint:point];
+    NSCollectionViewItem *row = path ? [self itemAtIndexPath:path] : nil;
+    if (!row) return;
+    NSPasteboardItem *writer = [self dragWriterAtPath:path];
+    if (!writer) return;
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
+    item.draggingFrame = [row.view convertRect:row.view.bounds toView:self];
+    NSArray *components = row.draggingImageComponents;
+    item.imageComponentsProvider = ^{ return components; };
+    NSDraggingSession *session;
+    if (@available(macOS 27.0, *))
+        session = [self beginDraggingSessionWithItems:@[item] gesture:press source:self];
+    else
+        session = [self beginDraggingSessionWithItems:@[item] event:down source:self];
+    if (!session) return;
+    [self.owner beginRowDrag:path];
     if (feedback) GAPerformHoldFeedback();
 
     // AppKit can wait for mouse motion before requesting the drag image.
@@ -349,119 +434,27 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (drag) [window postEvent:drag atStart:NO];
 }
 
-- (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
-    self.touchStart = [touch locationInView:nil];
-    if (![self containsPreviewPoint:self.touchStart]) return NO;
-    NSIndexPath *path = [self.owner previewAtPoint:[touch locationInView:self] sourceIndex:NULL];
-    self.touchSample = [self sampleAtPath:path];
-    self.touchingBlank = path == nil;
-    return YES;
+- (BOOL)hasTouchPress {
+    return !self.mouseDownEvent && self.pressedSample;
 }
 
-- (void)holdRow:(NSPressGestureRecognizer *)press API_AVAILABLE(macos(27.0)) {
-    if (press.state == NSGestureRecognizerStateBegan) {
-        NSPoint point = [self convertPoint:self.touchStart fromView:nil];
-        NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-        if (self.touchingBlank != (path == nil) || self.touchSample != [self sampleAtPath:path]) return;
-        [self.owner endComparison];
-        self.slidingInMenu = NO;
-        NSMenu *menu = [self menuAtPoint:point];
-        self.pressMenu = menu;
-        // Finish delivering Began before entering the menu's tracking loop.
-        [NSRunLoop.mainRunLoop performInModes:@[NSDefaultRunLoopMode, NSEventTrackingRunLoopMode] block:^{
-            if (self.pressMenu != menu) return;
-            [menu popUpMenuPositioningItem:nil atLocation:point inView:self];
-            if (self.pressMenu == menu) self.pressMenu = nil;
-        }];
-        return;
-    }
-    NSMenu *menu = self.pressMenu;
-    if (!menu) return;
-    if (press.state == NSGestureRecognizerStateCancelled) {
-        [self dismissPressMenu];
-        return;
-    }
-    NSPoint point = [press locationInView:nil];
-    NSPoint screen = [self.window convertPointToScreen:point];
-    if (press.state == NSGestureRecognizerStateEnded) {
-        if (!self.slidingInMenu) return; // A stationary lift leaves the menu open.
-        NSMenuItem *item = menu.highlightedItem;
-        BOOL activate = item.enabled && NSPointInRect(screen, item.accessibilityFrame);
-        [self dismissPressMenu];
-        if (activate) [menu performActionForItemAtIndex:[menu indexOfItem:item]];
-        return;
-    }
-    if (press.state != NSGestureRecognizerStateChanged) return;
-    CGFloat allowance = press.allowableMovement;
-    if (!self.slidingInMenu &&
-        MAX(fabs(point.x - self.touchStart.x), fabs(point.y - self.touchStart.y)) < allowance) return;
-    // AppKit positions the menu at screen edges. Once inside, allow a small overshoot.
-    NSRect bounds = menu.accessibilityFrame;
-    if (self.slidingInMenu) bounds = NSInsetRect(bounds, -allowance, -allowance);
-    if (!NSPointInRect(screen, bounds) && (!self.slidingInMenu || !self.touchingBlank)) {
-        [self dismissPressMenu];
-        if (self.touchSample) [self dragSample:self.touchSample atWindowPoint:self.touchStart press:press];
-        return;
-    }
-    self.slidingInMenu = YES;
-    // The original touch still belongs to the press recognizer.
-    NSMenuItem *hit;
-    for (NSMenuItem *item in menu.itemArray) {
-        if (item.enabled && !item.isSeparatorItem && NSPointInRect(screen, item.accessibilityFrame)) {
-            hit = item;
-            break;
-        }
-    }
-    if (hit != menu.highlightedItem) {
-        menu.highlightedItem.accessibilitySelected = NO;
-        hit.accessibilitySelected = YES;
-    }
-}
-
-- (void)dismissPressMenu {
-    NSMenu *menu = self.pressMenu;
-    self.pressMenu = nil;
-    [menu cancelTrackingWithoutAnimation];
-}
-
-- (BOOL)dragSample:(GACollectionSample *)sample atWindowPoint:(NSPoint)point press:(NSPressGestureRecognizer *)press {
-    // A completed import can move or replace the row during the hold.
-    NSIndexPath *path = [self.owner previewAtPoint:[self convertPoint:point fromView:nil] sourceIndex:NULL];
-    if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return NO;
-    NSCollectionViewItem *row = [self itemAtIndexPath:path];
-    if (!row || !GAEndInputEditingOutsideWindow(self.window)) return NO;
+- (NSPasteboardItem *)dragWriterAtPath:(NSIndexPath *)path {
+    // Shift can include the old selection. Only offer the pressed occurrence
+    // if it is still under the finger after any intervening imports.
+    GACollectionSample *sample = self.pressedSample;
+    if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return nil;
+    if (!self.mouseDownEvent && ![path isEqual:[self pathAtWindowPoint:self.pressPoint]]) return nil;
+    if (!GAEndInputEditingOutsideWindow(self.window)) return nil;
     [self.owner focusList];
-    // Space can start a comparison during the hold. Snapshot the row being dragged.
     [self.owner endComparison];
-    if (sample == self.owner.pinnedSample) [self.owner noteBrowsing];
-    else [self.owner selectPathForBrowsing:path];
+    // A touch lift selects the pin in AppKit. Keep the previous browsing
+    // target for cancellation and the Unpin command, just like a mouse hold.
+    if (sample != self.owner.pinnedSample) [self.owner selectPathForBrowsing:path];
+    else if (self.mouseDownEvent) [self.owner noteBrowsing];
+    else [self.owner selectPathForBrowsing:[self pathForSample:self.selectionBeforeTouch]];
     // A row drag offers the file, but no plain text for an input field to insert.
     NSPasteboardItem *writer = GAFontFileItem(sample.choice, NO);
-    if (![writer setString:@(path.item).stringValue forType:GACollectionDragType]) return NO;
-    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
-    item.draggingFrame = [row.view convertRect:row.view.bounds toView:self];
-    NSArray *components = row.draggingImageComponents;
-    item.imageComponentsProvider = ^{ return components; };
-    NSDraggingSession *session;
-    if (@available(macOS 27.0, *))
-        session = [self beginDraggingSessionWithItems:@[item] gesture:press source:self];
-    else
-        session = [self beginDraggingSessionWithItems:@[item] event:self.mouseDownEvent source:self];
-    if (!session) return NO;
-    [self.owner beginRowDrag:path];
-    return YES;
-}
-
-- (void)mouseDown:(NSEvent *)event {
-    self.mouseDownEvent = event;
-    if (!GAEndInputEditingOutsideWindow(self.window)) return;
-    [self.owner focusList];
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
-    self.mouseSample = [self sampleAtPath:path];
-    if (self.mouseSample) return;
-    // Blank space has no long press to hand off to window dragging.
-    [self.window performWindowDragWithEvent:event];
+    return [writer setString:@(path.item).stringValue forType:GACollectionDragType] ? writer : nil;
 }
 
 // Keep AppKit's collection drag tracking for local operations. A row from
@@ -570,7 +563,11 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
-    return [self menuAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    // The window handles context clicks directly. For the collection's native
+    // touch menu, an in-flight load may have replaced the pressed row.
+    BOOL touch = !self.mouseDownEvent && NSEqualPoints(self.pressPoint, event.locationInWindow);
+    [self.owner endComparison];
+    return [self menuAtWindowPoint:event.locationInWindow matchingPress:touch];
 }
 
 static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id target, GACollectionSample *sample) {
@@ -580,9 +577,10 @@ static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id ta
     return item;
 }
 
-- (NSMenu *)menuAtPoint:(NSPoint)point {
-    NSIndexPath *path = [self.owner previewAtPoint:point sourceIndex:NULL];
+- (NSMenu *)menuAtWindowPoint:(NSPoint)point matchingPress:(BOOL)matchingPress {
+    NSIndexPath *path = [self pathAtWindowPoint:point];
     GACollectionSample *sample = [self sampleAtPath:path];
+    if (matchingPress && sample != self.pressedSample) return nil;
     GAContextViewMenu *menu = [GAContextViewMenu new];
     menu.contextView = self;
     GACollectionPin state = sample ? [self.owner pinForSample:sample] : GACollectionPinNone;
