@@ -13,6 +13,11 @@
 
 @implementation GADetailContainerView
 
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    // The single-glyph pinch and gallery pan live on this container.
+    return YES;
+}
+
 - (void)setFrameSize:(NSSize)newSize {
     if (self.resizeHandler == nil || NSEqualSizes(self.frame.size, newSize)) {
         [super setFrameSize:newSize];

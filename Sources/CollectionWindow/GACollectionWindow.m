@@ -309,8 +309,8 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         touch.buttonMask = 0;
         touch.cancellableByScrollGesture = YES;
         touch.delegate = self;
-        // As in the main preview, leave AppKit's tap emulation on the document.
-        [self.superview addGestureRecognizer:touch];
+        // Keep the touch hold with the preview pan, leaving tap emulation on the document.
+        [self.enclosingScrollView addGestureRecognizer:touch];
     }
 }
 
@@ -381,26 +381,29 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         [self dismissPressMenu];
         return;
     }
+    NSPoint point = [press locationInView:nil];
+    NSPoint screen = [self.window convertPointToScreen:point];
     if (press.state == NSGestureRecognizerStateEnded) {
         if (!self.slidingInMenu) return; // A stationary lift leaves the menu open.
         NSMenuItem *item = menu.highlightedItem;
+        BOOL activate = item.enabled && NSPointInRect(screen, item.accessibilityFrame);
         [self dismissPressMenu];
-        if (item.enabled) [menu performActionForItemAtIndex:[menu indexOfItem:item]];
+        if (activate) [menu performActionForItemAtIndex:[menu indexOfItem:item]];
         return;
     }
     if (press.state != NSGestureRecognizerStateChanged) return;
-    NSPoint point = [press locationInView:nil];
-    NSPoint screen = [self.window convertPointToScreen:point];
-    if (!self.slidingInMenu) {
-        if (MAX(fabs(point.x - self.touchStart.x), fabs(point.y - self.touchStart.y)) < press.allowableMovement) return;
-        // Use the actual menu bounds after AppKit has adjusted for screen edges.
-        if (!NSPointInRect(screen, menu.accessibilityFrame)) {
-            [self dismissPressMenu];
-            if (self.touchSample) [self dragSample:self.touchSample atWindowPoint:self.touchStart press:press];
-            return;
-        }
-        self.slidingInMenu = YES;
+    CGFloat allowance = press.allowableMovement;
+    if (!self.slidingInMenu &&
+        MAX(fabs(point.x - self.touchStart.x), fabs(point.y - self.touchStart.y)) < allowance) return;
+    // AppKit positions the menu at screen edges. Once inside, allow a small overshoot.
+    NSRect bounds = menu.accessibilityFrame;
+    if (self.slidingInMenu) bounds = NSInsetRect(bounds, -allowance, -allowance);
+    if (!NSPointInRect(screen, bounds) && (!self.slidingInMenu || !self.touchingBlank)) {
+        [self dismissPressMenu];
+        if (self.touchSample) [self dragSample:self.touchSample atWindowPoint:self.touchStart press:press];
+        return;
     }
+    self.slidingInMenu = YES;
     // The original touch still belongs to the press recognizer.
     NSMenuItem *hit;
     for (NSMenuItem *item in menu.itemArray) {

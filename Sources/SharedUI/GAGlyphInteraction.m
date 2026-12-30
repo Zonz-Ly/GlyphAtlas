@@ -48,6 +48,10 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 @end
 
 @implementation GAGlyphPreviewScrollView
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    // AppKit asks the gesture host as well as the hit view on first touch.
+    return YES;
+}
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
@@ -110,9 +114,16 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
     if (!GAGestureIsUpdating(gesture)) return;
     // Window coordinates move with the window. Compare screen positions so
     // the next update does not feed the previous window movement back in.
-    NSPoint point = [self.window convertPointToScreen:[gesture locationInView:nil]];
-    [self.window setFrameOrigin:NSMakePoint(self.windowDragStart.x + point.x - self.windowDragTouchStart.x,
-                                          self.windowDragStart.y + point.y - self.windowDragTouchStart.y)];
+    NSWindow *window = self.window;
+    NSPoint point = [window convertPointToScreen:[gesture locationInView:nil]];
+    NSPoint origin = NSMakePoint(self.windowDragStart.x + point.x - self.windowDragTouchStart.x,
+                                 self.windowDragStart.y + point.y - self.windowDragTouchStart.y);
+    [window setFrameOrigin:origin];
+    // Discard only travel blocked at the top so reversing moves the window immediately.
+    NSRect frame = window.frame;
+    CGFloat blocked = origin.y - NSMinY(frame);
+    if (blocked > 0 && NSMaxY(frame) >= NSMaxY(window.screen.visibleFrame))
+        _windowDragStart.y -= blocked;
 }
 - (void)scrollWheel:(NSEvent *)event {
     [NSNotificationCenter.defaultCenter postNotificationName:GAGlyphPreviewWillScrollNotification object:self];
@@ -215,22 +226,23 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (void)setPressEnabled:(BOOL)enabled { self.press.enabled = enabled; }
 - (void)viewDidMoveToSuperview {
+    NSScrollView *scroll = self.view.enclosingScrollView;
     for (NSGestureRecognizer *gesture in @[self.click, self.doubleTap, self.press]) {
         [gesture.view removeGestureRecognizer:gesture];
-        [self.view.superview addGestureRecognizer:gesture];
+        [scroll addGestureRecognizer:gesture];
     }
     [self.magnificationGesture.view removeGestureRecognizer:self.magnificationGesture];
     if (self.magnificationGesture)
-        [self.view.superview addGestureRecognizer:self.magnificationGesture];
+        [scroll addGestureRecognizer:self.magnificationGesture];
 }
 - (void)setMagnificationGesture:(NSMagnificationGestureRecognizer *)gesture {
     [_magnificationGesture.view removeGestureRecognizer:_magnificationGesture];
     _magnificationGesture = gesture;
     gesture.delegate = self;
-    [self.view.superview addGestureRecognizer:gesture];
+    if (gesture) [self.view.enclosingScrollView addGestureRecognizer:gesture];
 }
 - (BOOL)hitAtWindowPoint:(NSPoint)point {
-    return [GAHitTestAtWindowPoint(self.view.superview, point) isDescendantOf:self.view];
+    return [GAHitTestAtWindowPoint(self.view.enclosingScrollView, point) isDescendantOf:self.view];
 }
 - (void)prepareMouseDown:(NSEvent *)event {
     if (self.preparedMouseDownEvent == event) return;
