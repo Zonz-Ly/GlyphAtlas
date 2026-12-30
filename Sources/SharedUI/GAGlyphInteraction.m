@@ -283,10 +283,13 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
         [self.view.window performWindowDragWithEvent:event];
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
+    // A context menu can consume mouse-up and leave magnification waiting for it.
+    // Otherwise, pinch belongs to the entire scroll view, including its scrollers.
+    if (GAEventIsContextClick(event)) return NO;
+    if (gesture == self.magnificationGesture) return YES;
+    if (![self hitAtWindowPoint:event.locationInWindow]) return NO;
     // Recognizers see the stream before the view, whose mouseDown may be queued.
     // Prepare once before any recognizer can act on this mouse-down.
-    if (GAEventIsContextClick(event)) return NO;
-    if (![self hitAtWindowPoint:event.locationInWindow]) return NO;
     if (event.type == NSEventTypeLeftMouseDown) {
         [self prepareMouseDown:event];
         if (self.phase == GAGlyphInteractionDoubleClick) return NO;
@@ -300,6 +303,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     if (touch.type != NSTouchTypeDirect) return NO;
+    if (gesture == self.magnificationGesture) return YES;
     if (![self hitAtWindowPoint:[touch locationInView:nil]]) return NO;
     if (touch.phase == NSTouchPhaseBegan) self.phase = GAGlyphInteractionReady;
     return YES;
