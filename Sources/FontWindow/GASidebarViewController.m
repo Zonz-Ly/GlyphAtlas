@@ -165,58 +165,10 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 
 - (void)prepareFieldEditor {
     NSTextView *editor = (NSTextView *)self.inputField.currentEditor;
-    if (editor == nil) {
-        return;
-    }
-    NSFont *font = [self inputFont];
-    // Allow programmatic attributes (selection runs), but keep user edits and
-    // pastes plain so external formatting cannot enter the field.
+    if (!editor) return;
     BOOL wasSuppressed = self.suppressTextChangeCallback;
     self.suppressTextChangeCallback = YES;
-    GAPrepareInputEditor(editor, font);
-    self.suppressTextChangeCallback = wasSuppressed;
-
-    NSTextStorage *storage = editor.textStorage;
-    if (storage.length == 0) {
-        return;
-    }
-    NSRange all = NSMakeRange(0, storage.length);
-    NSColor *color = NSColor.controlTextColor;
-    __block BOOL needsNormalization = NO;
-    [storage enumerateAttributesInRange:all
-                                options:0
-                             usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attrs,
-                                          NSRange range, BOOL *stop) {
-        // AppKit may extend a marker's attributes to adjacent pasted text.
-        if (attrs[GALineBreakAttributeName] != nil) {
-            unichar marker = GAInputSeparatorMarker([attrs[GALineBreakAttributeName] unsignedShortValue]);
-            for (NSUInteger i = range.location; i < NSMaxRange(range); i++) {
-                if (!marker || [storage.string characterAtIndex:i] != marker) {
-                    needsNormalization = YES;
-                    *stop = YES;
-                    break;
-                }
-            }
-            return;
-        }
-        for (NSAttributedStringKey key in attrs) {
-            if ([key isEqualToString:GANavigationSourceIDAttributeName] ||
-                [key isEqualToString:GAGlyphSelectionAttributeName] ||
-                [key isEqualToString:GAGlyphDisplaySelectionAttributeName] ||
-                ([key isEqualToString:NSFontAttributeName] && [attrs[key] isEqual:font]) ||
-                ([key isEqualToString:NSForegroundColorAttributeName] && [attrs[key] isEqual:color]))
-                continue;
-            needsNormalization = YES;
-            *stop = YES;
-            return;
-        }
-    }];
-    if (!needsNormalization) {
-        return;
-    }
-
-    self.suppressTextChangeCallback = YES;
-    GAApplyInputAttributes(storage, GANormalizedSidebarInput(storage, font, YES));
+    GAPrepareInputEditor(editor, self.inputFont);
     self.suppressTextChangeCallback = wasSuppressed;
 }
 
@@ -411,13 +363,16 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
           replacingRange:(NSRange)range actionName:(NSString *)actionName {
     GAGlyphInputEditor *editor = self.inputEditor;
     if (editor.hasMarkedText) return NO;
-    NSMutableAttributedString *replacement = GAFieldTextFromModelText(attributedText, self.inputFont);
+    NSFont *font = self.inputFont;
+    NSMutableAttributedString *replacement = GAFieldTextFromModelText(attributedText, font);
     NSTextStorage *storage = editor.textStorage;
-    if ([storage isEqualToAttributedString:replacement]) return YES;
+    BOOL changesCharacters = ![storage.string isEqualToString:replacement.string];
+    // AppKit's default paragraph style alone must not create a glyph undo step.
+    if (!changesCharacters &&
+        [GANormalizedSidebarInput(storage, font, YES) isEqualToAttributedString:replacement]) return YES;
 
     NSRange all = NSMakeRange(0, storage.length);
     NSRange selection = editor.selectedRange;
-    BOOL changesCharacters = ![storage.string isEqualToString:replacement.string];
     NSUndoManager *undoManager = editor.undoManager;
     BOOL registersUndo = undoManager.undoRegistrationEnabled;
     [editor breakUndoCoalescing];

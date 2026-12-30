@@ -550,7 +550,8 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
     inserted = fieldText.string;
     self.typingAttributes = attributes;
   } else {
-    [super insertText:string replacementRange:replacementRange];
+    // Strip external attributes only on commit, leaving marked text to the input method.
+    [super insertText:inserted ?: string replacementRange:replacementRange];
   }
   [self endInputCommit:inserted];
 }
