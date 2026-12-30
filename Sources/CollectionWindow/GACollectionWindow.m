@@ -64,7 +64,11 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @interface GACollectionPreviewList ()
 @property (nonatomic) NSEvent *mouseDownEvent;
 @property (nonatomic, weak) GACollectionSample *pressedSample;
+@property (nonatomic, weak) NSString *pressedText;
+@property (nonatomic) NSUInteger pressedSourceIndex;
 @property (nonatomic, weak) GACollectionSample *clickedSample;
+@property (nonatomic, weak) NSString *clickedText;
+@property (nonatomic) NSUInteger clickedSourceIndex;
 @property (nonatomic, weak) GACollectionSample *selectionBeforeTouch;
 @property (nonatomic) NSPoint pressPoint;
 @property (nonatomic) NSClickGestureRecognizer *click;
@@ -312,10 +316,19 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return GAEndInputEditingOutsideWindow(self.window) && [self.owner focusList];
 }
 
+- (BOOL)focusForSample:(GACollectionSample *)sample atPath:(NSIndexPath *)path {
+    // Ending an inline rename can synchronously insert queued fonts.
+    return [self focusForPreviewAction] && sample == [self sampleAtPath:path];
+}
+
 - (void)recordPressAtWindowPoint:(NSPoint)point mouseEvent:(NSEvent *)event {
     self.mouseDownEvent = event;
     self.pressPoint = point;
-    self.pressedSample = [self sampleAtPath:[self pathAtWindowPoint:point]];
+    // Focus changes can reflow the text before even the first click ends.
+    NSPoint local = [self convertPoint:point fromView:nil];
+    self.pressedText = self.owner.inputText;
+    NSIndexPath *path = [self.owner previewAtPoint:local sourceIndex:&_pressedSourceIndex];
+    self.pressedSample = [self sampleAtPath:path];
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
@@ -364,23 +377,26 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     NSIndexPath *path = [self pathAtWindowPoint:self.pressPoint];
     if ([self sampleAtPath:path] != self.pressedSample) return;
     self.clickedSample = self.pressedSample;
+    self.clickedText = self.pressedText;
+    self.clickedSourceIndex = self.pressedSourceIndex;
     [self.owner selectPathForBrowsing:path];
 }
 
 - (BOOL)handleDoubleClickAtWindowPoint:(NSPoint)point {
-    NSUInteger sourceIndex;
-    NSIndexPath *path = [self.owner previewAtPoint:[self convertPoint:point fromView:nil] sourceIndex:&sourceIndex];
+    NSIndexPath *path = [self pathAtWindowPoint:point];
     if (!path) return NO;
     // Consume a stale double-click without opening the replacement occurrence.
     GACollectionSample *sample = [self sampleAtPath:path];
-    if (sample != self.clickedSample || sample != self.pressedSample) return YES;
-    GAGlyphLayoutRun *hit;
-    if (sourceIndex != NSNotFound) {
+    if (!sample || sample != self.clickedSample || sample != self.pressedSample) return YES;
+    if (![self focusForSample:sample atPath:path]) return YES;
+    // The first click owns the character. Resolve its glyph in the current
+    // layout only when a double-click succeeds with the same source text.
+    GAGlyphLayoutRun *hit = nil;
+    if (self.clickedSourceIndex != NSNotFound && [self.clickedText isEqualToString:self.owner.inputText]) {
         GACollectionPreviewItem *item = (id)[self itemAtIndexPath:path];
-        hit = [item glyphAtSourceIndex:sourceIndex text:self.owner.inputText];
+        hit = [item glyphAtSourceIndex:self.clickedSourceIndex text:self.owner.inputText];
     }
-    if ([self focusForPreviewAction] && sample == [self sampleAtPath:path])
-        [self.owner openSampleAtPath:path hit:hit];
+    [self.owner openSampleAtPath:path hit:hit];
     return YES;
 }
 
@@ -438,7 +454,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     if (!sample || sample != [self sampleAtPath:path] || self.owner.draggedSample) return nil;
     // The mouse already transferred focus on button-down. Wait for a native
     // lift before transferring focus for touch.
-    if (!self.mouseDownEvent && ![self focusForPreviewAction]) return nil;
+    if (!self.mouseDownEvent && ![self focusForSample:sample atPath:path]) return nil;
     [self.owner endComparison];
     // A touch lift selects the pin in AppKit. Keep the previous browsing
     // target for cancellation and the Unpin command, just like a mouse hold.
