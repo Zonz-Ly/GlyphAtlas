@@ -344,7 +344,7 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   NSMutableDictionary<NSValue *, NSNumber *> *_pendingSourceIDs;
   NSAttributedString *_textBeforeComposition;
   NSRange _selectionBeforeComposition;
-  // Paste may call readSelection and insertText. Only the outer operation sets the range.
+  // Reading a selection may call insertText. Only the outer operation sets the range.
   NSUInteger _inputCommitDepth;
 }
 
@@ -531,9 +531,24 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   return YES;
 }
 
+- (BOOL)applyText:(NSString *)text toField:(NSTextField *)field append:(BOOL)append {
+  if (![self focusField:field appending:append]) return NO;
+  [self insertTextAsSeparateEdit:text append:append];
+  return YES;
+}
+
 - (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append {
   // The editor can include marked text that hasn't reached the preview yet.
   NSUInteger length = self.string.length;
+  // Reapplying the same saved text still moves the caret, but must preserve
+  // glyph choices and Redo. A literal ⏎ and a line break look identical.
+  if (!append && text.length == length && !self.hasMarkedText &&
+      [text isEqualToString:GAModelStringFromFieldText(self.textStorage)]) {
+    [self breakUndoCoalescing];
+    self.selectedRange = NSMakeRange(length, 0);
+    [self scrollRangeToVisible:self.selectedRange];
+    return;
+  }
   [self insertTextAsSeparateEdit:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
 }
 
@@ -589,42 +604,24 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 
 - (BOOL)readSelectionFromPasteboard:(NSPasteboard *)pasteboard type:(NSPasteboardType)type {
   // AppKit can still request the legacy names for both pasteboard types.
+  NSString *text;
   if ([type isEqualToString:NSPasteboardTypeString] || [type isEqualToString:@"NSStringPboardType"]) {
-    NSString *string = [pasteboard stringForType:type];
-    if (GANeedsExplicitLineBreakAttributes(string)) {
-      // AppKit has already set the insertion range for the drop.
-      [self insertText:string replacementRange:self.selectedRange];
-      return YES;
+    text = [pasteboard stringForType:type];
+    if (!GANeedsExplicitLineBreakAttributes(text)) {
+      _inputCommitDepth++;
+      BOOL read = [super readSelectionFromPasteboard:pasteboard type:type];
+      [self endInputCommit:read ? text : nil];
+      return read;
     }
-    _inputCommitDepth++;
-    BOOL read = [super readSelectionFromPasteboard:pasteboard type:type];
-    [self endInputCommit:read ? string : nil];
-    return read;
-  }
-  if ([type isEqualToString:NSPasteboardTypeHTML] || [type isEqualToString:@"Apple HTML pasteboard type"]) {
+  } else if ([type isEqualToString:NSPasteboardTypeHTML] || [type isEqualToString:@"Apple HTML pasteboard type"]) {
     // Read the text before the search field flattens HTML line breaks.
     NSData *html = [pasteboard dataForType:NSPasteboardTypeHTML];
-    NSString *text = html ? [[NSAttributedString alloc] initWithPasteboardPropertyList:html
-                                                                             ofType:NSPasteboardTypeHTML].string : nil;
-    if (text.length) {
-      [self insertTextAsSeparateEdit:text replacementRange:self.selectedRange];
-      return YES;
-    }
+    if (html) text = [[NSAttributedString alloc] initWithPasteboardPropertyList:html ofType:NSPasteboardTypeHTML].string;
   }
-  return [super readSelectionFromPasteboard:pasteboard type:type];
-}
-
-- (void)paste:(id)sender {
-  NSString *string =
-      [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
-  if (GANeedsExplicitLineBreakAttributes(string)) {
-    [self insertText:string replacementRange:self.selectedRange];
-    return;
-  }
-  // The chosen pasteboard reader owns the commit range when it supplies the text.
-  if (string) _inputCommitDepth++;
-  [super paste:sender];
-  if (string) [self endInputCommit:string];
+  if (!text.length) return [super readSelectionFromPasteboard:pasteboard type:type];
+  // AppKit supplies the insertion range for both paste and drop.
+  [self insertTextAsSeparateEdit:text replacementRange:self.selectedRange];
+  return YES;
 }
 
 /// Read the selection as plain text, restoring the original separators.
@@ -688,12 +685,13 @@ static void GAWithInputEditorTransition(NSText *editor, void (^operation)(void))
 }
 
 static void GABeginGlyphInputEditing(NSView *view, NSText *editor, void (^beginEditing)(void)) {
+  GAGlyphInputEditor *input = (GAGlyphInputEditor *)editor;
   GAWithInputEditorTransition(editor, ^{
     beginEditing();
     // AppKit loads the field's attributed text first. A paste can choose
     // its format before controlTextDidBeginEditing: is sent.
-    editor.richText = NO;
-    [(GAGlyphInputEditor *)editor restoreSourceIDs];
+    GAPrepareInputEditor(input, [(NSTextField *)view font]);
+    [input restoreSourceIDs];
     GAInputFieldDidGainFocus(view, editor);
   });
 }

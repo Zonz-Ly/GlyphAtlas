@@ -562,22 +562,8 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 - (BOOL)canUseSavedText { return YES; }
 
-- (GAGlyphInputEditor *)focusInputEditorForAppend:(BOOL)append {
-    if (![self.inputEditor focusField:self.sidebar.inputField appending:append]) return nil;
-    [self prepareInputEditor];
-    return self.inputEditor;
-}
-
-- (void)applyInputText:(NSString *)text append:(BOOL)append {
-    [[self focusInputEditorForAppend:append] insertTextAsSeparateEdit:text append:append];
-}
-
-- (void)prepareInputEditor {
-    GAPrepareInputEditor(self.inputEditor, self.sidebar.inputField.font);
-}
-
-- (void)controlTextDidBeginEditing:(NSNotification *)notification {
-    [self prepareInputEditor];
+- (BOOL)applyInputText:(NSString *)text append:(BOOL)append {
+    return [self.inputEditor applyText:text toField:self.sidebar.inputField append:append];
 }
 
 - (void)syncDetachedInput {
@@ -615,7 +601,8 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 #pragma mark - Keyboard and clipboard
 
 - (void)selectAll:(id)sender {
-    [[self focusInputEditorForAppend:NO] selectAll:sender];
+    if ([self.inputEditor focusField:self.sidebar.inputField appending:NO])
+        [self.inputEditor selectAll:sender];
 }
 
 - (BOOL)canPasteIncludingText:(BOOL)includeText {
@@ -688,11 +675,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 - (BOOL)appendTextFromPasteboard:(NSPasteboard *)board {
     NSString *text = [board stringForType:NSPasteboardTypeString];
-    if (!text.length) return NO;
-    GAGlyphInputEditor *editor = [self focusInputEditorForAppend:YES];
-    if (!editor) return NO;
-    [editor insertTextAsSeparateEdit:text append:YES];
-    return YES;
+    return text.length && [self applyInputText:text append:YES];
 }
 
 #pragma mark - Font transfer
@@ -1817,7 +1800,8 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
         // Set the model first so the editor's synchronous notification won't
         // fit the new text with the old layout. Keep native undo even off focus.
         self.inputText = text;
-        [self prepareInputEditor];
+        NSTextField *field = self.sidebar.inputField;
+        if (!field.currentEditor) GAPrepareInputEditor(self.inputEditor, field.font);
         [self.inputEditor insertTextAsSeparateEdit:text append:NO];
         [self syncDetachedInput];
     }

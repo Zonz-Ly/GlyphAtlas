@@ -821,8 +821,8 @@ static const NSSize GADefaultWindowSize = {600, 400};
     return GAModelStringFromFieldText(self.inputEditor.committedFieldText);
 }
 
-- (void)applyInputText:(NSString *)text append:(BOOL)append {
-    [self.sidebarViewController applyInputText:text append:append];
+- (BOOL)applyInputText:(NSString *)text append:(BOOL)append {
+    return [self.inputEditor applyText:text toField:self.sidebarViewController.inputField append:append];
 }
 
 - (NSText *)windowWillReturnFieldEditor:(NSWindow *)sender toObject:(id)client {
@@ -2664,7 +2664,13 @@ static const NSSize GADefaultWindowSize = {600, 400};
 #pragma mark - Font loading
 
 - (void)loadChoice:(GAFontChoice *)choice collectionText:(NSString *)text hit:(GAGlyphLayoutRun *)hit {
-    if (text.length) [self applyInputText:text append:NO];
+    if (text.length) {
+        // Keep the collection's opening text out of the new window's undo history.
+        NSUndoManager *undo = self.window.undoManager;
+        [undo disableUndoRegistration];
+        [self applyInputText:text append:NO];
+        [undo enableUndoRegistration];
+    }
     self.openingGlyphHit = hit && [self.sidebarViewController.text isEqualToString:text] ? hit : nil;
     [self loadChoice:choice usingInstance:text != nil];
 }

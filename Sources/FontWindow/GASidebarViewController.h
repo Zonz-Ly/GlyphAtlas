@@ -106,9 +106,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 - (BOOL)commitGlyphInput:(NSAttributedString *)attributedText
           replacingRange:(NSRange)range actionName:(NSString *)actionName;
 
-/// Replace the whole input or append at its end as one native edit.
-- (void)applyInputText:(NSString *)text append:(BOOL)append;
-
 /// Appends text with an optional selection run, prepares the requested glyph
 /// selection and requests analysis without changing focus. Returns NO for an
 /// empty or rejected edit. Empty glyph IDs request the source group's base.

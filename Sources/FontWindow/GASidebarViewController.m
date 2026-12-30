@@ -163,15 +163,6 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return self.inputField.font ?: [NSFont systemFontOfSize:0];
 }
 
-- (void)prepareFieldEditor {
-    NSTextView *editor = (NSTextView *)self.inputField.currentEditor;
-    if (!editor) return;
-    BOOL wasSuppressed = self.suppressTextChangeCallback;
-    self.suppressTextChangeCallback = YES;
-    GAPrepareInputEditor(editor, self.inputFont);
-    self.suppressTextChangeCallback = wasSuppressed;
-}
-
 - (NSMutableAttributedString *)attributedText {
     return GAModelTextFromFieldText(self.inputEditor.textStorage, self.inputFont);
 }
@@ -410,12 +401,6 @@ static NSRange GAReplacementRange(GASourceEdit edit) {
     return applied;
 }
 
-- (void)applyInputText:(NSString *)text append:(BOOL)append {
-    if (![self.inputEditor focusField:self.inputField appending:append]) return;
-    [self prepareFieldEditor];
-    [self.inputEditor insertTextAsSeparateEdit:text append:append];
-}
-
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event {
     if (!GAIsListDeletionKey(event) ||
         [self.inputField.window.firstResponder isKindOfClass:NSText.class]) return NO;
@@ -624,9 +609,7 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
 }
 
 - (void)focusInput {
-    NSWindow *window = self.inputField.window;
-    if (window == nil || ![window makeFirstResponder:self.inputField]) return;
-    [self prepareFieldEditor];
+    [self.inputField.window makeFirstResponder:self.inputField];
 }
 
 - (void)restoreInputSelection:(NSRange)selection {
@@ -748,7 +731,6 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
         [self recordSourceEdit:(GASourceEdit){} text:self.inputEditor.string exact:NO];
     self.replayState = GAFieldReplayNone;
     [self syncDetachedInput];
-    [self prepareFieldEditor];
     [self prepareGlyphSelection:selection.glyphIDs textRange:selection.range
                          scroll:GAPendingSelectionScrollGroup replay:selection];
     // A full-field snapshot can predate the first visit to a surviving character.
@@ -862,11 +844,6 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     self.tableView.alphaValue = dimmed ? GASidebarInactiveGlyphListAlpha : 1.0;
 }
 
-- (void)controlTextDidBeginEditing:(NSNotification *)obj {
-    if (obj.object != self.inputField) return;
-    [self prepareFieldEditor];
-}
-
 - (void)controlTextDidChange:(NSNotification *)obj {
     if (obj.object != self.inputField || self.suppressTextChangeCallback) {
         return;
@@ -876,7 +853,6 @@ static NSRange GASelectionAfterInput(NSRange inserted) {
     self.selectionAfterMarkedDeletion = NSMakeRange(0, 0);
     NSRange autoSelectionRange = self.inputAutoSelectionRange;
     self.inputAutoSelectionRange = NSMakeRange(0, 0);
-    [self prepareFieldEditor];
     self.handlingNativeInputEdit = YES;
     [self inputDidChangeSelectingGlyphIDs:autoSelectionRange.length ? @[] : nil
                                textRange:autoSelectionRange match:GAGlyphMatchAutomatic];

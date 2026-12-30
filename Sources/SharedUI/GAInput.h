@@ -18,7 +18,8 @@ FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 @property (nonatomic, readonly) GAGlyphInputEditor *inputEditor;
 /// Application commands read committed text even while the field is composing.
 @property (nonatomic, readonly) NSString *inputText;
-- (void)applyInputText:(NSString *)text append:(BOOL)append;
+/// Returns NO if the active field cannot take focus.
+- (BOOL)applyInputText:(NSString *)text append:(BOOL)append;
 @end
 
 FOUNDATION_EXPORT NSString *GAInputPlaceholder(void);
@@ -50,6 +51,8 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 @property (nonatomic, readonly) NSRange committedSelection;
 /// Start a new append at the end without disturbing an existing editing selection.
 - (BOOL)focusField:(NSTextField *)field appending:(BOOL)append;
+/// Apply a command to the active field only if it can take focus.
+- (BOOL)applyText:(NSString *)text toField:(NSTextField *)field append:(BOOL)append;
 /// Keep an explicit replacement or append separate from surrounding typing.
 - (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append;
 - (void)setSourceID:(NSNumber *)sourceID range:(NSRange)range;
