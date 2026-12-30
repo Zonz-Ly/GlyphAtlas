@@ -1322,7 +1322,7 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
     const std::string label = featureLabel(selector);
     const bool inventory = trace && trace->inventory;
     const Buffer original = inventory ? buffer : Buffer{};
-    const auto originalClusters = clusters(original);
+    std::optional<std::vector<Cluster>> originalClusters;
     Budget discoveryBudget(buffer.size(), cancellation, inventory);
     // Inventory explores overlapping origins, unlike the deterministic run.
     // Leave room for those origins before reporting an incomplete inventory.
@@ -1379,15 +1379,15 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
                         append(std::move(change));
                     }
                 };
-                auto explore = [&](Buffer candidate) {
-                    Buffer input = candidate;
+                auto explore = [&](const Buffer &input) {
+                    Buffer candidate = input;
                     Trace found;
                     auto publish = [&] {
                         for (auto &change : found.changes) {
                             if (reverse) {
                                 reverseGlyphData(change);
-                                for (auto &input : change.inputs)
-                                    reverseGlyphData(input);
+                                for (auto &cluster : change.inputs)
+                                    reverseGlyphData(cluster);
                             }
                             append(std::move(change));
                         }
@@ -1403,7 +1403,8 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
                     publish();
                 };
                 if (sub.type == 4) {
-                    for (const auto &cluster : originalClusters)
+                    if (!originalClusters) originalClusters = clusters(original);
+                    for (const auto &cluster : *originalClusters)
                         mapped(cluster);
                     for (auto cluster : clusters(buffer)) {
                         if (reverse)
@@ -1412,16 +1413,16 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
                     }
                 } else {
                     explore(buffer);
-                    Buffer input = original;
-                    if (reverse)
-                        std::reverse(input.begin(), input.end());
-                    bool same = std::equal(input.begin(), input.end(), buffer.begin(), buffer.end(),
+                    // Both snapshots precede this subtable's reversal.
+                    bool same = std::equal(original.begin(), original.end(), before.begin(), before.end(),
                         [](const Item &a, const Item &b) {
                             return sameGlyphAndSource(a, b) && a.component == b.component &&
                                    a.ligatureIdentity == b.ligatureIdentity && a.components == b.components;
                         });
-                    if (!same)
-                        explore(std::move(input));
+                    if (!same) {
+                        if (reverse) explore(Buffer(original.rbegin(), original.rend()));
+                        else explore(original);
+                    }
                 }
                 std::set<StateKey> visited;
                 for (size_t i = 0; i < prior; i++) {
@@ -1453,7 +1454,7 @@ void AAT::substitute(Buffer &buffer, std::optional<AATSelector> selector, bool r
                     }
                     if (reverse)
                         std::reverse(candidate.begin(), candidate.end());
-                    explore(std::move(candidate));
+                    explore(candidate);
                 }
             }
         } catch (const DiscoveryLimit &) {
