@@ -12,9 +12,18 @@ FOUNDATION_EXPORT NSString *const GANavigationSourceIDAttributeName;
 FOUNDATION_EXPORT NSNotificationName const GAInputBlankClickNotification;
 FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 
+/// The active editor replaces its selection. Outside it, each window appends
+/// through its regular text paste path.
+@protocol GAInputPasteTarget <NSObject>
+- (void)pasteInputText:(NSString *)text;
+@end
+
+FOUNDATION_EXPORT BOOL GACanPasteTextWithoutLineBreaks(NSPasteboard *board);
+FOUNDATION_EXPORT NSString * _Nullable GAPasteTextWithoutLineBreaks(NSPasteboard *board);
+
 @class GAGlyphInputEditor;
 @protocol GASavedTextTarget <NSObject>
-@property (nonatomic, readonly) BOOL canUseSavedText;
+@property (nonatomic, readonly) BOOL canAcceptInputText;
 @property (nonatomic, readonly) GAGlyphInputEditor *inputEditor;
 /// Application commands read committed text even while the field is composing.
 @property (nonatomic, readonly) NSString *inputText;
@@ -43,7 +52,7 @@ FOUNDATION_EXPORT BOOL GAEndInputEditingOutsideWindow(NSWindow *window);
 - (instancetype)initWithTextKit2;
 @end
 
-@interface GAGlyphInputEditor : GATextKit2View
+@interface GAGlyphInputEditor : GATextKit2View <GAInputPasteTarget>
 /// Let the input method handle commands until its marked text is resolved.
 - (BOOL)handleInputCommand:(SEL)command finish:(void (^)(BOOL cancelled))finish;
 /// The field before the first marked edit, including replaced text and glyph attributes.

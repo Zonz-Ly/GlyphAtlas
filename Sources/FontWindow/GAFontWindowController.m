@@ -811,7 +811,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 #pragma mark - Input and focus
 
-- (BOOL)canUseSavedText { return self.hasFonts; }
+- (BOOL)canAcceptInputText { return self.hasFonts; }
 
 - (GAGlyphInputEditor *)inputEditor {
     return self.sidebarViewController.inputEditor;
@@ -991,7 +991,10 @@ static const NSSize GADefaultWindowSize = {600, 400};
 - (void)paste:(id)sender {
     if (!self.canAppendPastedText) return;
     NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
-    if (!text.length) return;
+    if (text.length) [self pasteInputText:text];
+}
+
+- (void)pasteInputText:(NSString *)text {
     [self discardPendingGlyphSelection];
     GAGlyphOperation *operation = [GAGlyphOperation new];
     operation.pastedText = GANormalizeInputLineBreaks(text);

@@ -92,6 +92,7 @@
 "Cut" = "Taglia";
 "Copy" = "Copia";
 "Paste" = "Incolla";
+"Paste Without Line Breaks" = "Incolla senza interruzioni di riga";
 "Delete" = "Elimina";
 "Select All" = "Seleziona tutto";
 "Enter text" = "Inserisci testo";

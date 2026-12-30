@@ -92,6 +92,7 @@
 "Cut" = "오려두기";
 "Copy" = "복사하기";
 "Paste" = "붙여넣기";
+"Paste Without Line Breaks" = "줄바꿈 없이 붙여넣기";
 "Delete" = "삭제";
 "Select All" = "전체 선택";
 "Enter text" = "텍스트 입력";

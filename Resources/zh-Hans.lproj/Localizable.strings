@@ -93,6 +93,7 @@
 "Cut" = "剪切";
 "Copy" = "拷贝";
 "Paste" = "粘贴";
+"Paste Without Line Breaks" = "粘贴并移除换行";
 "Delete" = "删除";
 "Select All" = "全选";
 "Enter text" = "输入文本";

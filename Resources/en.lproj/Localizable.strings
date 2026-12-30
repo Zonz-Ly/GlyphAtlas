@@ -92,6 +92,7 @@
 "Cut" = "Cut";
 "Copy" = "Copy";
 "Paste" = "Paste";
+"Paste Without Line Breaks" = "Paste Without Line Breaks";
 "Delete" = "Delete";
 "Select All" = "Select All";
 "Enter text" = "Enter text";

@@ -270,6 +270,24 @@ NSString *GANormalizeInputLineBreaks(NSString *string) {
           stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
 }
 
+static NSString *GAHTMLPasteboardText(NSPasteboard *board) {
+  NSData *html = [board dataForType:NSPasteboardTypeHTML];
+  return html ? [[NSAttributedString alloc] initWithPasteboardPropertyList:html ofType:NSPasteboardTypeHTML].string : nil;
+}
+
+BOOL GACanPasteTextWithoutLineBreaks(NSPasteboard *board) {
+  // Finder also advertises file names as strings.
+  return ![board.types containsObject:NSPasteboardTypeFileURL] &&
+      [board availableTypeFromArray:@[NSPasteboardTypeString, NSPasteboardTypeHTML]] != nil;
+}
+
+NSString *GAPasteTextWithoutLineBreaks(NSPasteboard *board) {
+  if (!GACanPasteTextWithoutLineBreaks(board)) return nil;
+  NSString *text = [board stringForType:NSPasteboardTypeString] ?: GAHTMLPasteboardText(board);
+  // Strip the model separators, preserving literal marker glyphs such as ⏎.
+  return [[text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@""];
+}
+
 NSAttributedString *GAFieldTextFromString(NSString *string, NSDictionary<NSAttributedStringKey, id> *attributes) {
   NSMutableAttributedString *field = [[NSMutableAttributedString alloc] initWithString:string attributes:attributes];
   GAInsertLineBreakMarkers(field, string);
@@ -558,6 +576,11 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   [self breakUndoCoalescing];
 }
 
+- (void)pasteInputText:(NSString *)text {
+  [self insertTextAsSeparateEdit:text replacementRange:NSMakeRange(NSNotFound, 0)];
+  [self.undoManager setActionName:NSLocalizedString(@"Paste", @"Paste")];
+}
+
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
   NSString *inserted;
   if ([string isKindOfClass:[NSAttributedString class]]) {
@@ -615,8 +638,7 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
     }
   } else if ([type isEqualToString:NSPasteboardTypeHTML] || [type isEqualToString:@"Apple HTML pasteboard type"]) {
     // Read the text before the search field flattens HTML line breaks.
-    NSData *html = [pasteboard dataForType:NSPasteboardTypeHTML];
-    if (html) text = [[NSAttributedString alloc] initWithPasteboardPropertyList:html ofType:NSPasteboardTypeHTML].string;
+    text = GAHTMLPasteboardText(pasteboard);
   }
   if (!text.length) return [super readSelectionFromPasteboard:pasteboard type:type];
   // AppKit supplies the insertion range for both paste and drop.

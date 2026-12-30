@@ -560,7 +560,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     return client == self.sidebar.inputField ? self.inputEditor : nil;
 }
 
-- (BOOL)canUseSavedText { return YES; }
+- (BOOL)canAcceptInputText { return YES; }
 
 - (BOOL)applyInputText:(NSString *)text append:(BOOL)append {
     return [self.inputEditor applyText:text toField:self.sidebar.inputField append:append];
@@ -676,6 +676,10 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 - (BOOL)appendTextFromPasteboard:(NSPasteboard *)board {
     NSString *text = [board stringForType:NSPasteboardTypeString];
     return text.length && [self applyInputText:text append:YES];
+}
+
+- (void)pasteInputText:(NSString *)text {
+    [self applyInputText:text append:YES];
 }
 
 #pragma mark - Font transfer

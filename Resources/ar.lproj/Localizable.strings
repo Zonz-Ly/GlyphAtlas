@@ -92,6 +92,7 @@
 "Cut" = "قص";
 "Copy" = "نسخ";
 "Paste" = "لصق";
+"Paste Without Line Breaks" = "لصق دون فواصل أسطر";
 "Delete" = "حذف";
 "Select All" = "تحديد الكل";
 "Enter text" = "أدخل النص";

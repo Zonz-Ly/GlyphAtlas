@@ -92,6 +92,7 @@
 "Cut" = "កាត់";
 "Copy" = "ចម្លង";
 "Paste" = "បិទភ្ជាប់";
+"Paste Without Line Breaks" = "បិទភ្ជាប់ដោយមិនចុះបន្ទាត់";
 "Delete" = "លុប";
 "Select All" = "ជ្រើសទាំងអស់";
 "Enter text" = "បញ្ចូលអត្ថបទ";

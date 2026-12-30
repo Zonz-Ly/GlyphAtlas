@@ -93,6 +93,7 @@
 "Cut" = "teq";
 "Copy" = "latlh chenmoH";
 "Paste" = "chel";
+"Paste Without Line Breaks" = "wa' tlheghDaq chel";
 "Delete" = "Qaw'";
 "Select All" = "Hoch wIv";
 "Enter text" = "ghItlh yIchel";

@@ -92,6 +92,7 @@
 "Cut" = "Potong";
 "Copy" = "Salin";
 "Paste" = "Tampal";
+"Paste Without Line Breaks" = "Tampal Tanpa Pemisah Baris";
 "Delete" = "Padam";
 "Select All" = "Pilih Semua";
 "Enter text" = "Masukkan teks";

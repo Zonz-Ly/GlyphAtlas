@@ -92,6 +92,7 @@
 "Cut" = "ตัด";
 "Copy" = "คัดลอก";
 "Paste" = "วาง";
+"Paste Without Line Breaks" = "วางโดยไม่ขึ้นบรรทัดใหม่";
 "Delete" = "ลบ";
 "Select All" = "เลือกทั้งหมด";
 "Enter text" = "ป้อนข้อความ";

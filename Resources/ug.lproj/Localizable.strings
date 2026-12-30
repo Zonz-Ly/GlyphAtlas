@@ -92,6 +92,7 @@
 "Cut" = "كېسىش";
 "Copy" = "كۆچۈرۈش";
 "Paste" = "چاپلاش";
+"Paste Without Line Breaks" = "قۇر ئالماشتۇرماي چاپلاش";
 "Delete" = "ئۆچۈرۈش";
 "Select All" = "ھەممىنى تاللاش";
 "Enter text" = "تېكىست كىرگۈزۈڭ";

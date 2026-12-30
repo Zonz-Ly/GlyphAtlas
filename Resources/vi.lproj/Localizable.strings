@@ -92,6 +92,7 @@
 "Cut" = "Cắt";
 "Copy" = "Sao chép";
 "Paste" = "Dán";
+"Paste Without Line Breaks" = "Dán không xuống dòng";
 "Delete" = "Xóa";
 "Select All" = "Chọn Tất cả";
 "Enter text" = "Nhập văn bản";

@@ -92,6 +92,7 @@
 "Cut" = "Eltondi";
 "Copy" = "Kopii";
 "Paste" = "Alglui";
+"Paste Without Line Breaks" = "Alglui sen linisaltoj";
 "Delete" = "Forigi";
 "Select All" = "Elekti ĉion";
 "Enter text" = "Enigu tekston";

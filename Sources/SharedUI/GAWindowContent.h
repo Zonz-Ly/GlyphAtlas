@@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 typedef void (^GAPreviewWindowAction)(__kindof GAPreviewWindowController *owner);
 
 /// Actions shared by font and collection windows in the application menus.
-@protocol GAWindowContent <GASavedTextTarget>
+@protocol GAWindowContent <GASavedTextTarget, GAInputPasteTarget>
 @property (nonatomic, readonly) BOOL hasFonts;
 /// A source file can be available before the preview has a usable font instance.
 @property (nonatomic, readonly) BOOL canCopyFonts;

@@ -92,6 +92,7 @@
 "Cut" = "カット";
 "Copy" = "コピー";
 "Paste" = "ペースト";
+"Paste Without Line Breaks" = "改行を削除してペースト";
 "Delete" = "削除";
 "Select All" = "すべてを選択";
 "Enter text" = "テキストを入力";

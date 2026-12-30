@@ -92,6 +92,7 @@
 "Cut" = "剪走";
 "Copy" = "複製";
 "Paste" = "黐落去";
+"Paste Without Line Breaks" = "移除換行再黐落去";
 "Delete" = "剷走";
 "Select All" = "揀晒";
 "Enter text" = "喺度打字";

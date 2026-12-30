@@ -92,6 +92,7 @@
 "Cut" = "བཀོག་འདོན";
 "Copy" = "འདྲ་བཤུ";
 "Paste" = "སྦྱར";
+"Paste Without Line Breaks" = "ཕྲེང་མི་བརྗེ་བར་སྦྱར";
 "Delete" = "སུབ";
 "Select All" = "ཚང་མ་འདེམས";
 "Enter text" = "ཡི་གེ་ནང་འཇུག་བྱོས";

@@ -141,7 +141,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 }
 
 - (BOOL)canApply {
-    return self.paletteMenu ? self.controller.hasFonts : self.controller.canUseSavedText;
+    return self.paletteMenu ? self.controller.hasFonts : self.controller.canAcceptInputText;
 }
 
 - (NSMenuItem *)addSavedItemWithTitle:(NSString *)title value:(id)value target:(id)target {
@@ -204,6 +204,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"RemoveFromCollection": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
                 @"pasteFonts:": @"doc.on.clipboard",
+                @"pasteWithoutLineBreaks:": @"doc.on.clipboard",
                 @"copyFonts:": @"doc.on.doc",
                 @"saveCurrentCollection:": @"square.and.arrow.down",
                 @"clearCollections:": @"trash",
@@ -1238,7 +1239,7 @@ static void GASetSavedTextTitle(NSMenuItem *item, NSString *text) {
 }
 
 static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<NSString *> *texts) {
-    return target.canUseSavedText && !target.inputEditor.hasMarkedText && text.length && ![texts containsObject:text];
+    return target.canAcceptInputText && !target.inputEditor.hasMarkedText && text.length && ![texts containsObject:text];
 }
 
 - (void)rebuildSavedTextMenu:(GASavedItemsMenu *)menu {
@@ -1533,6 +1534,9 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     [self addCommandAlternateWithTitle:NSLocalizedString(@"Copy Font", @"Copy one collection font")
         action:@selector(copyFonts:) keyEquivalent:@"c" modifier:NSEventModifierFlagShift toMenu:editMenu];
     [editMenu addItemWithTitle:NSLocalizedString(@"Paste", @"Paste") action:@selector(paste:) keyEquivalent:@"v"];
+    [self addCommandAlternateWithTitle:NSLocalizedString(@"Paste Without Line Breaks", @"Paste text with line breaks removed")
+        action:@selector(pasteWithoutLineBreaks:) keyEquivalent:@"v"
+        modifier:NSEventModifierFlagShift | NSEventModifierFlagOption toMenu:editMenu];
     [editMenu addItemWithTitle:NSLocalizedString(@"Delete", @"Delete") action:@selector(delete:) keyEquivalent:@""];
     [editMenu addItemWithTitle:NSLocalizedString(@"Select All", @"Select All") action:@selector(selectAll:) keyEquivalent:@"a"];
 
@@ -2186,8 +2190,18 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 
 #pragma mark - Menu validation
 
+- (id<GAInputPasteTarget>)textPasteTarget {
+    // Resolve the same responder as ⌘V. Rename fields and VF controls own their edits.
+    GAContentWindowController *owner = self.activeContentController;
+    id target = [NSApp targetForAction:@selector(paste:)];
+    if (target == owner.inputEditor) return owner.inputEditor;
+    return target == owner && owner.canAcceptInputText ? owner : nil;
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
+    if (action == @selector(pasteWithoutLineBreaks:))
+        return self.textPasteTarget && GACanPasteTextWithoutLineBreaks(NSPasteboard.generalPasteboard);
     // Application-level commands do not require an open font window.
     if (action == @selector(showHelp:) || action == @selector(openFont:) || action == @selector(newWindow:) ||
         action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:) ||
@@ -2288,6 +2302,13 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 #pragma mark - File and application actions
+
+- (void)pasteWithoutLineBreaks:(id)sender {
+    id<GAInputPasteTarget> target = self.textPasteTarget;
+    if (!target) return;
+    NSString *text = GAPasteTextWithoutLineBreaks(NSPasteboard.generalPasteboard);
+    if (text.length) [target pasteInputText:text];
+}
 
 - (void)copyFonts:(id)sender {
     [self.activeContentController copyFontsToPasteboard];
