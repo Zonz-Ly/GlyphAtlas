@@ -190,27 +190,9 @@ void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate, NSClic
 // Only the glyph canvases need priority over press-to-mouse emulation.
 @interface GAGlyphPressRecognizer : GAWindowDragPressRecognizer
 @property(nonatomic, weak) NSView *glyphView;
-@property(nonatomic) BOOL tracking;
-@property(nonatomic, copy) dispatch_block_t afterPress;
 @end
 
 @implementation GAGlyphPressRecognizer
-- (void)mouseDown:(NSEvent *)event {
-    self.tracking = YES;
-    [super mouseDown:event];
-}
-- (void)touchesBeganWithEvent:(NSEvent *)event {
-    self.tracking = YES;
-    [super touchesBeganWithEvent:event];
-}
-- (void)reset {
-    self.tracking = NO;
-    dispatch_block_t completion = self.afterPress;
-    self.afterPress = nil;
-    [super reset];
-    // Finish AppKit's current click/drag delivery before replacing the grid.
-    if (completion) dispatch_async(dispatch_get_main_queue(), completion);
-}
 - (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
     return [other isKindOfClass:NSPressGestureRecognizer.class] &&
         other.view == self.glyphView && other.target == self.glyphView;
@@ -281,11 +263,6 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (void)setPressEnabled:(BOOL)enabled { self.press.enabled = enabled; }
 - (BOOL)hasClickedGlyph { return self.clickedGlyph != nil; }
-- (BOOL)deferWhilePressing:(dispatch_block_t)completion {
-    if (!self.press.tracking || !self.pressedGlyph) return NO;
-    self.press.afterPress = completion;
-    return YES;
-}
 - (void)viewDidMoveToSuperview {
     NSScrollView *scroll = self.view.enclosingScrollView;
     for (NSGestureRecognizer *gesture in @[self.click, self.doubleTap, self.press]) {
@@ -306,7 +283,6 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (self.preparedMouseDownEvent == event) return;
     self.preparedMouseDownEvent = event;
     self.pressHandlesMouseDown = NO;
-    // Dismissing an inspector may publish a filter and move the cell.
     BOOL twice = event.clickCount == 2 && self.hasClickedGlyph;
     if (!twice) self.clickedGlyph = nil;
     if (!twice && !GAMouseDownFromTouch(event, self.click.touchEnd)) {

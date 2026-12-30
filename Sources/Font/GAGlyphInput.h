@@ -38,13 +38,9 @@ FOUNDATION_EXPORT NSRange GARemapSourceRangeThroughEdits(NSRange range, NSData *
 /// A source range in the current input, following exact edits until publication.
 @interface GAInputSourceAnchor : NSObject
 @property (nonatomic, readonly) NSRange range;
-/// For gestures, keep the span of the last published layout until the next one arrives.
-@property (nonatomic) NSRange displayedRange;
 - (instancetype)initWithRange:(NSRange)range;
 - (void)applyEdit:(GASourceEdit)edit exact:(BOOL)exact;
 - (void)restoreRangeAfterCancelledComposition:(NSRange)range;
 @end
-
-typedef GAInputSourceAnchor * _Nonnull (^GADisplayedSourceTracker)(NSRange range);
 
 NS_ASSUME_NONNULL_END

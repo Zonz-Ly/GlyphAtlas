@@ -1,6 +1,5 @@
 #import <AppKit/AppKit.h>
 #import "Font/GAFontEngine.h"
-#import "Font/GAGlyphInput.h"
 #import "SharedUI/GAGlyphTextLayout.h"
 #import "SharedUI/GAPreviewColors.h"
 
@@ -50,14 +49,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 
 - (void)setAllowsGlyphInspection:(BOOL)enabled;
-@property(nonatomic, copy) GADisplayedSourceTracker trackSource;
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
 @property(nonatomic, copy, nullable) void (^onGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)setText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources;
-/// Revalidate the exact native run and, for inspection, update its anchor.
-- (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs
-                                            anchor:(nullable NSRect *)rect;
+/// Require the same complete source range and native glyph sequence.
+- (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs;
 /// Native typographic neighbor: spatial left/right horizontally, previous/next in vertical text flow.
 - (nullable GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit
                                            rect:(NSRect)rect forward:(BOOL)forward

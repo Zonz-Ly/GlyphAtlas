@@ -1,6 +1,5 @@
 #import <AppKit/AppKit.h>
 #import "Font/GAFontEngine.h"
-#import "Font/GAGlyphInput.h"
 #import "SharedUI/GAAppKit.h"
 #import "SharedUI/GAGlyphTextLayout.h"
 #import "SharedUI/GAPreviewColors.h"
@@ -26,7 +25,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) CGFloat glyphGalleryReveal;
 @property (nonatomic, copy, nullable) BOOL (^onGalleryScroll)(NSEvent *event);
 - (void)setAllowsMultiGlyphInspection:(BOOL)enabled;
-- (void)setMultiGlyphSourceTracker:(GADisplayedSourceTracker)tracker;
 - (void)setGlyphTableToolbarClearance:(BOOL)enabled;
 - (void)setUsesToolbarSafeArea:(BOOL)enabled;
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
@@ -46,13 +44,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)resetZoom;
 - (void)revealAllGlyphID:(NSNumber *)glyphID quick:(BOOL)quick;
 - (void)setAllGlyphVisibleIDs:(nullable NSIndexSet *)glyphIDs;
-- (BOOL)deferWhilePressingGrid:(dispatch_block_t)completion;
 - (BOOL)handlesGridDoubleClickAtWindowPoint:(NSPoint)point;
 - (void)setMultiText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources;
 /// Single nonmissing native glyph covering a suffix of the range, even in a hidden preview.
 - (nullable GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range;
-- (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs
-                                                 anchor:(nullable NSRect *)rect;
+- (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs;
 - (nullable GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
                                              forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;
 - (nullable NSNumber *)neighborOfGridGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode

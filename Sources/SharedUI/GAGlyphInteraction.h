@@ -63,8 +63,6 @@ typedef BOOL (^GAGlyphAction)(GAGlyphGesture gesture);
 @property(nonatomic, copy, nullable) void (^onDismiss)(void);
 /// The second click can still activate a glyph whose old cell is now empty.
 @property(nonatomic, readonly) BOOL hasClickedGlyph;
-/// Defer replacing a grid while its native press can still open an inspector.
-- (BOOL)deferWhilePressing:(dispatch_block_t)completion;
 - (void)mouseDown:(NSEvent *)event;
 @end
 

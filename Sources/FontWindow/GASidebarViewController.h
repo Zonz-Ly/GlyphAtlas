@@ -132,7 +132,6 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 
 /// Retains no text or list snapshot. Replacing the source invalidates the anchor.
 - (GAInputSourceAnchor *)trackInputSourceRange:(NSRange)range;
-- (GAInputSourceAnchor *)trackDisplayedSourceRange:(NSRange)range;
 
 #pragma mark - Query publication
 

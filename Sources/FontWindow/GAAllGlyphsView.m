@@ -396,16 +396,14 @@ typedef struct {
         if (!view || view.isHiddenOrHasHiddenAncestor) return NO;
         if (gesture == GAGlyphGestureDoubleClick && view.onGlyphDoubleClick) view.onGlyphDoubleClick(glyphID);
         if (gesture == GAGlyphGestureInspect) {
-            NSUInteger current = [view.grid indexForGlyphID:glyphID];
-            if (current == NSNotFound || !view.onGlyphPressed) return NO;
+            // A filter may already have replaced the cell under the press.
+            NSInteger current = [view.grid indexAtPoint:point];
+            if (current < 0 || [view.grid glyphAtIndex:current] != glyphID.unsignedIntegerValue || !view.onGlyphPressed)
+                return NO;
             view.onGlyphPressed(glyphID, [view.grid rectForIndex:current], view.grid);
         }
         return YES;
     };
-}
-
-- (BOOL)deferWhilePressing:(dispatch_block_t)completion {
-    return [self.grid.interaction deferWhilePressing:completion];
 }
 
 - (NSNumber *)neighborOfGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode

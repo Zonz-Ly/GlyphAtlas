@@ -228,10 +228,6 @@
     [self.multiView setAllowsGlyphInspection:enabled];
 }
 
-- (void)setMultiGlyphSourceTracker:(GADisplayedSourceTracker)tracker {
-    self.multiView.trackSource = tracker;
-}
-
 - (void)setGlyphTableToolbarClearance:(BOOL)enabled {
     [self.allGlyphsView setScrollsUnderToolbar:enabled];
     if (self.viewMode == GAViewModeAllGlyphs) [self updateToolbarAppearance];
@@ -403,10 +399,6 @@
     self.multiView.document = document;
 }
 
-- (BOOL)deferWhilePressingGrid:(dispatch_block_t)completion {
-    return [self.allGlyphsView deferWhilePressing:completion];
-}
-
 - (void)setAllGlyphVisibleIDs:(NSIndexSet *)glyphIDs {
     [self.allGlyphsView setVisibleGlyphIDs:glyphIDs];
 }
@@ -421,9 +413,8 @@
     return [self.allGlyphsView neighborOfGlyphID:glyphID keyCode:keyCode rect:rect inView:view];
 }
 
-- (GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs
-                                        anchor:(NSRect *)rect {
-    return [self.multiView glyphHitInTextRange:range matchingIDs:glyphIDs anchor:rect];
+- (GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs {
+    return [self.multiView glyphHitInTextRange:range matchingIDs:glyphIDs];
 }
 
 - (BOOL)showsMetrics {

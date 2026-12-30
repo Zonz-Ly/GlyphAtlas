@@ -872,17 +872,18 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
 
 - (GAGlyphAction)actionAtPoint:(NSPoint)point {
     GAGlyphLayoutRun *original = [self glyphHitAtPoint:point];
-    if (!original || !self.trackSource) return nil;
-    GAInputSourceAnchor *source = self.trackSource(original.range);
+    if (!original) return nil;
+    __weak NSString *text = self.text;
     __weak typeof(self) weakSelf = self;
     return ^BOOL(GAGlyphGesture gesture) {
         GAMultiGlyphView *view = weakSelf;
-        NSRect rect = {point, NSZeroSize};
-        GAGlyphLayoutRun *hit = [view glyphHitInTextRange:source.displayedRange matchingIDs:original.glyphIDs
-                                                   anchor:gesture == GAGlyphGestureInspect ? &rect : NULL];
+        // Reflow may move the glyph. An edit makes its old offset ambiguous.
+        if (![text isEqualToString:view.text]) return NO;
+        GAGlyphLayoutRun *hit = [view glyphHitInTextRange:original.range matchingIDs:original.glyphIDs];
         if (!hit) return NO;
         if (gesture == GAGlyphGestureInspect) {
-            if (!view.onGlyphPressed) return NO;
+            NSRect rect;
+            if (!view.onGlyphPressed || ![view getRect:&rect forGlyphHit:hit atPoint:point]) return NO;
             view.onGlyphPressed(hit, rect, view);
         } else if (view.onGlyphSelected) {
             view.onGlyphSelected(hit, gesture == GAGlyphGestureDoubleClick);
@@ -1038,13 +1039,10 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
     return nearest;
 }
 
-- (GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs
-                                   anchor:(NSRect *)rect {
+- (GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs {
     if (!self.layoutActive || self.textView.hidden || !range.length) return nil;
     GAGlyphLayoutRun *hit = GAUniqueGlyphHit(self.glyphHits, range);
-    if (!hit || !NSEqualRanges(hit.range, range) || ![hit.glyphIDs isEqual:glyphIDs]) return nil;
-    if (rect && ![self getRect:rect forGlyphHit:hit atPoint:NSMakePoint(NSMidX(*rect), NSMidY(*rect))]) return nil;
-    return hit;
+    return hit && NSEqualRanges(hit.range, range) && [hit.glyphIDs isEqual:glyphIDs] ? hit : nil;
 }
 
 - (GAGlyphLayoutRun *)singleGlyphForSuffixOfRange:(NSRange)range {
