@@ -92,6 +92,12 @@ API_AVAILABLE(macos(26.1))
 #endif
 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 270000
+@interface NSView (GAMacOS27SDKDeclarations)
+- (NSDraggingSession *)beginDraggingSessionWithItems:(NSArray<NSDraggingItem *> *)items
+                                            gesture:(NSGestureRecognizer *)gesture
+                                             source:(id<NSDraggingSource>)source API_AVAILABLE(macos(27.0));
+@end
+
 @interface NSGestureRecognizer (GAMacOS27SDKDeclarations)
 @property (getter=isCancellableByScrollGesture) BOOL cancellableByScrollGesture API_AVAILABLE(macos(27.0));
 @end

@@ -121,7 +121,10 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
 }
 
 - (void)sendEvent:(NSEvent *)event {
-    if (GAEventIsContextClick(event)) {
+    if (event.type == NSEventTypeKeyDown) {
+        if (self.onGlyphKey && self.onGlyphKey(event)) return;
+    } else if (GAEventIsContextClick(event)) {
+        if (event.type == NSEventTypeLeftMouseDown) _lastMouseDownWasGlyphDoubleClick = NO;
         NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
         for (NSView *view = hit; view; view = view.superview) {
             if ([view isKindOfClass:GABackToolbarHostView.class]) {
@@ -129,9 +132,6 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
                 return;
             }
         }
-    }
-    if (event.type == NSEventTypeKeyDown) {
-        if (self.onGlyphKey && self.onGlyphKey(event)) return;
     } else if (event.type == NSEventTypeLeftMouseDown) {
         // Capture the original hit before input callbacks, reflow or navigation.
         // Keep it through mouse-up; the next primary click replaces it.

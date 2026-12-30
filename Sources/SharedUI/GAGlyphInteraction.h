@@ -26,6 +26,21 @@ NS_INLINE BOOL GAGestureIsUpdating(NSGestureRecognizer *gesture) {
 @property(nonatomic, readonly) BOOL isOrdinaryMousePress;
 @end
 
+/// The host chooses which gestures accept direct touch and where to install them.
+FOUNDATION_EXPORT void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate,
+    NSClickGestureRecognizer *click, NSClickGestureRecognizer * _Nullable doubleTap, GAWindowDragPressRecognizer *press);
+
+/// Allow the first tap immediately, alongside the same preview's double tap.
+NS_INLINE BOOL GAIsPreviewClickPair(NSGestureRecognizer *gesture, NSGestureRecognizer *other,
+                                    NSClickGestureRecognizer *click, NSClickGestureRecognizer * _Nullable doubleTap) {
+    return (gesture == click && other == doubleTap) || (gesture == doubleTap && other == click);
+}
+
+/// On the second tap only the double-tap action owns the click.
+NS_INLINE BOOL GAShouldHandlePreviewClick(NSClickGestureRecognizer *click, NSClickGestureRecognizer * _Nullable doubleTap) {
+    return click == doubleTap || doubleTap.state != NSGestureRecognizerStateRecognized;
+}
+
 /// Native click, hold and Force Click handling with window-drag handoff.
 @interface GAGlyphInteraction : NSObject
 - (instancetype)initWithView:(NSView *)view;

@@ -66,9 +66,9 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @property (nonatomic, weak) GACollectionSample *pressedSample;
 @property (nonatomic, weak) GACollectionSample *selectionBeforeTouch;
 @property (nonatomic) NSPoint pressPoint;
+@property (nonatomic) NSClickGestureRecognizer *click;
 @property (nonatomic) NSClickGestureRecognizer *doubleTap;
 @property (nonatomic) unsigned short repeatDeleteKey;
-- (void)prepareMouseDown:(NSEvent *)event;
 - (BOOL)openSampleAtPoint:(NSPoint)point;
 - (NSMenu *)menuAtWindowPoint:(NSPoint)point matchingPress:(BOOL)matchingPress;
 @end
@@ -271,21 +271,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 #pragma mark - Preview list
 
-// Overriding mouseDown: makes AppKit route direct touches through mouse
-// emulation, disabling the collection's native drag and context menu.
-@interface GALegacyCollectionPreviewList : GACollectionPreviewList
-@end
-
-@implementation GALegacyCollectionPreviewList
-- (void)mouseDown:(NSEvent *)event { [self prepareMouseDown:event]; }
-@end
-
 @implementation GACollectionPreviewList
-+ (instancetype)listWithFrame:(NSRect)frame {
-    if (@available(macOS 27.0, *)) return [[self alloc] initWithFrame:frame];
-    return [[GALegacyCollectionPreviewList alloc] initWithFrame:frame];
-}
-
 - (BOOL)acceptsFirstResponder { return self.owner.sidebarHidden; }
 
 - (GACollectionSample *)sampleAtPath:(NSIndexPath *)path {
@@ -311,48 +297,42 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (void)installListGestures {
-    NSClickGestureRecognizer *click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
+    self.click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
     GAWindowDragPressRecognizer *press = [[GAWindowDragPressRecognizer alloc] initWithTarget:self action:@selector(holdMouse:)];
+    // NSCollectionView owns the direct-touch hold, including its menu and drag.
     press.allowedTouchTypes = 0;
-    if (@available(macOS 27.0, *)) {
-        click.cancellableByScrollGesture = YES;
+    if (@available(macOS 27.0, *))
         self.doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clickRow:)];
-        self.doubleTap.numberOfClicksRequired = 2;
-        self.doubleTap.buttonMask = 0;
-        self.doubleTap.cancellableByScrollGesture = YES;
-        self.doubleTap.delegate = self;
-        [self addGestureRecognizer:self.doubleTap];
-    }
-    for (NSGestureRecognizer *gesture in @[click, press]) {
-        gesture.delaysPrimaryMouseButtonEvents = NO;
-        gesture.delegate = self;
-        [self addGestureRecognizer:gesture];
-    }
+    GAConfigurePreviewGestures(self, self.click, self.doubleTap, press);
+    if (self.doubleTap) [self addGestureRecognizer:self.doubleTap];
+    [self addGestureRecognizer:self.click];
+    [self addGestureRecognizer:press];
+}
+
+- (BOOL)focusForPreviewAction {
+    return GAEndInputEditingOutsideWindow(self.window) && [self.owner focusList];
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
+    if (GAEventIsContextClick(event)) return NO;
     if (event.type != NSEventTypeLeftMouseDown) return YES;
-    if ([gesture isKindOfClass:NSClickGestureRecognizer.class]) {
-        if (@available(macOS 27.0, *)) [self prepareMouseDown:event];
-        return NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.owner.visibleContent);
-    }
-    return [self pathAtWindowPoint:event.locationInWindow] != nil;
-}
+    if (gesture != self.click) return [self pathAtWindowPoint:event.locationInWindow] != nil;
 
-- (void)prepareMouseDown:(NSEvent *)event {
+    // Overriding the collection's mouseDown: switches native touch drags
+    // and their context menus to mouse emulation on macOS 27.
     self.mouseDownEvent = event;
     self.pressPoint = event.locationInWindow;
     self.pressedSample = nil;
-    if (!GAEndInputEditingOutsideWindow(self.window)) return;
-    [self.owner focusList];
+    if (![self focusForPreviewAction]) return NO;
     self.pressedSample = [self sampleAtPath:[self pathAtWindowPoint:self.pressPoint]];
     if (!self.pressedSample) [self.window performWindowDragWithEvent:event];
+    return NSPointInRect([self convertPoint:self.pressPoint fromView:nil], self.owner.visibleContent);
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     NSPoint point = [touch locationInView:nil];
     if (touch.type != NSTouchTypeDirect || ![self containsPreviewPoint:point]) return NO;
-    if (gesture != self.doubleTap && touch.phase == NSTouchPhaseBegan) {
+    if (gesture == self.click && touch.phase == NSTouchPhaseBegan) {
         self.mouseDownEvent = nil;
         self.pressPoint = point;
         self.pressedSample = [self sampleAtPath:[self pathAtWindowPoint:point]];
@@ -363,22 +343,19 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)other {
-    // Recognize the first tap immediately and open only on the second.
-    return other.delegate == self && [gesture isKindOfClass:NSClickGestureRecognizer.class] &&
-        [other isKindOfClass:NSClickGestureRecognizer.class];
+    return GAIsPreviewClickPair(gesture, other, self.click, self.doubleTap);
 }
 
 - (void)clickRow:(NSClickGestureRecognizer *)click {
+    if (!GAShouldHandlePreviewClick(click, self.doubleTap)) return;
     NSPoint point = [self convertPoint:self.pressPoint fromView:nil];
     if (click == self.doubleTap) {
         [self openSampleAtPoint:point];
         return;
     }
-    if (self.doubleTap.state == NSGestureRecognizerStateRecognized) return;
     if (!self.mouseDownEvent) {
-        if (!GAEndInputEditingOutsideWindow(self.window)) return;
+        if (![self focusForPreviewAction]) return;
         [self.owner endComparison];
-        [self.owner focusList];
     }
     [self.owner selectPathForBrowsing:[self.owner previewAtPoint:point sourceIndex:NULL]];
 }
@@ -392,8 +369,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         GACollectionPreviewItem *item = (id)[self itemAtIndexPath:path];
         hit = [item glyphAtSourceIndex:sourceIndex text:self.owner.inputText];
     }
-    [self.owner focusList];
-    [self.owner openSampleAtPath:path hit:hit];
+    if ([self focusForPreviewAction]) [self.owner openSampleAtPath:path hit:hit];
     return YES;
 }
 
@@ -443,9 +419,11 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // if it is still under the finger after any intervening imports.
     GACollectionSample *sample = self.pressedSample;
     if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return nil;
-    if (!self.mouseDownEvent && ![path isEqual:[self pathAtWindowPoint:self.pressPoint]]) return nil;
-    if (!GAEndInputEditingOutsideWindow(self.window)) return nil;
-    [self.owner focusList];
+    // The mouse already transferred focus on button-down. Wait for a native
+    // lift before transferring focus for touch.
+    if (!self.mouseDownEvent) {
+        if (![path isEqual:[self pathAtWindowPoint:self.pressPoint]] || ![self focusForPreviewAction]) return nil;
+    }
     [self.owner endComparison];
     // A touch lift selects the pin in AppKit. Keep the previous browsing
     // target for cancellation and the Unpin command, just like a mouse hold.

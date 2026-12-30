@@ -252,7 +252,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     _flow = flow;
     _flow.minimumLineSpacing = 0;
     _flow.minimumInteritemSpacing = 0;
-    _list = [GACollectionPreviewList listWithFrame:_scroll.contentView.bounds];
+    _list = [[GACollectionPreviewList alloc] initWithFrame:_scroll.contentView.bounds];
     // oppositeIndex: already orders vertical columns from the right in every language.
     _list.userInterfaceLayoutDirection = NSUserInterfaceLayoutDirectionLeftToRight;
     _list.owner = self;

@@ -132,6 +132,19 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
+void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate, NSClickGestureRecognizer *click,
+                                NSClickGestureRecognizer *doubleTap, GAWindowDragPressRecognizer *press) {
+    click.delegate = doubleTap.delegate = press.delegate = delegate;
+    // Both recognizers otherwise delay the primary button according to their button mask.
+    click.delaysPrimaryMouseButtonEvents = press.delaysPrimaryMouseButtonEvents = NO;
+    doubleTap.buttonMask = 0;
+    doubleTap.numberOfClicksRequired = 2;
+    if (@available(macOS 27.0, *)) {
+        click.cancellableByScrollGesture = doubleTap.cancellableByScrollGesture = YES;
+        if (press.allowedTouchTypes & NSTouchTypeMaskDirect) press.cancellableByScrollGesture = YES;
+    }
+}
+
 @interface GAWindowDragPressRecognizer ()
 @property(nonatomic) NSEvent *mouseDownEvent;
 @property(nonatomic) BOOL forceClick;
@@ -203,6 +216,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 @property(nonatomic) NSClickGestureRecognizer *doubleTap;
 @property(nonatomic) GAGlyphPressRecognizer *press;
 @property(nonatomic, weak) NSEvent *preparedMouseDownEvent;
+@property(nonatomic) BOOL pressHandlesMouseDown;
 @property(nonatomic) GAGlyphInteractionPhase phase;
 @end
 
@@ -212,19 +226,12 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (self) {
         _view = view;
         _click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
-        _click.delaysPrimaryMouseButtonEvents = NO;
+        _doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
         _press = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(pressed:)];
         _press.glyphView = view;
-        _press.delaysPrimaryMouseButtonEvents = NO;
         _press.pressureConfiguration = [[NSPressureConfiguration alloc] initWithPressureBehavior:NSPressureBehaviorPrimaryDeepClick];
-        _doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapped:)];
-        _doubleTap.buttonMask = 0;
-        _doubleTap.numberOfClicksRequired = 2;
-        for (NSGestureRecognizer *gesture in @[_click, _press, _doubleTap]) {
-            gesture.allowedTouchTypes = NSTouchTypeMaskDirect;
-            gesture.delegate = self;
-            if (@available(macOS 27.0, *)) gesture.cancellableByScrollGesture = YES;
-        }
+        _click.allowedTouchTypes = _doubleTap.allowedTouchTypes = _press.allowedTouchTypes = NSTouchTypeMaskDirect;
+        GAConfigurePreviewGestures(self, _click, _doubleTap, _press);
         [self viewDidMoveToSuperview];
     }
     return self;
@@ -252,6 +259,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 - (void)prepareMouseDown:(NSEvent *)event {
     if (self.preparedMouseDownEvent == event) return;
     self.preparedMouseDownEvent = event;
+    self.pressHandlesMouseDown = NO;
     if (self.onDismiss) self.onDismiss();
     self.phase = GAGlyphInteractionReady;
     if (event.clickCount != 2 || !self.onClick || !self.hasGlyphAtPoint) return;
@@ -263,20 +271,24 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (void)mouseDown:(NSEvent *)event {
     [self prepareMouseDown:event];
-    // Blank areas and views with inspection disabled can drag immediately.
-    if (self.phase == GAGlyphInteractionReady && self.press.mouseDownEvent != event)
+    // AppKit can deliver a titlebar-area down after the press has already
+    // handed off the drag and reset. Keep the decision with the original down.
+    if (self.phase == GAGlyphInteractionReady && !self.pressHandlesMouseDown)
         [self.view.window performWindowDragWithEvent:event];
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
     // Recognizers see the stream before the view, whose mouseDown may be queued.
     // Prepare once before any recognizer can act on this mouse-down.
-    if (gesture == self.magnificationGesture && GAEventIsContextClick(event)) return NO;
+    if (GAEventIsContextClick(event)) return NO;
     if (![self hitAtWindowPoint:event.locationInWindow]) return NO;
     if (event.type == NSEventTypeLeftMouseDown) {
         [self prepareMouseDown:event];
         if (self.phase == GAGlyphInteractionDoubleClick) return NO;
-        if (gesture == self.press)
-            return self.hasGlyphAtPoint && self.hasGlyphAtPoint([self.view convertPoint:event.locationInWindow fromView:nil]);
+        if (gesture == self.press) {
+            NSPoint point = [self.view convertPoint:event.locationInWindow fromView:nil];
+            self.pressHandlesMouseDown = self.hasGlyphAtPoint && self.hasGlyphAtPoint(point);
+            return self.pressHandlesMouseDown;
+        }
     }
     return YES;
 }
@@ -300,19 +312,11 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)other {
-    // Keep direct single/double taps immediate when no native click handles them.
-    return (gesture == self.click && other == self.doubleTap) ||
-        (gesture == self.doubleTap && other == self.click);
+    return GAIsPreviewClickPair(gesture, other, self.click, self.doubleTap);
 }
 - (void)clicked:(NSClickGestureRecognizer *)gesture {
-    // The double-tap action owns the second tap's click callback.
-    if (self.phase == GAGlyphInteractionReady &&
-        self.doubleTap.state != NSGestureRecognizerStateRecognized && self.onClick)
-        self.onClick([gesture locationInView:self.view], NO);
-}
-- (void)doubleTapped:(NSClickGestureRecognizer *)gesture {
-    if (self.phase == GAGlyphInteractionReady && self.onClick)
-        self.onClick([gesture locationInView:self.view], YES);
+    if (self.phase == GAGlyphInteractionReady && self.onClick && GAShouldHandlePreviewClick(gesture, self.doubleTap))
+        self.onClick([gesture locationInView:self.view], gesture == self.doubleTap);
 }
 - (void)pressed:(GAGlyphPressRecognizer *)gesture {
     if (gesture.state == NSGestureRecognizerStateCancelled) {

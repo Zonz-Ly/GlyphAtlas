@@ -120,7 +120,8 @@ static void GAInputFieldDidGainFocus(NSView *view, NSText *editor) {
     GAInputClickMonitorToken = [NSEvent addLocalMonitorForEventsMatchingMask:
         NSEventMaskLeftMouseDown
         handler:^NSEvent *(NSEvent *event) {
-            if (GAInputShouldEndEditingForBlankHit(GAInputHitViewForEvent(event))) {
+            // Control-click opens the same menu as a secondary click, without moving focus.
+            if (!GAEventIsContextClick(event) && GAInputShouldEndEditingForBlankHit(GAInputHitViewForEvent(event))) {
                 [NSNotificationCenter.defaultCenter postNotificationName:GAInputBlankClickNotification
                                                                   object:event];
             }
