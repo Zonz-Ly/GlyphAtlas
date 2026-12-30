@@ -2203,7 +2203,14 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 
 // Let AppKit own the touch from the initial lift through menu tracking and drop.
 - (id<NSPasteboardWriting>)collectionView:(NSCollectionView *)view pasteboardWriterForItemAtIndexPath:(NSIndexPath *)path {
-    return self.list.canBeginTouchDrag ? [self.list dragWriterAtPath:path] : nil;
+    if (!self.list.canBeginTouchDrag) return nil;
+    // Moving focus can finish naming and insert queued fonts at the lift.
+    // Keep the path stable until beginRowDrag: takes over, or the lift is abandoned.
+    BOOL naming = self.sidebar.namingNewCollection;
+    if (naming) self.loadDeferrals++;
+    NSPasteboardItem *writer = [self.list dragWriterAtPath:path];
+    if (naming) dispatch_async(dispatch_get_main_queue(), ^{ [self resumeFontLoads]; });
+    return writer;
 }
 
 - (void)collectionView:(NSCollectionView *)view draggingSession:(NSDraggingSession *)session
