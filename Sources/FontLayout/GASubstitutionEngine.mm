@@ -1002,6 +1002,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     CTFontRef _font;
     std::optional<std::vector<double>> _normalizedCoordinates;
     std::shared_ptr<const ParagraphCache> _paragraphCache;
+    __weak NSArray<GASubstitutionMatch *> *_recentMatches;
     std::unordered_map<uint32_t, double> _deviceDeltas;
     std::mutex _deviceDeltasMutex;
     std::once_flag _glyphFeatureTagsOnce;
@@ -1287,20 +1288,33 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
         if (result)
             nextParagraphs->try_emplace(std::move(paragraph.key), std::move(result));
     }
-    [matches sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(GASubstitutionMatch *a,
-                                                     GASubstitutionMatch *b) {
-      if (a.base != b.base)
-          return a.base ? NSOrderedAscending : NSOrderedDescending;
-      if (!a.base && a.sourceRange.length != b.sourceRange.length)
-          return a.sourceRange.length < b.sourceRange.length ? NSOrderedAscending
-                                                             : NSOrderedDescending;
-      return GACompareSourceStarts(a.sourceRange, b.sourceRange);
-    }];
+    auto compare = ^NSComparisonResult(GASubstitutionMatch *a, GASubstitutionMatch *b) {
+        if (a.base != b.base)
+            return a.base ? NSOrderedAscending : NSOrderedDescending;
+        if (!a.base && a.sourceRange.length != b.sourceRange.length)
+            return a.sourceRange.length < b.sourceRange.length ? NSOrderedAscending : NSOrderedDescending;
+        return GACompareSourceStarts(a.sourceRange, b.sourceRange);
+    };
+    [matches sortWithOptions:NSSortStable usingComparator:compare];
+    if (incomplete) return [matches copy];
+
+    // Discovery has finished merging sources. Walk both stable orders once,
+    // sharing only identical rows without extending the cache's lifetime.
+    NSArray<GASubstitutionMatch *> *previous = _recentMatches;
+    Budget polling(matches.count, cancellation);
+    for (NSUInteger i = 0, j = 0; i < matches.count && j < previous.count;) {
+        polling.poll();
+        GASubstitutionMatch *current = matches[i], *old = previous[j];
+        NSComparisonResult order = compare(current, old);
+        if (order == NSOrderedSame && NSEqualRanges(current.sourceRange, old.sourceRange) &&
+            [current.sources isEqualToArray:old.sources] && GAGlyphIdentityFieldsEqual(current, old))
+            matches[i] = old;
+        if (order != NSOrderedDescending) ++i;
+        if (order != NSOrderedAscending) ++j;
+    }
+    checkCancellation(cancellation);
     NSArray *ordered = [matches copy];
-    if (!incomplete)
-        [self.program.cache setObject:ordered
-                               forKey:queryKey
-                                 cost:text.length * 2 + matches.count * 128];
+    [self.program.cache setObject:ordered forKey:queryKey cost:text.length * 2 + matches.count * 128];
     return ordered;
 }
 - (NSArray<GASubstitutionMatch *> *)discoverText:(NSString *)text
@@ -1328,6 +1342,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                     : std::make_shared<const ParagraphCache>(std::move(*nextParagraphs));
             }
         }
+        if (!didExhaust) _recentMatches = matches;
         *incomplete = didExhaust;
         return matches;
     } catch (const QueryCancelled &) {
