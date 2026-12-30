@@ -1210,7 +1210,10 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
 }
 
 static void GASetSavedTextTitle(NSMenuItem *item, NSString *text) {
-    NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:text];
+    NSRange limit = NSMakeRange(0, 48);
+    NSString *prefix = text.length > limit.length
+        ? [text substringWithRange:[text rangeOfComposedCharacterSequencesForRange:limit]] : text;
+    NSMutableAttributedString *label = [[NSMutableAttributedString alloc] initWithString:prefix];
     BOOL hasMarkers = NO;
     NSCharacterSet *breaks = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     for (NSUInteger end = text.length; end > 0;) {
@@ -1221,16 +1224,21 @@ static void GASetSavedTextTitle(NSMenuItem *item, NSString *text) {
         unichar character = [text characterAtIndex:end];
         unichar marker = character == '\t' ? 0x21E5 : GAInputSeparatorMarker(character);
         if (!marker) continue;
+        // A hidden marker still selects the attributed title. Only expand visible candidates.
+        hasMarkers = YES;
+        if (end >= prefix.length) {
+            end = prefix.length;
+            continue;
+        }
         // Color only generated symbols. The user may also have typed the same glyph.
         [label replaceCharactersInRange:range withString:[NSString stringWithFormat:@" %C ", marker]];
         [label addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor
                       range:NSMakeRange(end + 1, 1)];
-        hasMarkers = YES;
     }
-    if (![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)
+    if (![text stringByTrimmingCharactersInSet:breaks].length)
         [label.mutableString replaceOccurrencesOfString:@" " withString:@"␠" options:0 range:NSMakeRange(0, label.length)];
-    if (label.length > 48) {
-        NSRange range = [label.string rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 48)];
+    if (text.length > limit.length || label.length > limit.length) {
+        NSRange range = [label.string rangeOfComposedCharacterSequencesForRange:limit];
         [label deleteCharactersInRange:NSMakeRange(range.length, label.length - range.length)];
         [label appendAttributedString:[[NSAttributedString alloc] initWithString:@"…"]];
     }
@@ -2201,7 +2209,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
     if (action == @selector(pasteWithoutLineBreaks:))
-        return self.textPasteTarget && GACanPasteTextWithoutLineBreaks(NSPasteboard.generalPasteboard);
+        return self.textPasteTarget && GACanPasteInputText(NSPasteboard.generalPasteboard, GAInputPasteWithoutLineBreaks);
     // Application-level commands do not require an open font window.
     if (action == @selector(showHelp:) || action == @selector(openFont:) || action == @selector(newWindow:) ||
         action == @selector(openRecentFont:) || action == @selector(clearRecentFonts:) ||
@@ -2305,9 +2313,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 
 - (void)pasteWithoutLineBreaks:(id)sender {
     id<GAInputPasteTarget> target = self.textPasteTarget;
-    if (!target) return;
-    NSString *text = GAPasteTextWithoutLineBreaks(NSPasteboard.generalPasteboard);
-    if (text.length) [target pasteInputText:text];
+    if (target) GAPasteInputText(NSPasteboard.generalPasteboard, GAInputPasteWithoutLineBreaks, target);
 }
 
 - (void)copyFonts:(id)sender {

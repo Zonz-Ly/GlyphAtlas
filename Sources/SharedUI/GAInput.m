@@ -275,17 +275,21 @@ static NSString *GAHTMLPasteboardText(NSPasteboard *board) {
   return html ? [[NSAttributedString alloc] initWithPasteboardPropertyList:html ofType:NSPasteboardTypeHTML].string : nil;
 }
 
-BOOL GACanPasteTextWithoutLineBreaks(NSPasteboard *board) {
-  // Finder also advertises file names as strings.
-  return ![board.types containsObject:NSPasteboardTypeFileURL] &&
-      [board availableTypeFromArray:@[NSPasteboardTypeString, NSPasteboardTypeHTML]] != nil;
+BOOL GACanPasteInputText(NSPasteboard *board, GAInputPasteMode mode) {
+  // Only ordinary Paste in a font window accepts Finder's file names.
+  // Collection windows handle files before reaching the text path.
+  if ([board.types containsObject:NSPasteboardTypeFileURL])
+    return mode == GAInputPasteNormal && [board availableTypeFromArray:@[NSPasteboardTypeString]] != nil;
+  return [board availableTypeFromArray:@[NSPasteboardTypeString, NSPasteboardTypeHTML]] != nil;
 }
 
-NSString *GAPasteTextWithoutLineBreaks(NSPasteboard *board) {
-  if (!GACanPasteTextWithoutLineBreaks(board)) return nil;
+void GAPasteInputText(NSPasteboard *board, GAInputPasteMode mode, id<GAInputPasteTarget> target) {
+  if (!GACanPasteInputText(board, mode)) return;
   NSString *text = [board stringForType:NSPasteboardTypeString] ?: GAHTMLPasteboardText(board);
   // Strip the model separators, preserving literal marker glyphs such as ⏎.
-  return [[text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@""];
+  if (mode == GAInputPasteWithoutLineBreaks)
+    text = [[text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@""];
+  if (text.length) [target pasteInputText:text];
 }
 
 NSAttributedString *GAFieldTextFromString(NSString *string, NSDictionary<NSAttributedStringKey, id> *attributes) {
@@ -890,18 +894,9 @@ static NSMutableAttributedString *GAInputCopy(NSAttributedString *source, NSStri
   return copy;
 }
 
-NSMutableAttributedString *GAAnalysisTextFromFieldText(NSAttributedString *fieldText) {
-  return GAInputCopy(fieldText, GAModelStringFromFieldText(fieldText), nil, NO);
-}
-
 // A separator and its marker each occupy one UTF-16 unit, so the same ranges apply in both directions.
-NSMutableAttributedString *GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font) {
-  NSMutableAttributedString *model = GAInputCopy(fieldText, GAModelStringFromFieldText(fieldText),
-                                                  GAInputTextAttributes(font), YES);
-  GAEnumerateLineBreakMarkers(fieldText, ^(NSRange range, __unused unichar separator) {
-    [model addAttribute:NSForegroundColorAttributeName value:NSColor.secondaryLabelColor range:range];
-  });
-  return model;
+NSMutableAttributedString *GAModelTextFromFieldText(NSAttributedString *fieldText, BOOL includeSourceIDs) {
+  return GAInputCopy(fieldText, GAModelStringFromFieldText(fieldText), nil, includeSourceIDs);
 }
 
 NSMutableAttributedString *GAFieldTextFromModelText(NSAttributedString *modelText, NSFont *font) {

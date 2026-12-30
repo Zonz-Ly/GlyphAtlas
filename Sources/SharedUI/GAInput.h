@@ -18,8 +18,12 @@ FOUNDATION_EXPORT NSString *const GASavedTextsKey;
 - (void)pasteInputText:(NSString *)text;
 @end
 
-FOUNDATION_EXPORT BOOL GACanPasteTextWithoutLineBreaks(NSPasteboard *board);
-FOUNDATION_EXPORT NSString * _Nullable GAPasteTextWithoutLineBreaks(NSPasteboard *board);
+typedef NS_ENUM(NSInteger, GAInputPasteMode) {
+    GAInputPasteNormal,
+    GAInputPasteWithoutLineBreaks,
+};
+FOUNDATION_EXPORT BOOL GACanPasteInputText(NSPasteboard *board, GAInputPasteMode mode);
+FOUNDATION_EXPORT void GAPasteInputText(NSPasteboard *board, GAInputPasteMode mode, id<GAInputPasteTarget> target);
 
 @class GAGlyphInputEditor;
 @protocol GASavedTextTarget <NSObject>
@@ -103,13 +107,12 @@ NS_INLINE NSRange GAClampedInputSelection(NSRange selection, NSUInteger length) 
 FOUNDATION_EXPORT NSAttributedString *
 GAFieldTextFromString(NSString *string, NSDictionary<NSAttributedStringKey, id> *attributes);
 
-/// Convert between the editor and the model, keeping the sidebar style, selections and source IDs.
+/// Both editing and analysis need the original text and glyph selections.
+/// Only editing needs navigation IDs. Styling belongs to the field.
 FOUNDATION_EXPORT NSMutableAttributedString *
-GAModelTextFromFieldText(NSAttributedString *fieldText, NSFont *font);
+GAModelTextFromFieldText(NSAttributedString *fieldText, BOOL includeSourceIDs);
 FOUNDATION_EXPORT NSMutableAttributedString *
 GAFieldTextFromModelText(NSAttributedString *modelText, NSFont *font);
-FOUNDATION_EXPORT NSMutableAttributedString *
-GAAnalysisTextFromFieldText(NSAttributedString *fieldText);
 FOUNDATION_EXPORT NSString *GAModelStringFromFieldText(NSAttributedString *fieldText);
 /// Detached cells display the same glyphs and line breaks without history run boundaries.
 FOUNDATION_EXPORT NSMutableAttributedString *

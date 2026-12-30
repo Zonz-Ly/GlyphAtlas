@@ -89,7 +89,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)resumeFontLoads;
 - (BOOL)canPasteIncludingText:(BOOL)includeText;
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(nullable GACollectionInsertion *)gap;
-- (BOOL)appendTextFromPasteboard:(NSPasteboard *)board;
 @end
 
 NS_ASSUME_NONNULL_END

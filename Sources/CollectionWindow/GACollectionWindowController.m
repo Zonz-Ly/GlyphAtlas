@@ -608,10 +608,9 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 - (BOOL)canPasteIncludingText:(BOOL)includeText {
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     if (GAChoicesOnPasteboard(board)) return YES;
-    NSArray *types = board.types;
-    if (![types containsObject:NSPasteboardTypeFileURL])
-        return includeText && [types containsObject:NSPasteboardTypeString];
-    return self.addFonts && GACanPasteFontURLs(board);
+    if ([board.types containsObject:NSPasteboardTypeFileURL])
+        return self.addFonts && GACanPasteFontURLs(board);
+    return includeText && GACanPasteInputText(board, GAInputPasteNormal);
 }
 
 - (BOOL)pasteFontsFromPasteboard:(NSPasteboard *)board at:(GACollectionInsertion *)gap {
@@ -670,16 +669,12 @@ static CGFloat GACollectionDepth(CGFloat depth) {
         NSBeep();
         return;
     }
-    [self appendTextFromPasteboard:board];
-}
-
-- (BOOL)appendTextFromPasteboard:(NSPasteboard *)board {
-    NSString *text = [board stringForType:NSPasteboardTypeString];
-    return text.length && [self applyInputText:text append:YES];
+    GAPasteInputText(board, GAInputPasteNormal, self);
 }
 
 - (void)pasteInputText:(NSString *)text {
-    [self applyInputText:text append:YES];
+    if ([self applyInputText:text append:YES])
+        [self.inputEditor.undoManager setActionName:NSLocalizedString(@"Paste", @"Paste")];
 }
 
 #pragma mark - Font transfer

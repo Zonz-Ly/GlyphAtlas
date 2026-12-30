@@ -134,8 +134,11 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     NSDragOperation operation = [self draggingUpdated:sender];
-    if (!self.receivingCopy)
-        return operation == NSDragOperationCopy && [self.owner appendTextFromPasteboard:sender.draggingPasteboard];
+    if (!self.receivingCopy) {
+        if (operation != NSDragOperationCopy) return NO;
+        NSString *text = [sender.draggingPasteboard stringForType:NSPasteboardTypeString];
+        return text.length && [self.owner applyInputText:text append:YES];
+    }
     BOOL accepted;
     if (GAIsCollectionTransfer(sender, self)) {
         GAFontChoice *choice = [(GACollectionPreviewList *)sender.draggingSource owner].draggedSample.choice;

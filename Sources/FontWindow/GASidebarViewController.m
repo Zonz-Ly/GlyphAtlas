@@ -164,11 +164,11 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
 }
 
 - (NSMutableAttributedString *)attributedText {
-    return GAModelTextFromFieldText(self.inputEditor.textStorage, self.inputFont);
+    return GAModelTextFromFieldText(self.inputEditor.textStorage, YES);
 }
 
 - (NSMutableAttributedString *)attributedTextForAnalysis {
-    return GAAnalysisTextFromFieldText(self.inputEditor.textStorage);
+    return GAModelTextFromFieldText(self.inputEditor.textStorage, NO);
 }
 
 - (void)seedInputFromSidebar:(GASidebarViewController *)source {

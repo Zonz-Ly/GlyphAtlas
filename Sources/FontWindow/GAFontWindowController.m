@@ -989,9 +989,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (void)paste:(id)sender {
-    if (!self.canAppendPastedText) return;
-    NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
-    if (text.length) [self pasteInputText:text];
+    if (self.canAppendPastedText) GAPasteInputText(NSPasteboard.generalPasteboard, GAInputPasteNormal, self);
 }
 
 - (void)pasteInputText:(NSString *)text {
@@ -1003,8 +1001,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
     if (item.action == @selector(paste:))
-        return self.canAppendPastedText &&
-            [NSPasteboard.generalPasteboard availableTypeFromArray:@[NSPasteboardTypeString]] != nil;
+        return self.canAppendPastedText && GACanPasteInputText(NSPasteboard.generalPasteboard, GAInputPasteNormal);
     if (item.action == @selector(copy:)) {
         return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph &&
             [self.sidebarViewController validateUserInterfaceItem:item];
