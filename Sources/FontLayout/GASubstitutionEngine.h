@@ -30,13 +30,21 @@ FOUNDATION_EXPORT BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary * _Nullabl
 @property(nonatomic, copy) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
 @end
 
+/// Parsed tables and coordinate-independent indices for a single font face.
+@interface GAFontProgram : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithFont:(CTFontRef)font;
+- (NSArray<NSString *> *)languageTags;
+@end
+
 /// GSUB and AAT morx/mort discovery using the application's own table programs.
 /// CoreText supplies selected-resource bytes and native glyph metrics; Unicode
 /// properties and bidi levels come from the system ICU. No shaping scans.
 @interface GASubstitutionEngine : NSObject
 - (instancetype)initWithFont:(CTFontRef)font
                  coordinates:(nullable NSDictionary<NSNumber *, NSNumber *> *)coordinates
-                     sharing:(nullable GASubstitutionEngine *)source;
+                     program:(GAFontProgram *)program
+                  continuing:(nullable GASubstitutionEngine *)source;
 /// nil indicates cancellation, distinct from a completed empty result.
 /// Incomplete results retain verified candidates but may be retried.
 /// Base matches precede substitutions and are ordered by source location.
@@ -51,7 +59,6 @@ FOUNDATION_EXPORT BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary * _Nullabl
                                         ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
                                                    content:(nullable NSString *)content
                                                  cancelled:(BOOL (^_Nullable)(void))cancelled;
-- (NSArray<NSString *> *)languageTags;
 - (NSArray<NSString *> *)glyphFeatureTags;
 - (nullable NSIndexSet *)glyphOutputsForFeatureTag:(NSString *)tag
                                           cancelled:(BOOL (^_Nullable)(void))cancelled;

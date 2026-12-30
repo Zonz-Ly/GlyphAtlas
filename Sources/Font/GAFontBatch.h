@@ -22,7 +22,6 @@ FOUNDATION_EXPORT NSURL * _Nullable GAFontSourceURL(NSURL *url);
 @property (nonatomic, readonly, nullable) GAFontInstance *instance;
 @property (nonatomic, readonly) NSString *title;
 @property (nonatomic, readonly) NSDictionary *reference;
-- (CTFontDescriptorRef)copyDescriptor CF_RETURNS_RETAINED;
 @end
 
 /// Index choices by the complete file, face and variation reference.

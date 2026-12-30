@@ -184,11 +184,7 @@ typedef struct {
 }
 
 - (NSFont *)fontAtSize:(CGFloat)size {
-    if (!_font) {
-        CTFontDescriptorRef descriptor = [self.choice copyDescriptor];
-        _font = CFBridgingRelease(CTFontCreateWithFontDescriptor(descriptor, size, NULL));
-        CFRelease(descriptor);
-    }
+    if (!_font) _font = [self.choice.resource previewFontForInstance:self.choice.instance size:size];
     if (_font.pointSize == size) return _font;
     return CFBridgingRelease(CTFontCreateCopyWithAttributes((__bridge CTFontRef)_font, size, NULL, NULL));
 }

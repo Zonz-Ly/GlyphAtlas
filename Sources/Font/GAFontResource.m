@@ -1,4 +1,8 @@
 #import "GAFontResource.h"
+#import "GAGlyphInventory.h"
+#import "FontLayout/GAGlyphLabels.h"
+#import "FontLayout/GASubstitutionEngine.h"
+#import <AppKit/NSFont.h>
 #include <errno.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -105,6 +109,7 @@ NSError *GACopyFontFile(NSURL *reference, NSURL *openedURL, NSURL *destination, 
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSArray<NSNumber *> *nameAxes;
 @property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *coordinates;
+@property (nonatomic) NSMapTable<NSNumber *, NSFont *> *previewFonts;
 @end
 @implementation GAFontInstance
 @end
@@ -214,7 +219,38 @@ static NSString *GAFontVersionNumber(CTFontRef font) {
     return match ? [name substringWithRange:[match rangeAtIndex:1]] : nil;
 }
 
-@implementation GAFontResource
+@implementation GAFontFaceData {
+    GAGlyphInventory *_glyphInventory;
+}
+
+- (instancetype)initWithFont:(CTFontRef)font {
+    if ((self = [super init])) {
+        _glyphLabels = [GAGlyphLabels labelsForFont:font];
+        _program = [[GAFontProgram alloc] initWithFont:font];
+        _typesettingLanguageTags = [_program.languageTags copy];
+        NSArray<NSString *> *languages = CFBridgingRelease(CTFontCopySupportedLanguages(font));
+        for (NSString *language in languages) {
+            if ([NSLocale characterDirectionForLanguage:language] == NSLocaleLanguageDirectionRightToLeft) {
+                _hasRightToLeftLanguages = YES;
+                break;
+            }
+        }
+    }
+    return self;
+}
+
+- (GAGlyphInventory *)glyphInventoryForFont:(CTFontRef)font {
+    @synchronized (self) {
+        if (!_glyphInventory) _glyphInventory = [[GAGlyphInventory alloc] initWithFont:font];
+        return _glyphInventory;
+    }
+}
+@end
+
+@implementation GAFontResource {
+    NSMapTable<NSNumber *, NSFont *> *_defaultPreviewFonts;
+    __weak GAFontFaceData *_faceData;
+}
 
 + (NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors progress:(NSProgress *)progress {
     NSMutableArray *remaining = [descriptors mutableCopy];
@@ -347,9 +383,40 @@ static NSString *GAFontVersionNumber(CTFontRef font) {
     return custom;
 }
 
-- (CTFontDescriptorRef)copyDescriptorWithCoordinates:(NSDictionary<NSNumber *,NSNumber *> *)coordinates {
+- (CTFontDescriptorRef)copyDescriptorWithCoordinates:(NSDictionary<NSNumber *, NSNumber *> *)coordinates {
+    if (!coordinates) return (CTFontDescriptorRef)CFRetain(_defaultDescriptor);
     return CTFontDescriptorCreateCopyWithAttributes(_defaultDescriptor,
         (__bridge CFDictionaryRef)GAVariationAttributes(coordinates));
+}
+
+// Main-thread collection layout only. Keep each original size distinct:
+// deriving it from a different size can change Core Text's rounding.
+- (NSFont *)previewFontForInstance:(GAFontInstance *)instance size:(CGFloat)size {
+    NSMapTable<NSNumber *, NSFont *> *fonts = instance ? instance.previewFonts : _defaultPreviewFonts;
+    if (!fonts) {
+        fonts = [NSMapTable strongToWeakObjectsMapTable];
+        if (instance) instance.previewFonts = fonts;
+        else _defaultPreviewFonts = fonts;
+    }
+    NSNumber *key = @(size);
+    NSFont *font = [fonts objectForKey:key];
+    if (font) return font;
+    CTFontDescriptorRef descriptor = [self copyDescriptorWithCoordinates:instance.coordinates];
+    font = CFBridgingRelease(CTFontCreateWithFontDescriptor(descriptor, size, NULL));
+    CFRelease(descriptor);
+    [fonts setObject:font forKey:key];
+    return font;
+}
+
+- (GAFontFaceData *)faceDataForFont:(CTFontRef)font {
+    @synchronized (self) {
+        GAFontFaceData *data = _faceData;
+        if (!data) {
+            data = [[GAFontFaceData alloc] initWithFont:font];
+            _faceData = data;
+        }
+        return data;
+    }
 }
 
 - (void)dealloc { CFRelease(_defaultDescriptor); }

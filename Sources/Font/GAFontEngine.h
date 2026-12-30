@@ -4,9 +4,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAFontResource;
+
 @interface GAFontDocument : NSObject
-- (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor
-                               URL:(nullable NSURL *)url;
+/// Only axis changes in this window continue the preceding document's query.
+- (nullable instancetype)initWithResource:(GAFontResource *)resource
+                                      URL:(nullable NSURL *)url
+                              coordinates:(nullable NSDictionary<NSNumber *, NSNumber *> *)coordinates
+                               continuing:(nullable GAFontDocument *)source;
 - (instancetype)init NS_UNAVAILABLE;
 
 @property (nonatomic, readonly, nullable) NSURL *fontURL;
@@ -16,8 +21,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL hasRightToLeftLanguages;
 /// Named GSUB language tags, deduplicated across scripts.
 @property(nonatomic, copy, readonly) NSArray<NSString *> *typesettingLanguageTags;
-/// Same resource, new coordinates; shares parsed tables and immutable inventory.
-- (GAFontDocument *)documentWithDescriptor:(CTFontDescriptorRef)descriptor;
 /// Rebind existing discoveries without enumerating substitutions again.
 - (nullable GAGlyphVariant *)rebindVariant:(GAGlyphVariant *)variant content:(NSString *)content
                                cancelled:(BOOL (^ _Nullable)(void))cancelled;

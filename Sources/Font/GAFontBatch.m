@@ -75,11 +75,6 @@ static NSDictionary *GAFontReference(NSURL *url, NSString *face, NSDictionary<NS
     if (!source) paths[_url] = source = self.currentURL;
     return source;
 }
-
-- (CTFontDescriptorRef)copyDescriptor {
-    return _instance ? [_resource copyDescriptorWithCoordinates:_instance.coordinates]
-                     : (CTFontDescriptorRef)CFRetain(_resource.defaultDescriptor);
-}
 @end
 
 @implementation GAFontBatch

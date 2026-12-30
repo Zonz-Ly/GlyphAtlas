@@ -5,6 +5,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAFontProgram, GAGlyphInventory, GAGlyphLabels, NSFont;
+
 FOUNDATION_EXPORT NSArray<UTType *> *GAFontContentTypes(void);
 FOUNDATION_EXPORT BOOL GAIsFontContentType(UTType *type);
 FOUNDATION_EXPORT BOOL GAFontURLIsFont(NSURL *url);
@@ -30,6 +32,16 @@ FOUNDATION_EXPORT NSNumberFormatter *GANewAxisValueFormatter(void);
 FOUNDATION_EXPORT NSArray<NSArray<NSString *> *> *GAFontAxisLabels(
     NSArray<GAFontInstance *> *instances, NSArray<NSNumber *> *keys);
 
+/// Data common to every coordinate instance of one loaded face.
+@interface GAFontFaceData : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) GAFontProgram *program;
+@property (nonatomic, readonly, nullable) GAGlyphLabels *glyphLabels;
+@property (nonatomic, readonly) BOOL hasRightToLeftLanguages;
+@property (nonatomic, readonly) NSArray<NSString *> *typesettingLanguageTags;
+- (GAGlyphInventory *)glyphInventoryForFont:(CTFontRef)font;
+@end
+
 /// One font resource and the named-instance descriptors which resolve to it.
 @interface GAFontResource : NSObject
 @property (nonatomic, readonly) CTFontDescriptorRef defaultDescriptor;
@@ -48,7 +60,11 @@ FOUNDATION_EXPORT NSArray<NSArray<NSString *> *> *GAFontAxisLabels(
 + (nullable NSArray<GAFontResource *> *)resourcesFromDescriptors:(NSArray *)descriptors
                                                        progress:(nullable NSProgress *)progress;
 - (nullable GAFontInstance *)instanceAtCoordinates:(NSDictionary<NSNumber *, NSNumber *> *)coordinates;
-- (CTFontDescriptorRef)copyDescriptorWithCoordinates:(NSDictionary<NSNumber *, NSNumber *> *)coordinates CF_RETURNS_RETAINED;
+- (CTFontDescriptorRef)copyDescriptorWithCoordinates:(nullable NSDictionary<NSNumber *, NSNumber *> *)coordinates CF_RETURNS_RETAINED;
+/// Rows own the preview font. Only identical initial sizes of the same instance share it.
+- (NSFont *)previewFontForInstance:(nullable GAFontInstance *)instance size:(CGFloat)size;
+/// Documents opening concurrently share this data until the last one releases it.
+- (GAFontFaceData *)faceDataForFont:(CTFontRef)font;
 @end
 
 NS_ASSUME_NONNULL_END

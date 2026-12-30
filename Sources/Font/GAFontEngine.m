@@ -1,4 +1,5 @@
 #import "GAFontEngine.h"
+#import "GAFontResource.h"
 #import "GASourceRanges.h"
 #import "GAUnicode.h"
 #import "FontLayout/GASubstitutionEngine.h"
@@ -99,45 +100,39 @@ static NSArray<NSNumber *> *GAScalarsForString(NSString *string) {
     return scalars;
 }
 
-/// The shared immutable substitution program owns table bytes, not this document.
-@interface GAFontDocument ()
-- (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor URL:(NSURL *)url
-                    sourceDocument:(GAFontDocument *)source NS_DESIGNATED_INITIALIZER;
-@end
-
 @implementation GAFontDocument {
     CTFontRef _font;
     GAFontBox *_fontBox;
     GASubstitutionEngine *_substitutionEngine;
-    GAGlyphLabels *_glyphLabels;
-    GAGlyphInventory *_glyphInventory;
+    GAFontFaceData *_faceData;
 }
 
-- (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor URL:(NSURL *)url {
-    return [self initWithDescriptor:descriptor URL:url sourceDocument:nil];
-}
-- (instancetype)initWithDescriptor:(CTFontDescriptorRef)descriptor
-                               URL:(NSURL *)url
-                    sourceDocument:(GAFontDocument *)source {
+- (instancetype)initWithResource:(GAFontResource *)resource
+                             URL:(NSURL *)url
+                     coordinates:(NSDictionary<NSNumber *, NSNumber *> *)coordinates
+                      continuing:(GAFontDocument *)source {
     self = [super init];
     if (!self)
         return nil;
+    CTFontDescriptorRef descriptor = [resource copyDescriptorWithCoordinates:coordinates];
     CTFontDescriptorRef configured = CTFontDescriptorCreateCopyWithAttributes(
         descriptor,
         (__bridge CFDictionaryRef) @{(__bridge NSString *)kCTFontCascadeListAttribute : @[]});
+    NSDictionary *variations =
+        CFBridgingRelease(CTFontDescriptorCopyAttribute(descriptor, kCTFontVariationAttribute));
+    CFRelease(descriptor);
     _font = CTFontCreateWithFontDescriptor(configured, GAFontShapingSize, NULL);
     if (configured)
         CFRelease(configured);
     if (_font == NULL)
         return nil;
     _fontURL = [url copy];
-    _glyphLabels = source ? source->_glyphLabels : [GAGlyphLabels labelsForFont:_font];
-    NSDictionary *coordinates =
-        CFBridgingRelease(CTFontDescriptorCopyAttribute(descriptor, kCTFontVariationAttribute));
+    _faceData = [resource faceDataForFont:_font];
     _substitutionEngine =
         [[GASubstitutionEngine alloc] initWithFont:_font
-                                       coordinates:coordinates
-                                           sharing:source ? source->_substitutionEngine : nil];
+                                       coordinates:variations
+                                           program:_faceData.program
+                                        continuing:source ? source->_substitutionEngine : nil];
     CGFloat typoAscender = 0;
     CGFloat typoDescender = 0;
     BOOL hasTypoMetrics = [_substitutionEngine typoMetricsAscender:&typoAscender
@@ -146,25 +141,12 @@ static NSArray<NSNumber *> *GAScalarsForString(NSString *string) {
                                   typoAscender:typoAscender
                                  typoDescender:typoDescender
                                 hasTypoMetrics:hasTypoMetrics];
-    // Language coverage and GSUB script records belong to the face, not an axis setting.
-    if (source) {
-        _hasRightToLeftLanguages = source.hasRightToLeftLanguages;
-        _typesettingLanguageTags = source.typesettingLanguageTags;
-        @synchronized(source) {
-            _glyphInventory = source->_glyphInventory;
-        }
-    } else {
-        _typesettingLanguageTags = [[_substitutionEngine languageTags] copy];
-        NSArray<NSString *> *languages = CFBridgingRelease(CTFontCopySupportedLanguages(_font));
-        for (NSString *language in languages) {
-            if ([NSLocale characterDirectionForLanguage:language] == NSLocaleLanguageDirectionRightToLeft) {
-                _hasRightToLeftLanguages = YES;
-                break;
-            }
-        }
-    }
     return self;
 }
+
+- (BOOL)hasRightToLeftLanguages { return _faceData.hasRightToLeftLanguages; }
+- (NSArray<NSString *> *)typesettingLanguageTags { return _faceData.typesettingLanguageTags; }
+
 - (NSString *)fullName {
     NSString *name = CFBridgingRelease(CTFontCopyDisplayName(_font));
     if (!name.length)
@@ -174,9 +156,6 @@ static NSArray<NSNumber *> *GAScalarsForString(NSString *string) {
 - (void)dealloc {
     if (_font)
         CFRelease(_font);
-}
-- (GAFontDocument *)documentWithDescriptor:(CTFontDescriptorRef)descriptor {
-    return [[GAFontDocument alloc] initWithDescriptor:descriptor URL:_fontURL sourceDocument:self];
 }
 - (BOOL)positionVariant:(GAGlyphVariant *)variant content:(NSString *)content cancelled:(BOOL (^)(void))cancelled {
     variant.fontBox = _fontBox;
@@ -195,10 +174,7 @@ static NSArray<NSNumber *> *GAScalarsForString(NSString *string) {
 }
 
 - (GAGlyphInventory *)glyphInventory {
-    @synchronized (self) {
-        if (!_glyphInventory) _glyphInventory = [[GAGlyphInventory alloc] initWithFont:_font];
-        return _glyphInventory;
-    }
+    return [_faceData glyphInventoryForFont:_font];
 }
 
 static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number) {
@@ -229,12 +205,12 @@ static NSString *GADisplayLabelForGlyph(GAGlyphLabels *labels, NSNumber *number)
 - (void)decorateVariant:(GAGlyphVariant *)variant {
     variant.unicodeScalars = [self unicodeScalarsForGlyphIDs:variant.glyphIDs];
     if (variant.glyphIDs.count == 1) {
-        variant.glyphName = GADisplayLabelForGlyph(_glyphLabels, variant.glyphIDs.firstObject);
+        variant.glyphName = GADisplayLabelForGlyph(_faceData.glyphLabels, variant.glyphIDs.firstObject);
         return;
     }
     NSMutableArray<NSString *> *glyphNames = [NSMutableArray array];
     for (NSNumber *glyph in variant.glyphIDs)
-        [glyphNames addObject:GADisplayLabelForGlyph(_glyphLabels, glyph)];
+        [glyphNames addObject:GADisplayLabelForGlyph(_faceData.glyphLabels, glyph)];
     variant.glyphName = [glyphNames componentsJoinedByString:@"/"];
 }
 

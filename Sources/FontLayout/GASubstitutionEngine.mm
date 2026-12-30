@@ -953,7 +953,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 
 // The resource program owns only immutable table bytes. Coordinate-specific
 // fonts and layout state belong to an engine instance, outside the shared cache.
-@interface GAFontProgram : NSObject {
+@interface GAFontProgram () {
   @public
     std::shared_ptr<Resource> resource;
 }
@@ -982,6 +982,17 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     }
     return self;
 }
+
+- (NSArray<NSString *> *)languageTags {
+    NSMutableArray<NSString *> *result = [NSMutableArray array];
+    for (Tag language : resource->gsub.languageTags()) {
+        // A tag whose bytes are not text has no label and cannot be listed.
+        NSString *label = @(tagName(language).c_str());
+        if (label)
+            [result addObject:label];
+    }
+    return result;
+}
 @end
 
 @interface GASubstitutionEngine ()
@@ -998,12 +1009,13 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 }
 - (instancetype)initWithFont:(CTFontRef)font
                  coordinates:(NSDictionary *)coordinates
-                     sharing:(GASubstitutionEngine *)source {
+                     program:(GAFontProgram *)program
+                  continuing:(GASubstitutionEngine *)source {
     self = [super init];
     if (self) {
         _font = (CTFontRef)CFRetain(font);
-        _program = source.program ?: [[GAFontProgram alloc] initWithFont:font];
-        if (source) {
+        _program = program;
+        if (source.program == program) {
             // Discovery is coordinate-independent, including its completed
             // paragraph results; positioning remains local to this instance.
             @synchronized (source) { _paragraphCache = source->_paragraphCache; }
@@ -1325,18 +1337,6 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     }
     return @[];
 }
-- (NSArray<NSString *> *)languageTags {
-    const auto &r = *self.program->resource;
-    NSMutableArray<NSString *> *result = [NSMutableArray array];
-    for (Tag language : r.gsub.languageTags()) {
-        // A tag whose bytes are not text has no label and cannot be listed.
-        NSString *label = @(tagName(language).c_str());
-        if (label)
-            [result addObject:label];
-    }
-    return result;
-}
-
 - (NSArray<NSString *> *)glyphFeatureTags {
     // Feature variations can change which tags have lookups for this instance.
     std::call_once(_glyphFeatureTagsOnce, [self] {

@@ -2678,26 +2678,23 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self updateNavigationButton];
     [self.variationPopover close];
     self.fontResource = resource;
-    self.variationCoordinates = (useInstance ? choice.instance.coordinates : nil) ?: resource.defaultCoordinates;
     self.variationButton.hidden = resource.axes.count == 0;
     if (self.sidebarHidden) [self updateToolbarVariationItem];
-    CTFontDescriptorRef descriptor = useInstance ? [choice copyDescriptor] : (CTFontDescriptorRef)CFRetain(resource.defaultDescriptor);
-    [self loadDescriptor:descriptor url:_fontFileURL preservingSelection:NO];
-    CFRelease(descriptor);
+    [self loadCoordinates:useInstance ? choice.instance.coordinates : nil preservingSelection:NO];
 }
 
-- (void)loadDescriptor:(CTFontDescriptorRef)descriptor
-                   url:(NSURL *)url
-   preservingSelection:(BOOL)preserve {
+- (void)loadCoordinates:(NSDictionary *)coordinates preservingSelection:(BOOL)preserve {
+    GAFontResource *resource = self.fontResource;
+    coordinates = coordinates.copy;
+    self.variationCoordinates = coordinates ?: resource.defaultCoordinates;
     [self closeGlyphPopover];
     [self cancelPendingNavigation];
     self.pendingFontInstallation = nil;
-    id retained = (__bridge id)descriptor;
     NSUInteger request;
     @synchronized (self) { request = ++self.fontLoadGeneration; }
     GAFontDocument *source = preserve ? self.fontDocument : nil;
+    NSURL *url = preserve ? source.fontURL : _fontFileURL;
     BOOL prepareGrid = !source && self.viewMode == GAViewModeAllGlyphs;
-    NSString *familyName = self.fontResource.usesFamilyName ? self.fontResource.name : nil;
     __weak typeof(self) weakSelf = self;
     // Serial construction coalesces queued slider events without delaying live previews.
     dispatch_async(self.fontQueue, ^{
@@ -2706,10 +2703,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
         @synchronized (self) {
             if (request != self.fontLoadGeneration) return;
         }
-        CTFontDescriptorRef font = (__bridge CTFontDescriptorRef)retained;
-        GAFontDocument *document = source != nil ? [source documentWithDescriptor:font]
-            : [[GAFontDocument alloc] initWithDescriptor:font URL:url];
-        NSString *displayName = familyName ?: document.fullName;
+        GAFontDocument *document = [[GAFontDocument alloc] initWithResource:resource URL:url
+                                                              coordinates:coordinates continuing:source];
+        NSString *displayName = resource.usesFamilyName ? resource.name : document.fullName;
         // The grid needs the reverse mapping at installation, including before the first double-click.
         if (prepareGrid) (void)document.glyphInventory;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -2855,10 +2851,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         __strong typeof(weakSelf) self = weakSelf;
         if (self == nil) return;
         if ([self.variationCoordinates isEqualToDictionary:coordinates]) return;
-        self.variationCoordinates = coordinates;
-        CTFontDescriptorRef descriptor = [self.fontResource copyDescriptorWithCoordinates:coordinates];
-        [self loadDescriptor:descriptor url:self.fontDocument.fontURL preservingSelection:YES];
-        CFRelease(descriptor);
+        [self loadCoordinates:coordinates preservingSelection:YES];
     };
     self.variationPopover = [[NSPopover alloc] init];
     controller.title = @"";
