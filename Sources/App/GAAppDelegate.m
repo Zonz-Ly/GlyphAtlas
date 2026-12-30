@@ -1353,7 +1353,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [self updateMenu:menu];
-    [self updateMenuImages:menu];
+    if (menu.propertiesToUpdate & NSMenuPropertyItemImage) [self updateMenuImages:menu];
 }
 
 - (void)updateMenuImages:(NSMenu *)menu {

@@ -6,19 +6,6 @@
 
 NSString *const GASavedTextsKey = @"GASavedTexts";
 
-static NSString *GANextSavedText(NSString *currentText, BOOL backwards) {
-    NSArray<NSString *> *texts = [NSUserDefaults.standardUserDefaults arrayForKey:GASavedTextsKey];
-    if (!texts.count) {
-        NSBeep();
-        return nil;
-    }
-    NSUInteger current = [texts indexOfObject:currentText];
-    NSUInteger next = backwards
-        ? (current == NSNotFound || current == 0 ? texts.count - 1 : current - 1)
-        : (current == NSNotFound || current + 1 == texts.count ? 0 : current + 1);
-    return texts[next];
-}
-
 NSString *GAInputPlaceholder(void) {
     return NSLocalizedString(@"Enter text", @"Enter text");
 }
@@ -346,11 +333,14 @@ static BOOL GAEditTouchesSelection(NSAttributedString *text, NSAttributedStringK
   return selection && selection == [text attribute:key atIndex:range.location - 1 effectiveRange:NULL];
 }
 
+static NSAttributedString *GAInputTextInRange(NSAttributedString *text, NSRange range) {
+  return range.length == text.length ? text : [text attributedSubstringFromRange:range];
+}
+
 /// Return nil to keep AppKit's normal paragraph or cell when there are no history runs.
 static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange range) {
   if (!GAHasAttributeInRange(text, GANavigationSourceIDAttributeName, range)) return nil;
-  if (range.length != text.length) text = [text attributedSubstringFromRange:range];
-  NSMutableAttributedString *display = [text mutableCopy];
+  NSMutableAttributedString *display = [GAInputTextInRange(text, range) mutableCopy];
   [display removeAttribute:GANavigationSourceIDAttributeName range:NSMakeRange(0, display.length)];
   return display;
 }
@@ -439,11 +429,24 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   prepare();
 }
 
+- (void)cycleSavedTextBackwards:(BOOL)backwards {
+  NSArray<NSString *> *texts = [NSUserDefaults.standardUserDefaults arrayForKey:GASavedTextsKey];
+  if (!texts.count) {
+    NSBeep();
+    return;
+  }
+  NSString *currentText = GAModelStringFromFieldText(self.textStorage);
+  NSUInteger current = [texts indexOfObject:currentText];
+  NSUInteger next = backwards
+      ? (current == NSNotFound || current == 0 ? texts.count - 1 : current - 1)
+      : (current == NSNotFound || current + 1 == texts.count ? 0 : current + 1);
+  [self replaceTextAsSeparateEdit:texts[next] currentText:currentText];
+}
+
 - (BOOL)handleInputCommand:(SEL)command finish:(void (^)(BOOL))finish {
   if (self.hasMarkedText) return NO;
   if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
-    NSString *next = GANextSavedText(GAModelStringFromFieldText(self.textStorage), command == @selector(insertBacktab:));
-    if (next) [self insertTextAsSeparateEdit:next append:NO];
+    [self cycleSavedTextBackwards:command == @selector(insertBacktab:)];
     return YES;
   }
   if (command == @selector(insertNewlineIgnoringFieldEditor:)) {
@@ -560,18 +563,23 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 }
 
 - (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append {
+  if (append) [self insertTextAsSeparateEdit:text replacementRange:NSMakeRange(self.string.length, 0)];
+  else [self replaceTextAsSeparateEdit:text currentText:nil];
+}
+
+- (void)replaceTextAsSeparateEdit:(NSString *)text currentText:(NSString *)currentText {
   // The editor can include marked text that hasn't reached the preview yet.
   NSUInteger length = self.string.length;
   // Reapplying the same saved text still moves the caret, but must preserve
   // glyph choices and Redo. A literal ⏎ and a line break look identical.
-  if (!append && text.length == length && !self.hasMarkedText &&
-      [text isEqualToString:GAModelStringFromFieldText(self.textStorage)]) {
+  if (text.length == length && !self.hasMarkedText &&
+      [text isEqualToString:currentText ?: GAModelStringFromFieldText(self.textStorage)]) {
     [self breakUndoCoalescing];
     self.selectedRange = NSMakeRange(length, 0);
     [self scrollRangeToVisible:self.selectedRange];
     return;
   }
-  [self insertTextAsSeparateEdit:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
+  [self insertTextAsSeparateEdit:text replacementRange:NSMakeRange(0, length)];
 }
 
 - (void)insertTextAsSeparateEdit:(NSString *)text replacementRange:(NSRange)range {
@@ -652,7 +660,7 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 
 /// Read the selection as plain text, restoring the original separators.
 - (NSString *)modelTextInRange:(NSRange)range {
-  return GAModelStringFromFieldText([self.textStorage attributedSubstringFromRange:range]);
+  return GAModelStringFromFieldText(GAInputTextInRange(self.textStorage, range));
 }
 
 - (void)copy:(id)sender {
