@@ -480,7 +480,8 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 
 - (BOOL)shouldChangeTextInRange:(NSRange)range replacementString:(NSString *)replacement {
   NSTextStorage *storage = self.textStorage;
-  if (replacement && range.location != NSNotFound && NSMaxRange(range) <= storage.length) {
+  BOOL validRange = range.location != NSNotFound && NSMaxRange(range) <= storage.length;
+  if (replacement && validRange) {
     if (range.length) [self prepareForEditAfterReplay];
     // The edit needs an open group for any glyph selection it invalidates.
     if (GAEditTouchesSelection(storage, GAGlyphSelectionAttributeName, range) ||
@@ -490,6 +491,12 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
   _checkingInputChange = YES;
   BOOL result = [super shouldChangeTextInRange:range replacementString:replacement];
   _checkingInputChange = NO;
+  // AppKit has recorded the original attributes for Undo. A literal ⏎ can
+  // otherwise keep the separator attribute of the identical symbol it replaces.
+  if (result && _inputCommitDepth && validRange && range.length && replacement.length &&
+      !self.hasMarkedText && !self.isReplayingInput &&
+      GAHasAttributeInRange(storage, GALineBreakAttributeName, range))
+    [storage removeAttribute:GALineBreakAttributeName range:range];
   return result;
 }
 
@@ -527,8 +534,12 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 - (void)insertTextAsSeparateEdit:(NSString *)text append:(BOOL)append {
   // The editor can include marked text that hasn't reached the preview yet.
   NSUInteger length = self.string.length;
+  [self insertTextAsSeparateEdit:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
+}
+
+- (void)insertTextAsSeparateEdit:(NSString *)text replacementRange:(NSRange)range {
   [self breakUndoCoalescing];
-  [self insertText:text replacementRange:append ? NSMakeRange(length, 0) : NSMakeRange(0, length)];
+  [self insertText:text replacementRange:range];
   [self breakUndoCoalescing];
 }
 
@@ -577,6 +588,7 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
 }
 
 - (BOOL)readSelectionFromPasteboard:(NSPasteboard *)pasteboard type:(NSPasteboardType)type {
+  // AppKit can still request the legacy names for both pasteboard types.
   if ([type isEqualToString:NSPasteboardTypeString] || [type isEqualToString:@"NSStringPboardType"]) {
     NSString *string = [pasteboard stringForType:type];
     if (GANeedsExplicitLineBreakAttributes(string)) {
@@ -589,6 +601,16 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
     [self endInputCommit:read ? string : nil];
     return read;
   }
+  if ([type isEqualToString:NSPasteboardTypeHTML] || [type isEqualToString:@"Apple HTML pasteboard type"]) {
+    // Read the text before the search field flattens HTML line breaks.
+    NSData *html = [pasteboard dataForType:NSPasteboardTypeHTML];
+    NSString *text = html ? [[NSAttributedString alloc] initWithPasteboardPropertyList:html
+                                                                             ofType:NSPasteboardTypeHTML].string : nil;
+    if (text.length) {
+      [self insertTextAsSeparateEdit:text replacementRange:self.selectedRange];
+      return YES;
+    }
+  }
   return [super readSelectionFromPasteboard:pasteboard type:type];
 }
 
@@ -599,9 +621,10 @@ static NSAttributedString *GADisplayOverride(NSAttributedString *text, NSRange r
     [self insertText:string replacementRange:self.selectedRange];
     return;
   }
-  _inputCommitDepth++;
+  // The chosen pasteboard reader owns the commit range when it supplies the text.
+  if (string) _inputCommitDepth++;
   [super paste:sender];
-  [self endInputCommit:string];
+  if (string) [self endInputCommit:string];
 }
 
 /// Read the selection as plain text, restoring the original separators.
