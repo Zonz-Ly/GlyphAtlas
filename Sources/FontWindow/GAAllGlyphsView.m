@@ -42,9 +42,6 @@ typedef struct {
 
 @interface GAAllGlyphsGrid : NSView <GAPrimaryClickOwner>
 @property(nonatomic) GAGlyphInteraction *interaction;
-@property(nonatomic, copy) void (^onPrimaryClick)(NSView *);
-@property(nonatomic, copy) void (^onGlyphPressed)(NSNumber *, NSRect, NSView *);
-@property(nonatomic, copy) void (^onDismissGlyphPopover)(void);
 @property(nonatomic) GAPreviewColors *previewColors;
 @property (nonatomic, readonly) NSUInteger glyphCount;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *filteredGlyphs;
@@ -61,7 +58,6 @@ typedef struct {
 @property (nonatomic) NSTimeInterval highlightElapsed;
 @property (nonatomic) BOOL highlightAppendStyle;
 @property (nonatomic, nullable) NSTimer *highlightTimer;
-@property (nonatomic, copy, nullable) void (^onDoubleClick)(NSNumber *glyphID);
 - (void)updateGridLayout;
 - (void)revealGlyph:(NSNumber *)glyphID quick:(BOOL)quick;
 @end
@@ -75,19 +71,6 @@ typedef struct {
         _topInset = GAAllGlyphsVerticalMargin;
         _highlightIndex = NSNotFound;
         _interaction = [[GAGlyphInteraction alloc] initWithView:self];
-        __weak typeof(self) weakSelf = self;
-        _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf indexAtPoint:point] >= 0; };
-        _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
-            if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(weakSelf);
-            if (doubleClick) [weakSelf activateGlyphAtPoint:point];
-        };
-        _interaction.onPress = ^(NSPoint point) {
-            GAAllGlyphsGrid *grid = weakSelf;
-            NSInteger index = [grid indexAtPoint:point];
-            if (index >= 0 && grid.onGlyphPressed)
-                grid.onGlyphPressed(@([grid glyphAtIndex:(NSUInteger)index]), [grid rectForIndex:(NSUInteger)index], grid);
-        };
-        _interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
     }
     return self;
 }
@@ -328,11 +311,6 @@ typedef struct {
 
 - (void)mouseDown:(NSEvent *)event { [self.interaction mouseDown:event]; }
 
-- (void)activateGlyphAtPoint:(NSPoint)point {
-    NSInteger index = [self indexAtPoint:point];
-    if (index >= 0 && self.onDoubleClick) self.onDoubleClick(@([self glyphAtIndex:(NSUInteger)index]));
-}
-
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
     [self setNeedsDisplay:YES];
@@ -407,6 +385,29 @@ typedef struct {
 
 @implementation GAAllGlyphsView
 
+- (GAGlyphAction)actionAtPoint:(NSPoint)point {
+    NSInteger index = [self.grid indexAtPoint:point];
+    if (index < 0) return nil;
+    // Filtering changes the visible index, never the GID in this font.
+    NSNumber *glyphID = @([self.grid glyphAtIndex:(NSUInteger)index]);
+    __weak typeof(self) weakSelf = self;
+    return ^BOOL(GAGlyphGesture gesture) {
+        GAAllGlyphsView *view = weakSelf;
+        if (!view || view.isHiddenOrHasHiddenAncestor) return NO;
+        if (gesture == GAGlyphGestureDoubleClick && view.onGlyphDoubleClick) view.onGlyphDoubleClick(glyphID);
+        if (gesture == GAGlyphGestureInspect) {
+            NSUInteger current = [view.grid indexForGlyphID:glyphID];
+            if (current == NSNotFound || !view.onGlyphPressed) return NO;
+            view.onGlyphPressed(glyphID, [view.grid rectForIndex:current], view.grid);
+        }
+        return YES;
+    };
+}
+
+- (BOOL)deferWhilePressing:(dispatch_block_t)completion {
+    return [self.grid.interaction deferWhilePressing:completion];
+}
+
 - (NSNumber *)neighborOfGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                rect:(NSRect *)rect inView:(NSView **)view {
     GAAllGlyphsGrid *grid = self.grid;
@@ -438,16 +439,12 @@ typedef struct {
         _grid.cellScale = _cellScale;
         _scrollView.documentView = _grid;
         __weak typeof(self) weakSelf = self;
-        _grid.onPrimaryClick = ^(NSView *view) { if (weakSelf.onPrimaryClick) weakSelf.onPrimaryClick(view); };
-        _grid.onGlyphPressed = ^(NSNumber *glyphID, NSRect rect, NSView *view) {
-            if (weakSelf.onGlyphPressed) weakSelf.onGlyphPressed(glyphID, rect, view);
+        _grid.interaction.onPrimaryClick = ^{
+            GAAllGlyphsView *view = weakSelf;
+            if (view.onPrimaryClick) view.onPrimaryClick(view.grid);
         };
-        _grid.onDismissGlyphPopover = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
-        _grid.onDoubleClick = ^(NSNumber *glyphID) {
-            if (weakSelf.onGlyphDoubleClick != nil) {
-                weakSelf.onGlyphDoubleClick(glyphID);
-            }
-        };
+        _grid.interaction.actionAtPoint = ^GAGlyphAction(NSPoint point) { return [weakSelf actionAtPoint:point]; };
+        _grid.interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
         GAMagnificationGestureRecognizer *magnification =
             [[GAMagnificationGestureRecognizer alloc] initWithTarget:self
                                                                action:@selector(handleMagnification:)];
@@ -556,10 +553,10 @@ typedef struct {
     [self.grid revealGlyph:glyphID quick:quick];
 }
 
-- (BOOL)containsGlyphAtWindowPoint:(NSPoint)point {
+- (BOOL)handlesDoubleClickAtWindowPoint:(NSPoint)point {
     point = [self.grid convertPoint:point fromView:nil];
     return NSMouseInRect(point, [self.grid unobscuredVisibleRect], self.grid.isFlipped) &&
-           [self.grid indexAtPoint:point] >= 0;
+           (self.grid.interaction.hasClickedGlyph || [self.grid indexAtPoint:point] >= 0);
 }
 
 - (void)handleMagnification:(GAMagnificationGestureRecognizer *)recognizer {

@@ -1,4 +1,5 @@
 #import "GACollectionSidebar.h"
+#import "GAFontCollection.h"
 #import "SharedUI/GAAppKit.h"
 #import "SharedUI/GAListSupport.h"
 
@@ -36,32 +37,35 @@
 @end
 
 @interface GACollectionNamesTable : GAInputSidebarTable
+@property (nonatomic) GAFontCollection *pressedCollection;
 @end
 
 @implementation GACollectionNamesTable
-- (NSString *)nameAtEvent:(NSEvent *)event {
-    NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
-    return [(GACollectionSidebar *)self.target nameAtRow:row];
+- (GAFontCollection *)pressTargetAtRow:(NSInteger)row {
+    GACollectionSidebar *sidebar = self.target;
+    NSString *name = [sidebar nameAtRow:row];
+    return name && sidebar.collectionNamed ? sidebar.collectionNamed(name) : nil;
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    NSString *name = [self nameAtEvent:event];
-    NSInteger rows = self.numberOfRows;
+    GACollectionSidebar *sidebar = self.target;
+    GAFontCollection *collection = [self pressTargetForEvent:event previous:self.pressedCollection];
+    self.pressedCollection = nil;
     if (!GAEndInputEditingOutsideWindow(self.window)) return;
-    // A rename in another window changes this row's title. A save inserts a row above it.
-    BOOL shifted = rows != self.numberOfRows;
-    if (!shifted) name = [self nameAtEvent:event];
-    if (!name) {
+    if (!collection || collection.deleted) {
         [self.window makeFirstResponder:self];
         return;
     }
-    GACollectionSidebar *sidebar = self.target;
-    BOOL separate = GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
+    // Finishing a draft can reset the selection and move every saved row.
     BOOL editing = sidebar.namingNewCollection || sidebar.deferredReload;
+    if (editing && (![self.window makeFirstResponder:self] || collection.deleted)) return;
+    self.pressedCollection = collection;
+    NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    BOOL shifted = ![collection.name isEqual:[sidebar nameAtRow:row]];
+    BOOL separate = GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
     if (separate || shifted || editing) {
-        // Ending a draft can shift every saved row. Open the name hit before resigning.
-        if (editing && ![self.window makeFirstResponder:self]) return;
-        sidebar.performAction(separate ? GACollectionOpenWindow : GACollectionSwitch, name);
+        if (event.clickCount == 2 && !separate) [sidebar beginRenaming:collection.name];
+        else sidebar.performAction(separate ? GACollectionOpenWindow : GACollectionSwitch, collection.name);
         return;
     }
     [super mouseDown:event];
@@ -69,8 +73,8 @@
 
 - (void)pressureChangeWithEvent:(NSEvent *)event {
     if (event.stage == 2 && GAModifiersAre(event.modifierFlags, 0)) {
-        NSString *name = [self nameAtEvent:event];
-        if (name) [(GACollectionSidebar *)self.target beginRenaming:name];
+        if (self.pressedCollection && !self.pressedCollection.deleted)
+            [(GACollectionSidebar *)self.target beginRenaming:self.pressedCollection.name];
         return;
     }
     [super pressureChangeWithEvent:event];
@@ -85,8 +89,8 @@
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
-    NSString *name = [self nameAtEvent:event];
-    if (!name) return nil;
+    GAFontCollection *collection = [self pressTargetForEvent:event previous:nil];
+    if (!collection || collection.deleted) return nil;
     NSMenu *menu = [NSMenu new];
     const GACollectionAction actions[] = {GACollectionRename, GACollectionDuplicate, GACollectionDelete};
     NSArray *titles = @[NSLocalizedString(@"Rename Collection", @"Rename the collection in its row"),
@@ -96,7 +100,7 @@
         if (actions[i] == GACollectionDelete) [menu addItem:NSMenuItem.separatorItem];
         NSMenuItem *item = [menu addItemWithTitle:titles[i] action:@selector(actOnName:) keyEquivalent:@""];
         item.target = self;
-        item.representedObject = name;
+        item.representedObject = collection;
         item.tag = actions[i];
     }
     return menu;
@@ -104,8 +108,10 @@
 
 - (void)actOnName:(NSMenuItem *)item {
     GACollectionSidebar *sidebar = self.target;
-    if (item.tag == GACollectionRename) [sidebar beginRenaming:item.representedObject];
-    else sidebar.performAction(item.tag, item.representedObject);
+    GAFontCollection *collection = item.representedObject;
+    if (collection.deleted) return;
+    if (item.tag == GACollectionRename) [sidebar beginRenaming:collection.name];
+    else sidebar.performAction(item.tag, collection.name);
 }
 @end
 
@@ -130,9 +136,9 @@
     return [self nameAtRow:self.tableView.selectedRow];
 }
 
-- (void)renameClickedRow:(NSTableView *)table {
-    NSString *name = [self nameAtRow:table.clickedRow];
-    if (name) [self beginRenaming:name];
+- (void)renameClickedRow:(GACollectionNamesTable *)table {
+    GAFontCollection *collection = table.pressedCollection;
+    if (collection && !collection.deleted) [self beginRenaming:collection.name];
 }
 
 - (BOOL)namingNewCollection { return self.saveName != nil; }
@@ -275,6 +281,9 @@
 - (void)selectName:(NSString *)name {
     // A saved window establishes its source before it receives the sidebar data.
     if (!self.names) return;
+    // Keyboard and menu switches must also release the previous collection's fonts.
+    GACollectionNamesTable *table = (id)self.tableView;
+    if (![table.pressedCollection.name isEqual:name]) table.pressedCollection = nil;
     self.updating = YES;
     NSUInteger index = self.namingNewCollection ? 0 : name ? [self.names indexOfObject:name] : NSNotFound;
     self.tableView.allowsEmptySelection = index == NSNotFound;

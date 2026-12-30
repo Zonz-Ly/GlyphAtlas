@@ -215,6 +215,8 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     NSClickGestureRecognizer *_touchClick;
     NSClickGestureRecognizer *_touchDoubleClick;
     NSPressGestureRecognizer *_touchPress;
+    GAGlyphGallerySelection _touchSelection;
+    GAGlyphGallerySelection _clickedSelection;
     BOOL _touchInput;
     BOOL _touchNamePopover;
     BOOL _keyboardInformation;
@@ -260,26 +262,54 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
     _touchInput = _touchNamePopover = NO;
 }
 
+- (BOOL)preparePrimaryClick:(NSEvent *)event {
+    // AppKit may replay the activation click at the second click's position.
+    if (event.clickCount == 2) {
+        [self resumeMouseHover];
+        [self.window makeFirstResponder:self];
+        [self activateClickedSelection:event.modifierFlags];
+        return YES;
+    }
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    _clickedSelection = [self selectionAtPoint:point];
+    return NO;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     [self resumeMouseHover];
     [self.window makeFirstResponder:self];
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    NSIndexPath *path = [self selectGlyphAtPoint:point];
-    [self updateHoveredNameAtPoint:point];
-    if (path && event.clickCount == 2)
-        [self.commandTarget activateSelectedVariantWithModifiers:event.modifierFlags];
+    if (_clickedSelection) _clickedSelection();
+    [self updateHoveredNameAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+}
+
+- (void)activateClickedSelection:(NSEventModifierFlags)modifiers {
+    GAGlyphGallerySelection selection = _clickedSelection;
+    _clickedSelection = nil;
+    if (selection && selection())
+        [self.commandTarget activateSelectedVariantWithModifiers:modifiers];
 }
 
 - (void)mouseDragged:(NSEvent *)event {
     _keyboardInformation = NO;
     [self autoscroll:event];
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    [self selectGlyphAtPoint:point];
+    NSIndexPath *previous = self.selectionIndexPaths.anyObject;
+    NSIndexPath *path = [self selectGlyphAtPoint:point];
+    if (![previous isEqual:path]) _clickedSelection = nil;
     [self updateHoveredNameAtPoint:point];
 }
 
+- (NSIndexPath *)visiblePathAtPoint:(NSPoint)point {
+    return NSPointInRect(point, self.visibleRect) ? [self indexPathForItemAtPoint:point] : nil;
+}
+
+- (GAGlyphGallerySelection)selectionAtPoint:(NSPoint)point {
+    NSIndexPath *path = [self visiblePathAtPoint:point];
+    return path ? [self.commandTarget selectionForGalleryItemAtIndex:path.item] : nil;
+}
+
 - (NSIndexPath *)selectGlyphAtPoint:(NSPoint)point {
-    NSIndexPath *path = NSPointInRect(point, self.visibleRect) ? [self indexPathForItemAtPoint:point] : nil;
+    NSIndexPath *path = [self visiblePathAtPoint:point];
     if (path && ![self.selectionIndexPaths containsObject:path])
         [self.commandTarget selectGlyphGalleryItemAtIndex:(NSUInteger)path.item];
     return path;
@@ -287,6 +317,8 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     if (touch.type != NSTouchTypeDirect) return NO;
+    if (gesture == _touchClick && touch.phase == NSTouchPhaseBegan)
+        _touchSelection = [self selectionAtPoint:[touch locationInView:self]];
     _keyboardInformation = NO;
     _touchInput = YES;
     [self cancelDelayedName];
@@ -294,9 +326,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
-    if (gesture != _touchPress) return YES;
-    NSPoint point = [gesture locationInView:self];
-    return NSPointInRect(point, self.visibleRect) && [self indexPathForItemAtPoint:point] != nil;
+    return gesture != _touchPress || _touchSelection != nil;
 }
 
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
@@ -309,10 +339,10 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)touchClicked:(NSClickGestureRecognizer *)gesture {
-    NSPoint point = [gesture locationInView:self];
     NSIndexPath *previous = _hoveredIndexPath;
     BOOL showing = self.showsTouchNamePopover;
-    NSIndexPath *path = [self selectGlyphAtPoint:point];
+    _clickedSelection = _touchSelection;
+    NSIndexPath *path = _clickedSelection ? _clickedSelection() : nil;
     if (path) [self.window makeFirstResponder:self];
     if (!showing || !path || [previous isEqual:path]) {
         [self closeNamePopover];
@@ -323,8 +353,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)touchDoubleClicked:(NSClickGestureRecognizer *)gesture API_AVAILABLE(macos(27.0)) {
-    if ([self selectGlyphAtPoint:[gesture locationInView:self]])
-        [self.commandTarget activateSelectedVariantWithModifiers:gesture.modifierFlags];
+    [self activateClickedSelection:gesture.modifierFlags];
 }
 
 - (void)touchPressed:(NSPressGestureRecognizer *)gesture {
@@ -332,8 +361,11 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
         [self closeNamePopover];
         return;
     }
-    if (!GAGestureIsUpdating(gesture)) return;
-    NSIndexPath *path = [self selectGlyphAtPoint:[gesture locationInView:self]];
+    if (!GAGestureIsUpdating(gesture) || !_touchSelection) return;
+    // Once the hold has succeeded, sliding intentionally changes the glyph.
+    NSIndexPath *path = gesture.state == NSGestureRecognizerStateBegan
+        ? _touchSelection() : [self selectGlyphAtPoint:[gesture locationInView:self]];
+    if (!path && gesture.state == NSGestureRecognizerStateBegan) _touchSelection = nil;
     if (!path || (_touchNamePopover && [_hoveredIndexPath isEqual:path])) return;
     [self.window makeFirstResponder:self];
     _touchNamePopover = YES;
@@ -376,6 +408,7 @@ NSRect GAGlyphGalleryRevealRect(NSRect item) {
 }
 
 - (void)viewDidHide {
+    _clickedSelection = _touchSelection = nil;
     [self closeNamePopover];
     [super viewDidHide];
 }

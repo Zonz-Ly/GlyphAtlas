@@ -16,6 +16,9 @@ FOUNDATION_EXPORT void GAConfigureInputItem(NSToolbarItem *item, NSTextField * _
 
 /// Single-selection views route Select All to their window's text input.
 @interface GAInputSidebarTable : NSTableView
+/// Subclasses capture a stable identity while AppKit still tracks the tap.
+- (nullable id)pressTargetAtRow:(NSInteger)row;
+- (nullable id)pressTargetForEvent:(NSEvent *)event previous:(nullable id)previous;
 @end
 @interface GAInputPreviewList : NSCollectionView
 @end

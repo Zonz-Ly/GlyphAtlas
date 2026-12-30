@@ -190,9 +190,27 @@ void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate, NSClic
 // Only the glyph canvases need priority over press-to-mouse emulation.
 @interface GAGlyphPressRecognizer : GAWindowDragPressRecognizer
 @property(nonatomic, weak) NSView *glyphView;
+@property(nonatomic) BOOL tracking;
+@property(nonatomic, copy) dispatch_block_t afterPress;
 @end
 
 @implementation GAGlyphPressRecognizer
+- (void)mouseDown:(NSEvent *)event {
+    self.tracking = YES;
+    [super mouseDown:event];
+}
+- (void)touchesBeganWithEvent:(NSEvent *)event {
+    self.tracking = YES;
+    [super touchesBeganWithEvent:event];
+}
+- (void)reset {
+    self.tracking = NO;
+    dispatch_block_t completion = self.afterPress;
+    self.afterPress = nil;
+    [super reset];
+    // Finish AppKit's current click/drag delivery before replacing the grid.
+    if (completion) dispatch_async(dispatch_get_main_queue(), completion);
+}
 - (BOOL)isViewOwnedPress:(NSGestureRecognizer *)other {
     return [other isKindOfClass:NSPressGestureRecognizer.class] &&
         other.view == self.glyphView && other.target == self.glyphView;
@@ -216,6 +234,17 @@ void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate, NSClic
 }
 @end
 
+@interface GAGlyphClickRecognizer : NSClickGestureRecognizer
+@property(nonatomic) NSTimeInterval touchEnd;
+@end
+
+@implementation GAGlyphClickRecognizer
+- (void)touchesEndedWithEvent:(NSEvent *)event {
+    self.touchEnd = event.timestamp;
+    [super touchesEndedWithEvent:event];
+}
+@end
+
 typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     GAGlyphInteractionReady,
     GAGlyphInteractionPressed,
@@ -224,12 +253,14 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 
 @interface GAGlyphInteraction () <NSGestureRecognizerDelegate>
 @property(nonatomic, weak) NSView *view;
-@property(nonatomic) NSClickGestureRecognizer *click;
+@property(nonatomic) GAGlyphClickRecognizer *click;
 @property(nonatomic) NSClickGestureRecognizer *doubleTap;
 @property(nonatomic) GAGlyphPressRecognizer *press;
 @property(nonatomic, weak) NSEvent *preparedMouseDownEvent;
 @property(nonatomic) BOOL pressHandlesMouseDown;
 @property(nonatomic) GAGlyphInteractionPhase phase;
+@property(nonatomic, copy) GAGlyphAction pressedGlyph;
+@property(nonatomic, copy) GAGlyphAction clickedGlyph;
 @end
 
 @implementation GAGlyphInteraction
@@ -237,7 +268,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     self = [super init];
     if (self) {
         _view = view;
-        _click = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
+        _click = [[GAGlyphClickRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
         _doubleTap = [[NSClickGestureRecognizer alloc] initWithTarget:self action:@selector(clicked:)];
         _press = [[GAGlyphPressRecognizer alloc] initWithTarget:self action:@selector(pressed:)];
         _press.glyphView = view;
@@ -249,6 +280,12 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     return self;
 }
 - (void)setPressEnabled:(BOOL)enabled { self.press.enabled = enabled; }
+- (BOOL)hasClickedGlyph { return self.clickedGlyph != nil; }
+- (BOOL)deferWhilePressing:(dispatch_block_t)completion {
+    if (!self.press.tracking || !self.pressedGlyph) return NO;
+    self.press.afterPress = completion;
+    return YES;
+}
 - (void)viewDidMoveToSuperview {
     NSScrollView *scroll = self.view.enclosingScrollView;
     for (NSGestureRecognizer *gesture in @[self.click, self.doubleTap, self.press]) {
@@ -269,14 +306,17 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (self.preparedMouseDownEvent == event) return;
     self.preparedMouseDownEvent = event;
     self.pressHandlesMouseDown = NO;
+    // Dismissing an inspector may publish a filter and move the cell.
+    BOOL twice = event.clickCount == 2 && self.hasClickedGlyph;
+    if (!twice) self.clickedGlyph = nil;
+    if (!twice && !GAMouseDownFromTouch(event, self.click.touchEnd)) {
+        NSPoint point = [self.view convertPoint:event.locationInWindow fromView:nil];
+        self.pressedGlyph = self.actionAtPoint ? self.actionAtPoint(point) : nil;
+    }
+    self.click.touchEnd = 0;
     if (self.onDismiss) self.onDismiss();
     self.phase = GAGlyphInteractionReady;
-    if (event.clickCount != 2 || !self.onClick || !self.hasGlyphAtPoint) return;
-    NSPoint point = [self.view convertPoint:event.locationInWindow fromView:nil];
-    if (!self.hasGlyphAtPoint(point)) return;
-    // Commit before the callback, which may navigate away from this view.
-    self.phase = GAGlyphInteractionDoubleClick;
-    self.onClick(point, YES);
+    if (twice) [self performClick:YES];
 }
 - (void)mouseDown:(NSEvent *)event {
     [self prepareMouseDown:event];
@@ -297,8 +337,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
         [self prepareMouseDown:event];
         if (self.phase == GAGlyphInteractionDoubleClick) return NO;
         if (gesture == self.press) {
-            NSPoint point = [self.view convertPoint:event.locationInWindow fromView:nil];
-            self.pressHandlesMouseDown = self.hasGlyphAtPoint && self.hasGlyphAtPoint(point);
+            self.pressHandlesMouseDown = self.pressedGlyph != nil;
             return self.pressHandlesMouseDown;
         }
     }
@@ -308,14 +347,16 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     if (touch.type != NSTouchTypeDirect) return NO;
     if (gesture == self.magnificationGesture) return YES;
     if (!GAHitPreviewDocument(self.view.enclosingScrollView, [touch locationInView:nil])) return NO;
-    if (touch.phase == NSTouchPhaseBegan) self.phase = GAGlyphInteractionReady;
+    if (gesture == self.click && touch.phase == NSTouchPhaseBegan) {
+        self.phase = GAGlyphInteractionReady;
+        self.pressedGlyph = self.actionAtPoint ? self.actionAtPoint([touch locationInView:self.view]) : nil;
+    }
     return YES;
 }
 - (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
     if (gesture == self.magnificationGesture) return YES;
     if (self.phase != GAGlyphInteractionReady) return NO;
-    return gesture != self.press ||
-        (self.hasGlyphAtPoint && self.hasGlyphAtPoint([gesture locationInView:self.view]));
+    return gesture != self.press || self.pressedGlyph != nil;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture
     shouldRequireFailureOfGestureRecognizer:(NSGestureRecognizer *)other {
@@ -327,9 +368,16 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(NSGestureRecognizer *)other {
     return GAIsPreviewClickPair(gesture, other, self.click, self.doubleTap);
 }
+- (void)performClick:(BOOL)twice {
+    GAGlyphAction action = twice ? self.clickedGlyph : self.pressedGlyph;
+    self.clickedGlyph = twice ? nil : action;
+    if (twice) self.phase = GAGlyphInteractionDoubleClick;
+    if (self.onPrimaryClick) self.onPrimaryClick();
+    if (action) action(twice ? GAGlyphGestureDoubleClick : GAGlyphGestureClick);
+}
 - (void)clicked:(NSClickGestureRecognizer *)gesture {
-    if (self.phase == GAGlyphInteractionReady && self.onClick && GAShouldHandlePreviewClick(gesture, self.doubleTap))
-        self.onClick([gesture locationInView:self.view], gesture == self.doubleTap);
+    if (self.phase == GAGlyphInteractionReady && GAShouldHandlePreviewClick(gesture, self.doubleTap))
+        [self performClick:gesture == self.doubleTap];
 }
 - (void)pressed:(GAGlyphPressRecognizer *)gesture {
     if (gesture.state == NSGestureRecognizerStateCancelled) {
@@ -338,8 +386,8 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     }
     if (gesture.state != NSGestureRecognizerStateBegan || self.phase != GAGlyphInteractionReady) return;
     self.phase = GAGlyphInteractionPressed;
-    if (!self.onPress) return;
-    if (gesture.isOrdinaryMousePress) GAPerformHoldFeedback();
-    self.onPress([gesture locationInView:self.view]);
+    self.clickedGlyph = nil;
+    BOOL feedback = gesture.isOrdinaryMousePress;
+    if (self.pressedGlyph && self.pressedGlyph(GAGlyphGestureInspect) && feedback) GAPerformHoldFeedback();
 }
 @end

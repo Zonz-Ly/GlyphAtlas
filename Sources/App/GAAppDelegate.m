@@ -485,6 +485,9 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     [self.collectionWindows addObject:controller];
     __weak typeof(self) weakSelf = self;
     __weak GACollectionWindowController *weakController = controller;
+    controller.sidebar.collectionNamed = ^GAFontCollection *(NSString *name) {
+        return [weakSelf liveCollectionNamed:name snapshot:nil];
+    };
     controller.sidebar.renameCollection = ^(NSString *name, NSString *newName) {
         [weakSelf renameCollection:name to:newName];
     };
@@ -857,6 +860,8 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 - (GAFontCollection *)liveCollectionNamed:(NSString *)name snapshot:(NSDictionary *)snapshot {
     GAFontCollection *live = [self liveCollectionNamed:name];
     if (live) return live;
+    if (!snapshot) snapshot = self.collectionSnapshots[name];
+    if (!snapshot) return nil;
     GAFontCollection *collection = [[GAFontCollection alloc] initWithName:name snapshot:snapshot];
     [self registerCollection:collection];
     return collection;
@@ -1113,7 +1118,7 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
                 if (previewSource && choices[previewSource] && sequence == window.importSequence &&
                     original == window.savedCollection && !window.busyWithCollection) {
                     NSString *name = targets[previewSource];
-                    GAFontCollection *collection = [self liveCollectionNamed:name snapshot:self.collectionSnapshots[name]];
+                    GAFontCollection *collection = [self liveCollectionNamed:name snapshot:nil];
                     if (collection != original)
                         [window openImportedCollection:collection choices:choices[previewSource]];
                 }

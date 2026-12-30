@@ -44,6 +44,12 @@ NS_INLINE BOOL GAShouldHandlePreviewClick(NSClickGestureRecognizer *click, NSCli
     return click == doubleTap || doubleTap.state != NSGestureRecognizerStateRecognized;
 }
 
+typedef NS_ENUM(NSUInteger, GAGlyphGesture) {
+    GAGlyphGestureClick, GAGlyphGestureDoubleClick, GAGlyphGestureInspect,
+};
+/// Resolve the original glyph at the time of use. Return NO if it disappeared.
+typedef BOOL (^GAGlyphAction)(GAGlyphGesture gesture);
+
 /// Native click, hold and Force Click handling with window-drag handoff.
 @interface GAGlyphInteraction : NSObject
 - (instancetype)initWithView:(NSView *)view;
@@ -51,11 +57,14 @@ NS_INLINE BOOL GAShouldHandlePreviewClick(NSClickGestureRecognizer *click, NSCli
 /// Host recognizers above the canvas, retaining AppKit's mouse-compatible taps.
 @property(nonatomic, nullable) NSMagnificationGestureRecognizer *magnificationGesture;
 - (void)viewDidMoveToSuperview;
-/// Shared hit test for double-click activation and glyph inspection.
-@property(nonatomic, copy, nullable) BOOL (^hasGlyphAtPoint)(NSPoint point);
-@property(nonatomic, copy, nullable) void (^onClick)(NSPoint point, BOOL doubleClick);
-@property(nonatomic, copy, nullable) void (^onPress)(NSPoint point);
+/// Capture once on contact, before the document can reflow under the pointer.
+@property(nonatomic, copy, nullable) GAGlyphAction _Nullable (^actionAtPoint)(NSPoint point);
+@property(nonatomic, copy, nullable) void (^onPrimaryClick)(void);
 @property(nonatomic, copy, nullable) void (^onDismiss)(void);
+/// The second click can still activate a glyph whose old cell is now empty.
+@property(nonatomic, readonly) BOOL hasClickedGlyph;
+/// Defer replacing a grid while its native press can still open an inspector.
+- (BOOL)deferWhilePressing:(dispatch_block_t)completion;
 - (void)mouseDown:(NSEvent *)event;
 @end
 

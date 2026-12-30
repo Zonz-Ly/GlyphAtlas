@@ -13,11 +13,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applyPreviewColors:(GAPreviewColors *)colors;
 @property (nonatomic, nullable) GAFontDocument *document;
 - (void)setVisibleGlyphIDs:(nullable NSIndexSet *)glyphIDs;
+- (BOOL)deferWhilePressing:(dispatch_block_t)completion;
 @property (nonatomic, copy, nullable) void (^onGlyphDoubleClick)(NSNumber *glyphID);
 @property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
 @property(nonatomic, copy, nullable) void (^onGlyphPressed)(NSNumber *glyphID, NSRect rect, NSView *view);
 @property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
-- (BOOL)containsGlyphAtWindowPoint:(NSPoint)point;
+- (BOOL)handlesDoubleClickAtWindowPoint:(NSPoint)point;
 - (nullable NSNumber *)neighborOfGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode
                                         rect:(NSRect *)rect inView:(NSView * _Nullable * _Nonnull)view;
 /// Scrolls the grid so the given glyph ID is visible. `quick` uses the short

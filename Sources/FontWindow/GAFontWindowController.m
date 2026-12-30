@@ -246,6 +246,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 // All-glyph filtering
 @property (nonatomic) dispatch_queue_t glyphFilterQueue;
 @property (nonatomic, nullable) NSProgress *glyphFilterRequest;
+@property (nonatomic, copy, nullable) dispatch_block_t readyGlyphFilter;
 @property (nonatomic, copy, nullable) NSString *pendingGlyphFilterTag;
 @property (nonatomic, nullable) GAGlyphNavigationStep *pendingFilterNavigationStep;
 @property (nonatomic, copy, nullable) NSString *allGlyphFeatureTag;
@@ -437,6 +438,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     [self.sidebarViewController prepareForOpeningInSplitView:split hidden:hidden];
 
     __weak typeof(self) weakSelf = self;
+    [self.detailViewController setMultiGlyphSourceTracker:^GAInputSourceAnchor *(NSRange range) {
+        return [weakSelf.sidebarViewController trackDisplayedSourceRange:range];
+    }];
     window.onGlyphKey = ^BOOL(NSEvent *event) {
         return [weakSelf handleGlyphKeyEvent:event];
     };
@@ -454,7 +458,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     self.galleryTouchPan = GASingleTouchPan(self, @selector(handleGlyphGalleryTouchPan:));
     [self.detailViewController.view addGestureRecognizer:self.galleryTouchPan];
     window.glyphDoubleClickHitTest = ^BOOL(NSPoint point) {
-        return [weakSelf.detailViewController containsAllGlyphAtWindowPoint:point];
+        return [weakSelf.detailViewController handlesGridDoubleClickAtWindowPoint:point];
     };
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(handleInputBlankClick:)
                                               name:GAInputBlankClickNotification object:nil];
@@ -520,7 +524,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
                                                      GAGlyphVariant *variant, BOOL insert) {
         [weakSelf editGlyphVariant:variant inGroup:group insert:insert];
     };
-    self.detailViewController.onDismissGlyphPopover = ^{ [weakSelf closeGlyphPopover]; };
+    self.detailViewController.onDismissGlyphPopover = ^{ [weakSelf dismissGlyphPopoverForLayout]; };
     self.detailViewController.onAllGlyphPressed = ^(NSNumber *glyphID, NSRect rect, NSView *view) {
         [weakSelf showGlyphInformationForGlyphID:glyphID rect:rect inView:view];
     };
@@ -1202,9 +1206,18 @@ static const NSSize GADefaultWindowSize = {600, 400};
     BOOL navigation = self.pendingFilterNavigationStep != nil;
     [self.glyphFilterRequest cancel];
     self.glyphFilterRequest = nil;
+    self.readyGlyphFilter = nil;
     self.pendingGlyphFilterTag = nil;
     self.pendingFilterNavigationStep = nil;
     if (navigation) [self scheduleGlyphOperations];
+}
+
+- (void)publishReadyGlyphFilter {
+    if (!self.readyGlyphFilter || self.glyphPopoverGridID) return;
+    // A hold may start an inspector, or another press may already be underway.
+    __weak typeof(self) weakSelf = self;
+    if ([self.detailViewController deferWhilePressingGrid:^{ [weakSelf publishReadyGlyphFilter]; }]) return;
+    self.readyGlyphFilter();
 }
 
 - (void)loadGlyphFilter:(NSString *)tag completion:(void (^)(NSString *, NSIndexSet *))completion {
@@ -1225,14 +1238,19 @@ static const NSSize GADefaultWindowSize = {600, 400};
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || request.cancelled || self.glyphFilterRequest != request ||
                 self.fontDocument != document) return;
-            if (!outputs && self.pendingFilterNavigationStep &&
-                self.glyphOperations.firstObject.kind == GAGlyphOperationHistory)
-                self.glyphOperations.firstObject.historyNavigation = nil;
-            [self cancelGlyphFilterRequest];
-            // Retain the current grid if this font's query cannot provide a result.
-            if (!outputs && (!self.allGlyphFeatureTag || self.appliedGlyphFilterDocument == document))
-                return;
-            completion(outputs ? tag : nil, outputs);
+            self.readyGlyphFilter = ^{
+                GAFontWindowController *controller = weakSelf;
+                if (controller.glyphFilterRequest != request || controller.fontDocument != document) return;
+                if (!outputs && controller.pendingFilterNavigationStep &&
+                    controller.glyphOperations.firstObject.kind == GAGlyphOperationHistory)
+                    controller.glyphOperations.firstObject.historyNavigation = nil;
+                [controller cancelGlyphFilterRequest];
+                // Retain the current grid if this font's query cannot provide a result.
+                if (!outputs && (!controller.allGlyphFeatureTag || controller.appliedGlyphFilterDocument == document))
+                    return;
+                completion(outputs ? tag : nil, outputs);
+            };
+            [self publishReadyGlyphFilter];
         });
     });
 }
@@ -1576,10 +1594,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (target.lookup) return NO;
     if (target.layoutSelection && self.viewMode == GAViewModeMultiCharacter &&
         target.layoutGeneration != self.scanSnapshotGeneration) {
-        GAGlyphLayoutRun *hit = [self.detailViewController multiGlyphHitInTextRange:source];
+        BOOL inspecting = target.glyphPopoverSelection && target == self.pendingLayoutSelection;
+        NSRect rect = self.glyphPopoverAnchorRect;
+        GAGlyphLayoutRun *hit = [self.detailViewController multiGlyphHitInTextRange:source matchingIDs:target.glyphIDs
+                                                                            anchor:inspecting ? &rect : NULL];
         if (!hit) {
             [self resolveGlyphTarget:target row:nil resolution:nil context:context];
             return YES;
+        }
+        if (inspecting) {
+            self.glyphPopoverHit = hit;
+            self.glyphPopoverAnchorRect = rect;
         }
         [self bindLayoutHit:hit toTarget:target fromDisplay:NO];
         source = hit.range;
@@ -2010,6 +2035,14 @@ static const NSSize GADefaultWindowSize = {600, 400};
     NSPopover *popover = self.glyphPopover;
     self.glyphPopover = nil;
     [popover close];
+    // Let a click dismissing this popover reach its own press recognizer first.
+    if (self.readyGlyphFilter) dispatch_async(dispatch_get_main_queue(), ^{ [self publishReadyGlyphFilter]; });
+}
+
+- (void)dismissGlyphPopoverForLayout {
+    // Publishing the layout a pending hold needs must not cancel that same hold.
+    if (self.presentingGlyphState && self.pendingLayoutSelection.glyphPopoverSelection && !self.glyphPopover) return;
+    [self closeGlyphPopover];
 }
 
 - (void)glyphPreviewGeometryChanged:(NSNotification *)notification {
@@ -2017,7 +2050,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     BOOL menu = [notification.name isEqualToString:NSMenuDidBeginTrackingNotification];
     if (scroll && (menu || (!self.updatingGlyphPopover &&
         (notification.object == scroll || notification.object == scroll.contentView ||
-         notification.object == scroll.documentView)))) [self closeGlyphPopover];
+         notification.object == scroll.documentView)))) [self dismissGlyphPopoverForLayout];
 }
 
 - (void)showGlyphPopover:(NSViewController *)content rect:(NSRect)rect inView:(NSView *)view
@@ -2099,8 +2132,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
             cancelled:^BOOL { return progress.cancelled; }];
         dispatch_async(dispatch_get_main_queue(), ^{
             GAFontWindowController *controller = weakSelf;
-            if (!controller || !variant || progress.cancelled || request != controller.glyphPopoverRequest ||
-                controller.fontDocument != document || view.window != controller.window) return;
+            if (!controller || progress.cancelled || request != controller.glyphPopoverRequest) return;
+            if (!variant || controller.fontDocument != document || view.window != controller.window) {
+                [controller closeGlyphPopover];
+                return;
+            }
             controller.glyphPopoverLookup = nil;
             GAGlyphInformationController *information =
                 (GAGlyphInformationController *)controller.glyphPopover.contentViewController;
@@ -2149,7 +2185,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         presentedChoices = choices;
         NSRectEdge edge = view.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
             ? NSRectEdgeMinX : NSRectEdgeMaxX;
-        [controller showGlyphPopover:choices rect:rect inView:view preferredEdge:edge];
+        [controller showGlyphPopover:choices rect:controller.glyphPopoverAnchorRect inView:view preferredEdge:edge];
         for (NSEvent *event in candidateNavigation) [choices performCandidateNavigationForEvent:event];
     }];
 }

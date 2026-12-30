@@ -246,20 +246,11 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
         [self addSubview:textView];
         _interaction = [[GAGlyphInteraction alloc] initWithView:self];
         __weak typeof(self) weakSelf = self;
-        _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
-        _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {
+        _interaction.onPrimaryClick = ^{
             GAMultiGlyphView *view = weakSelf;
-            GAGlyphLayoutRun *hit = [view glyphHitAtPoint:point];
             if (view.onPrimaryClick) view.onPrimaryClick(view);
-            if (hit && view.onGlyphSelected) view.onGlyphSelected(hit, doubleClick);
         };
-        _interaction.onPress = ^(NSPoint point) {
-            GAMultiGlyphView *view = weakSelf;
-            GAGlyphLayoutRun *hit = [view glyphHitAtPoint:point];
-            NSRect rect;
-            if (hit && view.onGlyphPressed && [view getRect:&rect forGlyphHit:hit atPoint:point])
-                view.onGlyphPressed(hit, rect, view);
-        };
+        _interaction.actionAtPoint = ^GAGlyphAction(NSPoint point) { return [weakSelf actionAtPoint:point]; };
         _interaction.onDismiss = ^{ if (weakSelf.onDismissGlyphPopover) weakSelf.onDismissGlyphPopover(); };
 
         GAMultiMagnificationGestureRecognizer *magnification =
@@ -879,6 +870,27 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
 
 - (void)mouseDown:(NSEvent *)event { [self.interaction mouseDown:event]; }
 
+- (GAGlyphAction)actionAtPoint:(NSPoint)point {
+    GAGlyphLayoutRun *original = [self glyphHitAtPoint:point];
+    if (!original || !self.trackSource) return nil;
+    GAInputSourceAnchor *source = self.trackSource(original.range);
+    __weak typeof(self) weakSelf = self;
+    return ^BOOL(GAGlyphGesture gesture) {
+        GAMultiGlyphView *view = weakSelf;
+        NSRect rect = {point, NSZeroSize};
+        GAGlyphLayoutRun *hit = [view glyphHitInTextRange:source.displayedRange matchingIDs:original.glyphIDs
+                                                   anchor:gesture == GAGlyphGestureInspect ? &rect : NULL];
+        if (!hit) return NO;
+        if (gesture == GAGlyphGestureInspect) {
+            if (!view.onGlyphPressed) return NO;
+            view.onGlyphPressed(hit, rect, view);
+        } else if (view.onGlyphSelected) {
+            view.onGlyphSelected(hit, gesture == GAGlyphGestureDoubleClick);
+        }
+        return YES;
+    };
+}
+
 - (void)setAllowsGlyphInspection:(BOOL)enabled {
     [self.interaction setPressEnabled:enabled];
 }
@@ -891,7 +903,7 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
     NSUInteger hitIndex = GADisplayIndexAtPoint(self.textView, local, self.textView.firstBaselineOffset);
     if (hitIndex >= self.textView.string.length) return nil;
     NSUInteger sourceIndex = GASourceIndexAtDisplayIndex(self.displaySourceIndices, hitIndex);
-    return [self glyphHitInTextRange:NSMakeRange(sourceIndex, 1)];
+    return GAUniqueGlyphHit(self.glyphHits, NSMakeRange(sourceIndex, 1));
 }
 
 - (GALineAdjustment)lineAdjustment {
@@ -1026,8 +1038,13 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
     return nearest;
 }
 
-- (GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range {
-    return self.textView.hidden ? nil : GAUniqueGlyphHit(self.glyphHits, range);
+- (GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs
+                                   anchor:(NSRect *)rect {
+    if (!self.layoutActive || self.textView.hidden || !range.length) return nil;
+    GAGlyphLayoutRun *hit = GAUniqueGlyphHit(self.glyphHits, range);
+    if (!hit || !NSEqualRanges(hit.range, range) || ![hit.glyphIDs isEqual:glyphIDs]) return nil;
+    if (rect && ![self getRect:rect forGlyphHit:hit atPoint:NSMakePoint(NSMidX(*rect), NSMidY(*rect))]) return nil;
+    return hit;
 }
 
 - (GAGlyphLayoutRun *)singleGlyphForSuffixOfRange:(NSRange)range {

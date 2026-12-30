@@ -31,10 +31,37 @@ static NSArray<GAGlyphListRow *> *GARowsForGroups(NSArray<GACharacterGroup *> *g
     return rows;
 }
 
+typedef NSInteger (^GAGlyphRowLookup)(void);
+
+@interface GASidebarViewController (GlyphTracking)
+- (GAGlyphRowLookup)trackGlyphRow:(NSInteger)row;
+- (void)activateGlyphRow:(NSInteger)row modifiers:(NSEventModifierFlags)modifiers;
+@end
+
 @interface GASidebarTableView : GAInputSidebarTable
+@property (nonatomic, copy) GAGlyphRowLookup pressedRow;
 @end
 
 @implementation GASidebarTableView
+
+- (id)pressTargetAtRow:(NSInteger)row {
+    return [(GASidebarViewController *)self.target trackGlyphRow:row];
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    GASidebarViewController *sidebar = self.target;
+    NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    self.pressedRow = [self pressTargetForEvent:event previous:self.pressedRow];
+    // Intercept a moved row before NSTableView selects its replacement.
+    NSInteger original = self.pressedRow ? self.pressedRow() : NSNotFound;
+    if (original == NSNotFound && row >= 0) return;
+    if (original != NSNotFound && original != row) {
+        if (event.clickCount == 2) [sidebar activateGlyphRow:original modifiers:event.modifierFlags];
+        else if ([self.window makeFirstResponder:self]) GASelectTableRow(self, original);
+        return;
+    }
+    [super mouseDown:event];
+}
 
 - (void)keyDown:(NSEvent *)event {
     id<GAGlyphListActions> owner = self.target;
@@ -363,6 +390,12 @@ static void GAApplyInputAttributes(NSTextStorage *storage, NSAttributedString *t
     return anchor;
 }
 
+- (GAInputSourceAnchor *)trackDisplayedSourceRange:(NSRange)range {
+    GAInputSourceAnchor *anchor = [self trackInputSourceRange:[self currentInputRangeForDisplayedRange:range]];
+    anchor.displayedRange = range;
+    return anchor;
+}
+
 - (void)recordSourceEdit:(GASourceEdit)edit text:(NSString *)text exact:(BOOL)exact {
     for (GAInputSourceAnchor *anchor in self.inputSourceAnchors) {
         [anchor applyEdit:edit exact:exact];
@@ -611,11 +644,40 @@ static NSRange GASelectionAfterGlyphDeletion(NSRange deleted, NSUInteger remaini
         self.onSelectedGlyphActivationRequested(GAModifiersAre(modifiers, NSEventModifierFlagShift));
 }
 
-- (void)tableDoubleClicked:(id)sender {
-    GAGlyphListRow *item = GARowAtIndex(self.rows, self.tableView.clickedRow);
-    if (item && self.onGlyphActivated)
-        self.onGlyphActivated(item.group, item.variant,
-            GAModifiersAre(NSApp.currentEvent.modifierFlags, NSEventModifierFlagShift));
+- (GAGlyphRowLookup)trackGlyphRow:(NSInteger)row {
+    GAGlyphListRow *item = GARowAtIndex(self.rows, row);
+    if (!item) return nil;
+    GAGlyphIdentity *identity = item.variant.glyphIdentity;
+    GAInputSourceAnchor *group = [self trackDisplayedSourceRange:item.group.textRange];
+    NSRange span = GAExactGlyphSourceRange(item.variant, item.group);
+    GAInputSourceAnchor *source = NSEqualRanges(span, item.group.textRange) ? group : [self trackDisplayedSourceRange:span];
+    __weak typeof(self) weakSelf = self;
+    return ^NSInteger{
+        GASidebarViewController *sidebar = weakSelf;
+        NSRange range = group.displayedRange;
+        if (!sidebar || !range.length || !source.displayedRange.length) return NSNotFound;
+        GAGlyphListRow *current = GARowAtIndex(sidebar.rows, row);
+        NSInteger index = row;
+        if (!current || !NSEqualRanges(current.group.textRange, range) ||
+            !GAGlyphIdentityFieldsEqual(current.variant, identity)) {
+            index = [sidebar exactRowForGlyphIDs:nil identity:identity range:range];
+            current = GARowAtIndex(sidebar.rows, index);
+        }
+        // A ligature can still have the same parent after part of its source changed.
+        return current && NSEqualRanges(GAExactGlyphSourceRange(current.variant, current.group), source.displayedRange)
+            ? index : NSNotFound;
+    };
+}
+
+- (void)activateGlyphRow:(NSInteger)row modifiers:(NSEventModifierFlags)modifiers {
+    GAGlyphListRow *item = GARowAtIndex(self.rows, row);
+    if (!item || !self.onGlyphActivated) return;
+    if (self.tableView.selectedRow != row) GASelectTableRow(self.tableView, row);
+    self.onGlyphActivated(item.group, item.variant, GAModifiersAre(modifiers, NSEventModifierFlagShift));
+}
+
+- (void)tableDoubleClicked:(GASidebarTableView *)table {
+    if (table.pressedRow) [self activateGlyphRow:table.pressedRow() modifiers:NSApp.currentEvent.modifierFlags];
 }
 
 static NSRange GASelectionAfterInput(NSRange inserted) {
@@ -1387,6 +1449,7 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
     self.useTextDiffForSelection = NO;
     self.unpublishedGlyphEditCount = 0;
     self.displayedSourceEdits = [NSMutableData data];
+    for (GAInputSourceAnchor *anchor in self.inputSourceAnchors) anchor.displayedRange = anchor.range;
     NSArray<GAGlyphListRow *> *rows = GARowsForGroups(groups, self.temporaryResolution, NULL);
     if ([self updateGroupsWithSameRows:groups rows:rows selectedRange:selectedRange]) {
         self.displayedText = text;
@@ -1609,6 +1672,19 @@ static BOOL GASameGroupContent(GACharacterGroup *a, GACharacterGroup *b) {
     NSInteger row = [self rowForGalleryItemAtIndex:index];
     if (row != NSNotFound)
         GASelectTableRow(self.tableView, (NSUInteger)row);
+}
+
+- (GAGlyphGallerySelection)selectionForGalleryItemAtIndex:(NSUInteger)index {
+    GAGlyphRowLookup lookup = [self trackGlyphRow:[self rowForGalleryItemAtIndex:index]];
+    if (!lookup) return nil;
+    __weak typeof(self) weakSelf = self;
+    return ^NSIndexPath *{
+        GASidebarViewController *sidebar = weakSelf;
+        NSInteger row = lookup();
+        if (row == NSNotFound) return nil;
+        if (sidebar.tableView.selectedRow != row) GASelectTableRow(sidebar.tableView, row);
+        return sidebar.galleryCollectionView.selectionIndexPaths.anyObject;
+    };
 }
 
 #pragma mark - Table data source / delegate

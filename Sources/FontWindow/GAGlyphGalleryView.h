@@ -23,6 +23,8 @@ FOUNDATION_EXPORT NSRect GAGlyphGalleryRevealRect(NSRect itemFrame);
 @interface GAGlyphGalleryView : GAInputPreviewList
 @property (nonatomic, weak) NSResponder<GAGlyphListActions> *commandTarget;
 @property (nonatomic) GAPreviewColors *previewColors;
+/// Capture the first hit even when AppKit consumes it to activate the window.
+- (BOOL)preparePrimaryClick:(NSEvent *)event;
 - (void)refreshAppearance;
 - (void)closeNamePopover;
 @property (nonatomic, readonly) BOOL informationPopoverShown;

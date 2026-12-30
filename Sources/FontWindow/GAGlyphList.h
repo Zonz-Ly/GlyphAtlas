@@ -3,11 +3,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Select the original occurrence and return its current gallery position.
+typedef NSIndexPath * _Nullable (^GAGlyphGallerySelection)(void);
+
 /// The sidebar and gallery send commands to the same selection owner.
 @protocol GAGlyphListActions <NSObject>
 - (BOOL)performGlyphListKeyEvent:(NSEvent *)event horizontal:(BOOL)horizontal;
 - (void)activateSelectedVariantWithModifiers:(NSEventModifierFlags)modifiers;
 - (void)selectGlyphGalleryItemAtIndex:(NSUInteger)index;
+- (nullable GAGlyphGallerySelection)selectionForGalleryItemAtIndex:(NSUInteger)index;
 - (void)revealGlyphListSelection;
 @end
 

@@ -2,6 +2,12 @@
 
 static const CGFloat GAMinimumPreviewDimension = 300;
 
+// A direct tap can reach the view as a mouse pair at touch-up. AppKit
+// converts the touch timestamp to integral nanoseconds in the mouse event.
+NS_INLINE BOOL GAMouseDownFromTouch(NSEvent *event, NSTimeInterval touchEnd) {
+    return touchEnd && fabs(event.timestamp - touchEnd) * NSEC_PER_SEC <= 1;
+}
+
 /// Fill the parent using native alignment rects on all four sides.
 NS_INLINE void GAAddFillingSubview(NSView *parent, NSView *view) {
     view.translatesAutoresizingMaskIntoConstraints = NO;

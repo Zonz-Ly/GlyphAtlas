@@ -1,6 +1,7 @@
 #import "GAFontWindow.h"
 #import "GABackToolbarHostView.h"
 #import "GABoundingBoxView.h"
+#import "GAGlyphGalleryView.h"
 #import "SharedUI/GAAppKit.h"
 #import "SharedUI/GAInputSidebarController.h"
 
@@ -140,7 +141,12 @@ static void GAUpdateToolbarGrouping(NSWindow *window, NSUInteger groups) {
         void (^handleClick)(NSView *) = self.onPrimaryClick;
         if (handleClick) {
             NSView *hit = [self viewAtWindowPoint:event.locationInWindow];
-            if (hit && !GAViewOwnsPrimaryClick(hit)) handleClick(hit);
+            if (hit && !GAViewOwnsPrimaryClick(hit)) {
+                handleClick(hit);
+                NSView *document = hit.enclosingScrollView.documentView;
+                if ([document isKindOfClass:GAGlyphGalleryView.class] && [hit isDescendantOf:document] &&
+                    [(GAGlyphGalleryView *)document preparePrimaryClick:event]) return;
+            }
         }
     }
     [super sendEvent:event];

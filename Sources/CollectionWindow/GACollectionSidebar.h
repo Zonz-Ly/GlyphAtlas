@@ -2,6 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAFontCollection;
+
 typedef NS_ENUM(NSInteger, GACollectionAction) {
     GACollectionSwitch, GACollectionOpenWindow, GACollectionRename, GACollectionDuplicate, GACollectionDelete
 };
@@ -12,6 +14,7 @@ typedef NS_ENUM(NSInteger, GACollectionAction) {
 
 @interface GACollectionSidebar : GAInputSidebarController
 @property (nonatomic, weak) id<GACollectionSidebarDelegate> delegate;
+@property (nonatomic, copy) GAFontCollection * _Nullable (^collectionNamed)(NSString *name);
 @property (nonatomic, copy) void (^renameCollection)(NSString *name, NSString *newName);
 @property (nonatomic, readonly, nullable) NSString *selectedName;
 @property (nonatomic, readonly, nullable) NSString *renamingName;

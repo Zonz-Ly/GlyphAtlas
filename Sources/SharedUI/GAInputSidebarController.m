@@ -103,7 +103,71 @@ void GASetSidebarCollapsed(NSWindow *window, NSSplitViewItem *item, BOOL hidden,
     }
 }
 
-@implementation GAInputSidebarTable
+// NSTableView can receive the first mouse-down only after touch-up. Record
+// the original row without claiming the tap, scrolling or the context menu.
+@interface GASidebarContact : NSGestureRecognizer
+@property (nonatomic) id item;
+@property (nonatomic) NSTimeInterval touchStart;
+@property (nonatomic) NSTimeInterval touchEnd;
+@property (nonatomic) BOOL nativePress;
+@end
+
+@implementation GASidebarContact
+- (void)touchesBeganWithEvent:(NSEvent *)event {
+    GAInputSidebarTable *table = (id)self.view;
+    NSTouch *touch = [event touchesMatchingPhase:NSTouchPhaseBegan inView:nil].anyObject;
+    self.nativePress = NO;
+    self.touchStart = event.timestamp;
+    self.touchEnd = 0;
+    self.item = [table pressTargetAtRow:[table rowAtPoint:[touch locationInView:table]]];
+}
+- (BOOL)canBePreventedByGestureRecognizer:(NSGestureRecognizer *)other {
+    // A table's own press takes over before asking for its context menu.
+    self.nativePress = other.view == self.view && [other isKindOfClass:NSPressGestureRecognizer.class];
+    return [super canBePreventedByGestureRecognizer:other];
+}
+- (void)touchesEndedWithEvent:(NSEvent *)event {
+    self.touchEnd = event.timestamp;
+    self.state = NSGestureRecognizerStateFailed;
+}
+- (void)touchesCancelledWithEvent:(NSEvent *)event {
+    self.state = NSGestureRecognizerStateFailed;
+}
+- (void)reset {
+    if (!self.touchEnd && !self.nativePress) self.item = nil;
+    [super reset];
+}
+@end
+
+@implementation GAInputSidebarTable {
+    GASidebarContact *_contact;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        if (@available(macOS 27.0, *)) {
+            _contact = [[GASidebarContact alloc] initWithTarget:nil action:NULL];
+            _contact.allowedTouchTypes = NSTouchTypeMaskDirect;
+            _contact.cancellableByScrollGesture = YES;
+            [self addGestureRecognizer:_contact];
+        }
+    }
+    return self;
+}
+
+- (id)pressTargetAtRow:(NSInteger)row { return nil; }
+
+- (id)pressTargetForEvent:(NSEvent *)event previous:(id)previous {
+    id item = _contact.item;
+    _contact.item = nil;
+    if (!GAEventIsContextClick(event) && event.clickCount == 2) return previous;
+    // A hold is dated at the initial contact, before the enclosing touch event.
+    if (GAMouseDownFromTouch(event, _contact.touchEnd) ||
+        (_contact.nativePress && event.timestamp <= _contact.touchStart)) return item;
+    return [self pressTargetAtRow:[self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]]];
+}
+
 - (void)selectAll:(id)sender {
     GAInputSidebarController *sidebar = self.target;
     [sidebar.sidebarInputField selectText:sender];

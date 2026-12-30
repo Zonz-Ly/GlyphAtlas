@@ -176,6 +176,9 @@ NSRange GARemapSourceRangeThroughEdits(NSRange range, NSData *recordedEdits) {
 }
 
 @implementation GAInputSourceAnchor
+- (NSRange)displayedRange {
+    return _range.length ? _displayedRange : NSMakeRange(NSNotFound, 0);
+}
 - (instancetype)initWithRange:(NSRange)range {
     self = [super init];
     if (self) _range = range;
