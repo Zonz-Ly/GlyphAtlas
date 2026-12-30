@@ -2191,16 +2191,16 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 // The collection needs native selection for touch drags, including Shift.
 // With a mouse, only our click and hold change the target, never a window drag.
 - (NSSet<NSIndexPath *> *)collectionView:(NSCollectionView *)view shouldSelectItemsAtIndexPaths:(NSSet<NSIndexPath *> *)paths {
-    return self.list.hasTouchPress ? paths : NSSet.set;
+    return self.list.canBeginTouchDrag ? paths : NSSet.set;
 }
 
 - (NSSet<NSIndexPath *> *)collectionView:(NSCollectionView *)view shouldDeselectItemsAtIndexPaths:(NSSet<NSIndexPath *> *)paths {
-    return self.list.hasTouchPress ? paths : NSSet.set;
+    return self.list.canBeginTouchDrag ? paths : NSSet.set;
 }
 
 // Let AppKit own the touch from the initial lift through menu tracking and drop.
 - (id<NSPasteboardWriting>)collectionView:(NSCollectionView *)view pasteboardWriterForItemAtIndexPath:(NSIndexPath *)path {
-    return self.list.hasTouchPress ? [self.list dragWriterAtPath:path] : nil;
+    return self.list.canBeginTouchDrag ? [self.list dragWriterAtPath:path] : nil;
 }
 
 - (void)collectionView:(NSCollectionView *)view draggingSession:(NSDraggingSession *)session

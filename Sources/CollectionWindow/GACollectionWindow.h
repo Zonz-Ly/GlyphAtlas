@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)containsPreviewPoint:(NSPoint)windowPoint;
 - (void)installListGestures;
 - (BOOL)hasTouchPress;
+- (BOOL)canBeginTouchDrag;
 - (nullable NSPasteboardItem *)dragWriterAtPath:(NSIndexPath *)path;
 @end
 
