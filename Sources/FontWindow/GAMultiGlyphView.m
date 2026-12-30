@@ -245,7 +245,6 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
         self.textView = textView;
         [self addSubview:textView];
         _interaction = [[GAGlyphInteraction alloc] initWithView:self];
-        [_interaction setPressEnabled:NO];
         __weak typeof(self) weakSelf = self;
         _interaction.hasGlyphAtPoint = ^BOOL(NSPoint point) { return [weakSelf glyphHitAtPoint:point] != nil; };
         _interaction.onClick = ^(NSPoint point, BOOL doubleClick) {

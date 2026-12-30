@@ -375,6 +375,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
             ? NSSizeFromString(settings[@"windowSize"]) : GADefaultWindowSize;
         [window setFrame:windowFrame display:NO];
         GALayoutOpeningSidebar(self.splitViewController);
+        [self.detailViewController setAllowsMultiGlyphInspection:hidden];
         if (hidden) {
             self.sidebarViewController.toolbarInputPlaceholder = fontName;
             [self updateToolbarClearance];
@@ -649,6 +650,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     }
     window.toolbarStyle = GAInputToolbarStyle(hidden);
     GAUpdateSidebarInsets(self.splitViewController, hidden);
+    [self.detailViewController setAllowsMultiGlyphInspection:hidden];
     [self updateToolbarClearance];
     [self.detailViewController setUsesToolbarSafeArea:hidden];
     if (!hidden) [self unpinSidebarTitle];

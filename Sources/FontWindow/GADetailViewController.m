@@ -224,13 +224,16 @@
     GASetToolbarOverlap(self.view.window, overlapsToolbar);
 }
 
+- (void)setAllowsMultiGlyphInspection:(BOOL)enabled {
+    [self.multiView setAllowsGlyphInspection:enabled];
+}
+
 - (void)setGlyphTableToolbarClearance:(BOOL)enabled {
     [self.allGlyphsView setScrollsUnderToolbar:enabled];
     if (self.viewMode == GAViewModeAllGlyphs) [self updateToolbarAppearance];
 }
 
 - (void)setUsesToolbarSafeArea:(BOOL)enabled {
-    [self.multiView setAllowsGlyphInspection:enabled];
     self.boundingBoxView.constrainsPageAtToolbar = enabled;
     GAPreserveScrollPosition(self.multiScrollView, ^{
         GASetAutomaticScrollInsets(self.multiScrollView, enabled);

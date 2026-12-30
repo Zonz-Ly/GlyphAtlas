@@ -52,6 +52,12 @@ NSPanGestureRecognizer *GASingleTouchPan(id<NSGestureRecognizerDelegate> target,
     return pan;
 }
 
+// A tap, hold or window drag must start on the document, not its scrollers.
+static BOOL GAHitPreviewDocument(NSScrollView *scroll, NSPoint windowPoint) {
+    NSView *document = scroll.documentView;
+    return document && [GAHitTestAtWindowPoint(scroll, windowPoint) isDescendantOf:document];
+}
+
 @interface GAGlyphPreviewScrollView () <NSGestureRecognizerDelegate>
 @property(nonatomic) NSPoint windowDragStart;
 @property(nonatomic) NSPoint windowDragTouchStart;
@@ -96,10 +102,10 @@ NSPanGestureRecognizer *GASingleTouchPan(id<NSGestureRecognizerDelegate> target,
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     if (touch.type != NSTouchTypeDirect) return NO;
-    NSView *hit = [self hitTest:[touch locationInView:self.superview]];
-    if (!self.documentView || ![hit isDescendantOf:self.documentView]) return NO;
+    NSPoint point = [touch locationInView:nil];
+    if (!GAHitPreviewDocument(self, point)) return NO;
     self.windowDragStart = self.window.frame.origin;
-    self.windowDragTouchStart = [self.window convertPointToScreen:[touch locationInView:nil]];
+    self.windowDragTouchStart = [self.window convertPointToScreen:point];
     return YES;
 }
 - (BOOL)gestureRecognizerShouldBegin:(NSGestureRecognizer *)gesture {
@@ -259,9 +265,6 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     gesture.delegate = self;
     if (gesture) [self.view.enclosingScrollView addGestureRecognizer:gesture];
 }
-- (BOOL)hitAtWindowPoint:(NSPoint)point {
-    return [GAHitTestAtWindowPoint(self.view.enclosingScrollView, point) isDescendantOf:self.view];
-}
 - (void)prepareMouseDown:(NSEvent *)event {
     if (self.preparedMouseDownEvent == event) return;
     self.preparedMouseDownEvent = event;
@@ -287,7 +290,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
     // Otherwise, pinch belongs to the entire scroll view, including its scrollers.
     if (GAEventIsContextClick(event)) return NO;
     if (gesture == self.magnificationGesture) return YES;
-    if (![self hitAtWindowPoint:event.locationInWindow]) return NO;
+    if (!GAHitPreviewDocument(self.view.enclosingScrollView, event.locationInWindow)) return NO;
     // Recognizers see the stream before the view, whose mouseDown may be queued.
     // Prepare once before any recognizer can act on this mouse-down.
     if (event.type == NSEventTypeLeftMouseDown) {
@@ -304,7 +307,7 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
     if (touch.type != NSTouchTypeDirect) return NO;
     if (gesture == self.magnificationGesture) return YES;
-    if (![self hitAtWindowPoint:[touch locationInView:nil]]) return NO;
+    if (!GAHitPreviewDocument(self.view.enclosingScrollView, [touch locationInView:nil])) return NO;
     if (touch.phase == NSTouchPhaseBegan) self.phase = GAGlyphInteractionReady;
     return YES;
 }
