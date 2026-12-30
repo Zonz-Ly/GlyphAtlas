@@ -666,6 +666,9 @@ static void GAWithInputEditorTransition(NSText *editor, void (^operation)(void))
 static void GABeginGlyphInputEditing(NSView *view, NSText *editor, void (^beginEditing)(void)) {
   GAWithInputEditorTransition(editor, ^{
     beginEditing();
+    // AppKit loads the field's attributed text first. A paste can choose
+    // its format before controlTextDidBeginEditing: is sent.
+    editor.richText = NO;
     [(GAGlyphInputEditor *)editor restoreSourceIDs];
     GAInputFieldDidGainFocus(view, editor);
   });
