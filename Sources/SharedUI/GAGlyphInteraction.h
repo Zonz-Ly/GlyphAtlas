@@ -15,6 +15,9 @@ NS_INLINE BOOL GAGestureIsUpdating(NSGestureRecognizer *gesture) {
 - (CGFloat)consumeScaleWithTrackpadSensitivity:(CGFloat)sensitivity;
 @end
 
+/// The target decides which direction and hit area belong to this one-finger pan.
+FOUNDATION_EXPORT NSPanGestureRecognizer *GASingleTouchPan(id<NSGestureRecognizerDelegate> target, SEL action);
+
 @interface GAGlyphPreviewScrollView : NSScrollView
 /// Content scrolls on this axis; direct-touch window dragging uses the other.
 @property(nonatomic) BOOL scrollsHorizontally;

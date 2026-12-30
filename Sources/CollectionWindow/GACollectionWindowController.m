@@ -115,13 +115,15 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 @property (nonatomic) NSMutableArray<GACollectionLoad *> *loads;
 @property (nonatomic) NSObject *viewSession;
 
-@property (nonatomic, copy) NSIndexSet *dragSlots;
+@property (nonatomic, copy) NSIndexPath *dragSourcePath;
+@property (nonatomic, copy) NSIndexPath *dragSlot;
 @property (nonatomic) NSMutableArray<GACollectionSample *> *dragPreview;
 @property (nonatomic) NSPoint dragLocation;
 @property (nonatomic) CGFloat dragStartPosition;
 @property (nonatomic) CFTimeInterval lastPinScroll;
 @property (nonatomic) GACollectionSample *dropBefore;
-@property (nonatomic) NSMapTable<CALayer *, CABasicAnimation *> *pendingLandings;
+@property (nonatomic) CABasicAnimation *landingAnimation;
+@property (nonatomic) CALayer *landingLayer;
 @end
 
 @implementation GACollectionWindowController
@@ -386,7 +388,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 }
 
 - (void)toggleSidebar {
-    if (self.sidebarTransition || self.dragSources) return;
+    if (self.sidebarTransition || self.draggedSample) return;
     NSWindow *window = self.window;
     BOOL hidden = !self.sidebarHidden;
     BOOL editing = self.sidebar.inputField.currentEditor != nil;
@@ -880,7 +882,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 - (BOOL)canSaveCollection {
     return (self.savedCollection || self.samples.count) && self.latestSwitchIndex == NSNotFound &&
-        !self.pendingNaming && !self.dragSources && !self.needsMemberRefresh && !self.inputEditor.hasMarkedText;
+        !self.pendingNaming && !self.draggedSample && !self.needsMemberRefresh && !self.inputEditor.hasMarkedText;
 }
 
 - (BOOL)busyWithCollection {
@@ -1103,7 +1105,7 @@ static NSArray *GARowsForDisplay(NSArray *samples, GACollectionSample *pin) {
 }
 
 - (void)compareAtPoint:(NSPoint)point {
-    if (self.dragSources || self.comparisonSample) return;
+    if (self.draggedSample || self.comparisonSample) return;
     NSUInteger sourceIndex;
     NSIndexPath *path = [self previewAtPoint:point sourceIndex:&sourceIndex];
     if (!path) return;
@@ -1456,7 +1458,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 }
 
 - (void)removeSample:(GACollectionSample *)sample selecting:(GACollectionSample *)selection {
-    if (self.dragSources) [self finishReordering:NO];
+    if (self.draggedSample) [self finishReordering:NO];
     [self recordCollectionChange:[self pinForSample:sample] == GACollectionPinTemporary
         ? GACollectionChangeUnpin : GACollectionChangeRemoveFont];
     CGFloat position = NAN;
@@ -1530,7 +1532,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     self.positionBeforePin = nil;
     if (self.vertical) [self updateItemSizeForViewport:self.scroll.contentSize];
     // Edge scrolling can move rows beneath a stationary pointer.
-    if (self.dragPreview && !self.pendingLandings) [self updateDragSlots];
+    if (self.dragPreview && !self.landingAnimation) [self updateDragSlot];
     [self updateToolbarAppearance];
 }
 
@@ -1976,7 +1978,8 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
                    style:self.sampleStyle colors:self.previewColors pin:[self pinForSample:sample]];
         if (self.comparisonSample) [self showReferenceInItem:item];
     }
-    [item setDragHidden:!self.pendingLandings && [self.dragSlots containsIndex:index] lifting:NO];
+    BOOL hidden = self.dragSlot && (NSUInteger)self.dragSlot.item == index && !self.landingAnimation;
+    [item setDragHidden:hidden lifting:NO];
 }
 
 - (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section {
@@ -2205,7 +2208,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 
 - (void)collectionView:(NSCollectionView *)view draggingSession:(NSDraggingSession *)session
       willBeginAtPoint:(NSPoint)point forItemsAtIndexPaths:(NSSet<NSIndexPath *> *)paths {
-    if (!self.list.hasTouchPress || self.dragSources || paths.count != 1) return;
+    if (!self.list.hasTouchPress || self.draggedSample || paths.count != 1) return;
     NSIndexPath *path = paths.anyObject;
     // AppKit hides the entire row. Our first drag update keeps the pinned
     // backdrop in place and also leaves the source visible when copying.
@@ -2216,46 +2219,40 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 - (void)beginRowDrag:(NSIndexPath *)path {
     self.loadDeferrals++;
     self.dragStartPosition = [self readingPositionAtFraction:0.5];
-    self.dragSources = [NSIndexSet indexSetWithIndex:path.item];
-    self.draggedSample = self.displaySamples[[self oppositeIndex:path.item]];
+    self.dragSourcePath = path;
+    self.draggedSample = [self.list sampleAtPath:path];
     self.dragLeftPin = self.draggedSample != self.pinnedSample;
     self.lastPinScroll = 0;
 }
 
 - (BOOL)updateDragSourceForShift {
     BOOL copy = (NSEvent.modifierFlags & NSEventModifierFlagShift) != 0;
-    if (!self.dragSources || self.preparedDrop) return copy;
-    if (copy && self.dragSlots) {
+    if (!self.draggedSample || self.preparedDrop) return copy;
+    if (copy && self.dragSlot) {
         // Shift can be pressed after the preview has already made room.
         [self restoreDragPreview];
-        self.dragSlots = nil;
+        self.dragSlot = nil;
         [self updateVisibleItemsRefreshingText:NO];
-    } else if (!copy && !self.dragSlots) {
+    } else if (!copy && !self.dragSlot) {
         // Wait for AppKit's first drag update before lifting either kind of row.
-        self.dragSlots = self.dragSources;
-        NSIndexPath *path = [NSIndexPath indexPathForItem:self.dragSources.firstIndex inSection:0];
-        GACollectionPreviewItem *item = (id)[self.list itemAtIndexPath:path];
+        self.dragSlot = self.dragSourcePath;
+        GACollectionPreviewItem *item = (id)[self.list itemAtIndexPath:self.dragSlot];
         [item setDragHidden:YES lifting:YES];
     }
     return copy;
 }
 
-// Move empty slots, never a second copy of the glyphs riding under the pointer.
-// The saved order stays unchanged until the drop is accepted.
-- (void)moveDragSlotsTo:(NSIndexSet *)slots {
-    NSIndexSet *old = self.dragSlots;
-    if ([old isEqualToIndexSet:slots]) return;
+// Only move the gap in the preview. Keep the saved order until the drop is accepted.
+- (void)moveDragSlotTo:(NSIndexPath *)slot {
+    NSIndexPath *old = self.dragSlot;
+    if ([old isEqual:slot]) return;
     NSCollectionView *view = self.list;
     NSCollectionView *updates = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? view : view.animator;
     [updates performBatchUpdates:^{
-        NSUInteger from = [self oppositeIndex:old.firstIndex];
-        NSUInteger to = [self oppositeIndex:slots.firstIndex];
-        GACollectionSample *moving = self.dragPreview[from];
-        [self.dragPreview removeObjectAtIndex:from];
-        [self.dragPreview insertObject:moving atIndex:to];
-        self.dragSlots = slots;
-        [view moveItemAtIndexPath:[NSIndexPath indexPathForItem:old.firstIndex inSection:0]
-                      toIndexPath:[NSIndexPath indexPathForItem:slots.firstIndex inSection:0]];
+        [self.dragPreview removeObjectAtIndex:[self oppositeIndex:old.item]];
+        [self.dragPreview insertObject:self.draggedSample atIndex:[self oppositeIndex:slot.item]];
+        self.dragSlot = slot;
+        [view moveItemAtIndexPath:old toIndexPath:slot];
     } completionHandler:nil];
     [self updateVisibleItemsRefreshingText:NO];
 }
@@ -2320,25 +2317,25 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     [self.list.backgroundView setNeedsDisplayInRect:line];
 }
 
-- (void)updateDragSlots {
+- (void)updateDragSlot {
     NSPoint point = [self.list convertPoint:self.dragLocation fromView:nil];
     // Always hit-test against the original slots, even while neighbors are moving.
     NSRect viewport = self.pinnedSample ? self.viewport : NSZeroRect;
     NSUInteger insertion = [self insertionSlotAtPoint:point viewport:viewport];
-    if (insertion > self.dragSources.firstIndex) insertion--;
+    if (insertion > (NSUInteger)self.dragSourcePath.item) insertion--;
     if (self.pinnedSample) insertion = self.vertical ? MIN(insertion, self.displaySamples.count - 2) : MAX(insertion, 1);
-    [self moveDragSlotsTo:[NSIndexSet indexSetWithIndex:insertion]];
+    [self moveDragSlotTo:[NSIndexPath indexPathForItem:insertion inSection:0]];
 }
 
 - (void)restoreDragPreview {
     if (!self.dragPreview) return;
     [self finishLanding:NO];
-    [self moveDragSlotsTo:self.dragSources];
+    [self moveDragSlotTo:self.dragSourcePath];
     self.dragPreview = nil;
 }
 
 - (NSDragOperation)updateLocalDrag:(id<NSDraggingInfo>)info {
-    if (!self.dragSources || info.draggingSource != self.list) return NSDragOperationNone;
+    if (!self.draggedSample || info.draggingSource != self.list) return NSDragOperationNone;
     if (self.preparedDrop) return self.preparedDrop;
     BOOL pin = self.draggedSample == self.pinnedSample;
     BOOL copy = [self updateDragSourceForShift];
@@ -2356,7 +2353,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     [self updateInsertionLine:nil];
     if (!self.dragPreview) self.dragPreview = [self.displaySamples mutableCopy];
     self.dragLocation = info.draggingLocation;
-    [self updateDragSlots];
+    [self updateDragSlot];
     return NSDragOperationMove;
 }
 
@@ -2364,7 +2361,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
                 proposedIndexPath:(NSIndexPath **)path dropOperation:(NSCollectionViewDropOperation *)operation {
     NSDragOperation result = [self updateLocalDrag:info];
     if (result == NSDragOperationNone) return result;
-    *path = [NSIndexPath indexPathForItem:(self.dragSlots ?: self.dragSources).firstIndex inSection:0];
+    *path = self.dragSlot ?: self.dragSourcePath;
     *operation = NSCollectionViewDropOn;
     info.draggingFormation = NSDraggingFormationNone;
     // Only the actual row animates after release.
@@ -2384,24 +2381,24 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
         NSPoint start = layer.position;
         start.x += release.x - destination.x;
         start.y += release.y - destination.y;
-        CABasicAnimation *landing = [CABasicAnimation animationWithKeyPath:@"position"];
+        self.landingLayer = layer;
+        CABasicAnimation *landing = self.landingAnimation;
         landing.fromValue = [NSValue valueWithPoint:start];
         landing.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionDefault];
         // CALayer copies the paused animation. Keep the original for acceptance.
         landing.speed = 0;
         [layer addAnimation:landing forKey:landing.keyPath];
         landing.speed = 1;
-        [self.pendingLandings setObject:landing forKey:layer];
     }
     row.hidden = NO;
 }
 
 - (void)prepareLanding:(id<NSDraggingInfo>)info {
-    if (!self.dragPreview || self.pendingLandings) return;
-    self.pendingLandings = [NSMapTable strongToStrongObjectsMapTable];
+    if (!self.dragPreview || self.landingAnimation) return;
+    // Freeze the slot throughout the handoff, even when the row has no distance to travel.
+    self.landingAnimation = [CABasicAnimation animationWithKeyPath:@"position"];
     NSCollectionView *view = self.list;
-    NSIndexPath *target = [NSIndexPath indexPathForItem:self.dragSlots.firstIndex inSection:0];
-    NSView *row = [view itemAtIndexPath:target].view;
+    NSView *row = [view itemAtIndexPath:self.dragSlot].view;
     [info enumerateDraggingItemsWithOptions:0 forView:view classes:@[NSPasteboardItem.class] searchOptions:@{}
         usingBlock:^(NSDraggingItem *item, __unused NSInteger idx, BOOL *stop) {
             if (row) [self prepareRow:row atReleasePoint:item.draggingFrame.origin];
@@ -2414,11 +2411,10 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 
 - (BOOL)collectionView:(NSCollectionView *)view acceptDrop:(id<NSDraggingInfo>)info
              indexPath:(NSIndexPath *)path dropOperation:(NSCollectionViewDropOperation)operation {
-    if (info.draggingSource != view || !self.dragSources || self.needsMemberRefresh) return NO;
+    if (info.draggingSource != view || !self.draggedSample || self.needsMemberRefresh) return NO;
     if (!self.dragPreview) return [self acceptLocalInsertion:info];
-    NSIndexSet *slots = self.dragSlots;
-    BOOL moved = ![slots isEqualToIndexSet:self.dragSources];
-    if (moved) {
+    NSIndexPath *slot = self.dragSlot;
+    if (![slot isEqual:self.dragSourcePath]) {
         [self noteBrowsing];
         [self recordCollectionChange:GACollectionChangeMoveFont];
         self.positionBeforePin = nil;
@@ -2426,7 +2422,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
         if (self.pinnedSample) {
             // Move past the same neighbor in the saved order. The pin stays
             // between its original neighbors, even when the drag crosses it.
-            GACollectionSample *neighbor = self.displaySamples[[self oppositeIndex:slots.firstIndex]];
+            GACollectionSample *neighbor = self.displaySamples[[self oppositeIndex:slot.item]];
             NSUInteger target = [self.samples indexOfObjectIdenticalTo:neighbor];
             NSMutableArray *rows = self.samples.mutableCopy;
             [rows removeObjectIdenticalTo:self.draggedSample];
@@ -2437,7 +2433,8 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
         [self.collection commitRows:self.samples from:self adopting:NO];
     }
     [self finishReordering:YES];
-    if (![view.selectionIndexes isEqualToIndexSet:slots]) view.selectionIndexes = slots;
+    NSSet *selection = [NSSet setWithObject:slot];
+    if (![view.selectionIndexPaths isEqualToSet:selection]) view.selectionIndexPaths = selection;
     return YES;
 }
 
@@ -2471,30 +2468,32 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 - (void)collectionView:(NSCollectionView *)view draggingSession:(NSDraggingSession *)session
           endedAtPoint:(NSPoint)point dragOperation:(NSDragOperation)operation {
     [self updateInsertionLine:nil];
-    if (self.dragSources) {
+    if (self.draggedSample) {
         [self restoreDragPreview];
-        if (self.draggedSample != self.pinnedSample) view.selectionIndexes = self.dragSources;
+        if (self.draggedSample != self.pinnedSample)
+            view.selectionIndexPaths = [NSSet setWithObject:self.dragSourcePath];
         [self finishReordering:NO];
     }
     [self resumeFontLoads];
 }
 
 - (void)finishLanding:(BOOL)accepted {
-    for (CALayer *layer in self.pendingLandings) {
+    if (self.landingLayer) {
         if (accepted && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion)
-            [layer addAnimation:[self.pendingLandings objectForKey:layer] forKey:@"position"];
+            [self.landingLayer addAnimation:self.landingAnimation forKey:@"position"];
         else
-            [layer removeAnimationForKey:@"position"];
+            [self.landingLayer removeAnimationForKey:@"position"];
+        self.landingLayer = nil;
     }
-    self.pendingLandings = nil;
+    self.landingAnimation = nil;
 }
 
 - (void)finishReordering:(BOOL)accepted {
     [self finishLanding:accepted];
     self.preparedDrop = NSDragOperationNone;
     self.dragPreview = nil;
-    self.dragSlots = nil;
-    self.dragSources = nil;
+    self.dragSlot = nil;
+    self.dragSourcePath = nil;
     self.draggedSample = nil;
     [self updateVisibleItemsRefreshingText:NO];
 }

@@ -450,12 +450,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
     click.allowedTouchTypes = NSTouchTypeMaskDirect;
     click.delegate = self;
     [window.contentView.superview addGestureRecognizer:click];
-    self.galleryTouchPan = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleGlyphGalleryTouchPan:)];
-    self.galleryTouchPan.buttonMask = 0;
-    self.galleryTouchPan.allowedTouchTypes = NSTouchTypeMaskDirect;
-    if (@available(macOS 27.0, *))
-        self.galleryTouchPan.maximumNumberOfTouches = 0;
-    self.galleryTouchPan.delegate = self;
+    self.galleryTouchPan = GASingleTouchPan(self, @selector(handleGlyphGalleryTouchPan:));
     [self.detailViewController.view addGestureRecognizer:self.galleryTouchPan];
     window.glyphDoubleClickHitTest = ^BOOL(NSPoint point) {
         return [weakSelf.detailViewController containsAllGlyphAtWindowPoint:point];

@@ -48,7 +48,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) NSToolbarItem *addToolbarItem;
 @property (nonatomic, copy) NSString *inputText;
 @property (nonatomic) NSUInteger loadDeferrals;
-@property (nonatomic, copy, nullable) NSIndexSet *dragSources;
 @property (nonatomic, nullable) GACollectionSample *draggedSample;
 @property (nonatomic) BOOL dragLeftPin;
 @property (nonatomic) NSDragOperation preparedDrop;

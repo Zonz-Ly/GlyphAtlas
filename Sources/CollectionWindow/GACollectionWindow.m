@@ -435,7 +435,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     // Shift can include the old selection. Only offer the pressed occurrence
     // if it is still under the finger after any intervening imports.
     GACollectionSample *sample = self.pressedSample;
-    if (!sample || sample != [self sampleAtPath:path] || self.owner.dragSources) return nil;
+    if (!sample || sample != [self sampleAtPath:path] || self.owner.draggedSample) return nil;
     // The mouse already transferred focus on button-down. Wait for a native
     // lift before transferring focus for touch.
     if (!self.mouseDownEvent && ![self focusForPreviewAction]) return nil;
@@ -465,7 +465,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 }
 
 - (BOOL)autoscroll:(NSEvent *)event {
-    if (self.owner.dragSources && !self.owner.dragLeftPin) return NO;
+    if (self.owner.draggedSample && !self.owner.dragLeftPin) return NO;
     if ([(GACollectionWindow *)self.window receivingCopy] && self.owner.latestSwitchIndex != NSNotFound) return NO;
     return [super autoscroll:event];
 }

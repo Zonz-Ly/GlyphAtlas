@@ -42,6 +42,16 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
 }
 @end
 
+NSPanGestureRecognizer *GASingleTouchPan(id<NSGestureRecognizerDelegate> target, SEL action) {
+    NSPanGestureRecognizer *pan = [[NSPanGestureRecognizer alloc] initWithTarget:target action:action];
+    pan.buttonMask = 0;
+    pan.allowedTouchTypes = NSTouchTypeMaskDirect;
+    if (@available(macOS 27.0, *))
+        pan.maximumNumberOfTouches = 0; // Require exactly the default minimum of one.
+    pan.delegate = target;
+    return pan;
+}
+
 @interface GAGlyphPreviewScrollView () <NSGestureRecognizerDelegate>
 @property(nonatomic) NSPoint windowDragStart;
 @property(nonatomic) NSPoint windowDragTouchStart;
@@ -59,11 +69,7 @@ NSNotificationName const GAGlyphPreviewWillScrollNotification = @"GAGlyphPreview
         if (@available(macOS 27.0, *)) {
             // A scroll document gets press-to-mouse compatibility, not the
             // immediate native window-drag pan used by the single-glyph view.
-            NSPanGestureRecognizer *drag = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragWindow:)];
-            drag.buttonMask = 0;
-            drag.maximumNumberOfTouches = 0;
-            drag.delegate = self;
-            [self addGestureRecognizer:drag];
+            [self addGestureRecognizer:GASingleTouchPan(self, @selector(dragWindow:))];
         }
     }
     return self;
