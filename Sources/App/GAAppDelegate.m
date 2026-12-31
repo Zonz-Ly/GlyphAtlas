@@ -2350,32 +2350,65 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 }
 
 - (void)showHelp:(id)sender {
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"Glyph Atlas";
     NSArray<NSString *> *paragraphs = @[
-        NSLocalizedString(@"Help.01", @"Usage paragraph 1"),
-        NSLocalizedString(@"Help.01a", @"Opening collections and copying fonts between windows"),
-        NSLocalizedString(@"Help.01b", @"Comparing fonts and managing collections"),
-        NSLocalizedString(@"Help.02", @"Usage paragraph 2"),
-        NSLocalizedString(@"Help.03", @"Usage paragraph 3"),
-        NSLocalizedString(@"Help.04", @"Usage paragraph 4"),
-        NSLocalizedString(@"Help.04a", @"Related glyphs when the sidebar is hidden"),
-        NSLocalizedString(@"Help.05", @"Usage paragraph 5"),
-        NSLocalizedString(@"Help.06", @"Usage paragraph 6"),
-        NSLocalizedString(@"Help.07", @"Unicode character name and encoded characters"),
-        NSLocalizedString(@"Help.08", @"Usage paragraph 8"),
-        NSLocalizedString(@"Help.09", @"Navigation"),
-        NSLocalizedString(@"Help.10", @"Usage paragraph 10"),
-        NSLocalizedString(@"Help.11", @"Usage paragraph 11"),
-        NSLocalizedString(@"Help.12", @"Usage paragraph 12"),
-        NSLocalizedString(@"Help.13", @"Usage paragraph 13"),
-        NSLocalizedString(@"Help.14", @"Usage paragraph 14"),
-        NSLocalizedString(@"Help.15", @"Usage paragraph 15")
+        NSLocalizedString(@"Help.01", @"Opening fonts"),
+        NSLocalizedString(@"Help.02", @"Opening collections and copying fonts between windows"),
+        NSLocalizedString(@"Help.03", @"Comparing fonts and managing collections"),
+        NSLocalizedString(@"Help.04", @"Copying fonts to Font Book"),
+        NSLocalizedString(@"Help.05", @"Variable fonts"),
+        NSLocalizedString(@"Help.06", @"Entering and saving text"),
+        NSLocalizedString(@"Help.07", @"Related glyphs when the sidebar is hidden"),
+        NSLocalizedString(@"Help.08", @"Replacing, adding and deleting characters"),
+        NSLocalizedString(@"Help.09", @"Selecting glyphs with the arrow keys"),
+        NSLocalizedString(@"Help.10", @"Unicode character names and encoded characters"),
+        NSLocalizedString(@"Help.11", @"Switching views and toggling the sidebar"),
+        NSLocalizedString(@"Help.12", @"Navigation"),
+        NSLocalizedString(@"Help.13", @"Text layout and typography"),
+        NSLocalizedString(@"Help.14", @"Glyph grid"),
+        NSLocalizedString(@"Help.15", @"Text size, margins and line spacing"),
+        NSLocalizedString(@"Help.16", @"Bounding boxes"),
+        NSLocalizedString(@"Help.17", @"Colors and palettes"),
+        NSLocalizedString(@"Help.18", @"Saving and restoring defaults")
     ];
-    alert.informativeText = [@"• " stringByAppendingString:[paragraphs componentsJoinedByString:@"\n• "]];
-    [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
 
     NSWindow *window = NSApp.keyWindow ?: self.fontWindows.lastObject.window;
+    NSRect visible = (window.screen ?: NSScreen.mainScreen).visibleFrame;
+    NSScrollView *scroll = [NSTextView scrollableTextView];
+    scroll.borderType = NSNoBorder;
+    scroll.drawsBackground = NO;
+    scroll.autohidesScrollers = YES;
+    NSSize size = NSMakeSize(MIN(600, floor(NSWidth(visible) * 0.8)), 540);
+    [scroll setFrameSize:size];
+
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"Glyph Atlas";
+    alert.accessoryView = scroll;
+    [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK")];
+    // Measure the native alert, including the icon and button, before limiting the text area.
+    [alert layout];
+    CGFloat excess = NSHeight(alert.window.frame) - floor(NSHeight(visible) * 0.9);
+    if (excess > 0) {
+        size.height = MAX(80, size.height - excess);
+        [scroll setFrameSize:size];
+        [alert layout];
+    }
+
+    NSTextView *text = scroll.documentView;
+    text.editable = NO;
+    text.drawsBackground = NO;
+    text.textContainerInset = NSMakeSize(0, 4);
+    NSFont *font = [NSFont systemFontOfSize:NSFont.systemFontSize];
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.paragraphSpacing = 6;
+    style.headIndent = [@"• " sizeWithAttributes:@{NSFontAttributeName: font}].width;
+    NSString *help = [@"• " stringByAppendingString:[paragraphs componentsJoinedByString:@"\n• "]];
+    [text.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:help attributes:@{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: NSColor.labelColor,
+        NSParagraphStyleAttributeName: style
+    }]];
+    text.selectedRange = NSMakeRange(0, 0);
+
     if (window != nil) {
         [alert beginSheetModalForWindow:window completionHandler:nil];
     } else {
