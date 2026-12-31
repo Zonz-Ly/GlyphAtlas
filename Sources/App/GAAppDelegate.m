@@ -955,10 +955,14 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         if (sidebar) return;
     } else if (!menu.deleting) {
         if (owner) {
-            GAAddCollectionCommand(menu, owner.saveCollectionCommand);
-            NSMenuItem *duplicate = [self addCommandAlternateWithTitle:NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection")
-                action:@selector(duplicateCurrentCollection:) keyEquivalent:@"s" modifier:NSEventModifierFlagShift toMenu:menu];
-            duplicate.identifier = @"DuplicateCollection";
+            GACollectionCommand save = owner.saveCollectionCommand;
+            GAAddCollectionCommand(menu, save);
+            BOOL duplicate = owner.savedCollection != nil;
+            NSString *title = duplicate ? NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection") : save.title;
+            NSMenuItem *alternate = [self addCommandAlternateWithTitle:title
+                action:duplicate ? @selector(duplicateCurrentCollection:) : save.action
+                keyEquivalent:@"s" modifier:NSEventModifierFlagShift toMenu:menu];
+            if (duplicate) alternate.identifier = @"DuplicateCollection";
         } else if (self.activeFontWindow) {
             NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Open the current font in a collection window"),
                 @selector(openCollectionWithCurrentFont:), @"n", self);
