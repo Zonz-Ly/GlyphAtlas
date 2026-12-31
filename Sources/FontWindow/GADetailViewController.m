@@ -380,8 +380,7 @@
     ((GADetailContainerView *)self.view).previewColors = self.previewColors;
     self.boundingBoxView.previewColors = self.previewColors;
     self.multiView.previewColors = self.previewColors;
-    self.multiScrollView.backgroundColor =
-        [self.previewColors colorForRole:GAPreviewColorBackground];
+    GASetPreviewScrollBackground(self.multiScrollView, [self.previewColors colorForRole:GAPreviewColorBackground]);
     [self.boundingBoxView setNeedsDisplay:YES];
     [self.allGlyphsView applyPreviewColors:self.previewColors];
     [self.multiView refreshPreviewColors];

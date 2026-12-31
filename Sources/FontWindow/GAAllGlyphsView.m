@@ -458,7 +458,7 @@ typedef struct {
 
 - (void)applyPreviewColors:(GAPreviewColors *)colors {
     self.grid.previewColors = colors;
-    self.scrollView.backgroundColor = [colors colorForRole:GAPreviewColorBackground];
+    GASetPreviewScrollBackground(self.scrollView, [colors colorForRole:GAPreviewColorBackground]);
     [self.grid setNeedsDisplay:YES];
 }
 

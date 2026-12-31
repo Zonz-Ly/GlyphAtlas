@@ -47,6 +47,12 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
 @end
 
 @implementation GACollectionClipView
+- (void)setDrawsBackground:(BOOL)drawsBackground {
+    // A scrolling NSCollectionView background asks the clip to paint again on every layout.
+    if (!@available(macOS 26.0, *)) drawsBackground = NO;
+    [super setDrawsBackground:drawsBackground];
+}
+
 - (void)setFrameSize:(NSSize)size {
     GACollectionPreviewList *list = self.documentView;
     if (!list || NSEqualSizes(size, self.frame.size)) { [super setFrameSize:size]; return; }

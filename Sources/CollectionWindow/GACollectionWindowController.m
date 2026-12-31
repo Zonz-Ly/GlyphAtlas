@@ -749,7 +749,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 - (void)updatePreviewBackground {
     NSColor *color = [self.previewColors colorForRole:GAPreviewColorBackground];
     self.previewContainer.previewColors = self.previewColors;
-    self.scroll.backgroundColor = color;
+    GASetPreviewScrollBackground(self.scroll, color);
     self.list.backgroundColors = @[color];
     self.toolbarLine.needsDisplay = YES;
 }

@@ -22,6 +22,13 @@ FOUNDATION_EXPORT BOOL GAScrollHorizontallyForWheel(NSScrollView *scrollView, NS
 /// Space taken from the clip by a legacy scroller, separate from toolbar insets.
 FOUNDATION_EXPORT NSEdgeInsets GAPreviewScrollerInsets(NSScrollView *scrollView);
 
+/// The native scroll edge needs a background to fade content under the toolbar.
+/// Earlier systems show the preview container through the gap above the scroller.
+NS_INLINE void GASetPreviewScrollBackground(NSScrollView *scrollView, NSColor *color) {
+    if (@available(macOS 26.0, *)) scrollView.backgroundColor = color;
+    else scrollView.drawsBackground = NO;
+}
+
 /// Clear any old toolbar inset when disabling automatic adjustment, then retile.
 FOUNDATION_EXPORT void GASetAutomaticScrollInsets(NSScrollView *scrollView, BOOL enabled);
 
