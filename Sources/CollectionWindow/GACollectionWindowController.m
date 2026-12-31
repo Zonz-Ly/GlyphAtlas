@@ -75,6 +75,15 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 #pragma mark - Collection window state
 
+// Owned by the corresponding deletion action. The window only indexes active
+// departures, so invalidating a redo also releases its private member history.
+@interface GACollectionDeparture : NSObject
+@property (nonatomic) GAFontCollection *temporary;
+@property (nonatomic, copy) dispatch_block_t returnToList;
+@end
+@implementation GACollectionDeparture
+@end
+
 @interface GACollectionWindowController () <GACollectionSidebarDelegate, NSCollectionViewDelegate,
     NSCollectionViewDataSource>
 // Committed orders are immutable. Undo and in-flight layout can hold the
@@ -84,6 +93,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 @property (nonatomic, copy) NSString *sourceName;
 @property (nonatomic, copy) NSString *duplicateTitle;
 @property (nonatomic) GACollectionHistory *history;
+@property (nonatomic) NSHashTable<GACollectionDeparture *> *departures;
 @property (nonatomic) GAFontCollection *collection;
 @property (nonatomic) BOOL needsMemberRefresh;
 @property (nonatomic) BOOL adoptIncomingPin;
@@ -234,6 +244,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     NSTextField *input = _sidebar.inputField;
     _inputEditor = [[GACollectionInputEditor alloc] initWithTextKit2];
     _history = [GACollectionHistory new];
+    _history.owner = self;
     window.delegate = self;
     _inputEditor.inputUndoManager = _history;
     input.attributedStringValue = GAFieldTextFromString(_inputText, GAInputTextAttributes(input.font));
@@ -364,6 +375,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 - (void)reloadCollectionNames:(NSArray<NSString *> *)names counts:(NSArray<NSNumber *> *)counts {
     [self.sidebar reloadNames:names counts:counts];
     [self discardDeletedLoads];
+    [self rejoinRestoredCollection];
     if (self.savedCollection && ![self.window.title isEqual:self.savedCollection.name])
         [self useSavedCollection:self.savedCollection rows:self.samples];
     [self syncSidebarSelection];
@@ -591,6 +603,11 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 - (void)controlTextDidChange:(NSNotification *)notification {
     [self updateInputText];
+    [self rejoinRestoredCollection];
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    [self rejoinRestoredCollection];
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
@@ -825,7 +842,6 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     self.importSequence++;
     self.collection = collection;
     [collection.windows addObject:self];
-    self.history.sharedHistory = collection.history;
     self.needsSavedPreview = self.needsMemberRefresh = self.adoptIncomingPin = NO;
 }
 
@@ -843,38 +859,85 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     self.window.title = title ?: NSLocalizedString(@"Collections", @"Font collection window");
 }
 
+// Naming and rejoining both give this list a sidebar entry. Redoing its
+// departure would just navigate between saved collections.
+- (void)discardTemporaryDeparture {
+    [self.history removeAllActionsWithTarget:self.collection];
+}
+
 - (GAFontCollection *)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot {
     [self.inputEditor breakUndoCoalescing];
-    // Once the collection has its own sidebar entry, redoing the departure would
-    // just navigate between two saved collections. Keep its membership redo intact.
-    [self.history removeAllActionsWithTarget:self.collection];
+    [self discardTemporaryDeparture];
     [self.collection nameTemporaryCollection:name snapshot:snapshot];
     [self useSavedCollection:self.collection rows:self.samples];
     [self syncSidebarSelection];
     return self.collection;
 }
 
-- (dispatch_block_t)detachSavedCollection {
-    // Preserve the title and rows as this window starts a private collection history.
-    __weak GAFontCollection *source = self.savedCollection;
-    BOOL current = !self.needsMemberRefresh;
-    [self attachCollection:nil rows:self.samples];
-    self.sidebar.toolbarInputPlaceholder = GAInputPlaceholder();
+// Keep each row, its measurements, the pin and the reading position in place.
+// A delayed rejoin may also pick up a recovered file or a more recent order.
+- (void)adoptCollection:(GAFontCollection *)collection {
+    BOOL needsRefresh = self.needsMemberRefresh || collection.name != nil;
+    [collection rebindRows:self.samples];
+    if (collection.name) [self useSavedCollection:collection rows:self.samples];
+    else {
+        [self attachCollection:collection rows:self.samples];
+        self.sidebar.toolbarInputPlaceholder = GAInputPlaceholder();
+    }
+    if (needsRefresh) [self refreshCollectionMembersAdopting:NO];
     [self syncSidebarSelection];
-    if (!current) return nil;
+}
 
+- (void)rejoinRestoredCollection {
+    GAFontCollection *source = self.collection.restoredSource;
+    if (!source || self.hasPendingLoads || self.pendingNaming || self.loadDeferrals ||
+        self.inputEditor.hasMarkedText) return;
+    [self discardTemporaryDeparture];
+    [self adoptCollection:source];
+}
+
+// Bind foreground additions before the old collection disappears. A pending
+// switch and its followers still belong to their own prospective destination.
+- (void)leaveDeletedCollectionFor:(GAFontCollection *)temporary {
+    for (GACollectionLoad *load in self.loads) {
+        if (load.destination) continue;
+        if (load.savedCollection) break;
+        load.destination = self.collection;
+    }
+    [self adoptCollection:temporary];
+}
+
+- (void)detachSavedCollection {
+    GAFontCollection *temporary = [GAFontCollection new];
+    [temporary detachFrom:self.collection inheritingEdits:YES];
+    [self leaveDeletedCollectionFor:temporary];
+}
+
+- (GACollectionDeletionTransition)deletionTransitionForCollections:(NSArray<GAFontCollection *> *)targets {
+    GAFontCollection *source = self.savedCollection;
+    if (!source || ![targets containsObject:source]) return nil;
+    GACollectionDeparture *departure = [GACollectionDeparture new];
+    departure.temporary = [GAFontCollection new];
+    if (!_departures) _departures = NSHashTable.weakObjectsHashTable;
     __weak typeof(self) weakSelf = self;
-    __weak NSObject *visit = self.viewSession;
-    __weak GACollectionSample *pin = self.pinnedSample;
-    NSDictionary *preview = self.previewSettings;
-    return ^{
+    return ^(BOOL removing) {
         GACollectionWindowController *window = weakSelf;
-        if (!window || window.viewSession != visit || window.savedCollection ||
-            window.collection.history.canUndo || window.collection.history.canRedo ||
-            window.hasPendingLoads || window.pendingNaming || window.loadDeferrals ||
-            window.inputEditor.hasMarkedText || window.pinnedSample != pin ||
-            ![window.previewSettings isEqual:preview]) return;
-        [window useSavedCollection:source rows:window.samples];
+        GAFontCollection *temporary = departure.temporary;
+        if (!window || temporary.name) return;
+        if (removing) {
+            if (temporary.undoStep || [window firstAdditionTo:temporary]) return;
+            [temporary detachFrom:source inheritingEdits:NO];
+            if (window.collection == source) [window leaveDeletedCollectionFor:temporary];
+            else if (departure.returnToList) departure.returnToList();
+            if (window.collection == temporary) [window.departures addObject:departure];
+        } else if ([window.departures containsObject:departure]) {
+            if (window.collection != temporary && departure.returnToList) departure.returnToList();
+            // Keep the private redo stack for Redo Delete, even after switching away.
+            departure.returnToList = [window viewRestorationReturningTo:temporary];
+            [window.departures removeObject:departure];
+            [temporary awaitRestorationOf:source];
+            [window rejoinRestoredCollection];
+        }
     };
 }
 
@@ -948,13 +1011,6 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     [self applySavedPreview:self.savedCollection.snapshot pin:pin];
 }
 
-- (NSArray<NSDictionary *> *)fontReferences {
-    [self refreshFileLocations];
-    NSMutableArray *refs = [NSMutableArray array];
-    for (GACollectionSample *sample in self.samples) [refs addObject:sample.choice.reference];
-    return refs;
-}
-
 - (NSMutableDictionary *)layoutSettings {
     NSMutableDictionary *settings = [self textSettingsForVertical:self.vertical];
     settings[@"depth"] = @(self.depth);
@@ -971,9 +1027,10 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     NSMutableDictionary *snapshot = [self previewSettings];
     if (self.hasNumberedTitle && [name isEqualToString:self.window.title])
         snapshot[@"numberedTitle"] = @YES;
-    snapshot[@"fonts"] = self.fontReferences;
+    [self refreshFileLocations];
+    snapshot[@"fonts"] = self.collection.memberReferences;
     if (self.pinnedSample) {
-        NSUInteger index = [self.samples indexOfObjectIdenticalTo:self.pinnedSample];
+        NSUInteger index = [self.collection.members indexOfObjectIdenticalTo:self.pinnedSample.member];
         if (index != NSNotFound) snapshot[@"pinnedIndex"] = @(index);
     }
     return snapshot;
@@ -1280,6 +1337,37 @@ static NSArray *GARowsForDisplay(NSArray *samples, GACollectionSample *pin) {
 
 - (NSUndoManager *)windowWillReturnUndoManager:(NSWindow *)window { return self.history; }
 
+- (GACollectionDeparture *)departureForCollection:(GAFontCollection *)collection {
+    for (GACollectionDeparture *departure in self.departures)
+        if (departure.temporary == collection && !collection.name) return departure;
+    return nil;
+}
+
+// A departure is not a separate undo step. Its edits stay in chronological
+// order with the visible collection, the window’s text edits and deletions.
+- (GAFontCollection *)collectionForUndo:(BOOL)undo afterOrder:(NSUInteger)order {
+    GAFontCollection *latest = self.collection;
+    NSUInteger latestOrder = (undo ? latest.undoStep : latest.redoStep).order;
+    for (GACollectionDeparture *departure in self.departures) {
+        GAFontCollection *list = departure.temporary;
+        if (list.name || list == latest) continue;
+        NSUInteger candidate = (undo ? list.undoStep : list.redoStep).order;
+        if (candidate > latestOrder) {
+            latest = list;
+            latestOrder = candidate;
+        }
+    }
+    return latestOrder > order ? latest : nil;
+}
+
+- (void)replayMembershipIn:(GAFontCollection *)collection undo:(BOOL)undo {
+    if (collection != self.collection) {
+        dispatch_block_t restore = [self departureForCollection:collection].returnToList;
+        if (restore) restore();
+    }
+    [collection replayUndo:undo];
+}
+
 // Shared membership and private viewing choices have different lifetimes.
 // Restore the user's own reading position, never the other window's pin or scroll.
 - (dispatch_block_t)restoreViewForChange:(GACollectionChange)change originatingHere:(BOOL)local {
@@ -1327,31 +1415,24 @@ static NSArray *GARowsForDisplay(NSArray *samples, GACollectionSample *pin) {
     [self restoreReadingPosition:first atFraction:0];
 }
 
-static NSString *GACollectionChangeName(GACollectionChange change) {
-    switch (change) {
-        case GACollectionChangeCopyFont:
-        case GACollectionChangeAddFonts: return NSLocalizedString(@"Add Fonts", @"Undo adding collection fonts");
-        case GACollectionChangeRemoveFont: return NSLocalizedString(@"Remove from Collection", @"Remove a font from the collection only");
-        case GACollectionChangeUnpin: return NSLocalizedString(@"Unpin", @"Unpin reference font");
-        case GACollectionChangePlacePin:
-        case GACollectionChangeMoveFont: return NSLocalizedString(@"Move Font", @"Undo moving a collection font");
-        case GACollectionChangeSwitch: return NSLocalizedString(@"Switch Collection", @"Return to an unsaved collection");
-    }
-}
-
 - (void)recordCollectionChange:(GACollectionChange)change {
     if (change == GACollectionChangeUnpin) [self recordViewChange:change target:self.viewSession inHistory:self.history];
-    else [self.collection recordChange:change action:GACollectionChangeName(change) inSession:self.viewSession];
+    else [self.collection recordChange:change inSession:self.viewSession];
 }
 
 // Navigation is not a collection edit. Keep one way back to a temporary collection
 // that has no sidebar entry. Its inverse captures the then-current destination.
 - (void)recordTemporaryDeparture {
     if (self.savedCollection) return;
+    GACollectionDeparture *departure = [self departureForCollection:self.collection];
+    if (departure) {
+        departure.returnToList = [self viewRestorationReturningTo:self.collection];
+        return;
+    }
     GACollectionHistory *history = self.history;
-    if (!self.samples.count) {
-        // An earlier return to this collection may still have a redo to the old destination.
-        [history removeAllActionsWithTarget:self.collection];
+    if (!self.samples.count || self.collection.restoredSource) {
+        // An earlier return may still have a redo to the old destination.
+        [self discardTemporaryDeparture];
         GACollectionLoad *first = [self firstAdditionTo:self.collection];
         if (!first) return;
         // Reserve the departure order without changing either live undo stack.
@@ -1361,31 +1442,40 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     [self recordViewChange:GACollectionChangeSwitch target:self.collection inHistory:history];
 }
 
-- (void)recordViewChange:(GACollectionChange)change target:(id)undoTarget inHistory:(GACollectionHistory *)history {
-    BOOL switching = change == GACollectionChangeSwitch;
-    GAFontCollection *collection = switching ? self.collection : nil;
+- (dispatch_block_t)viewRestorationReturningTo:(GAFontCollection *)collection {
     NSArray *rows = self.samples;
-    GACollectionSample *selection = self.selectedRow;
+    NSString *temporaryTitle = collection && [self departureForCollection:collection] ? self.window.title : nil;
+    GAFontCollectionMember *selection = self.selectedRow.member;
     GACollectionSample *pin = self.pinnedSample;
+    GAFontCollectionMember *pinnedMember = pin.member;
     NSNumber *positionBeforePin = self.positionBeforePin;
     CGFloat position = [self readingPositionAtFraction:0.5];
     [self.inputEditor breakUndoCoalescing];
     __weak typeof(self) weakSelf = self;
-    __weak GACollectionHistory *weakHistory = history;
-    GARecordHistoryAction(history, GACollectionChangeName(change), undoTarget, ^(id sender) {
+    return ^{
         GACollectionWindowController *target = weakSelf;
         [target noteBrowsing];
-        [target recordViewChange:change target:sender inHistory:weakHistory];
-        if (switching) {
+        if (collection) {
             [target leaveLoadsBeforeIndex:target.loads.count];
             [target useSavedCollection:collection rows:rows];
+            if (temporaryTitle && !collection.name) target.window.title = temporaryTitle;
         }
         NSArray *samples = [target.collection rowsReusing:rows];
-        GACollectionSample *restored = [target sampleForMember:pin.member inRows:samples];
+        GACollectionSample *restored = [target sampleForMember:pinnedMember inRows:samples];
         target.pinnedSample = restored ?: ([rows containsObject:pin] ? nil : pin);
         [target loadSamples:samples keepingComparison:NO matchingPinIn:nil];
-        [target selectSample:selection restoringPosition:position];
+        [target selectSample:[target sampleForMember:selection inRows:target.displaySamples] restoringPosition:position];
         target.positionBeforePin = positionBeforePin;
+    };
+}
+
+- (void)recordViewChange:(GACollectionChange)change target:(id)undoTarget inHistory:(GACollectionHistory *)history {
+    dispatch_block_t restore = [self viewRestorationReturningTo:change == GACollectionChangeSwitch ? self.collection : nil];
+    __weak typeof(self) weakSelf = self;
+    __weak GACollectionHistory *weakHistory = history;
+    GARecordHistoryAction(history, GACollectionChangeName(change), undoTarget, ^(id sender) {
+        [weakSelf recordViewChange:change target:sender inHistory:weakHistory];
+        restore();
     });
 }
 
@@ -1407,7 +1497,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     NSArray *rows = load.destination ? [collection rowsReusing:nil] : self.samples;
     NSArray *samples = [load insertingInto:rows pending:self.loads
                          currentCollection:self.collection pinned:self.pinnedSample.member];
-    [collection recordChange:load.change action:GACollectionChangeName(load.change) inSession:load.destination ? nil : self.viewSession];
+    [collection recordChange:load.change inSession:load.destination ? nil : self.viewSession];
     if (load.destination) {
         // The user may already be back on this collection. Refresh it like any
         // other viewer, without revealing rows from a previous visit.
@@ -2123,7 +2213,10 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
 - (void)applyReadyLoads {
     NSUInteger index = self.latestSwitchIndex;
     if (self.switchFit && (index == NSNotFound || self.loads[index] != self.switchFit.load)) self.switchFit = nil;
-    if (!self.loads.count) return;
+    if (!self.loads.count) {
+        [self rejoinRestoredCollection];
+        return;
+    }
     __weak typeof(self) weakSelf = self;
     dispatch_block_t ready = ^{ [weakSelf applyReadyLoads]; };
     // Navigation never waits for an earlier folder read, even inside Core Text.
@@ -2183,6 +2276,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
         }
         [load finishReportingErrors:collection == self.collection];
     }
+    [self rejoinRestoredCollection];
 }
 
 - (void)resumeFontLoads {

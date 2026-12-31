@@ -827,7 +827,7 @@ static BOOL GAIsRecentFontURL(NSURL *url) {
     if (!order) order = [self orderedCollectionNames:collections];
     for (GAFontCollection *collection in self.liveCollections.allObjects) {
         if (!collection.deleted && !collections[collection.name]) [collection detach];
-        if (collection.deleted || (!collection.history.canUndo && !collection.history.canRedo))
+        if (collection.deleted || !collection.hasMemberHistory)
             [self.editedCollections removeObject:collection];
     }
     [self.preferences setObject:collections forKey:GAFontCollectionsKey];
@@ -895,7 +895,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 // A -> B -> A must retain A's edits even if nobody else is viewing A. Keep
 // only undoable collections alive, and only for this collection-window session.
 - (void)keepHistoryForCollection:(GAFontCollection *)collection {
-    if (!collection.history.canUndo && !collection.history.canRedo) return;
+    if (!collection.hasMemberHistory) return;
     if (!self.editedCollections) self.editedCollections = [NSMutableSet set];
     [self.editedCollections addObject:collection];
 }
@@ -1126,10 +1126,13 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         if (!self.windowlessHistory) self.windowlessHistory = [NSUndoManager new];
         history = self.windowlessHistory;
     }
-    [self removeCollections:targets history:history action:action];
+    GACollectionDeletionTransition transition = [owner isKindOfClass:GACollectionWindowController.class]
+        ? [(GACollectionWindowController *)owner deletionTransitionForCollections:targets] : nil;
+    [self removeCollections:targets history:history action:action transition:transition];
 }
 
-- (void)removeCollections:(NSArray<GAFontCollection *> *)targets history:(NSUndoManager *)history action:(NSString *)action {
+- (void)removeCollections:(NSArray<GAFontCollection *> *)targets history:(NSUndoManager *)history
+                   action:(NSString *)action transition:(GACollectionDeletionTransition)transition {
     NSMutableDictionary *snapshots = self.collectionSnapshots.mutableCopy;
     NSArray *order = [self orderedCollectionNames:snapshots];
     NSMutableDictionary *removed = [NSMutableDictionary dictionary];
@@ -1140,15 +1143,17 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         [snapshots removeObjectForKey:collection.name];
     }
     if (!removed.count) return;
+    if (transition) transition(YES);
     [self storeCollections:snapshots order:nil];
     __weak NSUndoManager *weakHistory = history;
     GARecordHistoryAction(history, action, self, ^(GAAppDelegate *app) {
-        [app restoreCollections:removed order:order history:weakHistory action:action];
+        [app restoreCollections:removed order:order history:weakHistory action:action transition:transition];
     });
 }
 
 - (void)restoreCollections:(NSDictionary<NSString *, GAFontCollection *> *)removed order:(NSArray<NSString *> *)before
-                   history:(NSUndoManager *)history action:(NSString *)action {
+                   history:(NSUndoManager *)history action:(NSString *)action
+                transition:(GACollectionDeletionTransition)transition {
     NSMutableDictionary *snapshots = self.collectionSnapshots.mutableCopy;
     NSMutableArray *order = [self orderedCollectionNames:snapshots];
     NSMutableSet *reserved = [NSMutableSet setWithArray:snapshots.allKeys];
@@ -1183,10 +1188,11 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         [order insertObject:title atIndex:neighbour ? [order indexOfObject:neighbour] : order.count];
         neighbour = title;
     }
+    if (transition) transition(NO);
     [self storeCollections:snapshots order:order];
     __weak typeof(self) weakSelf = self;
     GARecordHistoryAction(history, action, removed, ^(__unused id target) {
-        [weakSelf removeCollections:removed.allValues history:weakHistory action:action];
+        [weakSelf removeCollections:removed.allValues history:weakHistory action:action transition:transition];
     });
 }
 

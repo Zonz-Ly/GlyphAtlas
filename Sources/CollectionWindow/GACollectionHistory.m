@@ -1,4 +1,10 @@
 #import "GACollectionHistory.h"
+#import "GACollectionWindowController.h"
+
+NSUInteger GANextCollectionEditOrder(void) {
+    static NSUInteger sequence;
+    return ++sequence;
+}
 
 // Multiple reads can finish in one event. Keep each edit independent while
 // letting Foundation group inverse operations and native text edits itself.
@@ -14,8 +20,7 @@ void GARecordHistoryAction(NSUndoManager *history, NSString *name, id target, vo
     if (automatic) history.groupsByEvent = YES;
 }
 
-// NSUndoManager owns all actions, invocation targets and inverse operations.
-// Only the order of nonempty top-level groups is shared between managers.
+// Mirror only the order and targets of nonempty top-level window groups.
 @interface GAHistoryGroup : NSObject
 @property (nonatomic) NSUInteger order;
 @property (nonatomic) NSHashTable *targets;
@@ -58,7 +63,6 @@ void GARecordHistoryAction(NSUndoManager *history, NSString *name, id target, vo
 - (void)recordTarget:(id)target {
     if (!self.undoRegistrationEnabled) return;
     _emptyNestedGroup = NO;
-    static NSUInteger sequence;
     if (!_current) {
         if (!self.isUndoing && !self.isRedoing) [_future removeAllObjects];
         _current = [GAHistoryGroup new];
@@ -68,7 +72,7 @@ void GARecordHistoryAction(NSUndoManager *history, NSString *name, id target, vo
         [stack addObject:_current];
     }
     [_current.targets addObject:target];
-    _current.order = ++sequence;
+    _current.order = GANextCollectionEditOrder();
 }
 
 - (void)registerUndoWithTarget:(id)target handler:(void (^)(id))handler {
@@ -147,22 +151,24 @@ void GARecordHistoryAction(NSUndoManager *history, NSString *name, id target, vo
     [_past insertObject:group atIndex:index];
 }
 
-- (GACollectionHistory *)externalUndoHistory {
-    return self.sharedHistory && self.sharedHistory->_past.lastObject.order > _past.lastObject.order
-        ? self.sharedHistory : _past.lastObject.returnStep;
+- (GAFontCollection *)memberHistoryForUndo:(BOOL)undo {
+    GAHistoryGroup *local = (undo ? _past : _future).lastObject;
+    return [self.owner collectionForUndo:undo afterOrder:local.order];
 }
 
-- (GACollectionHistory *)externalRedoHistory {
-    return self.sharedHistory && self.sharedHistory->_future.lastObject.order > _future.lastObject.order
-        ? self.sharedHistory : _future.lastObject.returnStep;
+- (BOOL)canUndo { return super.canUndo || _past.lastObject.returnStep.canUndo || [self memberHistoryForUndo:YES]; }
+- (BOOL)canRedo { return super.canRedo || _future.lastObject.returnStep.canRedo || [self memberHistoryForUndo:NO]; }
+
+- (NSString *)undoActionName {
+    return [self memberHistoryForUndo:YES].undoStep.action ?: _past.lastObject.returnStep.undoActionName ?: super.undoActionName;
 }
 
-- (BOOL)canUndo { return super.canUndo || self.externalUndoHistory.canUndo; }
-- (BOOL)canRedo { return super.canRedo || self.externalRedoHistory.canRedo; }
-- (NSString *)undoActionName { return self.externalUndoHistory.undoActionName ?: super.undoActionName; }
-- (NSString *)redoActionName { return self.externalRedoHistory.redoActionName ?: super.redoActionName; }
-- (NSString *)undoMenuItemTitle { return self.externalUndoHistory.undoMenuItemTitle ?: super.undoMenuItemTitle; }
-- (NSString *)redoMenuItemTitle { return self.externalRedoHistory.redoMenuItemTitle ?: super.redoMenuItemTitle; }
+- (NSString *)redoActionName {
+    return [self memberHistoryForUndo:NO].redoStep.action ?: _future.lastObject.returnStep.redoActionName ?: super.redoActionName;
+}
+
+- (NSString *)undoMenuItemTitle { return [self undoMenuTitleForUndoActionName:self.undoActionName]; }
+- (NSString *)redoMenuItemTitle { return [self redoMenuTitleForUndoActionName:self.redoActionName]; }
 
 // An isolated step stays in the window’s ordering through both directions of replay.
 - (void)replayReturnStep:(GACollectionHistory *)step undo:(BOOL)undo {
@@ -178,17 +184,15 @@ void GARecordHistoryAction(NSUndoManager *history, NSString *name, id target, vo
     [to addObject:group];
 }
 
-- (void)undo {
-    GACollectionHistory *history = self.externalUndoHistory;
-    if (!history) [super undo];
-    else if (history == self.sharedHistory) [history undo];
-    else [self replayReturnStep:history undo:YES];
+- (void)replayUndo:(BOOL)undo {
+    GAFontCollection *collection = [self memberHistoryForUndo:undo];
+    GACollectionHistory *step = (undo ? _past : _future).lastObject.returnStep;
+    if (collection) [self.owner replayMembershipIn:collection undo:undo];
+    else if (step) [self replayReturnStep:step undo:undo];
+    else if (undo) [super undo];
+    else [super redo];
 }
 
-- (void)redo {
-    GACollectionHistory *history = self.externalRedoHistory;
-    if (!history) [super redo];
-    else if (history == self.sharedHistory) [history redo];
-    else [self replayReturnStep:history undo:NO];
-}
+- (void)undo { [self replayUndo:YES]; }
+- (void)redo { [self replayUndo:NO]; }
 @end

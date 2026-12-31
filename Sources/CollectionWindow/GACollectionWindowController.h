@@ -15,6 +15,9 @@ typedef struct {
     id target;
 } GACollectionCommand;
 
+/// The initiating window alone follows a deletion through undo and redo.
+typedef void (^GACollectionDeletionTransition)(BOOL removing);
+
 @interface GACollectionWindowController : GAPreviewWindowController <GAWindowContent>
 
 #pragma mark - Window setup
@@ -43,8 +46,10 @@ typedef struct {
 /// Includes a pin from this collection, but not one carried over from another.
 @property (nonatomic, readonly) NSUInteger loadedMemberCount;
 @property (nonatomic, readonly) NSObject *viewSession;
-/// Returns the reattachment for this temporary visit, if it still represents the deleted collection.
-- (nullable dispatch_block_t)detachSavedCollection;
+- (nullable GACollectionDeletionTransition)deletionTransitionForCollections:(NSArray<GAFontCollection *> *)targets;
+- (void)detachSavedCollection;
+- (nullable GAFontCollection *)collectionForUndo:(BOOL)undo afterOrder:(NSUInteger)order;
+- (void)replayMembershipIn:(GAFontCollection *)collection undo:(BOOL)undo;
 - (void)refreshCollectionMembersAdopting:(BOOL)adopt;
 - (void)receiveSavedPreview;
 - (dispatch_block_t)restoreViewForChange:(GACollectionChange)change originatingHere:(BOOL)local;

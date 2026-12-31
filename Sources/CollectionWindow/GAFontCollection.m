@@ -17,7 +17,17 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 
 #pragma mark - Collection member
 
+// A history record identifies an occurrence, not a file. Its initial choice or
+// missing reference is immutable. Each list resolves it to a local live member.
+@interface GACollectionOccurrence : NSObject
+@property (nonatomic) GAFontChoice *choice;
+@property (nonatomic) NSDictionary *missing;
+@end
+@implementation GACollectionOccurrence
+@end
+
 @interface GAFontCollectionMember ()
+@property (nonatomic, weak) GACollectionOccurrence *occurrence;
 @property (nonatomic, readonly) NSDictionary *reference;
 @property (nonatomic, nullable) GAFontChoice *choice;
 @end
@@ -45,22 +55,57 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 - (NSDictionary *)reference { return self.choice.reference ?: _missingReference; }
 @end
 
+#pragma mark - Membership history
+
+NSString *GACollectionChangeName(GACollectionChange change) {
+    switch (change) {
+        case GACollectionChangeCopyFont:
+        case GACollectionChangeAddFonts: return NSLocalizedString(@"Add Fonts", @"Undo adding collection fonts");
+        case GACollectionChangeRemoveFont: return NSLocalizedString(@"Remove from Collection", @"Remove a font from the collection only");
+        case GACollectionChangeUnpin: return NSLocalizedString(@"Unpin", @"Unpin reference font");
+        case GACollectionChangePlacePin:
+        case GACollectionChangeMoveFont: return NSLocalizedString(@"Move Font", @"Undo moving a collection font");
+        case GACollectionChangeSwitch: return NSLocalizedString(@"Switch Collection", @"Return to an unsaved collection");
+    }
+}
+
+@interface GACollectionEdit ()
+@property (nonatomic) NSUInteger order;
+@property (nonatomic) GACollectionChange change;
+@property (nonatomic) NSArray<GACollectionOccurrence *> *members;
+@property (nonatomic) GACollectionOccurrence *pin;
+@property (nonatomic) NSObject *previewRevision;
+@property (nonatomic) GACollectionEdit *next;
+@end
+@implementation GACollectionEdit
+- (NSString *)action { return GACollectionChangeName(_change); }
+@end
+
+// Viewing state belongs to one collection only, never to the shared history.
+@interface GACollectionViews : NSObject
+@property (nonatomic, weak) NSObject *origin;
+@property (nonatomic) NSMapTable<NSObject *, dispatch_block_t> *restores;
+@end
+@implementation GACollectionViews
+@end
+
 #pragma mark - Collection identity
 
 @implementation GAFontCollection {
     NSArray<GAFontCollectionMember *> *_importedMembers;
-    // Each undo or redo action owns its map. Keep only a weak index for cleanup.
-    NSHashTable<NSMapTable *> *_viewRestores;
-    NSMutableArray<dispatch_block_t> *_reconnections;
-    NSUInteger _previewRevision;
+    NSMapTable<GACollectionOccurrence *, GAFontCollectionMember *> *_liveMembers;
+    NSMapTable<GACollectionEdit *, GACollectionViews *> *_views;
+    NSObject *_previewRevision;
+    __weak GAFontCollection *_source;
+    NSUInteger _sourceDeletion;
+    NSArray<GACollectionOccurrence *> *_originalOrder;
     BOOL _hasMissing;
 }
 
 - (instancetype)init {
     if ((self = [super init])) {
         _windows = NSHashTable.weakObjectsHashTable;
-        _history = [GACollectionHistory new];
-        _history.groupsByEvent = NO;
+        _previewRevision = [NSObject new];
         _snapshot = @{};
     }
     return self;
@@ -83,18 +128,21 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 - (void)removeWindow:(GACollectionWindowController *)window {
     [_windows removeObject:window];
     // A weak key alone can leave its value (including all the rows) alive.
-    for (NSMapTable *views in _viewRestores) [views removeObjectForKey:window.viewSession];
+    if (!_windows.count) _views = nil;
+    for (GACollectionViews *views in _views.objectEnumerator)
+        [views.restores removeObjectForKey:window.viewSession];
 }
 
 - (void)advancePreviewRevision {
-    _previewRevision++;
-    for (NSMapTable *views in _viewRestores) [views removeAllObjects];
-    _viewRestores = nil;
+    _previewRevision = [NSObject new];
+    _views = nil;
 }
 
 // Naming a temporary collection keeps its existing undo and redo on the same stack.
 // In particular, a later edit in another window invalidates any pre-save redo.
 - (void)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot {
+    _source = nil;
+    _originalOrder = nil;
     _name = name.copy;
     _snapshot = snapshot.copy;
     [self advancePreviewRevision];
@@ -102,6 +150,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     if (pin && pin.unsignedIntegerValue < _members.count) _savedPin = _members[pin.unsignedIntegerValue];
 }
 
+- (BOOL)hasMemberHistory { return _undoStep || _redoStep; }
 - (BOOL)isEmpty { return [self.snapshot[@"fonts"] count] == 0; }
 
 - (void)forgetImport {
@@ -131,13 +180,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     _deleted = YES;
     _deletionCount++;
     _persist = nil;
-    // The deletion's undo step keeps earlier member edits with this identity.
-    for (GACollectionWindowController *window in self.windows.allObjects) {
-        dispatch_block_t reconnect = [window detachSavedCollection];
-        if (!reconnect) continue;
-        if (!_reconnections) _reconnections = [NSMutableArray array];
-        [_reconnections addObject:reconnect];
-    }
+    for (GACollectionWindowController *window in self.windows.allObjects) [window detachSavedCollection];
 }
 
 - (void)restoreWithName:(NSString *)name snapshot:(NSDictionary *)snapshot {
@@ -145,8 +188,6 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     _name = name.copy;
     _snapshot = snapshot.copy;
     _deleted = NO;
-    for (dispatch_block_t reconnect in _reconnections) reconnect();
-    _reconnections = nil;
 }
 
 #pragma mark - File references
@@ -164,6 +205,8 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     }
     return changed;
 }
+
+- (NSArray<NSDictionary *> *)memberReferences { return [_members valueForKey:@"reference"]; }
 
 - (GACollectionReferenceReader)referenceReader {
     NSArray<NSDictionary *> *saved = _snapshot[@"fonts"];
@@ -252,7 +295,9 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     [self discardDeletionRedo];
     // A fresh import replaces the base contents. An old edit must never restore
     // a previous version of that collection over the new import.
-    [self.history removeAllActions];
+    _undoStep = _redoStep = nil;
+    _liveMembers = nil;
+    _views = nil;
     _snapshot = snapshot.copy;
     _importSource = snapshot[@"fontBookSource"];
     _members = nil;
@@ -294,36 +339,142 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 
 #pragma mark - Undo and membership changes
 
-// Only membership belongs to the shared undo stack. Each viewer captures its
-// own pin, selection and reading position, with no strong reference to a window.
-- (void)recordChange:(GACollectionChange)change action:(NSString *)action inSession:(NSObject *)session {
-    NSArray *before = _members;
-    GAFontCollectionMember *pin = _savedPin;
-    NSUInteger revision = _previewRevision;
-    NSMapTable *views = NSMapTable.weakToStrongObjectsMapTable;
-    for (GACollectionWindowController *window in self.windows) {
-        NSObject *visit = window.viewSession;
-        [views setObject:[window restoreViewForChange:change originatingHere:visit == session] forKey:visit];
+// The step retains occurrences. The weak-key index keeps a local resolution
+// alive for as long as an occurrence can be restored, including missing fonts.
+- (void)registerMember:(GAFontCollectionMember *)member occurrence:(GACollectionOccurrence *)occurrence {
+    member.occurrence = occurrence;
+    if (!_liveMembers) _liveMembers = NSMapTable.weakToStrongObjectsMapTable;
+    [_liveMembers setObject:member forKey:occurrence];
+}
+
+- (GACollectionOccurrence *)occurrenceForMember:(GAFontCollectionMember *)member {
+    if (!member) return nil;
+    GACollectionOccurrence *occurrence = member.occurrence;
+    if (!occurrence) {
+        occurrence = [GACollectionOccurrence new];
+        occurrence.choice = member.choice;
+        if (!member.choice) occurrence.missing = member.reference;
     }
-    if (views.count) {
-        if (!_viewRestores) _viewRestores = NSHashTable.weakObjectsHashTable;
-        [_viewRestores addObject:views];
+    if ([_liveMembers objectForKey:occurrence] != member) [self registerMember:member occurrence:occurrence];
+    return occurrence;
+}
+
+- (GAFontCollectionMember *)memberForOccurrence:(GACollectionOccurrence *)occurrence {
+    GAFontCollectionMember *member = [_liveMembers objectForKey:occurrence];
+    if (!member) {
+        member = occurrence.choice ? [[GAFontCollectionMember alloc] initWithChoice:occurrence.choice]
+                                   : [[GAFontCollectionMember alloc] initWithMissingReference:occurrence.missing];
+        [self registerMember:member occurrence:occurrence];
     }
-    __weak NSObject *origin = session;
-    GARecordHistoryAction(self.history, action, self, ^(GAFontCollection *collection) {
-        [collection recordChange:change action:action inSession:origin];
-        collection->_members = before;
-        BOOL samePreview = collection->_previewRevision == revision;
-        if (samePreview) collection->_savedPin = pin;
-        for (GACollectionWindowController *window in collection.windows) {
-            // A subsequent Save supersedes the old view as well as the stored pin.
-            dispatch_block_t restore = samePreview ? [views objectForKey:window.viewSession] : nil;
-            if (restore) restore();
-            else [window refreshCollectionMembersAdopting:NO];
+    return member;
+}
+
+- (NSArray<GACollectionOccurrence *> *)memberOrder {
+    NSMutableArray *order = [NSMutableArray arrayWithCapacity:_members.count];
+    for (GAFontCollectionMember *member in _members) [order addObject:[self occurrenceForMember:member]];
+    return order.copy;
+}
+
+// The original order holds the occurrence keys while a temporary list can
+// still return to its source. Cached rows remain local to their own window.
+- (void)rebindRows:(NSArray<GACollectionSample *> *)rows {
+    for (GACollectionSample *row in rows) {
+        GACollectionOccurrence *key = row.member.occurrence;
+        GAFontCollectionMember *member = key ? [_liveMembers objectForKey:key] : nil;
+        if (member.choice) row.member = member;
+    }
+}
+
+// When branching, copy the current resolutions, including files recovered
+// after a previous deletion. Ordinary replay uses only this list's resolutions.
+- (void)restoreOrder:(NSArray<GACollectionOccurrence *> *)order from:(GAFontCollection *)source {
+    NSMutableArray *members = [NSMutableArray arrayWithCapacity:order.count];
+    _hasMissing = NO;
+    for (GACollectionOccurrence *key in order) {
+        GAFontCollectionMember *member = [self memberForOccurrence:key];
+        if (source) member.choice = source.members[members.count].choice;
+        [members addObject:member];
+        if (!member.choice) _hasMissing = YES;
+    }
+    _members = members.copy;
+}
+
+- (void)detachFrom:(GAFontCollection *)source inheritingEdits:(BOOL)inherit {
+    NSArray *order = source.memberOrder;
+    if (inherit) {
+        _undoStep = source.undoStep;
+        _redoStep = source.redoStep;
+        [self awaitRestorationOf:source];
+    } else {
+        // The initiating window retains its private redo only for the same base order.
+        _source = nil;
+        if (![_originalOrder isEqualToArray:order]) _redoStep = nil;
+    }
+    _originalOrder = order;
+    [self restoreOrder:order from:source];
+}
+
+- (void)awaitRestorationOf:(GAFontCollection *)source {
+    _source = source;
+    _sourceDeletion = source.deletionCount;
+}
+
+// A private edit, even an undo of an inherited step, ends automatic rejoining.
+- (void)separateFromSource {
+    if (_source) _originalOrder = nil;
+    _source = nil;
+}
+
+- (GAFontCollection *)restoredSource {
+    GAFontCollection *source = _source;
+    return source && !source.deleted && source.deletionCount == _sourceDeletion ? source : nil;
+}
+
+- (GACollectionEdit *)captureChange:(GACollectionChange)change inSession:(NSObject *)session next:(GACollectionEdit *)next {
+    GACollectionEdit *step = [GACollectionEdit new];
+    step.order = GANextCollectionEditOrder();
+    step.change = change;
+    step.next = next;
+    step.previewRevision = _previewRevision;
+    step.pin = [self occurrenceForMember:_savedPin];
+    step.members = self.memberOrder;
+    if (self.windows.count) {
+        GACollectionViews *views = [GACollectionViews new];
+        views.origin = session;
+        views.restores = NSMapTable.weakToStrongObjectsMapTable;
+        for (GACollectionWindowController *window in self.windows) {
+            NSObject *visit = window.viewSession;
+            [views.restores setObject:[window restoreViewForChange:change originatingHere:visit == session] forKey:visit];
         }
-        // Loading the restored rows resolves files moved while they were absent.
-        [collection publish:collection.snapshot.mutableCopy];
-    });
+        if (!_views) _views = NSMapTable.weakToStrongObjectsMapTable;
+        [_views setObject:views forKey:step];
+    }
+    return step;
+}
+
+- (void)recordChange:(GACollectionChange)change inSession:(NSObject *)session {
+    _undoStep = [self captureChange:change inSession:session next:_undoStep];
+    _redoStep = nil;
+}
+
+- (void)replayUndo:(BOOL)undo {
+    GACollectionEdit *step = undo ? _undoStep : _redoStep;
+    if (!step) return;
+    [self separateFromSource];
+    GACollectionViews *views = [_views objectForKey:step];
+    [_views removeObjectForKey:step];
+    GACollectionEdit *inverse = [self captureChange:step.change inSession:views.origin
+                                              next:undo ? _redoStep : _undoStep];
+    _undoStep = undo ? step.next : inverse;
+    _redoStep = undo ? inverse : step.next;
+    [self restoreOrder:step.members from:nil];
+    if (step.previewRevision == _previewRevision) _savedPin = step.pin ? [self memberForOccurrence:step.pin] : nil;
+    for (GACollectionWindowController *window in self.windows) {
+        dispatch_block_t restore = [views.restores objectForKey:window.viewSession];
+        if (restore) restore();
+        else [window refreshCollectionMembersAdopting:NO];
+    }
+    [self publish:_snapshot.mutableCopy];
 }
 
 - (void)commitRows:(NSArray<GACollectionSample *> *)samples from:(GACollectionWindowController *)owner adopting:(BOOL)adopt {
@@ -352,6 +503,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
         next = full;
     }
     if ([_members isEqual:next]) return;
+    [self separateFromSource];
     [self discardDeletionRedo];
     _members = next.copy;
     [self publish:_snapshot.mutableCopy];

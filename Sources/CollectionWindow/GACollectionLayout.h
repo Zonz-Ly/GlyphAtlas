@@ -8,7 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// One row occurrence. Its font and measurements survive reordering and undo.
 @interface GACollectionSample : NSObject
 - (instancetype)initWithMember:(GAFontCollectionMember *)member;
-@property (nonatomic, readonly) GAFontCollectionMember *member;
+// Detaching and rejoining swap the live occurrence without replacing the displayed row.
+@property (nonatomic) GAFontCollectionMember *member;
 - (instancetype)initWithChoice:(GAFontChoice *)choice;
 + (NSArray<GACollectionSample *> *)samplesForChoices:(NSArray<GAFontChoice *> *)choices;
 + (void)updateSourceLabels:(NSArray<GACollectionSample *> *)samples;
