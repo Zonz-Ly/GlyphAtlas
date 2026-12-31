@@ -5,7 +5,8 @@
 
 A native macOS font and alternate-glyph inspector. Type text to see every alternate glyph, contextual substitution, and ligature the font provides for it, along with the typeset result and every glyph in the font.
 
-<img width="1424" height="1024" alt="ScreenShot" src="https://github.com/user-attachments/assets/eafc77aa-71b9-4cb3-855f-33569191f86e" />
+<img width="1424" height="1024" alt="ScreenShot" src="https://github.com/user-attachments/assets/1774da08-8079-41ac-a4a1-de0e368f32d3" />
+
 
 ## Requirements
 
