@@ -7,10 +7,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Structural identity shared by query candidates, variants and stored choices.
 /// Labels, positions, text ranges and presentation flags are separate concerns.
 @protocol GAGlyphIdentityFields <NSObject>
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markLigatures;
-@property(nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *markLigatures;
+@property (nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
 @end
 
 /// Compare existing data without allocating temporary identity objects.
@@ -31,12 +31,12 @@ FOUNDATION_EXPORT NSUInteger GAGlyphSequenceHash(NSArray<NSNumber *> *glyphIDs);
 
 /// Immutable candidate identity; positions and mutable labels are not part of it.
 @interface GAGlyphIdentity : NSObject <NSCopying, GAGlyphIdentityFields>
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
 /// Empty retains the single-owner component representation; otherwise aligned
 /// canonical owner labels distinguish different ligatures (zero means unknown).
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markLigatures;
-@property(nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *markLigatures;
+@property (nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
 - (instancetype)initWithGlyphIDs:(NSArray<NSNumber *> *)glyphIDs markComponents:(NSArray<NSNumber *> *)components
                   markLigatures:(NSArray<NSNumber *> *)ligatures
              ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures;
@@ -72,13 +72,13 @@ typedef struct {
 /// A lazy sidebar-only row, never part of a group's persistent variants.
 @property (nonatomic, getter=isTemporary) BOOL temporary;
 /// Produced by a query containing explicit glyph selections.
-@property(nonatomic) BOOL fromGlyphSeed;
+@property (nonatomic) BOOL fromGlyphSeed;
 @property (nonatomic) NSRange sourceTextRange;
 @end
 
 @interface GAGlyphResolution : NSObject
-@property(nonatomic) GAGlyphVariant *parent;
-@property(nonatomic) GAGlyphVariant *variant;
+@property (nonatomic) GAGlyphVariant *parent;
+@property (nonatomic) GAGlyphVariant *variant;
 @end
 
 /// Draws a nonempty variant using the context's current drawing state.

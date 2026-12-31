@@ -41,8 +41,8 @@ typedef struct {
 } GAGridPageBlock;
 
 @interface GAAllGlyphsGrid : NSView <GAPrimaryClickOwner>
-@property(nonatomic) GAGlyphInteraction *interaction;
-@property(nonatomic) GAPreviewColors *previewColors;
+@property (nonatomic) GAGlyphInteraction *interaction;
+@property (nonatomic) GAPreviewColors *previewColors;
 @property (nonatomic, readonly) NSUInteger glyphCount;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *filteredGlyphs;
 @property (nonatomic, nullable) GAFontBox *fontBox;
@@ -377,9 +377,9 @@ typedef struct {
 @interface GAAllGlyphsView ()
 @property (nonatomic) GAAllGlyphsGrid *grid;
 @property (nonatomic) GAGlyphInventory *inventory;
-@property(nonatomic, copy) NSIndexSet *appliedGlyphIDs;
-@property(nonatomic, copy) NSIndexSet *pendingGlyphIDs;
-@property(nonatomic) BOOL hasPendingGlyphIDs;
+@property (nonatomic, copy) NSIndexSet *appliedGlyphIDs;
+@property (nonatomic, copy) NSIndexSet *pendingGlyphIDs;
+@property (nonatomic) BOOL hasPendingGlyphIDs;
 @property (nonatomic) BOOL scrollsUnderToolbar;
 @end
 

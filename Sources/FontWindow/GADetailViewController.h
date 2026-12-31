@@ -11,7 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class GABoundingBoxView;
 
 @interface GADetailViewController : NSViewController
-@property(nonatomic) GAPreviewColors *previewColors;
+@property (nonatomic) GAPreviewColors *previewColors;
 - (NSDictionary *)currentPreviewSettings;
 - (void)applyOpeningSettings:(nullable NSDictionary *)settings;
 @property (nonatomic) NSPoint previewScrollOrigin;
@@ -30,12 +30,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Preview scrolling commands interpreted by AppKit; requires preview focus.
 - (BOOL)performPreviewScrollForEvent:(NSEvent *)event;
 @property (nonatomic, copy, nullable) void (^onAllGlyphDoubleClick)(NSNumber *glyphID);
-@property(nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
+@property (nonatomic, copy, nullable) void (^onGlyphSelected)(GAGlyphLayoutRun *hit, BOOL doubleClick);
 
-@property(nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
-@property(nonatomic, copy, nullable) void (^onAllGlyphPressed)(NSNumber *glyphID, NSRect rect, NSView *view);
-@property(nonatomic, copy, nullable) void (^onMultiGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
-@property(nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
+@property (nonatomic, copy, nullable) void (^onPrimaryClick)(NSView *view);
+@property (nonatomic, copy, nullable) void (^onAllGlyphPressed)(NSNumber *glyphID, NSRect rect, NSView *view);
+@property (nonatomic, copy, nullable) void (^onMultiGlyphPressed)(GAGlyphLayoutRun *hit, NSRect rect, NSView *view);
+@property (nonatomic, copy, nullable) void (^onDismissGlyphPopover)(void);
 - (void)setVariant:(nullable GAGlyphVariant *)variant;
 - (void)setFontDocument:(nullable GAFontDocument *)document;
 @property (nonatomic) BOOL showsMetrics;

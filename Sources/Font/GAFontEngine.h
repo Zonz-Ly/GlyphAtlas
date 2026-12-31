@@ -18,9 +18,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSString *fullName;
 @property (nonatomic, readonly) GAFontBox *fontBox;
 /// At least one CoreText-supported language has right-to-left character order.
-@property(nonatomic, readonly) BOOL hasRightToLeftLanguages;
+@property (nonatomic, readonly) BOOL hasRightToLeftLanguages;
 /// Named GSUB language tags, deduplicated across scripts.
-@property(nonatomic, copy, readonly) NSArray<NSString *> *typesettingLanguageTags;
+@property (nonatomic, copy, readonly) NSArray<NSString *> *typesettingLanguageTags;
 /// Rebind existing discoveries without enumerating substitutions again.
 - (nullable GAGlyphVariant *)rebindVariant:(GAGlyphVariant *)variant content:(NSString *)content
                                cancelled:(BOOL (^ _Nullable)(void))cancelled;

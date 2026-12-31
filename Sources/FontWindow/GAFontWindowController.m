@@ -252,7 +252,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic, weak, nullable) GAFontDocument *appliedGlyphFilterDocument;
 @property (nonatomic, copy, nullable) NSIndexSet *appliedGlyphFilterOutputs;
 // Analysis-queue state, independent of the main-thread display document.
-@property(nonatomic, nullable) GATextQueryModel *queryModel;
+@property (nonatomic, nullable) GATextQueryModel *queryModel;
 @property (nonatomic, nullable) GAFontDocument *workerFontDocument;
 // Requests handed off under @synchronized (self).
 @property (nonatomic, copy, nullable) NSString *pendingWorkerText;
@@ -271,19 +271,19 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 @property (nonatomic) GAGlyphDeletion *repeatingDeletion;
 // Resolution and text settings
 @property (nonatomic, nullable) NSProgress *historyLookup;
-@property(nonatomic, nullable) NSPopover *glyphPopover;
-@property(nonatomic, weak, nullable) NSScrollView *glyphPopoverScrollView;
-@property(nonatomic, nullable) NSProgress *glyphPopoverLookup;
-@property(nonatomic) NSUInteger glyphPopoverRequest;
-@property(nonatomic) GAGlyphLayoutRun *glyphPopoverHit;
-@property(nonatomic) NSNumber *glyphPopoverGridID;
-@property(nonatomic, weak) NSView *glyphPopoverAnchorView;
-@property(nonatomic) NSRect glyphPopoverAnchorRect;
-@property(nonatomic) unsigned short glyphPopoverBlockedArrow;
-@property(nonatomic) BOOL updatingGlyphPopover;
-@property(nonatomic) GAFontFeatures *fontFeatures;
-@property(nonatomic) NSWritingDirection baseWritingDirection;
-@property(nonatomic, copy) NSString *typesettingLanguageTag;
+@property (nonatomic, nullable) NSPopover *glyphPopover;
+@property (nonatomic, weak, nullable) NSScrollView *glyphPopoverScrollView;
+@property (nonatomic, nullable) NSProgress *glyphPopoverLookup;
+@property (nonatomic) NSUInteger glyphPopoverRequest;
+@property (nonatomic) GAGlyphLayoutRun *glyphPopoverHit;
+@property (nonatomic) NSNumber *glyphPopoverGridID;
+@property (nonatomic, weak) NSView *glyphPopoverAnchorView;
+@property (nonatomic) NSRect glyphPopoverAnchorRect;
+@property (nonatomic) unsigned short glyphPopoverBlockedArrow;
+@property (nonatomic) BOOL updatingGlyphPopover;
+@property (nonatomic) GAFontFeatures *fontFeatures;
+@property (nonatomic) NSWritingDirection baseWritingDirection;
+@property (nonatomic, copy) NSString *typesettingLanguageTag;
 // Glyph selection, gallery and navigation
 @property (nonatomic, nullable) GAGlyphVariant *lastSelectedVariant;
 @property (nonatomic) BOOL glyphNavigationEnabled;

@@ -4,11 +4,11 @@
 #import "Font/GASourceRanges.h"
 
 @interface NSTextLayoutManager (GAGlyphReadback)
-@property(nonatomic) BOOL requiresCTLineRef;
+@property (nonatomic) BOOL requiresCTLineRef;
 @end
 
 @interface NSTextLineFragment (GAGlyphReadback)
-@property(nonatomic, readonly, nullable) CTLineRef lineRef;
+@property (nonatomic, readonly, nullable) CTLineRef lineRef;
 @end
 
 // On macOS 12–13, a uniform display-only attribute keeps simple lines

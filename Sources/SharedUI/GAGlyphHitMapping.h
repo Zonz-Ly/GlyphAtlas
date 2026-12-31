@@ -4,12 +4,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Native TextKit GIDs for one source span, distinct from sidebar candidates.
 @interface GAGlyphLayoutRun : NSObject
-@property(nonatomic) NSRange range;
-@property(nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
-@property(nonatomic) NSRange leadingRange;
+@property (nonatomic) NSRange range;
+@property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic) NSRange leadingRange;
 /// Uses the full glyph list unless a merged hit has a distinct leading component.
-@property(nonatomic, copy) NSArray<NSNumber *> *leadingGlyphIDs;
-@property(nonatomic, readonly) BOOL missing;
+@property (nonatomic, copy) NSArray<NSNumber *> *leadingGlyphIDs;
+@property (nonatomic, readonly) BOOL missing;
 @end
 
 /// Mutates fresh display-space runs into source-space runs. Preserves native

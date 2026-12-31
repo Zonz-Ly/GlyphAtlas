@@ -4,20 +4,20 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface GAFontFeatureGroup : NSObject
-@property(nonatomic, copy, readonly) NSString *name;
-@property(nonatomic, readonly) BOOL exclusive;
-@property(nonatomic, readonly) BOOL booleanChoice;
-@property(nonatomic, copy, readonly) NSArray<NSDictionary *> *selectors;
+@property (nonatomic, copy, readonly) NSString *name;
+@property (nonatomic, readonly) BOOL exclusive;
+@property (nonatomic, readonly) BOOL booleanChoice;
+@property (nonatomic, copy, readonly) NSArray<NSDictionary *> *selectors;
 @end
 
 /// A font's native catalogue and this window's explicit choices. Discovery of
 /// sidebar candidates is independent of these display settings.
 @interface GAFontFeatures : NSObject <NSCopying>
 - (instancetype)initWithFont:(CTFontRef)font;
-@property(nonatomic, copy, readonly) NSArray<GAFontFeatureGroup *> *groups;
-@property(nonatomic, copy, readonly) NSArray<NSDictionary *> *settings;
+@property (nonatomic, copy, readonly) NSArray<GAFontFeatureGroup *> *groups;
+@property (nonatomic, copy, readonly) NSArray<NSDictionary *> *settings;
 /// Includes CoreText's own OpenType mappings for the application's replay.
-@property(nonatomic, copy, readonly) NSArray<NSDictionary *> *replaySettings;
+@property (nonatomic, copy, readonly) NSArray<NSDictionary *> *replaySettings;
 - (BOOL)isSelectorSelected:(NSDictionary *)selector inGroup:(GAFontFeatureGroup *)group;
 - (void)chooseSelector:(NSDictionary *)selector inGroup:(GAFontFeatureGroup *)group;
 @end

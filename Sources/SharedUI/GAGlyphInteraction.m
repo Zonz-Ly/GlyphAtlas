@@ -59,8 +59,8 @@ static BOOL GAHitPreviewDocument(NSScrollView *scroll, NSPoint windowPoint) {
 }
 
 @interface GAGlyphPreviewScrollView () <NSGestureRecognizerDelegate>
-@property(nonatomic) NSPoint windowDragStart;
-@property(nonatomic) NSPoint windowDragTouchStart;
+@property (nonatomic) NSPoint windowDragStart;
+@property (nonatomic) NSPoint windowDragTouchStart;
 @end
 
 @implementation GAGlyphPreviewScrollView
@@ -158,8 +158,8 @@ void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate, NSClic
 }
 
 @interface GAWindowDragPressRecognizer ()
-@property(nonatomic) NSEvent *mouseDownEvent;
-@property(nonatomic) BOOL forceClick;
+@property (nonatomic) NSEvent *mouseDownEvent;
+@property (nonatomic) BOOL forceClick;
 @end
 
 @implementation GAWindowDragPressRecognizer
@@ -189,7 +189,7 @@ void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate, NSClic
 
 // Only the glyph canvases need priority over press-to-mouse emulation.
 @interface GAGlyphPressRecognizer : GAWindowDragPressRecognizer
-@property(nonatomic, weak) NSView *glyphView;
+@property (nonatomic, weak) NSView *glyphView;
 @end
 
 @implementation GAGlyphPressRecognizer
@@ -217,7 +217,7 @@ void GAConfigurePreviewGestures(id<NSGestureRecognizerDelegate> delegate, NSClic
 @end
 
 @interface GAGlyphClickRecognizer : NSClickGestureRecognizer
-@property(nonatomic) NSTimeInterval touchEnd;
+@property (nonatomic) NSTimeInterval touchEnd;
 @end
 
 @implementation GAGlyphClickRecognizer
@@ -234,15 +234,15 @@ typedef NS_ENUM(NSUInteger, GAGlyphInteractionPhase) {
 };
 
 @interface GAGlyphInteraction () <NSGestureRecognizerDelegate>
-@property(nonatomic, weak) NSView *view;
-@property(nonatomic) GAGlyphClickRecognizer *click;
-@property(nonatomic) NSClickGestureRecognizer *doubleTap;
-@property(nonatomic) GAGlyphPressRecognizer *press;
-@property(nonatomic, weak) NSEvent *preparedMouseDownEvent;
-@property(nonatomic) BOOL pressHandlesMouseDown;
-@property(nonatomic) GAGlyphInteractionPhase phase;
-@property(nonatomic, copy) GAGlyphAction pressedGlyph;
-@property(nonatomic, copy) GAGlyphAction clickedGlyph;
+@property (nonatomic, weak) NSView *view;
+@property (nonatomic) GAGlyphClickRecognizer *click;
+@property (nonatomic) NSClickGestureRecognizer *doubleTap;
+@property (nonatomic) GAGlyphPressRecognizer *press;
+@property (nonatomic, weak) NSEvent *preparedMouseDownEvent;
+@property (nonatomic) BOOL pressHandlesMouseDown;
+@property (nonatomic) GAGlyphInteractionPhase phase;
+@property (nonatomic, copy) GAGlyphAction pressedGlyph;
+@property (nonatomic, copy) GAGlyphAction clickedGlyph;
 @end
 
 @implementation GAGlyphInteraction

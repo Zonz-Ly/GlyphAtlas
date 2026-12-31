@@ -21,7 +21,7 @@ CGFloat GAClampSideInsetFraction(CGFloat fraction);
 CGFloat GAScaledSideInsetFraction(CGFloat inset, CGFloat factor);
 
 @interface GABoundingBoxView : NSView
-@property(nonatomic) GAPreviewColors *previewColors;
+@property (nonatomic) GAPreviewColors *previewColors;
 @property (nonatomic, nullable) GAGlyphVariant *variant;
 @property (nonatomic) BOOL constrainsPageAtToolbar;
 @property (nonatomic) CGFloat bottomContentInset;

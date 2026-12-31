@@ -224,7 +224,7 @@ class Substitution {
                 auto &item = buffer_.edit(pos);
                 unsigned relative = item.component >= 0 ? unsigned(item.component)
                                                        : componentEnd - componentStart - 1;
-                item.component = int(componentStart + std::min(relative,componentEnd-componentStart-1));
+                item.component = int(componentStart + std::min(relative, componentEnd - componentStart - 1));
                 item.ligatureIdentity = ligature.ligatureIdentity;
                 item.source = merged;
             }
@@ -726,8 +726,12 @@ void discover(const std::vector<Lookup> &lookups, const GDEF &gdef, Buffer &buff
             budget.poll();
             if (within && std::none_of(within->begin(), within->end(),
                                        [&](Span span) { return span.intersects(change.source); })) continue;
-            auto &labels = recorded[{change.source, change.glyphs, change.markComponents,
-                                      change.markLigatures, canonicalLigatureStructures(change.markComponents, change.markLigatures, change.ligatureStructures), change.inputKey()}];
+            auto &labels = recorded[{
+                change.source, change.glyphs, change.markComponents, change.markLigatures,
+                canonicalLigatureStructures(change.markComponents, change.markLigatures,
+                                            change.ligatureStructures),
+                change.inputKey()
+            }];
             if (labels.insert(change.feature).second)
                 trace.changes.push_back(change);
             origins.overlapping(change.source, [&](const std::string &feature) {

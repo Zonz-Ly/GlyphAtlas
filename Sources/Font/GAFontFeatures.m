@@ -1,13 +1,13 @@
 #import "GAFontFeatures.h"
 
 @interface GAFontFeatureGroup ()
-@property(nonatomic, copy) NSString *identifier;
-@property(nonatomic, copy) NSString *name;
-@property(nonatomic) BOOL exclusive;
-@property(nonatomic) BOOL booleanChoice;
-@property(nonatomic, nullable) NSNumber *type;
-@property(nonatomic, copy, nullable) NSString *tag;
-@property(nonatomic, copy) NSArray<NSDictionary *> *selectors;
+@property (nonatomic, copy) NSString *identifier;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic) BOOL exclusive;
+@property (nonatomic) BOOL booleanChoice;
+@property (nonatomic, nullable) NSNumber *type;
+@property (nonatomic, copy, nullable) NSString *tag;
+@property (nonatomic, copy) NSArray<NSDictionary *> *selectors;
 @end
 @implementation GAFontFeatureGroup
 @end

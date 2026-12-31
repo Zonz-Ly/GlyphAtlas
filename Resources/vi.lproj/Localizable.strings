@@ -178,7 +178,7 @@
 /* Help. */
 "Help.01" = "Chọn “Mở…” trên thanh menu hoặc nhấn ⌘O để mở phông chữ trực tiếp từ thư mục cài đặt phông chữ. Bạn cũng có thể kéo tệp vào biểu tượng ứng dụng hoặc vào cửa sổ đang mở một phông chữ, hay đặt Glyph Atlas làm ứng dụng mặc định để mở tệp phông chữ. Bạn có thể mở lại các tệp đã mở gần đây.";
 "Help.02" = "Chọn “Sao chép vào Sổ quản lý phông chữ” để sao chép phông chữ trong cửa sổ hiện tại vào thư mục phông chữ của bạn. Giữ ⌥ để chọn “Sao chép cho tất cả người dùng”.";
-"Help.03" = "Sau khi mở phông chữ biến thiên, hãy bấm vào “Biến thiên” bên cạnh các nút điều khiển cửa sổ để mở bảng điều chỉnh. Kéo bảng ra để giữ bảng luôn mở. Chọn một giá trị số và dùng ↑/↓ hoặc ⇧↑/⇧↓ để điều chỉnh.";
+"Help.03" = "Sau khi mở phông chữ biến thiên, hãy bấm vào “Biến thiên” bên cạnh các nút điều khiển cửa sổ để mở bảng điều chỉnh. Kéo bảng ra để giữ bảng luôn mở. Chọn một giá trị số và dùng ↑/↓ và ⇧↑/⇧↓ để điều chỉnh.";
 "Help.04" = "Nhập một hoặc nhiều ký tự trong thanh bên để xem tất cả các nét liên quan. Dùng ⌥⏎ để chèn dấu ngắt dòng. Bạn cũng có thể bấm chuột phải rồi chọn “Văn bản đã lưu” để lưu văn bản hiện tại hoặc nhập nhanh văn bản đã lưu trước đó. Giữ ⌥ trên thanh menu để xóa nhanh văn bản đã lưu. Dùng ⇥ và ⇧⇥ để chuyển nhanh giữa các văn bản đã lưu.";
 "Help.04a" = "Khi thanh bên đang ẩn, hãy cuộn lên trong chế độ “Một nét” hoặc nhấn phím cách để hiển thị tất cả các nét liên quan đến nét hiện tại. Trong chế độ Ký tự, nhấn giữ một nét để hiển thị tất cả các nét liên quan. Các phím tắt chuyển giữa các nét giống như trong thanh bên.";
 "Help.05" = "Bấm hai lần vào một nét, hoặc chọn nét đó rồi nhấn ⏎, để thay thế nét mặc định và hiển thị các nét thay thế của nó. Giữ thêm ⇧ để thêm nét đó. Nhấn ⌫ để xóa ký tự này khỏi văn bản đã nhập.";

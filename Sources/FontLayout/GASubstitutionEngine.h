@@ -11,23 +11,23 @@ FOUNDATION_EXPORT BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary * _Nullabl
 
 /// A discovered literal glyph sequence. Ranges use UTF-16 in the supplied text.
 @interface GASubstitutionMatch : NSObject <GAGlyphIdentityFields>
-@property(nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic, copy) NSArray<NSNumber *> *glyphIDs;
 /// Empty for unknown association; otherwise one component index per GID (-1 for unknown).
-@property(nonatomic, copy) NSArray<NSNumber *> *markComponents;
-@property(nonatomic, copy) NSArray<NSNumber *> *markLigatures;
-@property(nonatomic, copy) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
-@property(nonatomic, copy) NSArray<NSString *> *sources;
-@property(nonatomic) NSRange sourceRange;
-@property(nonatomic) BOOL base;
+@property (nonatomic, copy) NSArray<NSNumber *> *markComponents;
+@property (nonatomic, copy) NSArray<NSNumber *> *markLigatures;
+@property (nonatomic, copy) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
+@property (nonatomic, copy) NSArray<NSString *> *sources;
+@property (nonatomic) NSRange sourceRange;
+@property (nonatomic) BOOL base;
 @end
 
 /// One upstream row and the substitution labels from that row to the target.
 @interface GASubstitutionOrigin : NSObject
-@property(nonatomic) NSUInteger sourceIndex;
-@property(nonatomic, copy) NSArray<NSString *> *sources;
-@property(nonatomic, copy) NSArray<NSNumber *> *markComponents;
-@property(nonatomic, copy) NSArray<NSNumber *> *markLigatures;
-@property(nonatomic, copy) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
+@property (nonatomic) NSUInteger sourceIndex;
+@property (nonatomic, copy) NSArray<NSString *> *sources;
+@property (nonatomic, copy) NSArray<NSNumber *> *markComponents;
+@property (nonatomic, copy) NSArray<NSNumber *> *markLigatures;
+@property (nonatomic, copy) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
 @end
 
 /// Parsed tables and coordinate-independent indices for a single font face.

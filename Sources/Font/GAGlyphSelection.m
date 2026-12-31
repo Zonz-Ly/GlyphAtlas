@@ -35,8 +35,8 @@ NSString *const GAGlyphDisplaySelectionAttributeName = @"com.zonz.GlyphAtlas.gly
 @implementation GAGlyphSelectionRun
 @end
 @interface GAGlyphQueryIdentity ()
-@property(nonatomic, copy) NSArray *components;
-@property(nonatomic) NSUInteger contentHash;
+@property (nonatomic, copy) NSArray *components;
+@property (nonatomic) NSUInteger contentHash;
 @end
 @implementation GAGlyphQueryIdentity
 - (id)copyWithZone:(NSZone *)zone {

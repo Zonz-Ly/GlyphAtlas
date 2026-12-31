@@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// One complete query and its display projection. No per-character jobs,
 /// substring queue, or second cache of text results.
 @interface GATextQueryModel : NSObject
-@property(nonatomic, copy, readonly) NSArray<GACharacterGroup *> *groups;
+@property (nonatomic, copy, readonly) NSArray<GACharacterGroup *> *groups;
 - (instancetype)initWithFontDocument:(GAFontDocument *)document NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 - (BOOL)analyzeText:(NSString *)text
@@ -40,19 +40,19 @@ typedef NS_ENUM(NSUInteger, GAMultiGlyphOrigin) {
 
 /// Only the fields that affect native layout or identify a display choice.
 @interface GAMultiGlyphSource : NSObject
-@property(nonatomic, readonly) NSRange range;
-@property(nonatomic, copy, readonly) NSString *text;
-@property(nonatomic, copy, readonly, nullable) NSArray<NSNumber *> *glyphIDs;
-@property(nonatomic, readonly) GAMultiGlyphOrigin origin;
+@property (nonatomic, readonly) NSRange range;
+@property (nonatomic, copy, readonly) NSString *text;
+@property (nonatomic, copy, readonly, nullable) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic, readonly) GAMultiGlyphOrigin origin;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
 /// A complete sidebar and native preview of one query.
 @interface GAScanDisplaySnapshot : NSObject
-@property(nonatomic, readonly) NSArray<GACharacterGroup *> *display;
-@property(nonatomic, copy, readonly) NSString *text;
-@property(nonatomic, copy, readonly) NSArray<GAGlyphSelectionRun *> *selections;
-@property(nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *multiSources;
+@property (nonatomic, readonly) NSArray<GACharacterGroup *> *display;
+@property (nonatomic, copy, readonly) NSString *text;
+@property (nonatomic, copy, readonly) NSArray<GAGlyphSelectionRun *> *selections;
+@property (nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *multiSources;
 
 - (nullable instancetype)initWithText:(NSString *)text display:(NSArray<GACharacterGroup *> *)display
                           selections:(NSArray<GAGlyphSelectionRun *> *)selections

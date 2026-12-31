@@ -11,14 +11,14 @@ FOUNDATION_EXPORT NSString *const GAGlyphDisplaySelectionAttributeName;
 /// stores no text offsets: the attributed-string range is the position.
 /// Known ligature provenance accompanies the GIDs for positioning and later substitutions.
 @interface GAGlyphSelection : NSObject <GAGlyphIdentityFields>
-@property(nonatomic, copy, readonly) NSString *sourceText;
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
-@property(nonatomic, copy, readonly) NSArray<NSNumber *> *markLigatures;
+@property (nonatomic, copy, readonly) NSString *sourceText;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *glyphIDs;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *markComponents;
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *markLigatures;
 /// Aligned [known component count, owner] pairs; empty means unknown structure.
 /// Restored components use the new run's atomic source, never old text offsets.
-@property(nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
-@property(nonatomic, readonly, getter=isLigature) BOOL ligature;
+@property (nonatomic, copy, readonly) NSArray<NSArray<NSNumber *> *> *ligatureStructures;
+@property (nonatomic, readonly, getter=isLigature) BOOL ligature;
 - (instancetype)initWithSourceText:(NSString *)sourceText
                           glyphIDs:(NSArray<NSNumber *> *)glyphIDs
                           ligature:(BOOL)ligature;
@@ -32,8 +32,8 @@ FOUNDATION_EXPORT NSString *const GAGlyphDisplaySelectionAttributeName;
 @end
 
 @interface GAGlyphSelectionRun : NSObject
-@property(nonatomic) NSRange range;
-@property(nonatomic) GAGlyphSelection *selection;
+@property (nonatomic) NSRange range;
+@property (nonatomic) GAGlyphSelection *selection;
 @end
 
 /// Immutable query identity: text, ranges, literal GIDs and known components, without labels.

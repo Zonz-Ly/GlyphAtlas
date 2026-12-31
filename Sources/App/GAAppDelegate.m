@@ -115,10 +115,10 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 }
 
 @interface GASavedItemsMenu : NSMenu
-@property(nonatomic, weak) GAContentWindowController *controller;
-@property(nonatomic, readonly) BOOL paletteMenu;
-@property(nonatomic, readonly) BOOL deleting;
-@property(nonatomic, readonly) BOOL canApply;
+@property (nonatomic, weak) GAContentWindowController *controller;
+@property (nonatomic, readonly) BOOL paletteMenu;
+@property (nonatomic, readonly) BOOL deleting;
+@property (nonatomic, readonly) BOOL canApply;
 - (instancetype)initWithTitle:(NSString *)title paletteMenu:(BOOL)paletteMenu deleting:(BOOL)deleting;
 - (NSString *)defaultsKey;
 - (NSMenuItem *)addSavedItemWithTitle:(NSString *)title value:(id)value target:(id)target;
@@ -159,7 +159,7 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 
 /// Menus rebuilt for one window; each subclass marks its menuNeedsUpdate: role.
 @interface GAControllerMenu : NSMenu
-@property(nonatomic, weak) GAFontWindowController *controller;
+@property (nonatomic, weak) GAFontWindowController *controller;
 @end
 @implementation GAControllerMenu
 @end
@@ -298,16 +298,16 @@ static NSArray<NSNumber *> *GACollectionCounts(NSArray<NSString *> *names, NSDic
 @property (nonatomic, nullable) NSURL *pendingOpenPanelDirectory;
 @property (nonatomic, nullable) NSValue *pendingOpenPanelFrame;
 @property (nonatomic, nullable) NSMenu *recentMenu;
-@property(nonatomic) NSMenu *editMenu;
-@property(nonatomic) NSMenu *viewMenu;
-@property(nonatomic) NSMenuItem *savedTextItem;
-@property(nonatomic) NSMenuItem *deleteSavedTextItem;
-@property(nonatomic) NSMenuItem *colorsItem;
-@property(nonatomic) NSMenuItem *deletePalettesItem;
-@property(nonatomic, weak, nullable) NSMenu *trackedSavedItemsRootMenu;
-@property(nonatomic) NSUserDefaults *preferences;
-@property(nonatomic, weak) GAContentWindowController *colorOwner;
-@property(nonatomic) GAPreviewColorRole editingColorRole;
+@property (nonatomic) NSMenu *editMenu;
+@property (nonatomic) NSMenu *viewMenu;
+@property (nonatomic) NSMenuItem *savedTextItem;
+@property (nonatomic) NSMenuItem *deleteSavedTextItem;
+@property (nonatomic) NSMenuItem *colorsItem;
+@property (nonatomic) NSMenuItem *deletePalettesItem;
+@property (nonatomic, weak, nullable) NSMenu *trackedSavedItemsRootMenu;
+@property (nonatomic) NSUserDefaults *preferences;
+@property (nonatomic, weak) GAContentWindowController *colorOwner;
+@property (nonatomic) GAPreviewColorRole editingColorRole;
 @property (nonatomic) BOOL launched;
 @property (nonatomic) BOOL handlingOpenFiles;
 @end

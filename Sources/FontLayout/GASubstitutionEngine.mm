@@ -31,6 +31,9 @@ using namespace ga::layout;
 @end
 
 namespace {
+
+#pragma mark - Font tables and substitution domains
+
 // A nil block never requests cancellation.
 Cancellation cancellationForBlock(BOOL (^cancelled)(void)) {
     return {[cancelled] { return cancelled && cancelled(); }};
@@ -241,6 +244,9 @@ struct Resource {
         return result;
     }
 };
+
+#pragma mark - Glyph sequences and match identity
+
 template <typename T> NSArray<NSNumber *> *numberArray(const std::vector<T> &values) {
     if (values.empty()) return @[];
     NSMutableArray *result = [NSMutableArray arrayWithCapacity:values.size()];
@@ -422,6 +428,8 @@ void mergeRelated(MatchIndex &seen, NSMutableArray<GASubstitutionMatch *> *match
           replacingStructures(structures, components, index, count));
 }
 
+#pragma mark - Paragraph cache
+
 using ParagraphKey = std::vector<uint32_t>;
 struct ParagraphMatch {
     Span source;
@@ -452,7 +460,9 @@ struct QueryParagraph {
         if (!output) return;
         // Count backing storage as well as the record, with room for vector growth.
         const size_t cost = 2 * sizeof(ParagraphMatch) + 2 * glyphs.size() * sizeof(Glyph) +
-                            2 * label.length + 2 * components.size() * sizeof(int) + 2*ligatures.size()*sizeof(uint64_t) + 2*structures.size()*sizeof(Structures::value_type) + 64;
+                            2 * label.length + 2 * components.size() * sizeof(int) +
+                            2 * ligatures.size() * sizeof(uint64_t) +
+                            2 * structures.size() * sizeof(Structures::value_type) + 64;
         if (cost > remaining || span.start < source.start || span.end > source.end) {
             output.reset();
             return;
@@ -460,7 +470,7 @@ struct QueryParagraph {
         remaining -= cost;
         output->cost += cost;
         output->domains[domain].push_back(
-            {{span.start - source.start, span.end - source.start}, glyphs, label, components,ligatures,structures});
+            {{span.start - source.start, span.end - source.start}, glyphs, label, components, ligatures, structures});
     }
 };
 
@@ -523,7 +533,7 @@ void prepareParagraphCache(std::vector<QueryParagraph> &paragraphs, const std::v
                     ? ownerLabels.try_emplace(item.ligatureIdentity, ownerLabels.size() + 1).first->second : 0;
                 key.insert(key.end(), {item.glyph, item.source.start - base, item.source.end - base,
                                        item.scalar, item.form, uint32_t(item.ignorable), uint32_t(item.component),
-                                       uint32_t(owner),uint32_t(owner>>32),uint32_t(item.components.size())});
+                                       uint32_t(owner), uint32_t(owner >> 32), uint32_t(item.components.size())});
             }
         }
         if (previous) {
@@ -539,6 +549,8 @@ void prepareParagraphCache(std::vector<QueryParagraph> &paragraphs, const std::v
         remaining -= cost;
     }
 }
+
+#pragma mark - Glyph buffers and substitution origins
 
 Buffer literalBuffer(const std::vector<Glyph> &glyphs, NSArray<NSNumber *> *components = @[],
                      NSArray<NSNumber *> *owners = @[], const Cancellation *cancellation = nullptr,
@@ -637,11 +649,13 @@ struct OriginEdge {
     Structures structures{};
 };
 GASubstitutionOrigin *origin(NSUInteger index, const std::vector<std::string> &features,
-                             const std::vector<int> &components = {}, const std::vector<uint64_t> &ligatures = {}, const Structures &structures = {}) {
+                             const std::vector<int> &components = {},
+                             const std::vector<uint64_t> &ligatures = {},
+                             const Structures &structures = {}) {
     GASubstitutionOrigin *result = [[GASubstitutionOrigin alloc] init];
     result.sourceIndex = index;
     result.markComponents = numberArray(components);
-    result.markLigatures = numberArray(normalizeLigatures(components,ligatures));
+    result.markLigatures = numberArray(normalizeLigatures(components, ligatures));
     result.ligatureStructures = structureArray(canonicalLigatureStructures(components, ligatures, structures));
     NSMutableArray *labels = [NSMutableArray array];
     for (const auto &feature : features) {
@@ -667,6 +681,9 @@ bool primaryChange(const Change &change, const std::vector<Cluster> &roots, bool
     return visualRTL ? std::equal(first->glyphs.rbegin(), first->glyphs.rend(), input.glyphs.begin(), input.glyphs.end())
                      : first->glyphs == input.glyphs;
 }
+
+#pragma mark - GSUB plan reuse
+
 // The GSUB plans one run of text has been through, as a tree of the steps a rule matched in.
 // A step nothing matched in left every candidate as it was, so a plan stays on its node. A node
 // holds the glyphs of every candidate that reached it, once a plan went on from there. A plan
@@ -763,25 +780,33 @@ class KnownPlans {
         if (!found.incomplete) learn(plan, found, keep);
     }
 };
-// The combining marks CoreText places itself: those of the general blocks. A script's own marks
-// (Hebrew, Arabic, NKo, Tibetan...) it leaves to the font.
+
+#pragma mark - Unattached combining marks
+
+// Core Text places marks from these general blocks and leaves script-specific
+// marks (Hebrew, Arabic, NKo, Tibetan and others) to the font.
 bool placedByCoreText(uint32_t c) {
     return (c >= 0x0300 && c <= 0x036F) || (c >= 0x0483 && c <= 0x0489) || (c >= 0x0951 && c <= 0x0954) ||
            (c >= 0x135D && c <= 0x135F) || (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1CD0 && c <= 0x1CFF) ||
            (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) || (c >= 0x2DE0 && c <= 0x2DFF) ||
            (c >= 0x302A && c <= 0x302F) || (c >= 0xA66F && c <= 0xA69F) || (c >= 0xFE20 && c <= 0xFE2F);
 }
-// What CoreText does with combining marks the font leaves at the pen, as measured against it
-// (diagnostics/old-issues-2026-12-18/mark-rule). It acts on a base and its marks only when the font
-// touched none of the marks: none attached by GPOS, each the glyph of its own character, each a
-// character of the blocks above (a mark that an alternate of the base passed over counts as changed:
-// the lookup covers it, with a shorter list). A mark then goes above or below the box of the base and the marks
-// already placed, by its canonical combining class, centred on half the base advance, and gives up
-// its own advance. A mark set at the right edge that would reach left of its base pushes the base
-// right instead. With `zeroes` (a font with GPOS and no glyph classes, where CoreText goes by the
-// character) a mark that stays where it is gives up its advance too, changed by a feature or not.
-// `items` is in visual order, positioned; `marks` has the glyph and the character of
-// every combining mark of the text, `letters` the glyphs of its other characters.
+
+// Comparing glyph positions and advances with Core Text showed that it places
+// marks as a group. Each mark must come from a block above, retain its original
+// glyph and have no GPOS attachment. A mark counts as changed if the lookup
+// that substituted the base also covered the mark but its alternate list was
+// too short for the selected index.
+//
+// The combining class determines placement relative to the bounds of the base
+// and previously placed marks. Most marks centre on half the base advance.
+// A right-aligned mark that would extend left of the base shifts the base right.
+// Placed marks lose their advance. With GPOS but no GDEF glyph classes, Core Text
+// also zeroes the advance of marks identified by character, even after substitution
+// and even when they stay in place (`zeroes`).
+//
+// `items` holds positioned glyphs in visual order. `marks` pairs each mark's
+// glyph with its character. `letters` holds the glyphs of the other characters.
 void placeUnattachedMarks(Buffer &items, bool rtl, const std::vector<std::pair<Glyph, uint32_t>> &marks,
                           const std::vector<Glyph> &letters, const OpenType &gsub, const GDEF &gdef,
                           bool zeroes, CTFontRef font, double unitsPerEm) {
@@ -925,6 +950,9 @@ void placeUnattachedMarks(Buffer &items, bool rtl, const std::vector<std::pair<G
             whole = CGRectUnion(whole, CGRectOffset(box[i], x[i], y[i]));
     }
 }
+
+#pragma mark - Feature plans
+
 template <typename Visitor>
 void forEachPlan(const Resource &resource, const Domain &domain, Visitor &&visit) {
     visit(std::pair<Tag, unsigned>{0, 0});
@@ -943,6 +971,8 @@ Settings planSettings(const std::pair<Tag, unsigned> &plan, Tag script, Tag lang
 }
 } // namespace
 
+#pragma mark - Font program and engine setup
+
 BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascender, CGFloat *descender) {
     TypoMetrics typo(font);
     std::optional<std::vector<double>> axes;
@@ -957,10 +987,10 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
   @public
     std::shared_ptr<Resource> resource;
 }
-@property(nonatomic, readonly) NSCache<id, NSArray<GASubstitutionMatch *> *> *cache;
-@property(nonatomic, readonly) NSCache<id<NSCopying>, NSIndexSet *> *glyphOutputCache;
-@property(nonatomic, readonly) NSCache<NSNumber *, NSArray<GARelatedOutput *> *> *relatedCache;
-@property(nonatomic, readonly) NSCache<NSString *, NSArray<NSNumber *> *> *positioningContexts;
+@property (nonatomic, readonly) NSCache<id, NSArray<GASubstitutionMatch *> *> *cache;
+@property (nonatomic, readonly) NSCache<id<NSCopying>, NSIndexSet *> *glyphOutputCache;
+@property (nonatomic, readonly) NSCache<NSNumber *, NSArray<GARelatedOutput *> *> *relatedCache;
+@property (nonatomic, readonly) NSCache<NSString *, NSArray<NSNumber *> *> *positioningContexts;
 @end
 @implementation GAFontProgram
 - (instancetype)initWithFont:(CTFontRef)font {
@@ -996,7 +1026,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 @end
 
 @interface GASubstitutionEngine ()
-@property(nonatomic, readonly) GAFontProgram *program;
+@property (nonatomic, readonly) GAFontProgram *program;
 @end
 @implementation GASubstitutionEngine {
     CTFontRef _font;
@@ -1030,6 +1060,9 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     if (_font)
         CFRelease(_font);
 }
+
+#pragma mark - Text substitution discovery
+
 - (NSArray<GARelatedOutput *> *)relatedOutputs:(Glyph)glyph cancellation:(const Cancellation *)cancellation {
     NSArray<GARelatedOutput *> *cached = [self.program.relatedCache objectForKey:@(glyph)];
     if (cached)
@@ -1064,11 +1097,11 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     return outputs;
 }
 - (NSArray<GASubstitutionMatch *> *)discoverContent:(NSString *)text
-                       selections:(NSArray<GAGlyphSelectionRun *> *)selections
-                         queryKey:(GAGlyphQueryIdentity *)queryKey
-                     cancellation:(const Cancellation *)cancellation
-                   nextParagraphs:(std::optional<ParagraphCache> &)nextParagraphs
-                       incomplete:(BOOL &)incomplete {
+                                         selections:(NSArray<GAGlyphSelectionRun *> *)selections
+                                           queryKey:(GAGlyphQueryIdentity *)queryKey
+                                       cancellation:(const Cancellation *)cancellation
+                                     nextParagraphs:(std::optional<ParagraphCache> &)nextParagraphs
+                                         incomplete:(BOOL &)incomplete {
     checkCancellation(cancellation);
     NSArray<GASubstitutionMatch *> *cached = [self.program.cache objectForKey:queryKey];
     if (cached)
@@ -1159,7 +1192,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                                 checkCancellation(cancellation);
                                 const uint32_t base = paragraph->source.start;
                                 merge(seen, matches, {match.source.start + base, match.source.end + base},
-                                      match.glyphs, match.label, NO, match.components,match.ligatures,match.structures);
+                                      match.glyphs, match.label, NO,
+                                      match.components, match.ligatures, match.structures);
                             }
                     }
                     continue;
@@ -1196,8 +1230,10 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                     if (run.level & 1) reverseEach(glyphs, components, ligatures, structures);
                     const auto &label = domain.apple ? appleLabel : change.feature;
                     NSString *source = @(label.c_str());
-                    if (merge(seen, matches, change.source, glyphs, source, NO, components,ligatures,structures) && paragraph)
-                        paragraph->remember(domainIndex, change.source, glyphs, source, components,ligatures,structures, remaining);
+                    if (merge(seen, matches, change.source, glyphs, source, NO,
+                              components, ligatures, structures) && paragraph)
+                        paragraph->remember(domainIndex, change.source, glyphs, source,
+                                            components, ligatures, structures, remaining);
                 }
             };
             for (Tag script : scripts) {
@@ -1352,6 +1388,9 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     }
     return @[];
 }
+
+#pragma mark - Glyphs by feature
+
 - (NSArray<NSString *> *)glyphFeatureTags {
     // Feature variations can change which tags have lookups for this instance.
     std::call_once(_glyphFeatureTagsOnce, [self] {
@@ -1431,6 +1470,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     }
 }
 
+#pragma mark - Tracing substitution origins
+
 - (GASubstitutionOrigin *)originForGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
                              matchingOrigin:(BOOL (^)(GASubstitutionOrigin *))matchesOrigin
                                 sourceRange:(NSRange)sourceRange
@@ -1474,7 +1515,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 }
 
 - (GASubstitutionOrigin *)originByReplayingQuery:(OriginQuery &)query
-                                  cancellation:(const Cancellation &)cancellation {
+                                    cancellation:(const Cancellation &)cancellation {
     const auto &r = query.resource;
     cancellation.check();
     size_t branch = [self gsubBranch];
@@ -1538,7 +1579,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
 }
 
 - (GASubstitutionOrigin *)originBySearchingQuery:(const OriginQuery &)query
-                                  cancellation:(const Cancellation &)cancellation {
+                                    cancellation:(const Cancellation &)cancellation {
     const auto &r = query.resource;
     // Multi-source breadth-first traversal. Two visits per sequence retain
     // paths with/without a vertical feature separately. Mode preference wins
@@ -1577,7 +1618,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
             pending.pop_front();
             queuedGlyphs -= state.glyphs.size();
             if (state.glyphs == query.target) {
-                GASubstitutionOrigin *result = origin(state.source, state.labels,state.components,state.ligatures,state.structures);
+                GASubstitutionOrigin *result = origin(state.source, state.labels, state.components,
+                                                      state.ligatures, state.structures);
                 if (!query.matchesOrigin || query.matchesOrigin(result)) {
                     if (state.vertical == bool(query.vertical)) return result;
                     if (!otherMode) otherMode = result;
@@ -1585,7 +1627,9 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                 }
             }
             if (otherMode && !query.vertical && state.vertical) continue;
-            auto [entry, inserted] = edges.emplace(SequenceKey{state.glyphs,state.components,state.ligatures,state.structures}, std::vector<OriginEdge>{});
+            auto [entry, inserted] = edges.emplace(
+                SequenceKey{state.glyphs, state.components, state.ligatures, state.structures},
+                std::vector<OriginEdge>{});
             auto &outputs = entry->second;
             if (inserted && expandable) {
                 expandable--;
@@ -1665,8 +1709,11 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                                         if (rtl)
                                             reverseEach(input, output, components, owners, structures);
                                         if (input == state.glyphs)
-                                            outputs.push_back({std::move(output), change.feature,
-                                                verticalSource(change.feature) || change.vertical,std::move(components),std::move(owners),std::move(structures)});
+                                            outputs.push_back({
+                                                std::move(output), change.feature,
+                                                verticalSource(change.feature) || change.vertical,
+                                                std::move(components), std::move(owners), std::move(structures)
+                                            });
                                     }
                                 }
                             });
@@ -1676,13 +1723,19 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
             for (const auto &output : outputs) {
                 budget.step();
                 bool containsVertical = state.vertical || output.vertical;
-                auto owners=normalizeLigatures(output.components,output.ligatures);
-                auto structures=canonicalLigatureStructures(output.components,output.ligatures,output.structures);
-                if (output.glyphs.empty() || (output.glyphs == state.glyphs && output.components==state.components && owners==state.ligatures && structures==state.structures) ||
-                    !visited.emplace(SequenceKey{output.glyphs,output.components,owners,structures}, containsVertical).second) continue;
+                auto owners = normalizeLigatures(output.components, output.ligatures);
+                auto structures = canonicalLigatureStructures(output.components, output.ligatures,
+                                                              output.structures);
+                if (output.glyphs.empty() ||
+                    (output.glyphs == state.glyphs && output.components == state.components &&
+                     owners == state.ligatures && structures == state.structures) ||
+                    !visited.emplace(SequenceKey{output.glyphs, output.components, owners, structures},
+                                     containsVertical).second)
+                    continue;
                 budget.growth(queuedGlyphs + output.glyphs.size());
                 queuedGlyphs += output.glyphs.size();
-                State next{output.glyphs, state.source, containsVertical, state.labels,output.components,std::move(owners),std::move(structures)};
+                State next{output.glyphs, state.source, containsVertical, state.labels,
+                           output.components, std::move(owners), std::move(structures)};
                 next.labels.push_back(output.feature);
                 pending.push_back(std::move(next));
             }
@@ -1694,6 +1747,9 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     }
     return otherMode;
 }
+
+#pragma mark - Variation metrics and glyph positioning
+
 - (size_t)gsubBranch {
     return _normalizedCoordinates
         ? self.program->resource->gsub.variationBranch(*_normalizedCoordinates) : 0;
@@ -1783,9 +1839,9 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     return usedGPOS;
 }
 - (NSArray<NSValue *> *)positionsForSequence:(id<GAGlyphIdentityFields>)sequence
-                                    content:(NSString *)content
-                                    metrics:(GASequenceMetrics *)metrics
-                                  cancelled:(BOOL (^)(void))cancelled {
+                                     content:(NSString *)content
+                                     metrics:(GASequenceMetrics *)metrics
+                                   cancelled:(BOOL (^)(void))cancelled {
     *metrics = {};
     Cancellation cancellation = cancellationForBlock(cancelled);
     const Cancellation *check = cancelled ? &cancellation : nullptr;
@@ -1903,12 +1959,15 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
     }
     return @[];
 }
+
+#pragma mark - Substitution discovery by glyph ID
+
 - (NSArray<GASubstitutionMatch *> *)discoverGlyphIDs:(NSArray<NSNumber *> *)glyphIDs
-                                  markComponents:(NSArray<NSNumber *> *)components
-                                   markLigatures:(NSArray<NSNumber *> *)ligatures
-                              ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
-                                         content:(NSString *)content
-                                       cancelled:(BOOL (^)(void))cancelled {
+                                      markComponents:(NSArray<NSNumber *> *)components
+                                       markLigatures:(NSArray<NSNumber *> *)ligatures
+                                  ligatureStructures:(NSArray<NSArray<NSNumber *> *> *)structures
+                                             content:(NSString *)content
+                                           cancelled:(BOOL (^)(void))cancelled {
     if (cancelled && cancelled())
         return nil;
     if (!glyphIDs.count)
@@ -1922,7 +1981,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
             auto runs = prepareText(content, r.cmap);
             rtl = !runs.empty() && (runs.front().level & 1);
         }
-        NSArray *key = @[ rtl ? @"glyphs-rtl" : @"glyphs", [glyphIDs copy], [components copy], [ligatures copy], [structures copy] ];
+        NSArray *key = @[rtl ? @"glyphs-rtl" : @"glyphs", [glyphIDs copy], [components copy],
+                         [ligatures copy], [structures copy]];
         NSArray<GASubstitutionMatch *> *cached = [self.program.cache objectForKey:key];
         if (cached)
             return cached;
@@ -1939,7 +1999,7 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
             inputOwners.push_back(item.ligatureIdentity);
             inputStructures.emplace_back(item.components.size(), item.ligatureIdentity);
         }
-        merge(seen, matches, whole, original, nil, YES, inputComponents,inputOwners,inputStructures);
+        merge(seen, matches, whole, original, nil, YES, inputComponents, inputOwners, inputStructures);
         if (rtl) {
             reverseEach(initial, original, inputComponents, inputOwners, inputStructures);
             for (uint32_t i = 0; i < initial.size(); ++i) initial[i].source = {i, i + 1};
@@ -1986,8 +2046,10 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                             auto replacement = change.markComponents;
                             replacement.resize(change.glyphs.size(), -1);
                             replaceSpan(mapped, change.source, replacement);
-                            auto owners=inputOwners; owners.resize(original.size());
-                            auto newOwners=change.markLigatures; newOwners.resize(change.glyphs.size());
+                            auto owners = inputOwners;
+                            owners.resize(original.size());
+                            auto newOwners = change.markLigatures;
+                            newOwners.resize(change.glyphs.size());
                             replaceSpan(owners, change.source, newOwners);
                             auto mappedStructures = inputStructures;
                             auto newStructures = change.ligatureStructures;
@@ -2006,7 +2068,8 @@ BOOL GAReadTypoMetrics(CTFontRef font, NSDictionary *coordinates, CGFloat *ascen
                             }
                             if (!hasKnownComponent(mapped)) mapped.clear();
                             if (rtl) reverseEach(sequence, mapped, owners, mappedStructures);
-                            merge(seen, matches, whole, sequence, @(change.feature.c_str()), NO, mapped,owners,mappedStructures);
+                            merge(seen, matches, whole, sequence, @(change.feature.c_str()), NO,
+                                  mapped, owners, mappedStructures);
                         }
                     });
         }

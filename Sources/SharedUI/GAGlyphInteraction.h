@@ -20,13 +20,13 @@ FOUNDATION_EXPORT NSPanGestureRecognizer *GASingleTouchPan(id<NSGestureRecognize
 
 @interface GAGlyphPreviewScrollView : NSScrollView
 /// Content scrolls on this axis; direct-touch window dragging uses the other.
-@property(nonatomic) BOOL scrollsHorizontally;
+@property (nonatomic) BOOL scrollsHorizontally;
 @end
 
 /// Hand the original mouse-down to the window only if motion defeats the hold.
 @interface GAWindowDragPressRecognizer : NSPressGestureRecognizer
 /// Direct touch and Force Click do not need additional trackpad feedback.
-@property(nonatomic, readonly) BOOL isOrdinaryMousePress;
+@property (nonatomic, readonly) BOOL isOrdinaryMousePress;
 @end
 
 /// The host chooses which gestures accept direct touch and where to install them.
@@ -55,14 +55,14 @@ typedef BOOL (^GAGlyphAction)(GAGlyphGesture gesture);
 - (instancetype)initWithView:(NSView *)view;
 - (void)setPressEnabled:(BOOL)enabled;
 /// Host recognizers above the canvas, retaining AppKit's mouse-compatible taps.
-@property(nonatomic, nullable) NSMagnificationGestureRecognizer *magnificationGesture;
+@property (nonatomic, nullable) NSMagnificationGestureRecognizer *magnificationGesture;
 - (void)viewDidMoveToSuperview;
 /// Capture once on contact, before the document can reflow under the pointer.
-@property(nonatomic, copy, nullable) GAGlyphAction _Nullable (^actionAtPoint)(NSPoint point);
-@property(nonatomic, copy, nullable) void (^onPrimaryClick)(void);
-@property(nonatomic, copy, nullable) void (^onDismiss)(void);
+@property (nonatomic, copy, nullable) GAGlyphAction _Nullable (^actionAtPoint)(NSPoint point);
+@property (nonatomic, copy, nullable) void (^onPrimaryClick)(void);
+@property (nonatomic, copy, nullable) void (^onDismiss)(void);
 /// The second click can still activate a glyph whose old cell is now empty.
-@property(nonatomic, readonly) BOOL hasClickedGlyph;
+@property (nonatomic, readonly) BOOL hasClickedGlyph;
 - (void)mouseDown:(NSEvent *)event;
 @end
 

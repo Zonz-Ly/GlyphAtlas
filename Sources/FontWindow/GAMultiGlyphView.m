@@ -42,7 +42,7 @@ typedef NS_ENUM(NSUInteger, GAMagnificationControl) {
 // Direct touches arrive at recognizers, not through NSView's responder methods.
 // Read the pair before the native recognizer can begin and lock the operation.
 @interface GAMultiMagnificationGestureRecognizer : GAMagnificationGestureRecognizer
-@property(nonatomic, weak) GAMultiGlyphView *glyphView;
+@property (nonatomic, weak) GAMultiGlyphView *glyphView;
 @end
 @implementation GAMultiMagnificationGestureRecognizer
 - (void)touchesBeganWithEvent:(NSEvent *)event {
@@ -69,7 +69,7 @@ typedef NS_ENUM(NSUInteger, GAMagnificationControl) {
 /// to the page view so the whole view stays draggable and click-to-select
 /// keeps working.
 @interface GAMultiTextView : GATextKit2View
-@property(nonatomic) CGFloat firstBaselineOffset;
+@property (nonatomic) CGFloat firstBaselineOffset;
 @end
 
 @implementation GAMultiTextView
@@ -199,27 +199,27 @@ static NSComparisonResult GACompareGlyphLineDistances(NSPoint a, NSPoint b) {
 #pragma mark - View
 
 @interface GAMultiGlyphView () <GAPrimaryClickOwner>
-@property(nonatomic) GAGlyphInteraction *interaction;
+@property (nonatomic) GAGlyphInteraction *interaction;
 @property (nonatomic) GAMultiTextView *textView;
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSArray<NSNumber *> *displaySourceIndices;
-@property(nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *sources;
-@property(nonatomic, copy, readonly) NSArray<NSValue *> *atomicRanges;
-@property(nonatomic, copy) NSArray<GAGlyphLayoutRun *> *glyphHits;
+@property (nonatomic, copy, readonly) NSArray<GAMultiGlyphSource *> *sources;
+@property (nonatomic, copy, readonly) NSArray<NSValue *> *atomicRanges;
+@property (nonatomic, copy) NSArray<GAGlyphLayoutRun *> *glyphHits;
 @property (nonatomic) NSSize pageContentSize;
-@property(nonatomic) CGFloat naturalFirstBaseline;
-@property(nonatomic) BOOL hasNaturalFirstBaseline;
-@property(nonatomic) GAFirstBaselineMetrics naturalBaselineMetrics;
-@property(nonatomic) NSFont *displayFont;
-@property(nonatomic) NSFont *sourceGlyphFont;
-@property(nonatomic) NSFont *sourceGlyphBaseFont;
-@property(nonatomic) NSFont *baselineMetricsFont;
-@property(nonatomic) NSColor *displayForegroundColor;
-@property(nonatomic) BOOL layoutPending;
-@property(nonatomic, copy) GALineAdjustment lineAdjustment;
-@property(nonatomic) BOOL pinchHasPair;
-@property(nonatomic) GAMagnificationControl pinchCandidate;
-@property(nonatomic) GAMagnificationControl magnificationControl;
+@property (nonatomic) CGFloat naturalFirstBaseline;
+@property (nonatomic) BOOL hasNaturalFirstBaseline;
+@property (nonatomic) GAFirstBaselineMetrics naturalBaselineMetrics;
+@property (nonatomic) NSFont *displayFont;
+@property (nonatomic) NSFont *sourceGlyphFont;
+@property (nonatomic) NSFont *sourceGlyphBaseFont;
+@property (nonatomic) NSFont *baselineMetricsFont;
+@property (nonatomic) NSColor *displayForegroundColor;
+@property (nonatomic) BOOL layoutPending;
+@property (nonatomic, copy) GALineAdjustment lineAdjustment;
+@property (nonatomic) BOOL pinchHasPair;
+@property (nonatomic) GAMagnificationControl pinchCandidate;
+@property (nonatomic) GAMagnificationControl magnificationControl;
 @end
 
 @implementation GAMultiGlyphView {

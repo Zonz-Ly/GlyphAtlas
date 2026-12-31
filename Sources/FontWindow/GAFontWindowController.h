@@ -63,19 +63,19 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - Text layout
 
-@property(nonatomic, readonly) NSWritingDirection baseWritingDirection;
+@property (nonatomic, readonly) NSWritingDirection baseWritingDirection;
 
 - (void)setBaseWritingDirection:(NSWritingDirection)direction;
 
-@property(nonatomic, readonly) BOOL hasRightToLeftLanguages;
+@property (nonatomic, readonly) BOOL hasRightToLeftLanguages;
 
-@property(nonatomic, copy, readonly) NSArray<NSString *> *typesettingLanguageTags;
+@property (nonatomic, copy, readonly) NSArray<NSString *> *typesettingLanguageTags;
 
-@property(nonatomic, copy, readonly) NSString *typesettingLanguageTag;
+@property (nonatomic, copy, readonly) NSString *typesettingLanguageTag;
 
 - (void)setTypesettingLanguageTag:(NSString *)tag;
 
-@property(nonatomic, readonly, nullable) GAFontFeatures *fontFeatures;
+@property (nonatomic, readonly, nullable) GAFontFeatures *fontFeatures;
 
 - (void)applyFontFeatureChoices;
 

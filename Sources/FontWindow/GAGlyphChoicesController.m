@@ -7,15 +7,15 @@
 
 @interface GAGlyphChoicesController () <NSTableViewDataSource, NSTableViewDelegate,
                                        NSUserInterfaceValidations>
-@property(nonatomic, copy, readonly) NSArray<GAGlyphListRow *> *rows;
-@property(nonatomic, readonly) CGFloat maximumHeight;
-@property(nonatomic) CGFloat columnContentWidth;
-@property(nonatomic, readonly) NSInteger appliedRow;
-@property(nonatomic, weak) NSPopover *popover;
-@property(nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *, BOOL);
-@property(nonatomic, copy) void (^deleteRow)(GAGlyphListRow *, NSEvent *event);
-@property(nonatomic, readonly) GAGlyphChoicesTableView *tableView;
-@property(nonatomic, getter=isTrackingSelection) BOOL trackingSelection;
+@property (nonatomic, copy, readonly) NSArray<GAGlyphListRow *> *rows;
+@property (nonatomic, readonly) CGFloat maximumHeight;
+@property (nonatomic) CGFloat columnContentWidth;
+@property (nonatomic, readonly) NSInteger appliedRow;
+@property (nonatomic, weak) NSPopover *popover;
+@property (nonatomic, copy) void (^activate)(GACharacterGroup *, GAGlyphVariant *, BOOL);
+@property (nonatomic, copy) void (^deleteRow)(GAGlyphListRow *, NSEvent *event);
+@property (nonatomic, readonly) GAGlyphChoicesTableView *tableView;
+@property (nonatomic, getter=isTrackingSelection) BOOL trackingSelection;
 - (BOOL)handleKeyEvent:(NSEvent *)event;
 - (void)activateWithModifiers:(NSEventModifierFlags)modifiers;
 @end
