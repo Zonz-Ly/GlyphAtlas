@@ -39,6 +39,15 @@ static NSMenuItem *GAAddHiddenShortcut(NSMenuItem *item, NSString *keyEquivalent
     return shortcut;
 }
 
+// Let AppKit resolve Shift while tracking the menu. The key may already
+// be up when the action runs. Both choices share the title and checkmark.
+static void GAAddShiftAlternate(NSMenuItem *item) {
+    NSMenuItem *alternate = [item copy];
+    alternate.keyEquivalentModifierMask = NSEventModifierFlagShift;
+    alternate.alternate = YES;
+    [item.menu addItem:alternate];
+}
+
 static NSString *GAPaletteRoleTitle(GAPreviewColorRole role, BOOL ellipsis) {
     NSString *title;
     switch (role) {
@@ -948,8 +957,8 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         SEL action = menu.deleting ? @selector(deleteCollection:) : @selector(openCollection:);
         NSMenuItem *item = GAAddMenuItem(menu, name, action, @"", self);
         item.representedObject = name;
-        if ([source isEqualToString:name])
-            item.state = NSControlStateValueOn;
+        if ([source isEqualToString:name]) item.state = NSControlStateValueOn;
+        if (owner && !menu.deleting) GAAddShiftAlternate(item);
     }
 }
 
@@ -1069,8 +1078,8 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
 - (void)openCollection:(NSMenuItem *)sender {
     GACollectionWindowController *owner = [self collectionWindowForItem:sender];
     if (owner.sidebar.namingNewCollection && ![owner.sidebar commitRenamingForSave]) return;
-    BOOL separate = owner && GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift);
-    [self performCollectionAction:separate ? GACollectionOpenWindow : GACollectionSwitch named:sender.representedObject inCollectionWindow:owner];
+    GACollectionAction action = sender.isAlternate ? GACollectionOpenWindow : GACollectionSwitch;
+    [self performCollectionAction:action named:sender.representedObject inCollectionWindow:owner];
 }
 
 - (void)deleteCollection:(NSMenuItem *)sender {
@@ -1279,7 +1288,10 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     for (NSString *text in texts) {
         NSMenuItem *item = [menu addSavedItemWithTitle:@"" value:text target:self];
         GASetSavedTextTitle(item, text);
-        if (!menu.deleting && [current isEqualToString:text]) item.state = NSControlStateValueOn;
+        if (!menu.deleting) {
+            if ([current isEqualToString:text]) item.state = NSControlStateValueOn;
+            GAAddShiftAlternate(item);
+        }
     }
     if (command && !canSave) {
         [menu addItem:NSMenuItem.separatorItem];
@@ -1299,8 +1311,7 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
 }
 
 - (void)useSavedText:(NSMenuItem *)sender {
-    BOOL append = GAModifiersAre(NSEvent.modifierFlags, NSEventModifierFlagShift);
-    [((GASavedItemsMenu *)sender.menu).controller applyInputText:sender.representedObject append:append];
+    [((GASavedItemsMenu *)sender.menu).controller applyInputText:sender.representedObject append:sender.isAlternate];
 }
 
 - (void)deleteSavedItem:(NSMenuItem *)sender {

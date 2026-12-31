@@ -40,7 +40,10 @@
 @property (nonatomic) GAFontCollection *pressedCollection;
 @end
 
-@implementation GACollectionNamesTable
+@implementation GACollectionNamesTable {
+    GAFontCollection *_openOnMouseUp;
+}
+
 - (GAFontCollection *)pressTargetAtRow:(NSInteger)row {
     GACollectionSidebar *sidebar = self.target;
     NSString *name = [sidebar nameAtRow:row];
@@ -48,6 +51,7 @@
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    _openOnMouseUp = nil;
     GACollectionSidebar *sidebar = self.target;
     GAFontCollection *collection = [self pressTargetForEvent:event previous:self.pressedCollection];
     self.pressedCollection = nil;
@@ -59,16 +63,32 @@
     // Finishing a draft can reset the selection and move every saved row.
     BOOL editing = sidebar.namingNewCollection || sidebar.deferredReload;
     if (editing && (![self.window makeFirstResponder:self] || collection.deleted)) return;
+    if (GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift)) {
+        // Finish the source window's click before a fast load can bring up a new window.
+        _openOnMouseUp = collection;
+        return;
+    }
     self.pressedCollection = collection;
     NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
     BOOL shifted = ![collection.name isEqual:[sidebar nameAtRow:row]];
-    BOOL separate = GAModifiersAre(event.modifierFlags, NSEventModifierFlagShift);
-    if (separate || shifted || editing) {
-        if (event.clickCount == 2 && !separate) [sidebar beginRenaming:collection.name];
-        else sidebar.performAction(separate ? GACollectionOpenWindow : GACollectionSwitch, collection.name);
+    if (shifted || editing) {
+        if (event.clickCount == 2) [sidebar beginRenaming:collection.name];
+        else sidebar.performAction(GACollectionSwitch, collection.name);
         return;
     }
     [super mouseDown:event];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    if (!_openOnMouseUp) {
+        [super mouseUp:event];
+        return;
+    }
+    GAFontCollection *collection = _openOnMouseUp;
+    _openOnMouseUp = nil;
+    GACollectionSidebar *sidebar = self.target;
+    if (!collection.deleted && sidebar.performAction)
+        sidebar.performAction(GACollectionOpenWindow, collection.name);
 }
 
 - (void)pressureChangeWithEvent:(NSEvent *)event {
