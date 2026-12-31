@@ -18,9 +18,12 @@ NS_INLINE BOOL GAGestureIsUpdating(NSGestureRecognizer *gesture) {
 /// The target decides which direction and hit area belong to this one-finger pan.
 FOUNDATION_EXPORT NSPanGestureRecognizer *GASingleTouchPan(id<NSGestureRecognizerDelegate> target, SEL action);
 
+@class GAPreviewColors;
+
 @interface GAGlyphPreviewScrollView : NSScrollView
 /// Content scrolls on this axis; direct-touch window dragging uses the other.
 @property (nonatomic) BOOL scrollsHorizontally;
+- (void)applyPreviewColors:(GAPreviewColors *)colors;
 @end
 
 /// Hand the original mouse-down to the window only if motion defeats the hold.

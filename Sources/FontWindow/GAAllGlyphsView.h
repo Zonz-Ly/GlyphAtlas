@@ -4,11 +4,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class GAGlyphPreviewScrollView;
+
 @interface GAAllGlyphsView : NSView
 @property (nonatomic) CGFloat cellScale;
 @property (nonatomic, readonly) CGFloat rowStride;
 @property (nonatomic, readonly) NSUInteger fullyVisibleRowCount;
-@property (nonatomic, readonly) NSScrollView *scrollView;
+@property (nonatomic, readonly) GAGlyphPreviewScrollView *scrollView;
 - (void)setScrollsUnderToolbar:(BOOL)enabled;
 - (void)applyPreviewColors:(GAPreviewColors *)colors;
 @property (nonatomic, nullable) GAFontDocument *document;
