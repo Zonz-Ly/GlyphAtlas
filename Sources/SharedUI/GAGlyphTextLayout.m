@@ -123,7 +123,10 @@ static CGFloat GADisplayGlyphAdvance(NSFont *font, CGGlyph glyph, CTFontOrientat
 }
 
 - (BOOL)updateNativeBaselineOffset:(CGFloat)offset {
-    if (!_upright || _nativeBaselineOffset == offset) return NO;
+    if (!_upright) return NO;
+    // macOS 12 positions vertical attachments with the opposite sign to the run's y offset.
+    if (!@available(macOS 13.0, *)) offset = -offset;
+    if (_nativeBaselineOffset == offset) return NO;
     _nativeBaselineOffset = offset;
     [self updateBounds];
     return YES;
