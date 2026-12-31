@@ -71,7 +71,7 @@
 "Cannot Import Collections" = "字軆集匯不進來";
 "Loaded %lu of %lu items." = "一共 %2$lu 項，已經載入 %1$lu 項著。";
 "The current collection was kept." = "原先的字軆集還留到的。";
-"No Supported Fonts in Folder" = "檔案夾裏頭橆得支援的字軆";
+"No Supported Fonts in Folder" = "檔案夾裏頭橆得可以打開的字軆";
 "An item named “%@” already exists in Font Book." = "字軆簿裏頭已經有隻叫「%@」的項目著。";
 "“%@” is already in Font Book." = "「%@」已經扗字軆簿裏頭著。";
 "Keep Both" = "兩隻咸留到";

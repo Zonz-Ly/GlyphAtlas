@@ -71,7 +71,7 @@
 "Cannot Import Collections" = "字体集导不进来";
 "Loaded %lu of %lu items." = "一共 %2$lu 项，已经载入 %1$lu 项著。";
 "The current collection was kept." = "原先的字体集还留到的。";
-"No Supported Fonts in Folder" = "文件夹里头冇得支持的字体";
+"No Supported Fonts in Folder" = "文件夹里头冇得可以打开的字体";
 "An item named “%@” already exists in Font Book." = "字体册里头已经有只叫「%@」的项目著。";
 "“%@” is already in Font Book." = "「%@」已经在字体册里头著。";
 "Keep Both" = "两只咸留到";
