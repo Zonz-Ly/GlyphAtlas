@@ -72,11 +72,21 @@ static BOOL GAHitPreviewDocument(NSScrollView *scroll, NSPoint windowPoint) {
 }
 
 - (void)drawKnobSlotInRect:(NSRect)rect highlight:(BOOL)highlight {
-    [super drawKnobSlotInRect:rect highlight:highlight];
     BOOL vertical = NSHeight(self.bounds) > NSWidth(self.bounds);
-    NSRect center = NSInsetRect(self.bounds, vertical ? 1 : 0, vertical ? 0 : 1);
-    BOOL dark = self.usesDarkAppearance;
-    [[NSColor colorWithWhite:dark ? 1 : 0 alpha:dark ? 0.058 : 0.02] setFill];
+    NSRect low, center, high;
+    NSDivideRect(self.bounds, &low, &center, 1, vertical ? NSMinXEdge : NSMinYEdge);
+    NSDivideRect(center, &high, &center, 1, vertical ? NSMaxXEdge : NSMaxYEdge);
+    if (self.usesDarkAppearance) {
+        [super drawKnobSlotInRect:rect highlight:highlight];
+        [[NSColor colorWithWhite:1 alpha:0.058] setFill];
+    } else {
+        BOOL startsAtMin = vertical || self.isFlipped;
+        [[NSColor colorWithWhite:0 alpha:0.092] setFill];
+        NSRectFill(NSIntersectionRect(rect, startsAtMin ? low : high));
+        [[NSColor colorWithWhite:0 alpha:0.069] setFill];
+        NSRectFill(NSIntersectionRect(rect, startsAtMin ? high : low));
+        [[NSColor colorWithWhite:0 alpha:0.02] setFill];
+    }
     NSRectFill(NSIntersectionRect(rect, center));
 }
 
