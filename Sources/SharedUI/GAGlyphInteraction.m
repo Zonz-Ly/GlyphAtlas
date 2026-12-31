@@ -59,7 +59,6 @@ static BOOL GAHitPreviewDocument(NSScrollView *scroll, NSPoint windowPoint) {
     return document && [GAHitTestAtWindowPoint(scroll, windowPoint) isDescendantOf:document];
 }
 
-// The legacy Aqua track is opaque even when the scroll view is transparent.
 @interface GATranslucentScroller : NSScroller
 @end
 
@@ -68,25 +67,25 @@ static BOOL GAHitPreviewDocument(NSScrollView *scroll, NSPoint windowPoint) {
     return self == GATranslucentScroller.class;
 }
 
-// AppKit sets its own alpha while drawing each part. Fade the completed part.
-static void GADrawScrollerPart(CGFloat opacity, void (^draw)(void)) {
-    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
-    CGContextSaveGState(context);
-    CGContextSetAlpha(context, opacity);
-    CGContextBeginTransparencyLayer(context, NULL);
-    draw();
-    CGContextEndTransparencyLayer(context);
-    CGContextRestoreGState(context);
+- (BOOL)usesDarkAppearance {
+    return [self.effectiveAppearance.name isEqual:NSAppearanceNameDarkAqua];
 }
 
 - (void)drawKnobSlotInRect:(NSRect)rect highlight:(BOOL)highlight {
-    // Match the native Dark Aqua track opacity.
-    GADrawScrollerPart(0.075, ^{ [super drawKnobSlotInRect:rect highlight:highlight]; });
+    BOOL dark = self.usesDarkAppearance;
+    [[NSColor colorWithWhite:dark ? 1 : 0 alpha:dark ? 0.058 : 0.02] setFill];
+    NSRectFill(rect);
 }
 
 - (void)drawKnob {
     // AppKit draws a stronger knob for subclasses. Keep its usual contrast.
-    GADrawScrollerPart(0.45, ^{ [super drawKnob]; });
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(context);
+    CGContextSetAlpha(context, self.usesDarkAppearance ? 0.60 : 0.45);
+    CGContextBeginTransparencyLayer(context, NULL);
+    [super drawKnob];
+    CGContextEndTransparencyLayer(context);
+    CGContextRestoreGState(context);
 }
 @end
 
@@ -155,13 +154,10 @@ static void GADrawScrollerPart(CGFloat opacity, void (^draw)(void)) {
     if (@available(macOS 26.0, *)) return;
     NSScroller *bar = self.scrollsHorizontally ? self.horizontalScroller : self.verticalScroller;
     if (!bar) return;
-    NSColor *gray = nil;
-    if (self.scrollerStyle == NSScrollerStyleLegacy && [self.effectiveAppearance.name isEqual:NSAppearanceNameAqua])
-        gray = [self.customBackground colorUsingColorSpace:NSColorSpace.genericGamma22GrayColorSpace];
-
-    // Dark Aqua already supplies both a translucent track and a light knob.
-    BOOL dark = gray && gray.whiteComponent < 0.5;
-    BOOL translucent = gray && !dark;
+    NSAppearanceName name = self.effectiveAppearance.name;
+    BOOL light = [name isEqual:NSAppearanceNameAqua];
+    BOOL translucent = self.scrollerStyle == NSScrollerStyleLegacy &&
+        (light || [name isEqual:NSAppearanceNameDarkAqua]);
     if ([bar isKindOfClass:GATranslucentScroller.class] != translucent) {
         Class type = translucent ? GATranslucentScroller.class : NSScroller.class;
         bar = [[type alloc] initWithFrame:bar.frame];
@@ -169,7 +165,10 @@ static void GADrawScrollerPart(CGFloat opacity, void (^draw)(void)) {
         else self.verticalScroller = bar;
         [self reflectScrolledClipView:self.contentView];
     }
-    NSAppearance *appearance = dark ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
+    NSColor *gray = translucent && light
+        ? [self.customBackground colorUsingColorSpace:NSColorSpace.genericGamma22GrayColorSpace] : nil;
+    NSAppearance *appearance = gray && gray.whiteComponent < 0.5
+        ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
     if (bar.appearance != appearance) bar.appearance = appearance;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
