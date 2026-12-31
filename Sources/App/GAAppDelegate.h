@@ -12,5 +12,6 @@
 - (void)saveCurrentCollection:(id)sender;
 - (NSMenu *)viewMenuForContextInView:(NSView *)view;
 - (void)finishCollectionContextMenu:(GAContextViewMenu *)menu;
+- (void)updateMenuImages:(NSMenu *)menu;
 - (NSMenuItem *)savedTextMenuItemForWindow:(NSWindow *)window;
 @end

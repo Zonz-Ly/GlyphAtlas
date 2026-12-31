@@ -185,6 +185,14 @@ static NSURL *GAFontFolderURL(GAFontFolder folder) {
 @implementation GALoclLanguageMenu
 @end
 
+@interface GACollectionMenu : NSMenu
+@property (nonatomic) BOOL deleting;
+@property (nonatomic) BOOL importing;
+@property (nonatomic, weak) GACollectionWindowController *owner;
+@end
+@implementation GACollectionMenu
+@end
+
 static NSImage *GATextAlignmentMenuItemImage(NSMenuItem *item, NSTextAlignment alignment) {
     NSString *symbol;
     switch (alignment) {
@@ -210,13 +218,20 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"TextDecorations": @"textformat.abc.dottedunderline",
                 @"GlyphFeatureFilter": @"line.3.horizontal.decrease",
                 @"openFont:": @"arrow.up.forward",
+                @"openCollectionWithCurrentFont:": @"character.square",
+                @"newCollection:": @"rectangle.stack.badge.plus",
+                @"chooseFonts:": @"plus",
+                @"saveCurrentCollection:": @"square.and.arrow.down",
+                @"ImportAllCollections": @"square.and.arrow.down",
+                @"RenameCollection": @"pencil",
+                @"DuplicateCollection": @"plus.square.on.square",
+                @"DeleteCollection": @"trash",
+                @"clearCollections:": @"trash",
                 @"RemoveFromCollection": @"minus.circle",
                 @"copyClickedSample:": @"doc.on.doc",
                 @"pasteFonts:": @"doc.on.clipboard",
                 @"pasteWithoutLineBreaks:": @"doc.on.clipboard",
                 @"copyFonts:": @"doc.on.doc",
-                @"saveCurrentCollection:": @"square.and.arrow.down",
-                @"clearCollections:": @"trash",
                 @"duplicateWindow:": @"plus.square.on.square",
                 @"pinSample:": @"pin",
                 @"UnpinCollectionFont": @"pin.slash",
@@ -241,13 +256,18 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
                 @"restoreOpeningSettings:": @"arrow.counterclockwise",
             };
         });
+        NSMenu *submenu = item.submenu;
         // Preserve AppKit's automatic images and the existing view/palette images.
         if (!item.image) {
             NSString *symbol = item.identifier ? symbols[item.identifier] : nil;
             if (!symbol && item.action) symbol = symbols[NSStringFromSelector(item.action)];
-            if ([item.submenu isKindOfClass:GASavedItemsMenu.class]) {
-                GASavedItemsMenu *saved = (GASavedItemsMenu *)item.submenu;
+            if ([submenu isKindOfClass:GASavedItemsMenu.class]) {
+                GASavedItemsMenu *saved = (GASavedItemsMenu *)submenu;
                 symbol = saved.deleting ? @"trash" : (saved.paletteMenu ? @"paintpalette" : @"text.book.closed");
+            } else if ([submenu isKindOfClass:GACollectionMenu.class]) {
+                GACollectionMenu *collections = (GACollectionMenu *)submenu;
+                symbol = collections.deleting ? @"trash"
+                    : (collections.importing ? @"character.book.closed" : @"rectangle.stack");
             } else if (item.action == @selector(choosePreviewColor:)) {
                 switch ((GAPreviewColorRole)item.tag) {
                     case GAPreviewColorGlyph: symbol = @"character"; break;
@@ -266,7 +286,7 @@ static void GAApplyMenuItemImage(NSMenuItem *item) {
             }
             if (symbol) item.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:item.title];
         }
-        for (NSMenuItem *child in item.submenu.itemArray) GAApplyMenuItemImage(child);
+        for (NSMenuItem *child in submenu.itemArray) GAApplyMenuItemImage(child);
     }
 }
 
@@ -283,14 +303,6 @@ static NSArray<NSNumber *> *GACollectionCounts(NSArray<NSString *> *names, NSDic
     for (NSString *name in names) [counts addObject:@([snapshots[name][@"fonts"] count])];
     return counts.copy;
 }
-
-@interface GACollectionMenu : NSMenu
-@property (nonatomic) BOOL deleting;
-@property (nonatomic) BOOL importing;
-@property (nonatomic, weak) GACollectionWindowController *owner;
-@end
-@implementation GACollectionMenu
-@end
 
 @interface GAAppDelegate () <NSMenuDelegate>
 @property (nonatomic) NSMutableSet<GACollectionWindowController *> *collectionWindows;
@@ -918,8 +930,10 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         for (NSString *name in collections)
             GAAddMenuItem(menu, name, @selector(importCollections:), @"", self).representedObject = @[name];
         if (collections.count) [menu addItem:NSMenuItem.separatorItem];
-        GAAddMenuItem(menu, NSLocalizedString(@"Import All", @"Import all Font Book collections"),
-            @selector(importCollections:), @"", self).representedObject = collections;
+        NSMenuItem *all = GAAddMenuItem(menu, NSLocalizedString(@"Import All", @"Import all Font Book collections"),
+            @selector(importCollections:), @"", self);
+        all.identifier = @"ImportAllCollections";
+        all.representedObject = collections;
         return;
     }
     GACollectionWindowController *owner = menu.owner ?: self.activeCollectionWindow;
@@ -1376,10 +1390,9 @@ static BOOL GACanSaveText(id<GASavedTextTarget> target, NSString *text, NSArray<
     GAApplyMenuItemImages(menu);
     // Submenu parents have no action, so AppKit does not validate their images.
     if (@available(macOS 26.0, *)) {
-        GAContentWindowController *controller = [self contentForViewMenu:menu];
         for (NSMenuItem *item in menu.itemArray) {
             if ([item.identifier isEqualToString:@"TextAlignment"])
-                item.image = GATextAlignmentMenuItemImage(item, controller.textAlignment);
+                item.image = GATextAlignmentMenuItemImage(item, [self contentForViewMenu:menu].textAlignment);
         }
     }
 }

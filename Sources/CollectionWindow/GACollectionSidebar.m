@@ -1,5 +1,6 @@
 #import "GACollectionSidebar.h"
 #import "GAFontCollection.h"
+#import "App/GAAppDelegate.h"
 #import "SharedUI/GAAppKit.h"
 #import "SharedUI/GAListSupport.h"
 
@@ -112,17 +113,24 @@
     GAFontCollection *collection = [self pressTargetForEvent:event previous:nil];
     if (!collection || collection.deleted) return nil;
     NSMenu *menu = [NSMenu new];
-    const GACollectionAction actions[] = {GACollectionRename, GACollectionDuplicate, GACollectionDelete};
-    NSArray *titles = @[NSLocalizedString(@"Rename Collection", @"Rename the collection in its row"),
-                        NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection"),
-                        NSLocalizedString(@"Delete Collection", @"Delete this collection")];
-    for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
-        if (actions[i] == GACollectionDelete) [menu addItem:NSMenuItem.separatorItem];
-        NSMenuItem *item = [menu addItemWithTitle:titles[i] action:@selector(actOnName:) keyEquivalent:@""];
+    const struct {
+        GACollectionAction action;
+        NSString *identifier;
+        NSString *title;
+    } commands[] = {
+        {GACollectionRename, @"RenameCollection", NSLocalizedString(@"Rename Collection", @"Rename the collection in its row")},
+        {GACollectionDuplicate, @"DuplicateCollection", NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection")},
+        {GACollectionDelete, @"DeleteCollection", NSLocalizedString(@"Delete Collection", @"Delete this collection")},
+    };
+    for (NSUInteger i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        if (commands[i].action == GACollectionDelete) [menu addItem:NSMenuItem.separatorItem];
+        NSMenuItem *item = [menu addItemWithTitle:commands[i].title action:@selector(actOnName:) keyEquivalent:@""];
         item.target = self;
         item.representedObject = collection;
-        item.tag = actions[i];
+        item.tag = commands[i].action;
+        item.identifier = commands[i].identifier;
     }
+    [(GAAppDelegate *)NSApp.delegate updateMenuImages:menu];
     return menu;
 }
 

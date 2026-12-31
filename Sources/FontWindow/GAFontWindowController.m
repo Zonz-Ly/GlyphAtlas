@@ -767,6 +767,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
         item.toolTip = item.label;
         NSMenuItem *overflow = [[NSMenuItem alloc] initWithTitle:item.label action:nil keyEquivalent:@""];
         overflow.submenu = history;
+        if (@available(macOS 26.0, *)) {
+            if (!overflow.image) overflow.image = image;
+        }
         item.menuFormRepresentation = overflow;
         item.autovalidates = NO;
         self.backToolbarItem = item;
