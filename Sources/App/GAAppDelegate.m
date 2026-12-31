@@ -2354,6 +2354,8 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     alert.messageText = @"Glyph Atlas";
     NSArray<NSString *> *paragraphs = @[
         NSLocalizedString(@"Help.01", @"Usage paragraph 1"),
+        NSLocalizedString(@"Help.01a", @"Opening collections and copying fonts between windows"),
+        NSLocalizedString(@"Help.01b", @"Comparing fonts and managing collections"),
         NSLocalizedString(@"Help.02", @"Usage paragraph 2"),
         NSLocalizedString(@"Help.03", @"Usage paragraph 3"),
         NSLocalizedString(@"Help.04", @"Usage paragraph 4"),
