@@ -75,12 +75,12 @@
 "An item named “%@” already exists in Font Book." = "字体册里头已经有只叫「%@」的项目著。";
 "“%@” is already in Font Book." = "「%@」已经在字体册里头著。";
 "Keep Both" = "两只咸留到";
-"Copy fonts to Font Book (%lu)?" = "要把 %lu 只字体文件拷到字体册去啵？";
+"Copy fonts to Font Book (%lu)?" = "要把 %lu 只字体文件拷到字体册去不咯？";
 "Already in Font Book: %lu" = "还有 %lu 只文件已经在字体册里头著。";
 "These files are already in Font Book." = "箇些文件已经在字体册里头著。";
 "Apply to All" = "咸照箇样搞";
 "Skip" = "跳过";
-"Cannot Copy Some Fonts" = "有的字体拷不成";
+"Cannot Copy Some Fonts" = "有的字体拷不成气";
 "Cannot Copy Any Fonts" = "字体咸拷不成";
 "Stop" = "踩一脚";
 "Replace" = "替换";

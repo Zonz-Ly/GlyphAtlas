@@ -33,7 +33,7 @@
 "Font Name" = "字軆名稱";
 "Untitled Font" = "橆取名字的字軆";
 "Import from Font Book" = "從字軆簿匯入";
-"Import All" = "咸匯入";
+"Import All" = "下匯入";
 "Open Collection Window" = "打開字軆集視窗";
 "Current Font" = "如至今的字軆";
 "Pin" = "固定";
@@ -65,7 +65,7 @@
 "No Saved Collections" = "橆得存過的字軆集";
 "Cannot Open Font" = "字軆打不開";
 "Cannot Open Some Fonts" = "有的字軆打不開";
-"Cannot Open Any Fonts" = "字軆咸打不開";
+"Cannot Open Any Fonts" = "字軆下打不開";
 "Cannot Open Collection" = "字軆集打不開";
 "Cannot Import Some Collections" = "有的字軆集匯不進來";
 "Cannot Import Collections" = "字軆集匯不進來";
@@ -75,13 +75,13 @@
 "An item named “%@” already exists in Font Book." = "字軆簿裏頭已經有隻叫「%@」的項目著。";
 "“%@” is already in Font Book." = "「%@」已經扗字軆簿裏頭著。";
 "Keep Both" = "兩隻咸留到";
-"Copy fonts to Font Book (%lu)?" = "要把 %lu 隻字軆檔案拷到字軆簿去啵？";
+"Copy fonts to Font Book (%lu)?" = "要把 %lu 隻字軆檔案拷到字軆簿去不囖？";
 "Already in Font Book: %lu" = "還有 %lu 隻檔案已經扗字軆簿裏頭著。";
 "These files are already in Font Book." = "箇些檔案已經扗字軆簿裏頭著。";
-"Apply to All" = "咸照箇樣搞";
+"Apply to All" = "下照箇樣搞";
 "Skip" = "跳過";
-"Cannot Copy Some Fonts" = "有的字軆拷不成";
-"Cannot Copy Any Fonts" = "字軆咸拷不成";
+"Cannot Copy Some Fonts" = "有的字軆拷不成氣";
+"Cannot Copy Any Fonts" = "字軆下拷不成";
 "Stop" = "踩一腳";
 "Replace" = "替換";
 
