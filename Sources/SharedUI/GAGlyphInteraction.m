@@ -59,38 +59,34 @@ static BOOL GAHitPreviewDocument(NSScrollView *scroll, NSPoint windowPoint) {
     return document && [GAHitTestAtWindowPoint(scroll, windowPoint) isDescendantOf:document];
 }
 
-// Use Dark Aqua for the legacy track only, keeping Aqua's dark knob on light backgrounds.
-@interface GADarkTrackScroller : NSScroller
+// The legacy Aqua track is opaque even when the scroll view is transparent.
+@interface GATranslucentScroller : NSScroller
 @end
 
-@implementation GADarkTrackScroller {
-    BOOL _drawingTrack;
-}
+@implementation GATranslucentScroller
 + (BOOL)isCompatibleWithOverlayScrollers {
-    return self == GADarkTrackScroller.class;
+    return self == GATranslucentScroller.class;
 }
 
-- (NSAppearance *)effectiveAppearance {
-    return _drawingTrack ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : super.effectiveAppearance;
+// AppKit sets its own alpha while drawing each part. Fade the completed part.
+static void GADrawScrollerPart(CGFloat opacity, void (^draw)(void)) {
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(context);
+    CGContextSetAlpha(context, opacity);
+    CGContextBeginTransparencyLayer(context, NULL);
+    draw();
+    CGContextEndTransparencyLayer(context);
+    CGContextRestoreGState(context);
 }
 
 - (void)drawKnobSlotInRect:(NSRect)rect highlight:(BOOL)highlight {
-    _drawingTrack = YES;
-    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        [super drawKnobSlotInRect:rect highlight:highlight];
-    }];
-    _drawingTrack = NO;
+    // Match the native Dark Aqua track opacity.
+    GADrawScrollerPart(0.075, ^{ [super drawKnobSlotInRect:rect highlight:highlight]; });
 }
 
 - (void)drawKnob {
     // AppKit draws a stronger knob for subclasses. Keep its usual contrast.
-    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
-    CGContextSaveGState(context);
-    CGContextSetAlpha(context, 0.45);
-    CGContextBeginTransparencyLayer(context, NULL);
-    [super drawKnob];
-    CGContextEndTransparencyLayer(context);
-    CGContextRestoreGState(context);
+    GADrawScrollerPart(0.45, ^{ [super drawKnob]; });
 }
 @end
 
@@ -159,19 +155,21 @@ static BOOL GAHitPreviewDocument(NSScrollView *scroll, NSPoint windowPoint) {
     if (@available(macOS 26.0, *)) return;
     NSScroller *bar = self.scrollsHorizontally ? self.horizontalScroller : self.verticalScroller;
     if (!bar) return;
-    BOOL lightWindow = self.scrollerStyle == NSScrollerStyleLegacy &&
-        [self.effectiveAppearance.name isEqual:NSAppearanceNameAqua];
-    NSColor *gray = lightWindow ? [self.customBackground colorUsingColorSpace:NSColorSpace.genericGamma22GrayColorSpace] : nil;
-    BOOL lightKnob = gray && gray.whiteComponent < 0.5;
-    BOOL darkTrackOnly = lightWindow && !lightKnob;
-    if ([bar isKindOfClass:GADarkTrackScroller.class] != darkTrackOnly) {
-        Class type = darkTrackOnly ? GADarkTrackScroller.class : NSScroller.class;
+    NSColor *gray = nil;
+    if (self.scrollerStyle == NSScrollerStyleLegacy && [self.effectiveAppearance.name isEqual:NSAppearanceNameAqua])
+        gray = [self.customBackground colorUsingColorSpace:NSColorSpace.genericGamma22GrayColorSpace];
+
+    // Dark Aqua already supplies both a translucent track and a light knob.
+    BOOL dark = gray && gray.whiteComponent < 0.5;
+    BOOL translucent = gray && !dark;
+    if ([bar isKindOfClass:GATranslucentScroller.class] != translucent) {
+        Class type = translucent ? GATranslucentScroller.class : NSScroller.class;
         bar = [[type alloc] initWithFrame:bar.frame];
         if (self.scrollsHorizontally) self.horizontalScroller = bar;
         else self.verticalScroller = bar;
         [self reflectScrolledClipView:self.contentView];
     }
-    NSAppearance *appearance = lightKnob ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
+    NSAppearance *appearance = dark ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
     if (bar.appearance != appearance) bar.appearance = appearance;
 }
 - (BOOL)gestureRecognizer:(NSGestureRecognizer *)gesture shouldReceiveTouch:(NSTouch *)touch {
