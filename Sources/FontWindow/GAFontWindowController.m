@@ -10,6 +10,7 @@
 #import "GAMultiGlyphView.h"
 #import "GASidebarViewController.h"
 #import "GAVariationViewController.h"
+#import "App/GAAppDelegate.h"
 #import "App/GAFontBookCopy.h"
 #import "Font/GAFontBatch.h"
 #import "Font/GAFontEngine.h"
@@ -984,12 +985,17 @@ static const NSSize GADefaultWindowSize = {600, 400};
     if (self.sidebarViewController.inputFocused) [self.inputEditor selectAll:sender];
 }
 
-- (BOOL)canAppendPastedText {
+- (BOOL)canPasteOutsideEditor {
     return self.fontDocument && ![self.window.firstResponder isKindOfClass:NSText.class];
 }
 
 - (void)paste:(id)sender {
-    if (self.canAppendPastedText) GAPasteInputText(NSPasteboard.generalPasteboard, GAInputPasteNormal, self);
+    if (!self.canPasteOutsideEditor) return;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    // In-app copies also offer file names to text editors. Prefer the exact instances here.
+    NSArray<GAFontChoice *> *choices = GAChoicesOnPasteboard(board);
+    if (choices) [(GAAppDelegate *)NSApp.delegate openCollectionFromFontWindow:self addingFonts:choices];
+    else GAPasteInputText(board, GAInputPasteNormal, self);
 }
 
 - (void)pasteInputText:(NSString *)text {
@@ -1000,8 +1006,11 @@ static const NSSize GADefaultWindowSize = {600, 400};
 }
 
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
-    if (item.action == @selector(paste:))
-        return self.canAppendPastedText && GACanPasteInputText(NSPasteboard.generalPasteboard, GAInputPasteNormal);
+    if (item.action == @selector(paste:)) {
+        if (!self.canPasteOutsideEditor) return NO;
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        return GAChoicesOnPasteboard(board) || GACanPasteInputText(board, GAInputPasteNormal);
+    }
     if (item.action == @selector(copy:)) {
         return self.sidebarHidden && self.viewMode == GAViewModeSingleGlyph &&
             [self.sidebarViewController validateUserInterfaceItem:item];

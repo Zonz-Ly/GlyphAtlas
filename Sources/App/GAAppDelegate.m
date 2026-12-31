@@ -954,10 +954,15 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
 }
 
 - (void)openCollectionWithCurrentFont:(id)sender {
-    GAFontWindowController *source = self.activeFontWindow;
+    [self openCollectionFromFontWindow:self.activeFontWindow addingFonts:@[]];
+}
+
+- (void)openCollectionFromFontWindow:(GAFontWindowController *)source addingFonts:(NSArray<GAFontChoice *> *)fonts {
     GAFontChoice *choice = [source currentFontChoice];
-    if (choice) [self openCollectionWithChoices:@[choice] settings:@{@"text":source.inputText ?: @"", @"fromCurrentFont":@YES}
-                              colors:source.previewColors.representation onScreen:source.window.screen];
+    if (!choice) return;
+    [self openCollectionWithChoices:[@[choice] arrayByAddingObjectsFromArray:fonts]
+                           settings:@{@"text":source.inputText ?: @"", @"fromCurrentFont":@YES}
+                             colors:source.previewColors.representation onScreen:source.window.screen];
 }
 
 - (GACollectionWindowController *)collectionWindowForItem:(id)sender {

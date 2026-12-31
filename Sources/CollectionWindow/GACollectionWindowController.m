@@ -179,7 +179,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     // Open saved collections and blank windows with the sidebar. A file batch
     // may resolve to just one face, so its count cannot identify Current Font.
     BOOL hidden = source ? source.sidebarHidden : choices.count && !collection && ![settings[@"fromPanelButton"] boolValue];
-    BOOL fitToFonts = !source && choices.count && ![settings[@"fromCurrentFont"] boolValue];
+    BOOL sizeWindowToFonts = choices.count && ![settings[@"fromCurrentFont"] boolValue];
     CGFloat sidebarWidth = source ? source.sidebar.expandedWidth : [defaults[@"sidebarWidth"] doubleValue];
     sidebarWidth = GAClampedSidebarWidth(sidebarWidth);
     NSSize size;
@@ -187,7 +187,7 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     else if (defaults[@"windowSize"]) size = NSSizeFromString(defaults[@"windowSize"]);
     else size = vertical ? NSMakeSize(600, 750) : NSMakeSize(750, 500);
     // Start at the preview limit. AppKit resolves the sidebar during layout.
-    if (fitToFonts) {
+    if (sizeWindowToFonts) {
         if (vertical) size.width = GAOpeningStackLimit + (hidden ? 0 : sidebarWidth);
         else size.height = GAOpeningStackLimit;
     }
@@ -306,18 +306,20 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     [self updateDirection];
     // A narrow preset saved with the sidebar hidden may not fit both panes.
     frame.size.width = NSWidth(_split.view.frame);
-    if (fitToFonts) {
+    if (choices.count) {
         // A divider can overlap the panes. Count only space outside the laid-out preview.
         CGFloat sidebarSpace = vertical && !hidden ? NSWidth(frame) - NSWidth(_scroll.frame) : 0;
         CGFloat limit = GAOpeningStackLimit;
         if (!NSIsEmptyRect(screen)) limit = MIN(limit, vertical ? NSWidth(screen) - sidebarSpace : NSHeight(screen));
         // Balance the toolbar with equal space below the rows at opening only.
         CGFloat margins = !vertical && hidden ? 2 * (NSHeight(window.frame) - NSHeight(window.contentLayoutRect)) : 0;
+        // Current Font keeps its preset window size but can include several pasted rows.
         _fitBeforeShowing = GAOpeningFitPointsPerSample * choices.count + margins < limit;
-        // Zoom fixes the actual row height or column width before text fitting.
-        CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, self.rowStep * choices.count + margins));
-        if (vertical) frame.size.width = stack + sidebarSpace;
-        else frame.size.height = stack;
+        if (sizeWindowToFonts) {
+            CGFloat stack = MIN(limit, MAX(GAMinimumPreviewDimension, self.rowStep * choices.count + margins));
+            if (vertical) frame.size.width = stack + sidebarSpace;
+            else frame.size.height = stack;
+        }
     }
     if (!NSEqualSizes(frame.size, size)) {
         [window setFrame:frame display:NO];
