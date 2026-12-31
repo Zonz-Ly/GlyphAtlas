@@ -3,7 +3,7 @@
 /* Application and window commands. */
 "About Glyph Atlas" = "Acerca de Glyph Atlas";
 "Hide Glyph Atlas" = "Ocultar Glyph Atlas";
-"Hide Others" = "Ocultar otros";
+"Hide Others" = "Ocultar otras apps";
 "Show All" = "Mostrar todo";
 "Quit Glyph Atlas" = "Salir de Glyph Atlas";
 "Services" = "Servicios";
@@ -39,14 +39,14 @@
 "Pin" = "Fijar";
 "Unpin" = "Desfijar";
 "Pinned in This Collection" = "Fijado en esta colección";
-"Pinned from Another Collection" = "Fijado desde otra colección";
+"Pinned from Another Collection" = "Fijado en otra colección";
 "Copy Font" = "Copiar tipo de letra";
 "Copy Fonts in Collection" = "Copiar tipos de letra de la colección";
 "Paste After" = "Pegar a continuación";
 "Remove from Collection" = "Quitar de la colección";
 "Show in Finder" = "Mostrar en el Finder";
 "Delete Collections" = "Eliminar colecciones";
-"Clear All Collections" = "Borrar todas las colecciones";
+"Clear All Collections" = "Eliminar todas las colecciones";
 "Add Fonts…" = "Añadir tipos de letra…";
 "Add" = "Añadir";
 "Add Fonts" = "Añadir tipos de letra";
@@ -68,17 +68,17 @@
 "Cannot Open Any Fonts" = "No se puede abrir ningún tipo de letra";
 "Cannot Open Collection" = "No se puede abrir la colección";
 "Cannot Import Some Collections" = "No se pueden importar algunas colecciones";
-"Cannot Import Collections" = "No se pueden importar las colecciones";
-"Loaded %lu of %lu items." = "Se han cargado %lu de %lu elementos.";
+"Cannot Import Collections" = "No se puede importar ninguna colección";
+"Loaded %lu of %lu items." = "Elementos cargados: %lu de %lu.";
 "The current collection was kept." = "Se ha conservado la colección actual.";
 "No Supported Fonts in Folder" = "No hay tipos de letra compatibles en la carpeta";
-"An item named “%@” already exists in Font Book." = "Ya existe un ítem denominado “%@” en Catálogo Tipográfico.";
-"“%@” is already in Font Book." = "“%@” ya está en Catálogo Tipográfico.";
+"An item named “%@” already exists in Font Book." = "Ya existe un ítem llamado “%@” en el Catálogo Tipográfico.";
+"“%@” is already in Font Book." = "“%@” ya está en el Catálogo Tipográfico.";
 "Keep Both" = "Guardar ambos";
-"Copy fonts to Font Book (%lu)?" = "¿Copiar tipos de letra al Catálogo Tipográfico (%lu)?";
-"Already in Font Book: %lu" = "Ya en el Catálogo Tipográfico: %lu";
+"Copy fonts to Font Book (%lu)?" = "¿Copiar archivos de tipos de letra al Catálogo Tipográfico (%lu)?";
+"Already in Font Book: %lu" = "Archivos que ya están en el Catálogo Tipográfico: %lu";
 "These files are already in Font Book." = "Estos archivos ya están en el Catálogo Tipográfico.";
-"Apply to All" = "Aplicar a todos";
+"Apply to All" = "Aplicar a todo";
 "Skip" = "Omitir";
 "Cannot Copy Some Fonts" = "No se han podido copiar algunos tipos de letra";
 "Cannot Copy Any Fonts" = "No se ha podido copiar ningún tipo de letra";
@@ -134,7 +134,7 @@
 "Top" = "Alinear por arriba";
 "Bottom" = "Alinear por abajo";
 "Vertical Layout" = "Orientación vertical";
-"Writing Direction" = "Dirección de escritura";
+"Writing Direction" = "Sentido de la escritura";
 "Left to Right" = "De izquierda a derecha";
 "Right to Left" = "De derecha a izquierda";
 "Text Decorations" = "Decoración del texto";
@@ -177,8 +177,8 @@
 
 /* Help. */
 "Help.01" = "Usa «Abrir…» en la barra de menús o pulsa ⌘O para abrir un tipo de letra directamente desde una carpeta de tipos de letra. También puedes arrastrarlo al icono de la app o a una ventana que ya tenga abierto un tipo de letra, o configurar Glyph Atlas como la app predeterminada para abrir estos archivos. Puedes volver a abrir los archivos recientes.";
-"Help.02" = "Desde la barra de menús, copia con un clic el tipo de letra abierto en la ventana actual a tu carpeta de tipos de letra de usuario. Mantén pulsada ⌥ en el menú para elegir «Copiar para todos los usuarios».";
-"Help.03" = "Al abrir un tipo de letra variable, aparece un panel de variación junto a los controles de la ventana. Arrástralo fuera para mantenerlo abierto. Selecciona un valor numérico y ajústalo con ↑/↓ o ⇧↑/⇧↓.";
+"Help.02" = "Selecciona «Copiar al Catálogo Tipográfico» para copiar el tipo de letra de la ventana actual a tu carpeta de tipos de letra. Mantén pulsada la tecla ⌥ para elegir «Copiar para todos los usuarios».";
+"Help.03" = "Después de abrir un tipo de letra variable, haz clic en «Variable» junto a los controles de la ventana para abrir el panel de variaciones. Arrástralo fuera para mantenerlo abierto. Selecciona un valor numérico y ajústalo con ↑/↓ o ⇧↑/⇧↓.";
 "Help.04" = "Introduce uno o varios caracteres en la barra lateral para ver todos los glifos asociados. Usa ⌥⏎ para insertar un salto de línea. También puedes hacer clic derecho y elegir «Textos guardados» para guardar el texto actual o insertar rápidamente uno que hayas guardado antes. Mantén pulsada ⌥ en la barra de menús para eliminar rápidamente los textos guardados. Usa ⇥ y ⇧⇥ para recorrer rápidamente los textos guardados.";
 "Help.04a" = "Con la barra lateral oculta, desplázate hacia arriba en «Un solo glifo» o pulsa la barra espaciadora para mostrar todos los glifos asociados al glifo actual. En Caracteres, mantén pulsado un glifo para mostrar todos los glifos asociados. Los atajos para cambiar de glifo son los mismos que en la barra lateral.";
 "Help.05" = "Haz doble clic en un glifo, o selecciónalo y pulsa ⏎, para sustituir el glifo predeterminado y mostrar sus alternativas. Mantén pulsada ⇧ al hacerlo para añadir el glifo. Pulsa ⌫ para eliminar este carácter del texto introducido.";
@@ -187,7 +187,7 @@
 "Help.08" = "Cambia de vista con un clic secundario, o pulsa ⌘1 para Un solo glifo, ⌘2 para Caracteres o ⌘3 para Cuadrícula de glifos. Usa ⌃⌘S para mostrar u ocultar la barra lateral.";
 "Help.09" = "Usa ⌃⌘G para activar o desactivar la navegación. Cuando esté activada, haz doble clic en un glifo en Caracteres o en la cuadrícula para abrir su vista individual. Usa ⌘] y ⌘[ para avanzar y retroceder, o utiliza el botón Atrás. Haz clic derecho en ese botón o mantenlo pulsado para mostrar el historial.";
 "Help.10" = "En la vista Caracteres, haz clic en un glifo para ver sus alternativas. Usa el menú contextual o pulsa ⌘5 para alternar entre la escritura horizontal y la vertical. En ese menú también encontrarás las opciones de alineación del texto y tipografía. El menú Visualización de la barra de menús ofrece más opciones.";
-"Help.11" = "En Cuadrícula de glifos, mantén pulsado un glifo para ver su información. En Cuadrícula de glifos, haz doble clic en un glifo para añadirlo al texto existente. Haz clic con el botón derecho para encontrar «Filtrar por característica». Al hacer clic en un glifo de la barra lateral, también parpadea en la cuadrícula.";
+"Help.11" = "En la cuadrícula de glifos, mantén pulsado un glifo para ver su información. Haz doble clic en un glifo para añadirlo al texto existente. Haz clic con el botón derecho para acceder a «Filtrar por característica». Al hacer clic en un glifo de la barra lateral, el glifo parpadea en la cuadrícula.";
 "Help.12" = "Usa ⌘+/⌘− o un gesto de pellizco en el trackpad para ampliar o reducir el texto. En la vista Caracteres, usa ⌥⌘+/⌥⌘− o un pellizco horizontal para aumentar o reducir los márgenes, y ⌃⌘+/⌃⌘− o un pellizco vertical para aumentar o reducir el interlineado. Pulsa ⌘0 para restaurar el tamaño por omisión.";
 "Help.13" = "La sombra muestra el cuadro delimitador, con la anchura y altura del glifo, además de la altura de línea y el interlineado de la composición. Pulsa ⌘4 para ocultarlo.";
 "Help.14" = "Se admite el modo oscuro. Pero ten cuidado: hacer clic en un glifo sólido puede deslumbrarte. Puedes cambiar los colores del glifo, de la sombra del cuadro delimitador y del fondo en Colores, en la barra de menús. Elige «Guardar paleta actual» para guardar los colores que has ajustado. Mantén pulsada ⌥ para ver «Eliminar paletas».";

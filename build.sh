@@ -99,7 +99,8 @@ cp "$ROOT/Resources/OpenTypeLanguages.plist" "$BUNDLE/Resources/"
 chmod +x "$BUNDLE/MacOS/GlyphAtlas"
 
 plutil -lint "$BUNDLE/Info.plist" \
-  "$BUNDLE"/Resources/*.lproj/*.strings >/dev/null
+  "$BUNDLE"/Resources/*.lproj/*.strings \
+  "$BUNDLE"/Resources/*.lproj/*.stringsdict >/dev/null
 # The workspace may live on a file-provider volume that attaches Finder
 # metadata to folders. Strip it before sealing the bundle.
 xattr -cr "$APP" 2>/dev/null || true

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Copy fonts to Font Book (%lu)?</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Ĉu kopii %#@files@ al Tipara Libro?</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lu</string>
+			<key>one</key>
+			<string>%lu tipardosieron</string>
+			<key>other</key>
+			<string>%lu tipardosierojn</string>
+		</dict>
+	</dict>
+	<key>Already in Font Book: %lu</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@ jam estas en Tipara Libro.</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lu</string>
+			<key>one</key>
+			<string>%lu alia dosiero</string>
+			<key>other</key>
+			<string>%lu aliaj dosieroj</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

@@ -13,8 +13,8 @@
 "Zoom" = "縮放";
 "Bring All to Front" = "將所有視窗移到最前";
 "Enter Full Screen" = "進入全螢幕";
-"Help" = "輔助說明";
-"Glyph Atlas Help" = "Glyph Atlas 輔助說明";
+"Help" = "輔助説明";
+"Glyph Atlas Help" = "Glyph Atlas 輔助説明";
 "Cancel" = "取消";
 "OK" = "好";
 
@@ -36,18 +36,18 @@
 "Import from Font Book" = "從字體簿匯入";
 "Import All" = "匯入全部";
 "Open Collection Window" = "開啟字體集視窗";
-"Current Font" = "當前字體";
-"Pin" = "固定";
-"Unpin" = "取消固定";
-"Pinned in This Collection" = "此字體集的固定項目";
-"Pinned from Another Collection" = "來自其他字體集的固定項目";
+"Current Font" = "目前字體";
+"Pin" = "釘選";
+"Unpin" = "取消釘選";
+"Pinned in This Collection" = "此字體集的釘選項目";
+"Pinned from Another Collection" = "來自其他字體集的釘選項目";
 "Copy Font" = "複製字體";
 "Copy Fonts in Collection" = "複製字體集中的字體";
 "Paste After" = "在此後面貼上";
 "Remove from Collection" = "從字體集移除";
-"Show in Finder" = "在 Finder 中顯示";
+"Show in Finder" = "在Finder顯示";
 "Delete Collections" = "刪除字體集";
-"Clear All Collections" = "清空所有字體集";
+"Clear All Collections" = "刪除所有字體集";
 "Add Fonts…" = "加入字體⋯";
 "Add" = "加入";
 "Add Fonts" = "加入字體";
@@ -59,9 +59,9 @@
 "New Collection" = "新增字體集";
 "Untitled Collection" = "未命名字體集";
 "Rename Collection" = "重新命名";
-"Duplicate Collection" = "複製字體集";
+"Duplicate Collection" = "製作字體集副本";
 "Delete Collection" = "刪除";
-"Duplicate Window" = "複製視窗";
+"Duplicate Window" = "製作視窗副本";
 "%@ (%lu)" = "%@（%lu 項）";
 "No Saved Collections" = "沒有已儲存的字體集";
 "Cannot Open Font" = "無法開啟字體";
@@ -77,9 +77,9 @@
 "“%@” is already in Font Book." = "「%@」已位於字體簿中。";
 "Keep Both" = "兩者皆保留";
 "Copy fonts to Font Book (%lu)?" = "要將 %lu 個字體檔案複製到字體簿嗎？";
-"Already in Font Book: %lu" = "另外 %lu 個檔案已位於字體簿中。";
+"Already in Font Book: %lu" = "另有 %lu 個檔案已位於字體簿中。";
 "These files are already in Font Book." = "這些檔案已位於字體簿中。";
-"Apply to All" = "套用至全部";
+"Apply to All" = "全部套用";
 "Skip" = "略過";
 "Cannot Copy Some Fonts" = "無法複製部分字體";
 "Cannot Copy Any Fonts" = "無法複製全部字體";
@@ -141,7 +141,7 @@
 "Text Decorations" = "文字裝飾";
 "Underline" = "底線";
 "Strikethrough" = "刪除線";
-"Outline" = "中空字";
+"Outline" = "外框";
 "Typography" = "字體排印";
 "No Typographic Features" = "沒有字體排印特性";
 "Typesetting Language" = "排版語言";
@@ -179,7 +179,7 @@
 /* Help. */
 "Help.01" = "在選單列選擇「開啟⋯」或按 ⌘O，可以快速在字體安裝資料夾中開啟字體，也可以把字體拖到 app 圖像或已開啟的字體視窗上來開啟字體，更歡迎把本 app 設定為預設開啟方式。支援最近開啟的項目。";
 "Help.02" = "在選單列選擇「複製到字體簿」，可以把目前視窗的字體複製到用户字體資料夾。按住 ⌥ 可以改選「複製到所有用户」，將字體複製到所有用户的字體資料夾。";
-"Help.03" = "開啟可變字體時，在紅綠燈旁邊會有一個可變參數設定面板，還可以拖出來固定。選取數字後還可以按 ↑／↓ 和 ⇧↑／⇧↓ 調整數值。";
+"Help.03" = "開啟可變字體時，在紅綠燈旁邊按一下「可變」就會有一個參數設定面板，還可以拖出來固定。選取數字後還可以按 ↑／↓ 和 ⇧↑／⇧↓ 調整數值。";
 "Help.04" = "在側邊欄中輸入單個或多個字元來查看所有關聯字形，可以用 ⌥⏎ 換行，還可以按右鍵找到「常用文字」，記住目前文字或快速輸入之前記住的文字。也可以在選單列中按住 ⌥ 來快速刪除。還可以使用 ⇥ 和 ⇧⇥ 快速切換之前記住的文字。";
 "Help.04a" = "隱藏側邊欄後，在單字形向上滾動或按空白鍵，可以顯示目前字形的所有關聯字形；在多字元長按一個字形，也可以顯示該字形的所有關聯字形；在字形間切換的快捷鍵和側邊欄一致。";
 "Help.05" = "按兩下字形或選取後按 ⏎，可以取代預設字形，並顯示該字形的替換字形。如果同時按住 ⇧ 就是加入這個字形了。按 ⌫ 可以在已輸入的文字中刪除這個字。";

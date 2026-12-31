@@ -39,14 +39,14 @@
 "Pin" = "Fixar";
 "Unpin" = "Desafixar";
 "Pinned in This Collection" = "Fixada nesta coleção";
-"Pinned from Another Collection" = "Fixada a partir de outra coleção";
+"Pinned from Another Collection" = "Fixada em outra coleção";
 "Copy Font" = "Copiar Fonte";
 "Copy Fonts in Collection" = "Copiar Fontes da Coleção";
 "Paste After" = "Colar Depois";
 "Remove from Collection" = "Remover da Coleção";
 "Show in Finder" = "Mostrar no Finder";
 "Delete Collections" = "Apagar Coleções";
-"Clear All Collections" = "Limpar Todas as Coleções";
+"Clear All Collections" = "Apagar Todas as Coleções";
 "Add Fonts…" = "Adicionar Fontes…";
 "Add" = "Adicionar";
 "Add Fonts" = "Adicionar Fontes";
@@ -68,20 +68,20 @@
 "Cannot Open Any Fonts" = "Não Foi Possível Abrir Nenhuma Fonte";
 "Cannot Open Collection" = "Não Foi Possível Abrir a Coleção";
 "Cannot Import Some Collections" = "Não Foi Possível Importar Algumas Coleções";
-"Cannot Import Collections" = "Não Foi Possível Importar as Coleções";
-"Loaded %lu of %lu items." = "%lu de %lu itens carregados.";
+"Cannot Import Collections" = "Não Foi Possível Importar Nenhuma Coleção";
+"Loaded %lu of %lu items." = "Itens carregados: %lu de %lu.";
 "The current collection was kept." = "A coleção atual foi mantida.";
 "No Supported Fonts in Folder" = "Nenhuma Fonte Compatível na Pasta";
 "An item named “%@” already exists in Font Book." = "Já existe um item chamado “%@” no Catálogo de Fontes.";
 "“%@” is already in Font Book." = "“%@” já está no Catálogo de Fontes.";
 "Keep Both" = "Manter Ambos";
-"Copy fonts to Font Book (%lu)?" = "Copiar fontes para o Catálogo de Fontes (%lu)?";
-"Already in Font Book: %lu" = "Já no Catálogo de Fontes: %lu";
+"Copy fonts to Font Book (%lu)?" = "Copiar arquivos de fonte para o Catálogo de Fontes (%lu)?";
+"Already in Font Book: %lu" = "Arquivos já presentes no Catálogo de Fontes: %lu";
 "These files are already in Font Book." = "Estes arquivos já estão no Catálogo de Fontes.";
-"Apply to All" = "Aplicar a Todos";
+"Apply to All" = "Aplicar a Tudo";
 "Skip" = "Ignorar";
-"Cannot Copy Some Fonts" = "Não foi possível copiar algumas fontes";
-"Cannot Copy Any Fonts" = "Não foi possível copiar nenhuma fonte";
+"Cannot Copy Some Fonts" = "Não Foi Possível Copiar Algumas Fontes";
+"Cannot Copy Any Fonts" = "Não Foi Possível Copiar Nenhuma Fonte";
 "Stop" = "Parar";
 "Replace" = "Substituir";
 
@@ -127,24 +127,24 @@
 "Decrease Leading" = "Diminuir Espaçamento entre Linhas";
 "Default Size" = "Tamanho Padrão";
 "Text Alignment" = "Alinhamento do Texto";
-"Left" = "Alinhar à esquerda";
+"Left" = "Alinhar à Esquerda";
 "Center" = "Centralizar";
-"Right" = "Alinhar à direita";
+"Right" = "Alinhar à Direita";
 "Justified" = "Justificar";
-"Top" = "Alinhar acima";
-"Bottom" = "Alinhar abaixo";
+"Top" = "Alinhar Acima";
+"Bottom" = "Alinhar Abaixo";
 "Vertical Layout" = "Layout Vertical";
-"Writing Direction" = "Direção de escrita";
-"Left to Right" = "Da esquerda para a direita";
-"Right to Left" = "Da direita para a esquerda";
+"Writing Direction" = "Direção da Escrita";
+"Left to Right" = "Da Esquerda para a Direita";
+"Right to Left" = "Da Direita para a Esquerda";
 "Text Decorations" = "Decoração do Texto";
 "Underline" = "Sublinhado";
 "Strikethrough" = "Tachado";
 "Outline" = "Contorno";
 "Typography" = "Tipografia";
-"No Typographic Features" = "Sem recursos tipográficos";
-"Typesetting Language" = "Idioma de composição";
-"No Selectable Languages" = "Nenhum idioma disponível";
+"No Typographic Features" = "Sem Recursos Tipográficos";
+"Typesetting Language" = "Idioma de Composição";
+"No Selectable Languages" = "Nenhum Idioma Disponível";
 "Other" = "Outros";
 
 /* Bounding box and colors. */
@@ -177,8 +177,8 @@
 
 /* Help. */
 "Help.01" = "Use “Abrir…” na barra de menus ou pressione ⌘O para abrir uma fonte diretamente de uma pasta de fontes. Você também pode arrastar a fonte para o ícone do app ou para uma janela que já tenha uma fonte aberta, ou definir o Glyph Atlas como app padrão para abrir arquivos de fontes. É possível reabrir arquivos recentes.";
-"Help.02" = "Na barra de menus, copie com um clique a fonte aberta na janela atual para a pasta de fontes do seu usuário. Mantenha ⌥ pressionado no menu para escolher “Copiar para Todos os Usuários”.";
-"Help.03" = "Ao abrir uma fonte variável, um painel de variações aparece ao lado dos controles da janela. Arraste-o para fora para mantê-lo aberto. Selecione um valor numérico e ajuste-o com ↑/↓ ou ⇧↑/⇧↓.";
+"Help.02" = "Escolha “Copiar para o Catálogo de Fontes” para copiar a fonte da janela atual para a sua pasta de fontes. Mantenha a tecla ⌥ pressionada para escolher “Copiar para Todos os Usuários”.";
+"Help.03" = "Depois de abrir uma fonte variável, clique em “Variável” ao lado dos controles da janela para abrir o painel de variações. Arraste-o para fora para mantê-lo aberto. Selecione um valor numérico e ajuste-o com ↑/↓ ou ⇧↑/⇧↓.";
 "Help.04" = "Digite um ou mais caracteres na barra lateral para ver todos os glifos associados. Use ⌥⏎ para inserir uma quebra de linha. Você também pode clicar com o botão direito e escolher “Textos Salvos” para salvar o texto atual ou inserir rapidamente um texto salvo antes. Mantenha ⌥ pressionado na barra de menus para apagar rapidamente os textos salvos. Use ⇥ e ⇧⇥ para alternar rapidamente entre os textos salvos.";
 "Help.04a" = "Com a barra lateral oculta, role para cima em “Glifo Único” ou pressione a barra de espaço para mostrar todos os glifos associados ao glifo atual. Em Caracteres, mantenha um glifo pressionado para mostrar todos os glifos associados. Os atalhos para alternar entre glifos são os mesmos da barra lateral.";
 "Help.05" = "Clique duas vezes em um glifo, ou selecione-o e pressione ⏎, para substituir o glifo padrão e mostrar suas alternativas. Mantenha ⇧ pressionado ao fazer isso para adicionar o glifo. Pressione ⌫ para apagar este caractere do texto digitado.";
@@ -187,7 +187,7 @@
 "Help.08" = "Alterne a visualização com um clique secundário ou use ⌘1 para Glifo Único, ⌘2 para Caracteres e ⌘3 para Grade de Glifos. Use ⌃⌘S para mostrar ou ocultar a barra lateral.";
 "Help.09" = "Use ⌃⌘G para ativar ou desativar a navegação. Quando ativada, clique duas vezes em um glifo em Caracteres ou na grade para abri-lo na visualização individual. Use ⌘] e ⌘[ para avançar e voltar, ou use o botão Voltar. Clique com o botão direito ou mantenha esse botão pressionado para mostrar o histórico.";
 "Help.10" = "Em Caracteres, clique em um glifo para ver suas alternativas. Use o menu de contexto ou pressione ⌘5 para alternar entre a escrita horizontal e a vertical. As opções de alinhamento do texto e tipografia também estão disponíveis nesse menu. O menu Visualizar na barra de menus tem mais opções.";
-"Help.11" = "Em Grade de Glifos, mantenha um glifo pressionado para ver suas informações. Em Grade de Glifos, clique duas vezes em um glifo para adicioná-lo ao texto existente. Clique com o botão direito para encontrar “Filtrar por Recurso”. Clicar em um glifo na barra lateral também o faz piscar na grade.";
+"Help.11" = "Na Grade de Glifos, mantenha um glifo pressionado para ver suas informações. Clique duas vezes em um glifo para adicioná-lo ao texto existente. Clique com o botão direito para acessar “Filtrar por Recurso”. Ao clicar em um glifo na barra lateral, ele pisca na grade.";
 "Help.12" = "Use ⌘+/⌘− ou o gesto de pinça no trackpad para ampliar ou reduzir o texto. Em Caracteres, use ⌥⌘+/⌥⌘− ou uma pinça horizontal para aumentar ou diminuir as margens, e ⌃⌘+/⌃⌘− ou uma pinça vertical para aumentar ou diminuir o espaçamento entre linhas. Pressione ⌘0 para restaurar o tamanho padrão.";
 "Help.13" = "A sombra indica a caixa delimitadora, incluindo a largura e a altura do glifo, a altura das linhas e o espaçamento entre linhas da composição. Pressione ⌘4 para ocultá-la.";
 "Help.14" = "O app oferece suporte ao Modo Escuro. Mas cuidado: clicar em um glifo sólido pode ofuscar seus olhos. Você pode mudar as cores do glifo, da sombra da caixa delimitadora e do fundo em Cores, na barra de menus. Escolha “Salvar Paleta Atual” para guardar as cores ajustadas. Mantenha ⌥ pressionado para ver “Apagar Paletas”.";

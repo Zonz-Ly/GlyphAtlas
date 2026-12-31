@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Copy fonts to Font Book (%lu)?</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>هل تريد نسخ %#@files@ إلى دفتر الخطوط؟</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lu</string>
+			<key>one</key>
+			<string>ملف خط واحد</string>
+			<key>two</key>
+			<string>ملفَّي خط</string>
+			<key>few</key>
+			<string>%lu ملفات خطوط</string>
+			<key>many</key>
+			<string>%lu ملف خط</string>
+			<key>other</key>
+			<string>%lu ملف خط</string>
+		</dict>
+	</dict>
+	<key>Already in Font Book: %lu</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>يوجد بالفعل %#@files@ في دفتر الخطوط.</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lu</string>
+			<key>one</key>
+			<string>ملف آخر</string>
+			<key>two</key>
+			<string>ملفان آخران</string>
+			<key>few</key>
+			<string>%lu ملفات أخرى</string>
+			<key>many</key>
+			<string>%lu ملفًا آخر</string>
+			<key>other</key>
+			<string>%lu ملف آخر</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

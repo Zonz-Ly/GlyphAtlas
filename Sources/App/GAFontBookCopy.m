@@ -286,12 +286,23 @@ typedef NS_ENUM(NSInteger, GAFileDecision) {
 }
 
 - (void)confirmBatch {
+    // Plural rules follow the app language, which may differ from the user's regional settings.
+    NSLocale *locale = NSLocale.currentLocale;
+    NSLocale *language = [NSLocale localeWithLocaleIdentifier:NSBundle.mainBundle.preferredLocalizations.firstObject];
+    if (![locale.languageCode isEqualToString:language.languageCode]) {
+        NSMutableDictionary *parts = [[NSLocale componentsFromLocaleIdentifier:locale.localeIdentifier] mutableCopy];
+        parts[NSLocaleLanguageCode] = language.languageCode;
+        parts[NSLocaleScriptCode] = language.scriptCode;
+        locale = [NSLocale localeWithLocaleIdentifier:[NSLocale localeIdentifierFromComponents:parts]];
+    }
     NSAlert *alert = [NSAlert new];
-    alert.messageText = [NSString localizedStringWithFormat:
-        NSLocalizedString(@"Copy fonts to Font Book (%lu)?", @"Number of files still to copy"), (unsigned long)_entries.count];
+    alert.messageText = [[NSString alloc] initWithFormat:
+        NSLocalizedString(@"Copy fonts to Font Book (%lu)?", @"Number of files still to copy")
+        locale:locale, (unsigned long)_entries.count];
     NSMutableArray *details = [NSMutableArray array];
-    if (_existing) [details addObject:[NSString localizedStringWithFormat:
-        NSLocalizedString(@"Already in Font Book: %lu", @"Files excluded from this copy"), (unsigned long)_existing]];
+    if (_existing) [details addObject:[[NSString alloc] initWithFormat:
+        NSLocalizedString(@"Already in Font Book: %lu", @"Files excluded from this copy")
+        locale:locale, (unsigned long)_existing]];
     if (_allUsers) [details addObject:_directory.path];
     alert.informativeText = [details componentsJoinedByString:@"\n"];
     [alert addButtonWithTitle:NSLocalizedString(@"Copy", @"Copy")];

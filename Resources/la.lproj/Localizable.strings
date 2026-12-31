@@ -36,24 +36,24 @@
 "Import All" = "Omnia importare";
 "Open Collection Window" = "Fenestram collectionum aperire";
 "Current Font" = "Typus praesens";
-"Pin" = "Affige";
-"Unpin" = "Refige";
+"Pin" = "Affigere";
+"Unpin" = "Refigere";
 "Pinned in This Collection" = "In hac collectione affixus";
-"Pinned from Another Collection" = "Ex alia collectione affixus";
+"Pinned from Another Collection" = "In alia collectione affixus";
 "Copy Font" = "Typum copiare";
 "Copy Fonts in Collection" = "Typos collectionis copiare";
-"Paste After" = "Post hoc inserere";
+"Paste After" = "Post hunc typum inserere";
 "Remove from Collection" = "Ex collectione removere";
-"Show in Finder" = "In Finder ostende";
+"Show in Finder" = "In Finder ostendere";
 "Delete Collections" = "Collectiones delere";
 "Clear All Collections" = "Omnes collectiones delere";
 "Add Fonts…" = "Typos addere…";
 "Add" = "Addere";
 "Add Fonts" = "Typos addere";
 "Move Font" = "Typum movere";
-"Switch Collection" = "Collectionem mutare";
-"Save Collection" = "Collectionem servare";
-"Save Collection…" = "Collectionem servare…";
+"Switch Collection" = "Ad aliam collectionem transire";
+"Save Collection" = "Collectionem praesentem servare";
+"Save Collection…" = "Collectionem praesentem servare…";
 "Collections" = "Collectiones";
 "New Collection" = "Collectio nova";
 "Untitled Collection" = "Collectio sine nomine";
@@ -69,15 +69,15 @@
 "Cannot Open Collection" = "Collectio aperiri non potest";
 "Cannot Import Some Collections" = "Nonnullae collectiones importari non possunt";
 "Cannot Import Collections" = "Collectiones importari non possunt";
-"Loaded %lu of %lu items." = "Ex %2$lu elementis %1$lu recepta sunt.";
-"The current collection was kept." = "Collectio praesens servata est.";
-"No Supported Fonts in Folder" = "Nullus typus qui adhiberi possit in plica est";
+"Loaded %lu of %lu items." = "Elementa recepta: %lu ex %lu.";
+"The current collection was kept." = "Collectio praesens immutata mansit.";
+"No Supported Fonts in Folder" = "In hoc directorio nullus typus est qui adhiberi possit";
 "An item named “%@” already exists in Font Book." = "Res nomine «%@» iam in Libro Typorum exstat.";
 "“%@” is already in Font Book." = "«%@» iam in Libro Typorum est.";
 "Keep Both" = "Utrumque servare";
-"Copy fonts to Font Book (%lu)?" = "Visne typos in Librum Typorum copiare (%lu)?";
-"Already in Font Book: %lu" = "Iam in Libro Typorum: %lu";
-"These files are already in Font Book." = "Haec documenta iam in Libro Typorum sunt.";
+"Copy fonts to Font Book (%lu)?" = "Visne fasciculos typorum in Librum Typorum copiare (%lu)?";
+"Already in Font Book: %lu" = "Fasciculi iam in Libro Typorum: %lu";
+"These files are already in Font Book." = "Hi fasciculi iam in Libro Typorum sunt.";
 "Apply to All" = "Omnibus applicare";
 "Skip" = "Praeterire";
 "Cannot Copy Some Fonts" = "Nonnulli typi copiari non possunt";
@@ -92,7 +92,7 @@
 "Cut" = "Excidere";
 "Copy" = "Copiare";
 "Paste" = "Inserere";
-"Paste Without Line Breaks" = "Sine versuum intervallis inserere";
+"Paste Without Line Breaks" = "Sublatis finibus linearum inserere";
 "Delete" = "Delere";
 "Select All" = "Omnia seligere";
 "Enter text" = "Textum insere";
@@ -130,7 +130,7 @@
 "Left" = "Ad sinistram";
 "Center" = "In medio";
 "Right" = "Ad dextram";
-"Justified" = "Ad utramque marginem";
+"Justified" = "Ad utrumque marginem";
 "Top" = "Ad summum";
 "Bottom" = "Ad imum";
 "Vertical Layout" = "Dispositio verticalis";
@@ -145,7 +145,7 @@
 "No Typographic Features" = "Nulla proprietas typographica";
 "Typesetting Language" = "Lingua compositionis";
 "No Selectable Languages" = "Nulla lingua seligi potest";
-"Other" = "Alia";
+"Other" = "Aliae";
 
 /* Bounding box and colors. */
 "Bounding Box" = "Rectangulum circumiacens";
@@ -177,17 +177,17 @@
 
 /* Help. */
 "Help.01" = "In serie indicum elige «Aperire…» vel ⌘O preme ut typum e directorio typorum directe aperias. Potes etiam fasciculum ad iconem programmatis vel in fenestram trahere in qua typus iam apertus est. Glyph Atlas designare potes ut programma praefinitum ad fasciculos typorum aperiendos. Fasciculi nuper aperti iterum aperiri possunt.";
-"Help.02" = "Ex serie indicum uno ictu typum in fenestra praesenti apertum in directorium typorum tuum copia. In indice clavem ⌥ tene ut «Omnibus utentibus copiare» eligas.";
-"Help.03" = "Cum typum variabilem aperis, tabula parametrorum iuxta globulos fenestrae apparet. Tabulam extra trahe ut aperta maneat. Valorem numericum elige eumque clavibus ↑/↓ vel ⇧↑/⇧↓ compone.";
+"Help.02" = "In serie indicum elige «Copiare in Librum Typorum» ut typum in fenestra praesenti apertum in directorium typorum tuum copies. Clavem ⌥ tene ut «Omnibus utentibus copiare» eligas.";
+"Help.03" = "Typo variabili aperto, globulum «Variabilis» iuxta globulos fenestrae preme ut tabulam parametrorum aperias. Tabulam extra trahe ut aperta maneat. Valorem numericum elige eumque clavibus ↑/↓ vel ⇧↑/⇧↓ compone.";
 "Help.04" = "Unum vel plura signa in tabula laterali insere ut omnes formas pertinentes videas. Clavibus ⌥⏎ lineam novam incipe. Dextro muris globulo preme et «Textus servatus» elige ut textum praesentem serves aut textum antea servatum celeriter inseras. Dum index apertus est, ⌥ tene ut textum servatum celeriter deleas. Clavibus ⇥ et ⇧⇥ textus antea servatos celeriter permuta.";
 "Help.04a" = "Tabula laterali celata, in prospectu «Forma singula» sursum volve vel clavem spatii preme, ut omnes formas ad praesentem formam pertinentes videas. In Signis formam preme et tene ut omnes formas pertinentes videas. Ut inter formas transeas, iisdem compendiis clavium atque in tabula laterali utere.";
 "Help.05" = "Formam bis preme vel eam elige ac ⏎ preme ut formam praefinitam substituas et formas alternativas videas. Dum hoc agis, ⇧ tene ut formam addas. ⌫ preme ut hoc signum ex textu inserto deleas.";
-"Help.06" = "Clavibus ↑/↓ inter formas, ⌥↑/⌥↓ vel ←/→ inter formas principales moveare. Clavibus ⌘↑/⌘↓ ad primam vel ultimam indicis formam sali.";
+"Help.06" = "Clavibus ↑/↓ inter formas, ⌥↑/⌥↓ vel ←/→ inter formas principales te move. Clavibus ⌘↑/⌘↓ ad primam vel ultimam indicis formam sali.";
 "Help.07" = "Indicem muris super notam Unicode siste ut nomen signi a norma Unicode definitum videas. Claves ⌘C preme ut omnia signa Unicode formae selectae respondentia copies.";
 "Help.08" = "Dextro muris globulo prospectum muta aut ⌘1 pro prospectu formae singulae, ⌘2 pro prospectu signorum vel ⌘3 pro craticula formarum preme. Claves ⌃⌘S preme ut tabulam lateralem ostendas vel celes.";
-"Help.09" = "Clavibus ⌃⌘G navigationem activa vel desine. Ea activa, in Signis vel Craticula formarum bis formam preme ut eius prospectus singularis aperiatur. Clavibus ⌘] et ⌘[ prorsum et retro naviga, vel globulo Retro utere. Globulum Retro dextro muris globulo preme vel retine ut historia appareat.";
+"Help.09" = "Clavibus ⌃⌘G navigationem incipe vel siste. Ea activa, in Signis vel Craticula formarum bis formam preme ut eius prospectus singularis aperiatur. Clavibus ⌘] et ⌘[ prorsum et retro naviga, vel globulo Retro utere. Globulum Retro dextro muris globulo preme vel retine ut historia appareat.";
 "Help.10" = "In prospectu signorum formam preme ut formas alternativas videas. Dextro muris globulo aut ⌘5 preme ut inter scripturam horizontalem et verticalem alternes. Ibi etiam Aptatio textus et Typographia adsunt. In indice «Prospectus» plura eligere potes.";
-"Help.11" = "In prospectu craticulae formarum formam preme et tene ut informationem de ea videas. In prospectu craticulae formarum formam bis preme ut eam textui iam inscripto addas. Dextro muris globulo preme ut «Secundum proprietatem seligere» invenias. Formam in tabula laterali preme ut in prospectu craticulae formarum micet.";
+"Help.11" = "In craticula formarum formam preme et tene ut de ea plura videas. Bis eam preme ut textui iam inscripto addatur. Dextro muris globulo preme ut «Secundum proprietatem seligere» invenias. Formam in tabula laterali preme ut in craticula micet.";
 "Help.12" = "Clavibus ⌘+/⌘− vel duobus digitis in tabula tactili contractis aut diductis textum amplifica vel minue. In prospectu signorum clavibus ⌥⌘+/⌥⌘− vel gestu horizontali margines muta. Clavibus ⌃⌘+/⌃⌘− vel gestu verticali intervallum linearum muta. Claves ⌘0 preme ut ad magnitudinem praefinitam redeas.";
 "Help.13" = "Umbra rectangulum circumiacens indicat, quod latitudinem altitudinemque formae ac linearum altitudinem et intervallum complectitur. Claves ⌘4 preme ut illud celes.";
 "Help.14" = "Modus obscurus adhiberi potest. Cave ne forma pigmento impleta te perstringat cum eam premis. In serie indicum sub «Colores» colorem formae, umbrae rectanguli circumiacentis et fundi mutare potes. Elige «Tabulam colorum praesentem servare» ut colores serves. Clavem ⌥ tene ut «Tabulas colorum delere» appareat.";

@@ -1,5 +1,6 @@
-/* Document type shown by Finder. */
+/* Document types shown by Finder. */
 "Font File" = "Font File";
+"Folder" = "Folder";
 
 /* Copyright line in the standard About panel. */
 "NSHumanReadableCopyright" = "Copyright © 2026 Zonz. All rights reserved.";

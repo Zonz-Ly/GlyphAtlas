@@ -30,23 +30,23 @@
 "Close" = "Chiudi";
 "Copy to Font Book" = "Copia in Libro Font";
 "Copy to All Users" = "Copia per tutti gli utenti";
-"Font Name" = "Nome del font";
+"Font Name" = "Nome font";
 "Untitled Font" = "Font senza titolo";
 "Import from Font Book" = "Importa da Libro Font";
 "Import All" = "Importa tutto";
 "Open Collection Window" = "Apri finestra delle raccolte";
 "Current Font" = "Font attuale";
-"Pin" = "Fissa";
-"Unpin" = "Rimuovi dai fissati";
-"Pinned in This Collection" = "Fissato in questa raccolta";
-"Pinned from Another Collection" = "Fissato da un’altra raccolta";
+"Pin" = "Metti in evidenza";
+"Unpin" = "Non in evidenza";
+"Pinned in This Collection" = "In evidenza in questa raccolta";
+"Pinned from Another Collection" = "In evidenza in un’altra raccolta";
 "Copy Font" = "Copia font";
 "Copy Fonts in Collection" = "Copia i font della raccolta";
 "Paste After" = "Incolla dopo";
 "Remove from Collection" = "Rimuovi dalla raccolta";
 "Show in Finder" = "Mostra nel Finder";
 "Delete Collections" = "Elimina raccolte";
-"Clear All Collections" = "Cancella tutte le raccolte";
+"Clear All Collections" = "Elimina tutte le raccolte";
 "Add Fonts…" = "Aggiungi font…";
 "Add" = "Aggiungi";
 "Add Fonts" = "Aggiungi font";
@@ -65,23 +65,23 @@
 "No Saved Collections" = "Nessuna raccolta salvata";
 "Cannot Open Font" = "Impossibile aprire il font";
 "Cannot Open Some Fonts" = "Impossibile aprire alcuni font";
-"Cannot Open Any Fonts" = "Impossibile aprire i font selezionati";
+"Cannot Open Any Fonts" = "Non è stato possibile aprire alcun font";
 "Cannot Open Collection" = "Impossibile aprire la raccolta";
 "Cannot Import Some Collections" = "Impossibile importare alcune raccolte";
-"Cannot Import Collections" = "Impossibile importare le raccolte";
-"Loaded %lu of %lu items." = "Caricati %lu elementi su %lu.";
+"Cannot Import Collections" = "Non è stato possibile importare alcuna raccolta";
+"Loaded %lu of %lu items." = "Elementi caricati: %lu su %lu.";
 "The current collection was kept." = "La raccolta attuale è stata mantenuta.";
 "No Supported Fonts in Folder" = "Nessun font supportato nella cartella";
 "An item named “%@” already exists in Font Book." = "In Libro Font esiste già un elemento chiamato “%@”.";
 "“%@” is already in Font Book." = "“%@” è già presente in Libro Font.";
 "Keep Both" = "Mantieni entrambi";
-"Copy fonts to Font Book (%lu)?" = "Copiare i font in Libro Font (%lu)?";
-"Already in Font Book: %lu" = "Già in Libro Font: %lu";
+"Copy fonts to Font Book (%lu)?" = "Copiare %lu file di font in Libro Font?";
+"Already in Font Book: %lu" = "File già presenti in Libro Font: %lu";
 "These files are already in Font Book." = "Questi file sono già in Libro Font.";
-"Apply to All" = "Applica a tutti";
-"Skip" = "Ignora";
+"Apply to All" = "Applica a tutto";
+"Skip" = "Salta";
 "Cannot Copy Some Fonts" = "Impossibile copiare alcuni font";
-"Cannot Copy Any Fonts" = "Impossibile copiare i font";
+"Cannot Copy Any Fonts" = "Non è stato possibile copiare alcun font";
 "Stop" = "Interrompi";
 "Replace" = "Sostituisci";
 
@@ -104,8 +104,8 @@
 
 /* Views and glyphs. */
 "View" = "Vista";
-"Show Sidebar" = "Mostra la barra laterale";
-"Hide Sidebar" = "Nascondi la barra laterale";
+"Show Sidebar" = "Mostra barra laterale";
+"Hide Sidebar" = "Nascondi barra laterale";
 "Navigation" = "Navigazione";
 "Back" = "Indietro";
 "Forward" = "Avanti";
@@ -134,7 +134,7 @@
 "Top" = "Allinea in alto";
 "Bottom" = "Allinea in basso";
 "Vertical Layout" = "Layout verticale";
-"Writing Direction" = "Direzione di scrittura";
+"Writing Direction" = "Direzione scrittura";
 "Left to Right" = "Da sinistra a destra";
 "Right to Left" = "Da destra a sinistra";
 "Text Decorations" = "Decorazioni del testo";
@@ -177,8 +177,8 @@
 
 /* Help. */
 "Help.01" = "Scegli “Apri…” nella barra dei menu o premi ⌘O per aprire un font direttamente da una cartella di font. Puoi anche trascinarlo sull’icona dell’app o su una finestra in cui è già aperto un font, oppure impostare Glyph Atlas come app predefinita per aprire i file dei font. Puoi riaprire anche i file recenti.";
-"Help.02" = "Dalla barra dei menu puoi copiare con un clic il font aperto nella finestra attuale nella tua cartella dei font. Tieni premuto ⌥ nel menu per scegliere “Copia per tutti gli utenti”.";
-"Help.03" = "Quando apri un font variabile, accanto ai controlli della finestra appare un pannello delle variazioni. Trascinalo all’esterno per tenerlo aperto. Seleziona un valore numerico e regolalo con ↑/↓ oppure ⇧↑/⇧↓.";
+"Help.02" = "Scegli “Copia in Libro Font” per copiare il font aperto nella finestra attuale nella tua cartella dei font. Tieni premuto ⌥ per scegliere “Copia per tutti gli utenti”.";
+"Help.03" = "Dopo aver aperto un font variabile, fai clic su “Variabile” accanto ai controlli della finestra per aprire il pannello delle variazioni. Trascinalo all’esterno per tenerlo aperto. Seleziona un valore numerico e regolalo con ↑/↓ oppure ⇧↑/⇧↓.";
 "Help.04" = "Inserisci uno o più caratteri nella barra laterale per vedere tutti i glifi associati. Usa ⌥⏎ per inserire un’interruzione di riga. Puoi anche fare clic destro e scegliere “Testi salvati” per salvare il testo attuale o inserire rapidamente un testo già salvato. Tieni premuto ⌥ nella barra dei menu per eliminare rapidamente i testi salvati. Usa ⇥ e ⇧⇥ per scorrere rapidamente i testi salvati.";
 "Help.04a" = "Con la barra laterale nascosta, scorri verso l’alto in “Glifo singolo” oppure premi la barra spaziatrice per mostrare tutti i glifi associati al glifo attuale. In Caratteri, tieni premuto un glifo per mostrare tutti i glifi associati. Le abbreviazioni da tastiera per passare da un glifo all’altro sono le stesse della barra laterale.";
 "Help.05" = "Fai doppio clic su un glifo, oppure selezionalo e premi ⏎, per sostituire il glifo predefinito e mostrarne le alternative. Tieni premuto ⇧ durante questa operazione per aggiungere il glifo. Premi ⌫ per eliminare questo carattere dal testo inserito.";
@@ -186,8 +186,8 @@
 "Help.07" = "Posiziona il puntatore su un’etichetta Unicode per vedere il nome del carattere definito dallo standard Unicode. Usa ⌘C per copiare tutti i caratteri Unicode associati al glifo selezionato.";
 "Help.08" = "Cambia vista con un clic secondario, oppure premi ⌘1 per Glifo singolo, ⌘2 per Caratteri o ⌘3 per Griglia di glifi. Usa ⌃⌘S per mostrare o nascondere la barra laterale.";
 "Help.09" = "Usa ⌃⌘G per attivare o disattivare la navigazione. Quando è attiva, fai doppio clic su un glifo in Caratteri o nella griglia per aprirlo nella vista singola. Usa ⌘] e ⌘[ per andare avanti e indietro, oppure usa il pulsante Indietro. Fai clic destro sul pulsante o tienilo premuto per mostrare la cronologia.";
-"Help.10" = "Nella vista Caratteri, fai clic su un glifo per vedere le sue alternative. Fai clic con il tasto destro o premi ⌘5 per alternare tra scrittura orizzontale e verticale. Qui trovi anche l’allineamento del testo e Tipografia. Il menu Vista nella barra dei menu offre altre opzioni.";
-"Help.11" = "In Griglia di glifi, tieni premuto un glifo per visualizzarne le informazioni. In Griglia di glifi, fai doppio clic su un glifo per aggiungerlo al testo esistente. Fai clic con il tasto destro per trovare “Filtra per funzione”. Facendo clic su un glifo nella barra laterale, il glifo lampeggia anche nella griglia.";
+"Help.10" = "Nella vista Caratteri, fai clic su un glifo per vedere le sue alternative. Fai clic con il tasto destro o premi ⌘5 per alternare tra scrittura orizzontale e verticale. Qui trovi anche “Allineamento testo” e “Tipografia”. Il menu Vista nella barra dei menu offre altre opzioni.";
+"Help.11" = "Nella griglia di glifi, tieni premuto un glifo per visualizzarne le informazioni. Fai doppio clic su un glifo per aggiungerlo al testo esistente. Fai clic con il tasto destro per trovare “Filtra per funzione”. Se fai clic su un glifo nella barra laterale, il glifo lampeggia nella griglia.";
 "Help.12" = "Usa ⌘+/⌘− o il gesto di pizzicare sul trackpad per ingrandire o ridurre il testo. Nella vista Caratteri, usa ⌥⌘+/⌥⌘− o un pizzico orizzontale per aumentare o ridurre i margini e ⌃⌘+/⌃⌘− o un pizzico verticale per aumentare o ridurre l’interlinea. Premi ⌘0 per ripristinare le dimensioni di default.";
 "Help.13" = "L’ombra indica il riquadro di delimitazione, comprese la larghezza e l’altezza del glifo, l’altezza delle righe e l’interlinea della composizione. Premi ⌘4 per nasconderlo.";
 "Help.14" = "È supportata la modalità scura. Ma attenzione: facendo clic su un glifo pieno potresti rimanere abbagliato. Puoi cambiare i colori del glifo, dell’ombra del riquadro e dello sfondo in Colori, nella barra dei menu. Scegli “Salva palette attuale” per conservare i colori. Tieni premuto ⌥ per visualizzare “Elimina palette”.";

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Copy fonts to Font Book (%lu)?</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>क्या आप फ़ॉन्ट बुक में %#@files@ कॉपी करना चाहते हैं?</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lu</string>
+			<key>one</key>
+			<string>%lu फ़ॉन्ट फ़ाइल</string>
+			<key>other</key>
+			<string>%lu फ़ॉन्ट फ़ाइलें</string>
+		</dict>
+	</dict>
+	<key>Already in Font Book: %lu</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>फ़ॉन्ट बुक में %#@files@</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lu</string>
+			<key>one</key>
+			<string>%lu और फ़ाइल पहले से मौजूद है।</string>
+			<key>other</key>
+			<string>%lu और फ़ाइलें पहले से मौजूद हैं।</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

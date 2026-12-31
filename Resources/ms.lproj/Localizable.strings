@@ -3,7 +3,7 @@
 /* Application and window commands. */
 "About Glyph Atlas" = "Perihal Glyph Atlas";
 "Hide Glyph Atlas" = "Sembunyikan Glyph Atlas";
-"Hide Others" = "Sembunyikan App Lain";
+"Hide Others" = "Sembunyikan Lain";
 "Show All" = "Tunjukkan Semua";
 "Quit Glyph Atlas" = "Keluar Glyph Atlas";
 "Services" = "Perkhidmatan";
@@ -39,14 +39,14 @@
 "Pin" = "Pin";
 "Unpin" = "Nyahpin";
 "Pinned in This Collection" = "Dipinkan dalam koleksi ini";
-"Pinned from Another Collection" = "Dipinkan daripada koleksi lain";
+"Pinned from Another Collection" = "Dipinkan dalam koleksi lain";
 "Copy Font" = "Salin Fon";
 "Copy Fonts in Collection" = "Salin Fon dalam Koleksi";
 "Paste After" = "Tampal Selepas Ini";
 "Remove from Collection" = "Keluarkan daripada Koleksi";
 "Show in Finder" = "Tunjukkan dalam Finder";
 "Delete Collections" = "Padam Koleksi";
-"Clear All Collections" = "Kosongkan Semua Koleksi";
+"Clear All Collections" = "Padam Semua Koleksi";
 "Add Fonts…" = "Tambah Fon…";
 "Add" = "Tambah";
 "Add Fonts" = "Tambah Fon";
@@ -58,14 +58,14 @@
 "New Collection" = "Koleksi Baharu";
 "Untitled Collection" = "Koleksi Tidak Bernama";
 "Rename Collection" = "Nama Semula";
-"Duplicate Collection" = "Duplikasikan Koleksi";
+"Duplicate Collection" = "Duplikasi Koleksi";
 "Delete Collection" = "Padam";
-"Duplicate Window" = "Duplikasikan Tetingkap";
+"Duplicate Window" = "Duplikasi Tetingkap";
 "%@ (%lu)" = "%@ (%lu)";
 "No Saved Collections" = "Tiada Koleksi Disimpan";
-"Cannot Open Font" = "Tidak Dapat Membuka Fon";
+"Cannot Open Font" = "Fon Tidak Dapat Dibuka";
 "Cannot Open Some Fonts" = "Sesetengah Fon Tidak Dapat Dibuka";
-"Cannot Open Any Fonts" = "Tiada Fon Dapat Dibuka";
+"Cannot Open Any Fonts" = "Tiada Fon yang Dapat Dibuka";
 "Cannot Open Collection" = "Koleksi Tidak Dapat Dibuka";
 "Cannot Import Some Collections" = "Sesetengah Koleksi Tidak Dapat Diimport";
 "Cannot Import Collections" = "Koleksi Tidak Dapat Diimport";
@@ -75,13 +75,13 @@
 "An item named “%@” already exists in Font Book." = "Item bernama “%@” sudah wujud dalam Buku Fon.";
 "“%@” is already in Font Book." = "“%@” sudah ada dalam Buku Fon.";
 "Keep Both" = "Simpan Kedua-dua";
-"Copy fonts to Font Book (%lu)?" = "Salin fon ke Buku Fon (%lu)?";
-"Already in Font Book: %lu" = "Sudah ada dalam Buku Fon: %lu";
+"Copy fonts to Font Book (%lu)?" = "Salin %lu fail fon ke Buku Fon?";
+"Already in Font Book: %lu" = "Fail yang sudah ada dalam Buku Fon: %lu";
 "These files are already in Font Book." = "Fail ini sudah ada dalam Buku Fon.";
-"Apply to All" = "Gunakan untuk Semua";
+"Apply to All" = "Gunakan kepada Semua";
 "Skip" = "Langkau";
-"Cannot Copy Some Fonts" = "Sesetengah fon tidak dapat disalin";
-"Cannot Copy Any Fonts" = "Tiada fon dapat disalin";
+"Cannot Copy Some Fonts" = "Sesetengah Fon Tidak Dapat Disalin";
+"Cannot Copy Any Fonts" = "Tiada Fon yang Dapat Disalin";
 "Stop" = "Henti";
 "Replace" = "Ganti";
 
@@ -127,16 +127,16 @@
 "Decrease Leading" = "Kurangkan Jarak Baris";
 "Default Size" = "Saiz Lalai";
 "Text Alignment" = "Penjajaran Teks";
-"Left" = "Jajar kiri";
+"Left" = "Jajar Kiri";
 "Center" = "Tengah";
-"Right" = "Jajar kanan";
+"Right" = "Jajar Kanan";
 "Justified" = "Jajarkan";
-"Top" = "Jajar atas";
-"Bottom" = "Jajar bawah";
+"Top" = "Jajar Atas";
+"Bottom" = "Jajar Bawah";
 "Vertical Layout" = "Tataletak Menegak";
-"Writing Direction" = "Arah Tulisan";
-"Left to Right" = "Kiri ke kanan";
-"Right to Left" = "Kanan ke kiri";
+"Writing Direction" = "Arah Penulisan";
+"Left to Right" = "Kiri ke Kanan";
+"Right to Left" = "Kanan ke Kiri";
 "Text Decorations" = "Hiasan Teks";
 "Underline" = "Garis Bawah";
 "Strikethrough" = "Garis Potong";
@@ -144,7 +144,7 @@
 "Typography" = "Tipografi";
 "No Typographic Features" = "Tiada Ciri Tipografi";
 "Typesetting Language" = "Bahasa Pengaturan Huruf";
-"No Selectable Languages" = "Tiada bahasa untuk dipilih";
+"No Selectable Languages" = "Tiada Bahasa untuk Dipilih";
 "Other" = "Lain-lain";
 
 /* Bounding box and colors. */
@@ -177,8 +177,8 @@
 
 /* Help. */
 "Help.01" = "Gunakan “Buka…” dalam bar menu atau tekan ⌘O untuk membuka fon terus daripada folder fon. Anda juga boleh menyeret fail fon ke ikon app atau ke tetingkap yang sudah membuka fon, atau menetapkan Glyph Atlas sebagai app lalai untuk membuka fail fon. Item yang dibuka baru-baru ini boleh dibuka semula.";
-"Help.02" = "Gunakan bar menu untuk menyalin fon yang dibuka dalam tetingkap semasa ke folder fon pengguna anda dengan satu klik. Tekan dan tahan ⌥ dalam menu untuk memilih “Salin untuk Semua Pengguna”.";
-"Help.03" = "Apabila anda membuka fon boleh ubah, panel variasi muncul di sebelah kawalan tetingkap. Seret panel keluar supaya ia kekal terbuka. Pilih nilai angka dan gunakan ↑/↓ atau ⇧↑/⇧↓ untuk melaraskannya.";
+"Help.02" = "Pilih “Salin ke Buku Fon” untuk menyalin fon dalam tetingkap semasa ke folder fon anda. Tekan dan tahan ⌥ untuk memilih “Salin untuk Semua Pengguna”.";
+"Help.03" = "Selepas membuka fon boleh ubah, klik “Boleh Ubah” di sebelah kawalan tetingkap untuk membuka panel variasi. Seret panel keluar supaya ia kekal terbuka. Pilih nilai angka dan gunakan ↑/↓ atau ⇧↑/⇧↓ untuk melaraskannya.";
 "Help.04" = "Taip satu aksara atau lebih dalam bar sisi untuk melihat semua glif yang berkaitan. Gunakan ⌥⏎ untuk menyisipkan pemisah baris. Anda juga boleh klik sekunder dan pilih “Teks Disimpan” untuk menyimpan teks semasa atau memasukkan semula teks yang pernah disimpan dengan cepat. Tekan dan tahan ⌥ dalam bar menu untuk memadam teks yang disimpan dengan cepat. Gunakan ⇥ dan ⇧⇥ untuk bertukar dengan cepat antara teks yang disimpan.";
 "Help.04a" = "Apabila bar sisi disembunyikan, skrol ke atas dalam “Glif Tunggal” atau tekan bar ruang untuk menunjukkan semua glif yang berkaitan dengan glif semasa. Dalam Aksara, tekan dan tahan glif untuk menunjukkan semua glif yang berkaitan. Pintasan untuk bertukar antara glif adalah sama seperti dalam bar sisi.";
 "Help.05" = "Klik dua kali pada glif, atau pilih glif itu dan tekan ⏎, untuk menggantikan glif lalai dan melihat glif alternatifnya. Tekan dan tahan ⇧ semasa berbuat demikian untuk menambah glif tersebut. Tekan ⌫ untuk memadam aksara ini daripada teks yang telah dimasukkan.";
@@ -187,7 +187,7 @@
 "Help.08" = "Klik sekunder untuk menukar paparan, atau tekan ⌘1 untuk Glif Tunggal, ⌘2 untuk Aksara atau ⌘3 untuk Grid Glif. Gunakan ⌃⌘S untuk menunjukkan atau menyembunyikan bar sisi.";
 "Help.09" = "Gunakan ⌃⌘G untuk menghidupkan atau mematikan navigasi. Apabila dihidupkan, klik dua kali glif dalam Aksara atau Grid Glif untuk membukanya dalam paparan glif tunggal. Gunakan ⌘] dan ⌘[ untuk ke hadapan dan ke belakang, atau gunakan butang Balik. Klik sekunder atau tekan dan tahan butang itu untuk memaparkan sejarah.";
 "Help.10" = "Dalam Aksara, klik glif untuk melihat alternatifnya. Klik sekunder atau tekan ⌘5 untuk bertukar antara tulisan mendatar dengan tulisan menegak. Penjajaran Teks dan Tipografi juga tersedia di sini. Menu “Paparan” dalam bar menu menyediakan lebih banyak pilihan.";
-"Help.11" = "Dalam Grid Glif, tekan dan tahan glif untuk melihat maklumatnya. Dalam Grid Glif, klik dua kali pada glif untuk menambahkannya pada teks sedia ada. Klik sekunder untuk mencari “Tapis mengikut Ciri”. Apabila anda mengklik glif dalam bar sisi, glif itu berkelip dalam Grid Glif.";
+"Help.11" = "Dalam Grid Glif, tekan dan tahan glif untuk melihat maklumatnya. Klik dua kali pada glif untuk menambahkannya pada teks sedia ada. Klik sekunder untuk mencari “Tapis mengikut Ciri”. Apabila anda mengklik glif dalam bar sisi, glif itu berkelip dalam Grid Glif.";
 "Help.12" = "Gunakan ⌘+/⌘− atau cubit pada trackpad untuk membesarkan atau mengecilkan teks. Dalam Aksara, gunakan ⌥⌘+/⌥⌘− atau gerak isyarat cubit mendatar untuk menambah atau mengurangkan jidar, dan ⌃⌘+/⌃⌘− atau gerak isyarat cubit menegak untuk menambah atau mengurangkan jarak baris. Tekan ⌘0 untuk memulihkan saiz lalai.";
 "Help.13" = "Bayang menunjukkan kotak sempadan, termasuk lebar dan tinggi glif serta tinggi dan jarak baris dalam tataletak teks. Tekan ⌘4 untuk menyembunyikannya.";
 "Help.14" = "Mod Gelap disokong. Berhati-hati apabila mengklik glif yang dipenuhi warna kerana cahayanya mungkin menyilaukan. Anda boleh menukar warna glif, bayang kotak sempadan dan latar belakang melalui “Warna” dalam bar menu. Pilih “Simpan Palet Semasa” untuk menyimpan warna anda. Tekan dan tahan ⌥ untuk melihat “Padam Palet”.";
