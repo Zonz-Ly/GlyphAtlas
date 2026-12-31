@@ -51,6 +51,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     NSArray<GAFontCollectionMember *> *_importedMembers;
     // Each undo or redo action owns its map. Keep only a weak index for cleanup.
     NSHashTable<NSMapTable *> *_viewRestores;
+    NSMutableArray<dispatch_block_t> *_reconnections;
     NSUInteger _previewRevision;
     BOOL _hasMissing;
 }
@@ -119,11 +120,33 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
     _snapshot = value.copy;
 }
 
+- (void)discardDeletionRedo {
+    if (!_cancelDeletionRedo) return;
+    _cancelDeletionRedo();
+    _cancelDeletionRedo = nil;
+}
+
 - (void)detach {
+    [self discardDeletionRedo];
     _deleted = YES;
+    _deletionCount++;
     _persist = nil;
-    [self.history removeAllActions];
-    for (GACollectionWindowController *window in self.windows.allObjects) [window detachSavedCollection];
+    // The deletion's undo step keeps earlier member edits with this identity.
+    for (GACollectionWindowController *window in self.windows.allObjects) {
+        dispatch_block_t reconnect = [window detachSavedCollection];
+        if (!reconnect) continue;
+        if (!_reconnections) _reconnections = [NSMutableArray array];
+        [_reconnections addObject:reconnect];
+    }
+}
+
+- (void)restoreWithName:(NSString *)name snapshot:(NSDictionary *)snapshot {
+    // Keep the original imported members even when an edit hid the import marker.
+    _name = name.copy;
+    _snapshot = snapshot.copy;
+    _deleted = NO;
+    for (dispatch_block_t reconnect in _reconnections) reconnect();
+    _reconnections = nil;
 }
 
 #pragma mark - File references
@@ -226,6 +249,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 
 - (void)updateImport:(NSDictionary *)snapshot choices:(NSArray<GAFontChoice *> *)choices {
     if ([_snapshot[@"fonts"] isEqual:snapshot[@"fonts"]] && _members && !_hasMissing) return;
+    [self discardDeletionRedo];
     // A fresh import replaces the base contents. An old edit must never restore
     // a previous version of that collection over the new import.
     [self.history removeAllActions];
@@ -257,6 +281,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
 }
 
 - (void)savePreview:(NSDictionary *)preview pin:(GAFontCollectionMember *)pin from:(GACollectionWindowController *)owner {
+    [self discardDeletionRedo];
     NSMutableDictionary *value = _snapshot.mutableCopy;
     [value addEntriesFromDictionary:preview];
     [self advancePreviewRevision];
@@ -285,7 +310,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
         [_viewRestores addObject:views];
     }
     __weak NSObject *origin = session;
-    [self.history recordAction:action target:self handler:^(GAFontCollection *collection) {
+    GARecordHistoryAction(self.history, action, self, ^(GAFontCollection *collection) {
         [collection recordChange:change action:action inSession:origin];
         collection->_members = before;
         BOOL samePreview = collection->_previewRevision == revision;
@@ -298,7 +323,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
         }
         // Loading the restored rows resolves files moved while they were absent.
         [collection publish:collection.snapshot.mutableCopy];
-    }];
+    });
 }
 
 - (void)commitRows:(NSArray<GACollectionSample *> *)samples from:(GACollectionWindowController *)owner adopting:(BOOL)adopt {
@@ -327,6 +352,7 @@ NSUInteger GACollectionReplacementIndex(NSArray *before, NSUInteger index, NSArr
         next = full;
     }
     if ([_members isEqual:next]) return;
+    [self discardDeletionRedo];
     _members = next.copy;
     [self publish:_snapshot.mutableCopy];
     for (GACollectionWindowController *window in self.windows)

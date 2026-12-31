@@ -650,13 +650,13 @@ static CGFloat GACollectionDepth(CGFloat depth) {
 
 - (void)cut:(id)sender {
     GACollectionSample *sample = self.keyboardSample;
-    if (GACopyFontChoice(sample.choice)) [self removeSample:sample forward:YES];
+    if (GACopyFontChoice(sample.choice)) [self removeSample:sample forKeyEvent:nil];
 }
 
 - (void)delete:(id)sender {
     if (self.sidebarHidden) {
         GACollectionSample *sample = self.keyboardSample;
-        if (sample) [self removeSample:sample forward:YES];
+        if (sample) [self removeSample:sample forKeyEvent:nil];
     } else {
         NSString *name = self.sidebar.selectedName;
         if (name) self.sidebar.performAction(GACollectionDelete, name);
@@ -855,11 +855,28 @@ static CGFloat GACollectionDepth(CGFloat depth) {
     return self.collection;
 }
 
-- (void)detachSavedCollection {
+- (dispatch_block_t)detachSavedCollection {
     // Preserve the title and rows as this window starts a private collection history.
+    __weak GAFontCollection *source = self.savedCollection;
+    BOOL current = !self.needsMemberRefresh;
     [self attachCollection:nil rows:self.samples];
     self.sidebar.toolbarInputPlaceholder = GAInputPlaceholder();
     [self syncSidebarSelection];
+    if (!current) return nil;
+
+    __weak typeof(self) weakSelf = self;
+    __weak NSObject *visit = self.viewSession;
+    __weak GACollectionSample *pin = self.pinnedSample;
+    NSDictionary *preview = self.previewSettings;
+    return ^{
+        GACollectionWindowController *window = weakSelf;
+        if (!window || window.viewSession != visit || window.savedCollection ||
+            window.collection.history.canUndo || window.collection.history.canRedo ||
+            window.hasPendingLoads || window.pendingNaming || window.loadDeferrals ||
+            window.inputEditor.hasMarkedText || window.pinnedSample != pin ||
+            ![window.previewSettings isEqual:preview]) return;
+        [window useSavedCollection:source rows:window.samples];
+    };
 }
 
 #pragma mark - Naming and saving
@@ -1356,7 +1373,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     [self.inputEditor breakUndoCoalescing];
     __weak typeof(self) weakSelf = self;
     __weak GACollectionHistory *weakHistory = history;
-    [history recordAction:GACollectionChangeName(change) target:undoTarget handler:^(id sender) {
+    GARecordHistoryAction(history, GACollectionChangeName(change), undoTarget, ^(id sender) {
         GACollectionWindowController *target = weakSelf;
         [target noteBrowsing];
         [target recordViewChange:change target:sender inHistory:weakHistory];
@@ -1370,7 +1387,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
         [target loadSamples:samples keepingComparison:NO matchingPinIn:nil];
         [target selectSample:selection restoringPosition:position];
         target.positionBeforePin = positionBeforePin;
-    }];
+    });
 }
 
 #pragma mark - Insertion and deletion
@@ -1424,7 +1441,7 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     [self selectSample:first ?: previous restoringPosition:position];
 }
 
-- (GACollectionSample *)removeSample:(GACollectionSample *)sample forward:(BOOL)forward {
+- (GACollectionSample *)removeSample:(GACollectionSample *)sample forKeyEvent:(NSEvent *)event {
     if (self.needsMemberRefresh) return nil;
     NSUInteger row = [self.displaySamples indexOfObjectIdenticalTo:sample];
     if (row == NSNotFound) return nil;
@@ -1432,9 +1449,14 @@ static NSString *GACollectionChangeName(GACollectionChange change) {
     // Follow reading order, skipping the pinned reference even at the end.
     GACollectionSample *previous = row > self.firstUnpinnedIndex ? self.displaySamples[row - 1] : nil;
     GACollectionSample *next = row + 1 < self.displaySamples.count ? self.displaySamples[row + 1] : nil;
+    // Forward Delete keeps the current row until it becomes the last one.
+    if (self.sidebarHidden && event.keyCode == GAForwardDeleteKeyCode && next) {
+        [self removeSample:next selecting:sample];
+        return sample;
+    }
     BOOL removingPin = sample == self.pinnedSample;
     // The fallback is selectable on a fresh press, never by auto-repeat.
-    GACollectionSample *successor = forward ? next : previous;
+    GACollectionSample *successor = event.keyCode == GADeleteKeyCode ? previous : next;
     [self removeSample:sample selecting:successor ?: (previous ?: next)];
     // Removing the pin preserves the reading position, even far from the first row.
     if (removingPin && next && !self.visibleSelection) self.list.selectionIndexes = NSIndexSet.indexSet;

@@ -43,7 +43,8 @@ typedef struct {
 /// Includes a pin from this collection, but not one carried over from another.
 @property (nonatomic, readonly) NSUInteger loadedMemberCount;
 @property (nonatomic, readonly) NSObject *viewSession;
-- (void)detachSavedCollection;
+/// Returns the reattachment for this temporary visit, if it still represents the deleted collection.
+- (nullable dispatch_block_t)detachSavedCollection;
 - (void)refreshCollectionMembersAdopting:(BOOL)adopt;
 - (void)receiveSavedPreview;
 - (dispatch_block_t)restoreViewForChange:(GACollectionChange)change originatingHere:(BOOL)local;

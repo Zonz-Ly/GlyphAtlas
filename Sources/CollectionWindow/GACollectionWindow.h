@@ -73,7 +73,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable GACollectionSample *)visibleSelection;
 - (void)selectPathForBrowsing:(nullable NSIndexPath *)path;
 - (void)openSampleAtPath:(nullable NSIndexPath *)path hit:(nullable GAGlyphLayoutRun *)hit;
-- (nullable GACollectionSample *)removeSample:(GACollectionSample *)sample forward:(BOOL)forward;
+- (nullable GACollectionSample *)removeSample:(GACollectionSample *)sample forKeyEvent:(nullable NSEvent *)event;
 - (GACollectionPin)pinForSample:(GACollectionSample *)sample;
 - (void)pinSample:(NSMenuItem *)item;
 - (void)compareAtPoint:(NSPoint)point;

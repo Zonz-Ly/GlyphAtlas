@@ -55,6 +55,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setText:(NSString *)text sources:(NSArray<GAMultiGlyphSource *> *)sources;
 /// Require the same complete source range and native glyph sequence.
 - (nullable GAGlyphLayoutRun *)glyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs;
+- (NSRange)sourceRangeAfter:(NSRange)range;
 /// Native typographic neighbor: spatial left/right horizontally, previous/next in vertical text flow.
 - (nullable GAGlyphLayoutRun *)neighborOfGlyphHit:(GAGlyphLayoutRun *)hit
                                            rect:(NSRect)rect forward:(BOOL)forward

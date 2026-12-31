@@ -308,6 +308,7 @@ static NSArray<NSNumber *> *GACollectionCounts(NSArray<NSString *> *names, NSDic
 @property (nonatomic) NSMutableSet<GACollectionWindowController *> *collectionWindows;
 @property (nonatomic) NSHashTable<GAFontCollection *> *liveCollections;
 @property (nonatomic) NSMutableSet<GAFontCollection *> *editedCollections;
+@property (nonatomic) NSUndoManager *windowlessHistory;
 @property (nonatomic) NSMapTable<NSWindow *, GAFontBookCopy *> *fontCopies;
 @property (nonatomic, weak) GACollectionWindowController *panelDestination;
 @property (nonatomic) dispatch_queue_t fontOpenQueue;
@@ -436,6 +437,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
         onScreen:(NSScreen *)screen colors:(GAPreviewColorRepresentation *)colors fromPanelButton:(BOOL)fromPanelButton {
     BOOL reuseWindow = target != nil;
     // Keep the reader independent of windows and of renames on the main thread.
+    NSUInteger deletionCount = collection.deletionCount;
     GACollectionReferenceReader references = collection.referenceReader;
     __weak GACollectionWindowController *weakTarget = target;
     GAFontBatch *(^read)(NSProgress *) = ^GAFontBatch *(NSProgress *progress) {
@@ -445,7 +447,7 @@ static NSAlert *GAFontBatchAlert(GAFontBatch *batch, NSURL *source, GAFontCollec
     };
     void (^finish)(GAFontBatch *) = ^(GAFontBatch *batch) {
         GACollectionWindowController *destination = weakTarget;
-        if (collection.deleted) return;
+        if (collection.deleted || collection.deletionCount != deletionCount) return;
         if (reuseWindow && ![self.collectionWindows containsObject:destination]) return;
         BOOL emptyFolder = fromPanelButton && batch.failure == GAFontBatchEmptyFolder;
         if (batch.choices.count || collection.empty || emptyFolder) {
@@ -825,7 +827,8 @@ static BOOL GAIsRecentFontURL(NSURL *url) {
     if (!order) order = [self orderedCollectionNames:collections];
     for (GAFontCollection *collection in self.liveCollections.allObjects) {
         if (!collection.deleted && !collections[collection.name]) [collection detach];
-        if (!collection.history.canUndo && !collection.history.canRedo) [self.editedCollections removeObject:collection];
+        if (collection.deleted || (!collection.history.canUndo && !collection.history.canRedo))
+            [self.editedCollections removeObject:collection];
     }
     [self.preferences setObject:collections forKey:GAFontCollectionsKey];
     [self.preferences setObject:order forKey:GAFontCollectionOrderKey];
@@ -867,7 +870,7 @@ static NSString *GAAvailableCollectionName(NSString *name, NSMutableDictionary *
 #pragma mark - Live collections and history
 
 // All users of a collection share its identity, including outstanding reads.
-// Deleting a collection retires it even when its name is immediately reused.
+// A deleted identity stays out of lookup until its own deletion is undone.
 - (GAFontCollection *)liveCollectionNamed:(NSString *)name {
     for (GAFontCollection *collection in self.liveCollections)
         if (!collection.deleted && [collection.name isEqual:name]) return collection;
@@ -1062,17 +1065,16 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
     NSDictionary *snapshots = self.collectionSnapshots;
     NSDictionary *snapshot = snapshots[name];
     if (!snapshot) return;
+    if (action == GACollectionDelete) {
+        [self deleteCollections:@[name] snapshots:snapshots from:owner ?: self.activeContentController
+                         action:NSLocalizedString(@"Delete Collection", @"Delete this collection")];
+        return;
+    }
     if (action == GACollectionDuplicate) {
         NSMutableDictionary *value = snapshot.mutableCopy;
         value[@"fonts"] = [self currentFontsForName:name snapshot:snapshot];
         [value removeObjectForKey:@"fontBookSource"];
         [self insertCollection:value named:name into:snapshots excludingWindow:nil];
-        return;
-    }
-    if (action == GACollectionDelete) {
-        NSMutableDictionary *collections = snapshots.mutableCopy;
-        [collections removeObjectForKey:name];
-        [self storeCollections:collections order:nil];
         return;
     }
     GAContentWindowController *source = owner ? nil : self.activeFontWindow;
@@ -1096,13 +1098,101 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
     [self performCollectionAction:action named:sender.representedObject inCollectionWindow:owner];
 }
 
+#pragma mark - Collection deletion
+
 - (void)deleteCollection:(NSMenuItem *)sender {
     [self performCollectionAction:GACollectionDelete named:sender.representedObject inCollectionWindow:nil];
 }
 
 - (void)clearCollections:(id)sender {
-    [self storeCollections:@{} order:@[]];
+    NSDictionary *snapshots = self.collectionSnapshots;
+    [self deleteCollections:snapshots.allKeys snapshots:snapshots from:self.activeContentController
+                     action:NSLocalizedString(@"Clear All Collections", @"Delete all collections")];
 }
+
+// The window's own history survives detaching its saved collection. The File
+// menu is also available with only the Open panel, or no windows at all.
+- (void)deleteCollections:(NSArray<NSString *> *)names snapshots:(NSDictionary *)snapshots
+                     from:(GAContentWindowController *)owner action:(NSString *)action {
+    NSMutableArray *targets = [NSMutableArray arrayWithCapacity:names.count];
+    for (NSString *key in names) {
+        GAFontCollection *collection = [self liveCollectionNamed:key snapshot:snapshots[key]];
+        if (collection) [targets addObject:collection];
+    }
+    if (!targets.count) return;
+    [owner.inputEditor breakUndoCoalescing];
+    NSUndoManager *history = (owner.window ?: NSApp.keyWindow).undoManager;
+    if (!history) {
+        if (!self.windowlessHistory) self.windowlessHistory = [NSUndoManager new];
+        history = self.windowlessHistory;
+    }
+    [self removeCollections:targets history:history action:action];
+}
+
+- (void)removeCollections:(NSArray<GAFontCollection *> *)targets history:(NSUndoManager *)history action:(NSString *)action {
+    NSMutableDictionary *snapshots = self.collectionSnapshots.mutableCopy;
+    NSArray *order = [self orderedCollectionNames:snapshots];
+    NSMutableDictionary *removed = [NSMutableDictionary dictionary];
+    // Redo follows the same identities through renames, never a new namesake.
+    for (GAFontCollection *collection in targets) {
+        if (collection.deleted || !snapshots[collection.name]) continue;
+        removed[collection.name] = collection;
+        [snapshots removeObjectForKey:collection.name];
+    }
+    if (!removed.count) return;
+    [self storeCollections:snapshots order:nil];
+    __weak NSUndoManager *weakHistory = history;
+    GARecordHistoryAction(history, action, self, ^(GAAppDelegate *app) {
+        [app restoreCollections:removed order:order history:weakHistory action:action];
+    });
+}
+
+- (void)restoreCollections:(NSDictionary<NSString *, GAFontCollection *> *)removed order:(NSArray<NSString *> *)before
+                   history:(NSUndoManager *)history action:(NSString *)action {
+    NSMutableDictionary *snapshots = self.collectionSnapshots.mutableCopy;
+    NSMutableArray *order = [self orderedCollectionNames:snapshots];
+    NSMutableSet *reserved = [NSMutableSet setWithArray:snapshots.allKeys];
+    [reserved addObjectsFromArray:removed.allKeys];
+    NSMutableSet *imports = [NSMutableSet set];
+    for (NSDictionary *value in snapshots.allValues)
+        if (value[@"fontBookSource"]) [imports addObject:value[@"fontBookSource"]];
+
+    // A batch can be redone only until one of its restored collections is edited.
+    __weak NSUndoManager *weakHistory = history;
+    __weak NSDictionary *weakBatch = removed;
+    dispatch_block_t cancelRedo = ^{
+        NSDictionary *batch = weakBatch;
+        if (batch && !weakHistory.isRedoing) [weakHistory removeAllActionsWithTarget:batch];
+    };
+    // Insert before the next surviving neighbour. Keep newer entries and edits intact.
+    NSString *neighbour;
+    for (NSString *name in before.reverseObjectEnumerator) {
+        GAFontCollection *collection = removed[name];
+        if (!collection) {
+            if (snapshots[name]) neighbour = name;
+            continue;
+        }
+        if (collection.importSource && [imports containsObject:collection.importSource]) [collection forgetImport];
+        NSMutableDictionary *value = collection.snapshot.mutableCopy;
+        NSString *title = snapshots[name] ? GAAvailableCollectionName(name, value, reserved) : name;
+        [reserved addObject:title];
+        [collection restoreWithName:title snapshot:value];
+        collection.cancelDeletionRedo = cancelRedo;
+        [self registerCollection:collection];
+        snapshots[title] = value;
+        [order insertObject:title atIndex:neighbour ? [order indexOfObject:neighbour] : order.count];
+        neighbour = title;
+    }
+    [self storeCollections:snapshots order:order];
+    __weak typeof(self) weakSelf = self;
+    GARecordHistoryAction(history, action, removed, ^(__unused id target) {
+        [weakSelf removeCollections:removed.allValues history:weakHistory action:action];
+    });
+}
+
+// NSWindow handles these selectors whenever a window is present.
+- (void)undo:(id)sender { [self.windowlessHistory undo]; }
+- (void)redo:(id)sender { [self.windowlessHistory redo]; }
 
 #pragma mark - Import from Font Book
 
@@ -2237,6 +2327,8 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     SEL action = item.action;
+    if (action == @selector(undo:)) return self.windowlessHistory.canUndo;
+    if (action == @selector(redo:)) return self.windowlessHistory.canRedo;
     if (action == @selector(pasteWithoutLineBreaks:))
         return self.textPasteTarget && GACanPasteInputText(NSPasteboard.generalPasteboard, GAInputPasteWithoutLineBreaks);
     // Application-level commands do not require an open font window.

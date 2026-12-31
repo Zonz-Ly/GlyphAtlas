@@ -145,8 +145,7 @@ typedef NS_ENUM(NSInteger, GAPendingSelectionScroll) {
 /// Copy the selected glyph's encoding through the shared selection owner.
 - (void)copy:(nullable id)sender;
 
-/// Handles Backspace and Forward Delete outside text editing, deleting the selected
-/// row's surviving source through the retained editor without taking focus.
+/// Route deletion keys outside text editing to the current view's deletion policy.
 - (BOOL)performGlyphDeletionForEvent:(NSEvent *)event;
 
 /// Direct navigation over the currently displayed list.

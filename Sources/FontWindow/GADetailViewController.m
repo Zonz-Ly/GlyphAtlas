@@ -417,6 +417,10 @@
     return [self.multiView glyphHitInTextRange:range matchingIDs:glyphIDs];
 }
 
+- (NSRange)multiSourceRangeAfter:(NSRange)range {
+    return [self.multiView sourceRangeAfter:range];
+}
+
 - (BOOL)showsMetrics {
     return self.viewMode == GAViewModeMultiCharacter ? self.multiView.showsMetrics : self.boundingBoxView.showsMetrics;
 }

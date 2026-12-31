@@ -1,5 +1,19 @@
 #import "GACollectionHistory.h"
 
+// Multiple reads can finish in one event. Keep each edit independent while
+// letting Foundation group inverse operations and native text edits itself.
+void GARecordHistoryAction(NSUndoManager *history, NSString *name, id target, void (^handler)(id)) {
+    if (!history.undoRegistrationEnabled) return;
+    BOOL group = !history.groupingLevel && !history.isUndoing && !history.isRedoing;
+    BOOL automatic = group && history.groupsByEvent;
+    if (automatic) history.groupsByEvent = NO;
+    if (group) [history beginUndoGrouping];
+    [history registerUndoWithTarget:target handler:handler];
+    [history setActionName:name];
+    if (group) [history endUndoGrouping];
+    if (automatic) history.groupsByEvent = YES;
+}
+
 // NSUndoManager owns all actions, invocation targets and inverse operations.
 // Only the order of nonempty top-level groups is shared between managers.
 @interface GAHistoryGroup : NSObject
@@ -39,20 +53,6 @@
 - (void)didReplay:(NSNotification *)note {
     // Foundation closes the inverse undo group internally during Undo.
     _current = nil;
-}
-
-// Multiple reads can finish in one event. Keep each edit independent while
-// letting Foundation group inverse operations and native text edits itself.
-- (void)recordAction:(NSString *)name target:(id)target handler:(void (^)(id))handler {
-    if (!self.undoRegistrationEnabled) return;
-    BOOL group = !self.groupingLevel && !self.isUndoing && !self.isRedoing;
-    BOOL automatic = group && self.groupsByEvent;
-    if (automatic) self.groupsByEvent = NO;
-    if (group) [self beginUndoGrouping];
-    [self registerUndoWithTarget:target handler:handler];
-    [self setActionName:name];
-    if (group) [self endUndoGrouping];
-    if (automatic) self.groupsByEvent = YES;
 }
 
 - (void)recordTarget:(id)target {

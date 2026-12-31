@@ -29,7 +29,7 @@ FOUNDATION_EXPORT NSUInteger GACollectionReplacementIndex(NSArray *before, NSUIn
                                                           BOOL (^same)(id, id));
 
 /// One live identity per saved collection, shared by windows, in-flight reads and history.
-/// Deleting a collection retires its identity even if the name is immediately reused.
+/// Undo can restore a deleted identity. Reusing its name always creates a different one.
 @interface GAFontCollection : NSObject
 
 - (instancetype)initWithSamples:(NSArray<GACollectionSample *> *)samples;
@@ -39,11 +39,16 @@ FOUNDATION_EXPORT NSUInteger GACollectionReplacementIndex(NSArray *before, NSUIn
 @property (nonatomic, copy, readonly) NSDictionary *snapshot;
 @property (nonatomic, readonly, getter=isEmpty) BOOL empty;
 @property (nonatomic, readonly, getter=isDeleted) BOOL deleted;
+/// A read started before deletion must stay cancelled even after Undo.
+@property (nonatomic, readonly) NSUInteger deletionCount;
 @property (nonatomic, copy, nullable) void (^persist)(GAFontCollection *collection);
+/// A new edit in any window supersedes the originating window's deletion redo.
+@property (nonatomic, copy, nullable) dispatch_block_t cancelDeletionRedo;
 
 - (void)nameTemporaryCollection:(NSString *)name snapshot:(NSDictionary *)snapshot;
 - (void)renameTo:(NSString *)name numbered:(BOOL)numbered;
 - (void)detach;
+- (void)restoreWithName:(NSString *)name snapshot:(NSDictionary *)snapshot;
 
 @property (nonatomic, readonly) NSHashTable<GACollectionWindowController *> *windows;
 /// End this visit without discarding the collection's membership history.

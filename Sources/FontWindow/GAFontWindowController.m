@@ -111,6 +111,7 @@ typedef NS_ENUM(NSInteger, GAGlyphOperationKind) {
 /// One physical press may enqueue several deletes before the first scan completes.
 @interface GAGlyphDeletion : NSObject
 @property (nonatomic) BOOL forward;
+@property (nonatomic) BOOL deleteFollowing;
 @property (nonatomic) NSUInteger selectionRevision;
 @property (nonatomic) NSUInteger boundary;
 - (BOOL)allowsRange:(NSRange)range;
@@ -1676,13 +1677,16 @@ static const NSSize GADefaultWindowSize = {600, 400};
 
 - (void)requestGlyphDeletionForEvent:(NSEvent *)event {
     BOOL forward = event.keyCode == GAForwardDeleteKeyCode;
+    BOOL deleteFollowing = forward && self.sidebarHidden && self.viewMode == GAViewModeMultiCharacter;
     GAGlyphDeletion *deletion = self.repeatingDeletion;
     if (event.isARepeat) {
-        if (!deletion || deletion.forward != forward || deletion.selectionRevision != self.glyphSelectionRevision) return;
+        if (!deletion || deletion.forward != forward || deletion.deleteFollowing != deleteFollowing ||
+            deletion.selectionRevision != self.glyphSelectionRevision) return;
     } else {
         self.repeatingDeletion = nil;
         deletion = [GAGlyphDeletion new];
         deletion.forward = forward;
+        deletion.deleteFollowing = deleteFollowing;
         deletion.selectionRevision = self.glyphSelectionRevision;
         deletion.boundary = NSNotFound;
     }
@@ -1841,6 +1845,12 @@ static const NSSize GADefaultWindowSize = {600, 400};
     }
 }
 
+- (void)keepGlyphTargetForOperation:(GAGlyphOperation *)operation {
+    GAGlyphTarget *target = operation.target;
+    [self bindGlyphTarget:operation.result source:target.source.range
+                 glyphIDs:target.glyphIDs identity:target.identity match:GAGlyphMatchExact];
+}
+
 - (void)drainGlyphOperations {
     if (self.applyingGlyphOperation || self.presentingGlyphState) return;
     if ([self installPendingFontIfReady]) return;
@@ -1881,8 +1891,7 @@ static const NSSize GADefaultWindowSize = {600, 400};
         // when analysis skipped a source with no glyph row. Keep it for a fresh key.
         if (operation.deletion && ![operation.deletion allowsRange:operation.target.editSource.range]) {
             if (self.repeatingDeletion == operation.deletion) self.repeatingDeletion = nil;
-            [self bindGlyphTarget:operation.result source:operation.target.source.range
-                         glyphIDs:operation.target.glyphIDs identity:operation.target.identity match:GAGlyphMatchExact];
+            [self keepGlyphTargetForOperation:operation];
             [self finishGlyphOperation:operation];
             return;
         }
@@ -1905,11 +1914,19 @@ static const NSSize GADefaultWindowSize = {600, 400};
         [self selectResolvedGlyphWithoutRecording:operation.selection];
     }
     NSRange successor = NSMakeRange(NSNotFound, 0);
+    BOOL keepTarget = NO;
     switch (operation.kind) {
-        case GAGlyphOperationDelete:
-            successor = [self.sidebarViewController deleteGlyphSourceRange:editedSource forward:operation.deletion.forward];
+        case GAGlyphOperationDelete: {
+            // Repeats stay on this source. Once the last item deletes itself, stop at the fallback.
             operation.deletion.boundary = editedSource.location;
+            if (operation.deletion.deleteFollowing) {
+                NSRange following = [self.detailViewController multiSourceRangeAfter:editedSource];
+                keepTarget = following.length > 0;
+                if (keepTarget) editedSource = following;
+            }
+            successor = [self.sidebarViewController deleteGlyphSourceRange:editedSource forward:operation.deletion.forward];
             break;
+        }
         case GAGlyphOperationActivate:
             [self applyGlyphVariant:variant sourceRange:editedSource insert:operation.insert];
             break;
@@ -1932,7 +1949,9 @@ static const NSSize GADefaultWindowSize = {600, 400};
     }
     if (self.workerGeneration != generation && operation.kind != GAGlyphOperationHistory) {
         // A queued deletion follows its own source even if another row is now selected.
-        if (operation.kind == GAGlyphOperationDelete)
+        if (keepTarget)
+            [self keepGlyphTargetForOperation:operation];
+        else if (operation.kind == GAGlyphOperationDelete)
             [self bindGlyphTarget:operation.result source:successor glyphIDs:@[] identity:nil
                             match:operation.deletion.forward ? GAGlyphMatchForward : GAGlyphMatchAutomatic];
         else if (!operation.insert)

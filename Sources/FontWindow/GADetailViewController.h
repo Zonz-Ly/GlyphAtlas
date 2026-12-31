@@ -49,6 +49,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Single nonmissing native glyph covering a suffix of the range, even in a hidden preview.
 - (nullable GAGlyphLayoutRun *)singleMultiGlyphForSuffixOfRange:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)multiGlyphHitInTextRange:(NSRange)range matchingIDs:(NSArray<NSNumber *> *)glyphIDs;
+- (NSRange)multiSourceRangeAfter:(NSRange)range;
 - (nullable GAGlyphLayoutRun *)neighborOfMultiGlyphHit:(GAGlyphLayoutRun *)hit rect:(NSRect)rect
                                              forward:(BOOL)forward neighborRect:(NSRect *)neighborRect;
 - (nullable NSNumber *)neighborOfGridGlyphID:(NSNumber *)glyphID keyCode:(unsigned short)keyCode

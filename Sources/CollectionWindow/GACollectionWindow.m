@@ -530,7 +530,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
         BOOL continuing = event.keyCode == self.repeatDeleteKey && sample == self.repeatDeleteTarget;
         self.repeatDeleteKey = event.keyCode;
         self.repeatDeleteTarget = sample && (!event.isARepeat || continuing)
-            ? [self.owner removeSample:sample forward:event.keyCode == GAForwardDeleteKeyCode] : nil;
+            ? [self.owner removeSample:sample forKeyEvent:event] : nil;
     } else if (GAIsListActivationKey(event)) {
         if (!event.isARepeat && self.owner.visibleSelection)
             [self.owner openSampleAtPath:self.selectionIndexPaths.anyObject hit:nil];
@@ -545,7 +545,7 @@ static BOOL GAIsCollectionTransfer(id<NSDraggingInfo> info, NSWindow *destinatio
     return [super resignFirstResponder];
 }
 
-- (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject forward:YES]; }
+- (void)removeClickedSample:(NSMenuItem *)item { [self.owner removeSample:item.representedObject forKeyEvent:nil]; }
 - (void)revealSample:(NSMenuItem *)item {
     GAFontChoice *choice = [item.representedObject choice];
     NSError *error;

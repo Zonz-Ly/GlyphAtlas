@@ -1045,6 +1045,19 @@ static CGFloat GAPageVerticalMargin(NSSize viewport, NSSize page, CGFloat inset)
     return hit && NSEqualRanges(hit.range, range) && [hit.glyphIDs isEqual:glyphIDs] ? hit : nil;
 }
 
+- (NSRange)sourceRangeAfter:(NSRange)range {
+    // Use source order across line breaks and vertical columns. One hit can span a ligature.
+    if (!self.layoutPending && self.glyphHits.count) {
+        NSUInteger next = NSMaxRange(GAGlyphHitIndexes(self.glyphHits, range));
+        if (next < self.glyphHits.count) return self.glyphHits[next].range;
+    } else {
+        // A queued key can outlive the visible layout.
+        for (GAMultiGlyphSource *source in self.sources)
+            if (source.range.location >= NSMaxRange(range)) return source.range;
+    }
+    return NSMakeRange(NSNotFound, 0);
+}
+
 - (GAGlyphLayoutRun *)singleGlyphForSuffixOfRange:(NSRange)range {
     NSArray<GAGlyphLayoutRun *> *hits;
     if (self.layoutPending) {
