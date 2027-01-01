@@ -119,7 +119,7 @@
         NSString *title;
     } commands[] = {
         {GACollectionRename, @"RenameCollection", NSLocalizedString(@"Rename Collection", @"Rename the collection in its row")},
-        {GACollectionDuplicate, @"DuplicateCollection", NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection")},
+        {GACollectionDuplicate, @"DuplicateCollection", NSLocalizedString(@"Duplicate", @"Duplicate the collection in the sidebar")},
         {GACollectionDelete, @"DeleteCollection", NSLocalizedString(@"Delete Collection", @"Delete this collection")},
     };
     for (NSUInteger i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
