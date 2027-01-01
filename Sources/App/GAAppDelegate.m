@@ -926,6 +926,15 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
     GAAddMenuItem(menu, command.title, command.action, key, command.target);
 }
 
+- (void)addDuplicateCollectionItemToMenu:(GACollectionMenu *)menu {
+    NSMenuItem *item = GAAddMenuItem(menu, NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection"),
+        @selector(duplicateCurrentCollection:), @"s", self);
+    item.identifier = @"DuplicateCollection";
+    item.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    // Only the menu bar pairs Duplicate with Save as a Shift alternate.
+    item.alternate = !menu.owner;
+}
+
 - (void)populateCollectionMenu:(GACollectionMenu *)menu {
     [menu removeAllItems];
     if (menu.importing) {
@@ -944,7 +953,8 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
     if (menu.owner) {
         BOOL sidebar = !owner.sidebarHidden;
         GAAddCollectionCommand(menu, sidebar ? owner.createCollectionCommand : owner.addFontsCommand);
-        GAAddCollectionCommand(menu, owner.saveCollectionCommand);
+        if (owner.savedCollection) [self addDuplicateCollectionItemToMenu:menu];
+        else GAAddCollectionCommand(menu, owner.saveCollectionCommand);
         GAAddCollectionCommand(menu, sidebar ? owner.addFontsCommand : owner.createCollectionCommand);
         GACollectionMenu *submenu = [[GACollectionMenu alloc]
             initWithTitle:NSLocalizedString(@"Import from Font Book", @"Import Font Book collections")];
@@ -957,12 +967,9 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         if (owner) {
             GACollectionCommand save = owner.saveCollectionCommand;
             GAAddCollectionCommand(menu, save);
-            BOOL duplicate = owner.savedCollection != nil;
-            NSString *title = duplicate ? NSLocalizedString(@"Duplicate Collection", @"Duplicate this collection") : save.title;
-            NSMenuItem *alternate = [self addCommandAlternateWithTitle:title
-                action:duplicate ? @selector(duplicateCurrentCollection:) : save.action
+            if (owner.savedCollection) [self addDuplicateCollectionItemToMenu:menu];
+            else [self addCommandAlternateWithTitle:save.title action:save.action
                 keyEquivalent:@"s" modifier:NSEventModifierFlagShift toMenu:menu];
-            if (duplicate) alternate.identifier = @"DuplicateCollection";
         } else if (self.activeFontWindow) {
             NSMenuItem *current = GAAddMenuItem(menu, NSLocalizedString(@"Current Font", @"Open the current font in a collection window"),
                 @selector(openCollectionWithCurrentFont:), @"n", self);
@@ -1029,13 +1036,13 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
     }];
 }
 
-- (GACollectionWindowController *)collectionWindowForDuplication {
-    GACollectionWindowController *owner = self.activeCollectionWindow;
+- (GACollectionWindowController *)collectionWindowForDuplication:(id)sender {
+    GACollectionWindowController *owner = [self collectionWindowForItem:sender];
     return owner.savedCollection && owner.canSaveCollection ? owner : nil;
 }
 
 - (void)duplicateCurrentCollection:(id)sender {
-    GACollectionWindowController *owner = self.collectionWindowForDuplication;
+    GACollectionWindowController *owner = [self collectionWindowForDuplication:sender];
     if (![owner.sidebar commitRenamingForSave]) return;
     [self performCollectionAction:GACollectionDuplicate named:owner.savedCollection.name inCollectionWindow:owner];
 }
@@ -2368,7 +2375,7 @@ static GAContentWindowController *GAContentController(NSWindow *window) {
     if (action == @selector(newCollection:)) return [self collectionWindowForItem:item] != nil;
     if (action == @selector(saveCurrentCollection:))
         return [self collectionWindowForItem:item].canSaveCollection;
-    if (action == @selector(duplicateCurrentCollection:)) return self.collectionWindowForDuplication != nil;
+    if (action == @selector(duplicateCurrentCollection:)) return [self collectionWindowForDuplication:item] != nil;
     GAContentWindowController *owner = [self contentForViewMenu:item.menu];
     if (action == @selector(duplicateWindow:)) return owner.hasFonts;
     if (action == @selector(toggleWritingDirection:)) {
