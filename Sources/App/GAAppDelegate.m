@@ -954,6 +954,7 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
         BOOL sidebar = !owner.sidebarHidden;
         GAAddCollectionCommand(menu, sidebar ? owner.createCollectionCommand : owner.addFontsCommand);
         GAAddCollectionCommand(menu, sidebar ? owner.addFontsCommand : owner.createCollectionCommand);
+        [menu addItem:NSMenuItem.separatorItem];
         if (owner.savedCollection) [self addDuplicateCollectionItemToMenu:menu];
         else GAAddCollectionCommand(menu, owner.saveCollectionCommand);
         GACollectionMenu *submenu = [[GACollectionMenu alloc]
