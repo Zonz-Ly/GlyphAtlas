@@ -953,9 +953,9 @@ static void GAAddCollectionCommand(NSMenu *menu, GACollectionCommand command) {
     if (menu.owner) {
         BOOL sidebar = !owner.sidebarHidden;
         GAAddCollectionCommand(menu, sidebar ? owner.createCollectionCommand : owner.addFontsCommand);
+        GAAddCollectionCommand(menu, sidebar ? owner.addFontsCommand : owner.createCollectionCommand);
         if (owner.savedCollection) [self addDuplicateCollectionItemToMenu:menu];
         else GAAddCollectionCommand(menu, owner.saveCollectionCommand);
-        GAAddCollectionCommand(menu, sidebar ? owner.addFontsCommand : owner.createCollectionCommand);
         GACollectionMenu *submenu = [[GACollectionMenu alloc]
             initWithTitle:NSLocalizedString(@"Import from Font Book", @"Import Font Book collections")];
         submenu.importing = YES;
