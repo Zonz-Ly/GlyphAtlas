@@ -610,6 +610,10 @@ static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id ta
         if (pinned) pin.identifier = @"UnpinCollectionFont";
         GAAlwaysShowMenuItemImage(pin);
         [menu addItem:NSMenuItem.separatorItem];
+        if (state != GACollectionPinTemporary) {
+            NSString *removeTitle = NSLocalizedString(@"Remove from Collection", @"Remove a font from the collection only");
+            GAAddRowItem(menu, removeTitle, @selector(removeClickedSample:), self, sample).identifier = @"RemoveFromCollection";
+        }
         GAAddRowItem(menu, NSLocalizedString(@"Copy Font", @"Copy one collection font"),
             @selector(copyClickedSample:), self, sample);
     }
@@ -621,10 +625,6 @@ static NSMenuItem *GAAddRowItem(NSMenu *menu, NSString *title, SEL action, id ta
         GAAddRowItem(menu, title, @selector(pasteFonts:), self, anchor);
     }
     if (path) {
-        if (state != GACollectionPinTemporary) {
-            NSString *title = NSLocalizedString(@"Remove from Collection", @"Remove a font from the collection only");
-            GAAddRowItem(menu, title, @selector(removeClickedSample:), self, sample).identifier = @"RemoveFromCollection";
-        }
         GAAddRowItem(menu, NSLocalizedString(@"Show in Finder", @"Reveal font file"),
             @selector(revealSample:), self, sample);
     }
